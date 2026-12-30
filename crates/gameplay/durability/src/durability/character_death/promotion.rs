@@ -8,6 +8,12 @@ pub trait DeathPremiumOwner: Sync {
         None
     }
 
+    /// All damage the victim took in the five minutes before the lethal hit. It exists only in
+    /// memory, so the command binding leaves it out and a replay returns the first receipt.
+    fn recent_damage(&self) -> Option<u64> {
+        None
+    }
+
     fn current<'a>(
         &'a self,
         tx: &'a mut sqlx::Transaction<'_, sqlx::Postgres>,

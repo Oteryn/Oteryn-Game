@@ -202,10 +202,10 @@ fn assert_docked(region: Vec2, zoom: f32) -> TestResult {
     let input = rect(&app, row)?;
     // The input row sits at the bottom of the region, at its scaled height.
     assert!(
-        (input.max.y - bounds.max.y).abs() < 0.5,
+        (input.max.y + 3. - bounds.max.y).abs() < 0.5,
         "{input:?} in {bounds:?}"
     );
-    assert_eq!(input.height(), 16. * zoom);
+    assert_eq!(input.height(), 18. * zoom);
     let mode = single::<With<ChatModeButton>>(&mut app)?;
     let mode = rect(&app, mode)?;
     assert!(mode.max.x <= bounds.max.x + 0.5, "{mode:?} in {bounds:?}");
@@ -226,6 +226,33 @@ fn assert_docked(region: Vec2, zoom: f32) -> TestResult {
     let history = rect(&app, history)?;
     assert!(history.min.y >= strip.max.y - 0.5 && history.max.y <= input.min.y + 0.5);
     assert!(history.width() <= bounds.width() + 0.5);
+    Ok(())
+}
+
+#[test]
+fn chat_tab_strip_leaves_two_pixels_between_adjacent_buttons() -> TestResult {
+    let mut app = app(Vec2::new(700., 300.), 1.)?;
+    let strip = single::<With<Tabs>>(&mut app)?;
+    let tabs = app.world().get::<Children>(strip).ok_or("tabs")?;
+    let first = rect(&app, tabs[0])?;
+    let second = rect(&app, tabs[1])?;
+    assert_eq!(second.min.x - first.max.x, 2.);
+    Ok(())
+}
+
+#[test]
+fn chat_fits_offline_preview_dock() -> TestResult {
+    assert_docked(Vec2::new(640., 176.), 1.)
+}
+
+#[test]
+fn narrow_chat_keeps_hint_inside_input_at_minimum_zoom() -> TestResult {
+    let mut app = app(Vec2::new(180., 150.), ModuleScale::MIN)?;
+    let hint = single::<With<widgets::Placeholder>>(&mut app)?;
+    let frame = single::<With<widgets::InputArea>>(&mut app)?;
+    let hint = rect(&app, hint)?;
+    let frame = rect(&app, frame)?;
+    assert!(hint.min.x >= frame.min.x && hint.max.x <= frame.max.x);
     Ok(())
 }
 
@@ -481,6 +508,58 @@ fn arrow_colors(app: &mut App) -> Result<[Color; 2], Box<dyn std::error::Error>>
         caption_color(children[0]).ok_or("previous arrow caption")?,
         caption_color(children[2]).ok_or("next arrow caption")?,
     ])
+}
+
+#[test]
+fn tab_row_follows_the_reference_button_order_and_split_mirrors_the_tab() -> TestResult {
+    let (mut app, _outbox) = unread_chat(true)?;
+    let row = single::<With<TabRow>>(&mut app)?;
+    let tabs = single::<With<Tabs>>(&mut app)?;
+    let order: Vec<String> = app
+        .world()
+        .get::<Children>(row)
+        .ok_or("tab row")?
+        .iter()
+        .map(|child| {
+            if child == tabs {
+                return "tabs".to_owned();
+            }
+            if let Some(name) = app.world().get::<Name>(child) {
+                return name.as_str().to_owned();
+            }
+            app.world()
+                .get::<Children>(child)
+                .and_then(|caption| caption.first())
+                .and_then(|caption| app.world().get::<Text>(*caption))
+                .map(|text| text.0.clone())
+                .unwrap_or_default()
+        })
+        .collect();
+    assert_eq!(
+        order,
+        [
+            "<",
+            "tabs",
+            ">",
+            "x",
+            "+",
+            "chat.ignore-list",
+            "chat.server-messages",
+            "chat.split",
+        ]
+    );
+    // The buttons keep clear of the chat float button at the right end.
+    let split = *app
+        .world()
+        .get::<Children>(row)
+        .and_then(|children| children.last())
+        .ok_or("split button")?;
+    assert!(rect(&app, split)?.max.x <= rect(&app, row)?.max.x - 15.5);
+    chat_link(&app)?.open_chat();
+    app.world_mut()
+        .trigger(bevy::ui_widgets::Activate { entity: split });
+    assert!(chat_link(&app)?.chat_panel().console.mirror.is_some());
+    Ok(())
 }
 
 #[test]
@@ -754,5 +833,57 @@ fn npc_reply_marks_the_hidden_npc_tab_unread() -> TestResult {
         arrow_colors(&mut app)?,
         [source::TEXT_COLOR, Color::srgb_u8(255, 70, 70)]
     );
+    Ok(())
+}
+
+#[test]
+fn short_channel_tabs_give_up_padding_before_clipping_local_chat() -> TestResult {
+    for zoom in [0.75, 1., 1.5, 2.] {
+        let mut app = app(Vec2::new(510. * zoom, 190. * zoom), zoom)?;
+        let strip = single::<With<Tabs>>(&mut app)?;
+        app.world_mut().entity_mut(strip).despawn_children();
+        let mut ids = Vec::new();
+        for label in ["Local Chat", "Loot", "Server Log", "NPC"] {
+            let id = app.world_mut().spawn(widgets::tab_layout(label)).id();
+            app.world_mut().entity_mut(strip).add_child(id);
+            ids.push(id);
+        }
+        app.update();
+        app.update();
+        let area = rect(&app, strip)?;
+        assert!(rect(&app, ids[0])?.min.x >= area.min.x - 1.);
+        assert!(rect(&app, ids[3])?.max.x <= area.max.x + 1.);
+        for (id, minimum) in ids.into_iter().zip([94., 56., 94., 56.]) {
+            assert!(rect(&app, id)?.width() >= minimum * zoom - 1.);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn plain_chat_message_reflows_when_split_narrows_history() -> TestResult {
+    let mut app = app(Vec2::new(500., 220.), 1.)?;
+    let message = single::<With<Transcript>>(&mut app)?;
+    let history = single::<With<HistoryScroll>>(&mut app)?;
+    let measure = app.world().get::<Children>(message).ok_or("measurement")?[0];
+    let value = "Choose a valid player name and try again with a different name";
+    app.world_mut().get_mut::<Text>(measure).ok_or("text")?.0 = value.into();
+    let mut editor = EditableText::new(value);
+    editor.visible_lines = None;
+    app.world_mut().entity_mut(message).insert(editor);
+    for _ in 0..3 {
+        app.update();
+    }
+    let before = rect(&app, message)?;
+    app.world_mut()
+        .get_mut::<Node>(history)
+        .ok_or("history")?
+        .width = percent(50.);
+    for _ in 0..3 {
+        app.update();
+    }
+    let after = rect(&app, message)?;
+    assert!(after.width() < before.width());
+    assert!(after.height() > before.height(), "{before:?} -> {after:?}");
     Ok(())
 }

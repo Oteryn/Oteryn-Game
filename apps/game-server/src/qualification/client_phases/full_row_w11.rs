@@ -36,7 +36,7 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
     .await;
 }
 
-pub(super) use live::{enter_and_defeat, lever};
+pub(super) use live::enter_and_defeat;
 
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();
@@ -67,7 +67,7 @@ async fn command(
 ) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
     Ok(client
         .session_mut()
-        .gated_command(wire::CAPABILITY_BOSS_ENCOUNTER_V1, kind, payload)
+        .settled_reply(wire::CAPABILITY_BOSS_ENCOUNTER_V1, kind, payload)
         .await?)
 }
 

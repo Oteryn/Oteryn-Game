@@ -31,6 +31,7 @@ pub(super) async fn validate(
     // The old holder comes from the immutable assignment receipt of the
     // session's exact generation. The independently current assignment must
     // belong to this proven incarnation and have a strictly newer generation.
+    // An ended registration never becomes current again, so it needs no lock.
     let rows = sqlx::query(
         "SELECT s.session_state,s.control_loss_epoch::text,s.original_grace_deadline, \
          floor(extract(epoch FROM clock_timestamp()))::bigint AS now \
@@ -40,13 +41,11 @@ pub(super) async fn validate(
           WHEN 2 THEN game_house_scope_key(s.runtime_scope_world_id,s.runtime_scope_house_key) END \
          JOIN game_runtime_scope_assignment_receipts r ON r.scope_key=a.scope_key \
           AND r.ownership_generation=s.scope_ownership_generation AND r.state=1 \
-         JOIN game_node_registrations n ON n.node_id=r.holder_node_id \
-          AND n.registration_revision=r.holder_registration_revision \
          WHERE s.game_session_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid \
           AND s.session_state<>3 AND a.world_id=s.world_id AND s.runtime_scope_world_id=s.world_id AND a.state=1 AND a.ownership_generation>s.scope_ownership_generation \
           AND a.holder_node_id=encode($3,'hex')::uuid AND a.holder_registration_revision=$4::text::numeric \
-          AND n.state<>1 AND EXISTS(SELECT 1 FROM game_node_registration_endings e WHERE e.node_id=n.node_id) \
-         LIMIT 2 FOR SHARE OF a,n",
+          AND game_node_registration_ended(r.holder_node_id,r.holder_registration_revision) \
+         LIMIT 2 FOR SHARE OF a",
     )
     .bind(current.current_game_session_id().as_bytes().as_slice())
     .bind(proof.reset.world.as_bytes().as_slice())

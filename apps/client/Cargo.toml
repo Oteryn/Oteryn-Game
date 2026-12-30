@@ -25,10 +25,16 @@ path = "src/bin/oteryn-client-bevy.rs"
 required-features = ["bevy-shell"]
 
 [features]
-bevy-shell = ["dep:bevy", "dep:bevy_tasks", "dep:oteryn-client-ui-bevy", "dep:rodio", "dep:winit", "oteryn-input-platform/native-winit"]
+live-ui = ["bevy-shell"]
+system-profile = ["bevy-shell", "bevy_ecs/trace", "dep:bevy_utils", "dep:tracing"]
+parallel-ecs = ["bevy-shell", "bevy/multi_threaded"]
+bevy-shell = ["dep:bevy_ecs", "dep:bevy", "dep:bevy_tasks", "dep:oteryn-client-ui-bevy", "dep:rodio", "dep:winit", "oteryn-input-platform/native-winit"]
 e2e-automation = []
 
 [dependencies]
+bevy_ecs = { version = "=0.20.1", default-features = false, optional = true }
+bevy_utils = { version = "=0.20.1", default-features = false, features = ["debug"], optional = true }
+tracing = { version = "=0.1.44", default-features = false, features = ["std"], optional = true }
 bevy = { version = "=0.20.1", optional = true, default-features = false, features = ["std", "async_executor", "bevy_asset", "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_sprite_render", "bevy_ui_render", "bevy_ui_widgets", "ui_picking", "png", "x11", "system_clipboard", "bevy_log", "default_font"] }
 # Enable worker threads for Bevy's I/O pool without changing ECS scheduling.
 bevy_tasks = { version = "=0.20.1", optional = true, default-features = false, features = ["multi_threaded"] }
@@ -60,23 +66,24 @@ fs2 = "=0.4.3"
 tempfile = "=3.27.0"
 url = "=2.5.9"
 winit = { workspace = true, optional = true }
-zip = { version = "=9.10.0", default-features = false, features = ["deflate"] }
+zip = { version = "=9.10.1", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["process"] }
 
 [target.'cfg(windows)'.dependencies]
+bevy_ecs = { version = "=0.20.1", default-features = false }
 # The Windows client is the Bevy host: the same pins as the optional `bevy-shell` set above.
 bevy = { version = "=0.20.1", default-features = false, features = ["std", "async_executor", "bevy_asset", "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_sprite_render", "bevy_ui_render", "bevy_ui_widgets", "ui_picking", "png", "x11", "system_clipboard", "bevy_log", "default_font"] }
 bevy_tasks = { version = "=0.20.1", default-features = false, features = ["multi_threaded"] }
 oteryn-client-ui-bevy = { version = "=0.1.0", path = "../../crates/client-ui-bevy" }
 oteryn-input-platform = { version = "=0.1.0", path = "../../crates/input-platform", features = ["native-winit"] }
 rodio = { version = "=0.21.1", default-features = false, features = ["playback", "vorbis", "wav"] }
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Credentials", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 winit.workspace = true
 
 [dev-dependencies]
-proptest = { version = "=1.11.0", default-features = false, features = ["std"] }
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 oteryn-client-assets = { version = "=0.1.0", path = "../../crates/client-assets", features = ["test-support"] }
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../crates/protocol-oteryn" }
 oteryn-session = { version = "=0.1.0", path = "../../crates/session", features = ["test-support"] }

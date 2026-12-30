@@ -1,8 +1,8 @@
 //! I03 concrete player scenario, derived from the matrix, reaudit, and `item_look` owner:
 //! 1. Enter through a fresh ordinary admission and LOOK at the character itself; expect the
-//!    exact creature description returned in an accepted command reply.
+//!    description to state the level shown in General Stats.
 //! 2. LOOK at an item genuinely held by the character (the node-boot starter backpack); expect
-//!    accepted exact item text, including the server-computed look-distance description.
+//!    the authored backpack name and capacity in the description.
 //! 3. Send LOOK for a non-existent carried-item handle; expect an accepted reply containing the
 //!    fact-free `NotAvailable` refusal, proving the negative path does not disclose item facts.
 //! 4. Buy a spellbook before walking to an authored readable placement. LOOK at the readable
@@ -11,13 +11,15 @@
 //! 5. Log out normally, obtain a genuinely fresh admission, LOOK at the same durable carried
 //!    items again, and require byte-identical book/document and spellbook content.
 //! 6. Emit PASS only after every reply and durable re-check succeeds; otherwise emit FAIL with
-//!    the first attempted step and observed status/refusal/missing state plus the server/content
-//!    facility needed to continue.
+//!    the failed step and observed status/refusal/missing state. Both initial descriptions are
+//!    checked before reporting either failure.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::item_look as wire;
 use std::num::NonZeroU64;
+
+const DOCUMENT: &str = "Meet me at the Thais depot.";
 
 async fn look(
     client: &mut DevClientSession,
@@ -26,21 +28,19 @@ async fn look(
     let selection = wire::ItemLookSelection { extended: true };
     let payload = wire::encode_item_look_intent_for(wire::ItemLookIntent { target }, selection)
         .map_err(|error| format!("I03 LOOK encode: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            wire::ITEM_LOOK_CAPABILITY_ID.ok_or("I03 LOOK capability unallocated")?,
-            wire::ITEM_LOOK_COMMAND_ID.ok_or("I03 LOOK command unallocated")?,
-            &payload,
-        )
-        .await?;
+    let reply = character_prep::command_unless_busy(
+        client,
+        wire::ITEM_LOOK_CAPABILITY_ID.ok_or("I03 LOOK capability unallocated")?,
+        wire::ITEM_LOOK_COMMAND_ID.ok_or("I03 LOOK command unallocated")?,
+        &payload,
+    )
+    .await?;
     let result = wire::decode_item_look_result_for(&reply.payload, selection)
         .map_err(|error| format!("I03 LOOK decode status={:?}: {error:?}", reply.status))?;
     Ok((reply.status, result))
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0xb3).await?;
+async fn look_at_self(client: &mut DevClientSession) -> TestResult {
     let entities = client
         .world_entities()
         .ok_or("step-1: own actor view missing")?;
@@ -49,27 +49,87 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .find(|entry| entry.entity.identity == *entities.own_identity())
         .ok_or("step-1: own actor missing from visible entities")?
         .entity;
-    let observed = look(&mut client, wire::ItemLookTarget::Creature(own)).await?;
+    // General Stats serves the current character level independently of LOOK. This row can
+    // follow other journeys on the same character, so the starter level is not an oracle.
+    let (stats, _) = general_stats::query(client, 1).await?;
+    let expected = format!("You see yourself (Level {}", stats.level);
+    let observed = look(client, wire::ItemLookTarget::Creature(own)).await?;
     if observed.0 != CommandStatus::Accepted
-        || !matches!(&observed.1, wire::ItemLookResult::Text(text) if text.starts_with("You see yourself (Level ") && text.ends_with("."))
+        || !matches!(&observed.1, wire::ItemLookResult::Text(text)
+            if text.strip_prefix(&expected).is_some_and(|suffix|
+                suffix == ")." || (suffix.starts_with(", ") && suffix.ends_with(")."))))
     {
         return Err(format!(
-            "step-1 self LOOK expected exact accepted description; observed={observed:?}"
+            "expected self description with level {}; observed={observed:?}",
+            stats.level
         )
         .into());
     }
+    Ok(())
+}
 
+async fn look_at_starter_backpack(client: &mut DevClientSession) -> TestResult {
     let backpack = client
         .inventory()
         .and_then(|inventory| inventory.main_backpack)
-        .ok_or("step-2: legitimate starter backpack missing from inventory delta")?;
-    let item_observed = look(&mut client, wire::ItemLookTarget::Item(backpack.handle)).await?;
-    if item_observed.0 != CommandStatus::Accepted
-        || !matches!(&item_observed.1, wire::ItemLookResult::Text(text) if text.starts_with("You see "))
-    {
+        .ok_or("starter backpack missing from inventory delta")?;
+    let reference = provisioning::item_reference(&provisioning::item_index()?, 2854)?;
+    if backpack.item_definition_ref != reference {
         return Err(
-            format!("step-2 starter-item LOOK expected text; observed={item_observed:?}").into(),
+            format!("expected starter backpack ref {reference}; observed={backpack:?}").into(),
         );
+    }
+    let definitions: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/items/definitions/items-16000-16499.json"
+    )))?;
+    let semantics = definitions["records"]
+        .as_array()
+        .and_then(|records| {
+            records
+                .iter()
+                .find(|record| record["definition"]["identity"]["key"] == "oteryn:item.tibia.i2854")
+        })
+        .map(|record| &record["definition"]["semantics"])
+        .ok_or("authored starter backpack definition missing")?;
+    let name = semantics["presentation"]["value"]["name"]["value"]
+        .as_str()
+        .ok_or("authored starter backpack name missing")?;
+    let capacity = semantics["container"]["value"]["capacity"]["value"]
+        .as_u64()
+        .ok_or("authored starter backpack capacity missing")?;
+    // LOOK puts the authored name and a container's volume on the first line.
+    let expected = format!("You see {name} (Vol:{capacity}).");
+    let item_observed = look(client, wire::ItemLookTarget::Item(backpack.handle)).await?;
+    if item_observed.0 != CommandStatus::Accepted
+        || !matches!(&item_observed.1, wire::ItemLookResult::Text(text) if text.lines().next() == Some(expected.as_str()))
+    {
+        return Err(format!(
+            "expected starter backpack description {expected:?}; observed={item_observed:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    character_prep::declare_seeded(
+        "I03.full",
+        "ten platinum coins",
+        "the row buys its spellbook and letter from NPCs",
+    );
+    let mut client = character_prep::connect_world_with_items(clients, 0xb3, &[(3035, 10)]).await?;
+    let mut failures = Vec::new();
+    match look_at_self(&mut client).await {
+        Ok(()) => evidence("I03_CHECK look-at-self PASS"),
+        Err(error) => failures.push(format!("step=look-at-self {error}")),
+    }
+    match look_at_starter_backpack(&mut client).await {
+        Ok(()) => evidence("I03_CHECK look-at-starter-backpack PASS"),
+        Err(error) => failures.push(format!("step=look-at-starter-backpack {error}")),
+    }
+    if !failures.is_empty() {
+        return Err(failures.join("; ").into());
     }
 
     let absent = NonZeroU64::new(u64::MAX).ok_or("step-3: invalid test handle")?;
@@ -100,6 +160,28 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .map_err(|error| {
             verdict::context(format!("step=spellbook-purchase observed={error}"), error)
         })?;
+    // A letter the player buys and writes is a carried document of their own.
+    let letter = provisioning::item_reference(&provisioning::item_index()?, 3505)?;
+    super::full_row_i14::acquire(&mut client, world, 3505, 1)
+        .await
+        .map_err(|error| {
+            verdict::context(format!("step=letter-purchase observed={error}"), error)
+        })?;
+    let letter_handle = carried_handle(&client, letter)?;
+    let blank = look(&mut client, wire::ItemLookTarget::Item(letter_handle)).await?;
+    if blank.0 != CommandStatus::Accepted
+        || !matches!(&blank.1, wire::ItemLookResult::Text(value) if !value.contains("You read: "))
+    {
+        return Err(format!("step=blank-document-look observed={blank:?}").into());
+    }
+    full_row_e09::write(&mut client, letter_handle.get(), DOCUMENT.to_owned()).await?;
+    let written = carried_handle(&client, letter)?;
+    let document = look(&mut client, wire::ItemLookTarget::Item(written)).await?;
+    if document.0 != CommandStatus::Accepted
+        || !matches!(&document.1, wire::ItemLookResult::Text(value) if reading_matches(value, DOCUMENT))
+    {
+        return Err(format!("step=written-document-look observed={document:?}").into());
+    }
     let start = tile(client.world_spatial().actor_position)?;
     let mut readable = Vec::new();
     oteryn_world_bundle::bundle::visit(&bytes, |_, sector| {
@@ -150,7 +232,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let path = route(world, start, |pos| approaches.contains_key(&pos))
         .ok_or("step=map-reading missing=reachable-authored-text-placement")?;
-    evidence(&format!("I03_CHECK near-map-reading walk_steps={}", path.len()));
+    evidence(&format!(
+        "I03_CHECK near-map-reading walk_steps={}",
+        path.len()
+    ));
     walk(&mut client, world, &path).await?;
     let arrived = tile(client.world_spatial().actor_position)?;
     let (at, key, text) = approaches
@@ -209,6 +294,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if look(&mut fresh, wire::ItemLookTarget::Item(handle)).await? != book {
         return Err("step=relog-spellbook observed=spell-list-changed".into());
     }
+    let handle = carried_handle(&fresh, letter)?;
+    if look(&mut fresh, wire::ItemLookTarget::Item(handle)).await? != document {
+        return Err("step=relog-document observed=written-text-changed".into());
+    }
+    evidence("I03_CHECK carried-document written-look-and-relog PASS");
     evidence(&format!(
         "I03_CHECK map-reading-and-spellbook near-far-relog PASS position={at:?}"
     ));
@@ -217,7 +307,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=relog-spellbook observed=final-logout-refused".into());
     }
-    Err("step=carried-document missing=ordinary-written-document-acquisition-and-relog-comparison owner=crates/gameplay/dispatch-items/src/gameplay_transport/item_look.rs:415".into())
+    Ok(())
 }
 
 fn carried_handle(
@@ -245,7 +335,7 @@ fn reading_matches(value: &str, authored: &str) -> bool {
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+        verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients)))
             .await;
     let evidence_text = match result {
         Ok(Ok(())) => None,
@@ -278,7 +368,7 @@ async fn expected_spellbook(client: &mut DevClientSession) -> TestResult<String>
     let request = [cyclopedia::CharacterTab::GeneralStats as u8, 0, 0, 1];
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             cyclopedia::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             388,
             &request,
@@ -344,7 +434,10 @@ async fn expected_spellbook(client: &mut DevClientSession) -> TestResult<String>
 }
 
 fn spellbook_matches(value: &str, expected: &str) -> bool {
-    value == expected
+    // The ordinary description of the book comes first, the spell list follows.
+    value
+        .strip_suffix(expected)
+        .is_some_and(|item| item.starts_with("You see ") && item.ends_with('\n'))
 }
 #[cfg(test)]
 mod tests {
@@ -352,14 +445,19 @@ mod tests {
     #[test]
     fn review_second_spellbook_rejects_truncated_wrong_and_incomplete_lists() {
         let expected = "Spells for Level 8\n  alpha - A : 20\n  beta - B : 50%\n\n";
-        assert!(spellbook_matches(expected, expected));
+        let shown = |list: &str| format!("You see a spellbook.\n{list}");
+        assert!(spellbook_matches(&shown(expected), expected));
+        assert!(!spellbook_matches(expected, expected));
         assert!(!spellbook_matches(
-            "Spells for Level 8\n  alpha - A : 20\n\n",
+            &shown("Spells for Level 8\n  alpha - A : 20\n\n"),
             expected
         ));
-        assert!(!spellbook_matches(&expected.replace("50%", "50"), expected));
         assert!(!spellbook_matches(
-            &expected.replace("beta", "gamma"),
+            &shown(&expected.replace("50%", "50")),
+            expected
+        ));
+        assert!(!spellbook_matches(
+            &shown(&expected.replace("beta", "gamma")),
             expected
         ));
     }

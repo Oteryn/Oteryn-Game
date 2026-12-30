@@ -15,8 +15,17 @@ fn srvgap_watch_use_reports_world_time() -> TestResult {
             prepare_current_session(&harness).await?;
             let seal = harness.recovery.seal_current().map_err(debug)?;
             let authority = harness.root.open_character_authority(&seal).await.map_err(debug)?;
-            let deps = Dependencies::new()?;
-            let (controller, pin) = crate::content::native_gameplay::test_support::activated_with_loot_tables(deps.admitted.world_id, None);
+            let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+            let (controller, pin) = crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+            // The Channel runs on the content of the active generation, as in production.
+            let deps = Dependencies::with_content(
+                crate::foundation::ChannelContentPin::from_activation(
+                    world, pin.activation_sequence(), pin.identity().server_artifact_digest(), pin.identity().client_artifact_digest(),
+                    pin.frame_binding().digest(), pin.qualified_room().map_revision_digest(), (2, 0, 7),
+                ),
+                pin.qualified_room().clone(),
+                crate::spell::cast::v1_spell_book().map_err(debug)?,
+            )?;
             let active = controller.active().ok_or("active")?;
             let mut owner = deps.owner(&harness, &authority);
             owner.active_generation = Some(active);

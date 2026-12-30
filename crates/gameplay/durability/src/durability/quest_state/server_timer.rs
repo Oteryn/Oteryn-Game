@@ -22,7 +22,7 @@ pub struct DueQuestTimer {
     pub transition: String,
     pub actor_placement: [u8; 16],
 }
-const EXPIRED_LEASE: &str = "SELECT EXISTS(SELECT 1 FROM game_shared_switch_leases l JOIN game_quest_timer_rules p ON p.source_recipe=l.recipe WHERE l.character_id=encode($1,'hex')::uuid AND l.game_session_id=encode($2,'hex')::uuid AND l.expires_at_unix_ms<=floor(extract(epoch FROM statement_timestamp())*1000)::bigint AND NOT EXISTS(SELECT 1 FROM game_quest_timer_observations o WHERE o.lease_id=l.transaction_id AND o.recipe=p.recipe))";
+const EXPIRED_LEASES: &str = "SELECT s.game_session_id FROM unnest($1::uuid[]) AS asked(id) JOIN game_durability_reconnect_sessions s ON s.game_session_id=asked.id WHERE EXISTS(SELECT 1 FROM game_shared_switch_leases l JOIN game_quest_timer_rules p ON p.source_recipe=l.recipe WHERE l.character_id=s.character_id AND l.game_session_id=s.game_session_id AND l.expires_at_unix_ms<=floor(extract(epoch FROM statement_timestamp())*1000)::bigint AND NOT EXISTS(SELECT 1 FROM game_quest_timer_observations o WHERE o.lease_id=l.transaction_id AND o.recipe=p.recipe))";
 impl DurabilityRoot {
     pub async fn read_due_quest_timers(
         &self,
@@ -36,9 +36,9 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         // The source check locks the World's reset state, so only an expired lease takes the pass.
-        let (character, session) = (fence.character_id, fence.game_session_id);
+        let asked = vec![sqlx::types::Uuid::from_bytes(*fence.game_session_id.as_bytes())];
         let expired = self.run_look_once(recovery.clone(), move |tx| Box::pin(async move {
-            Ok(sqlx::query_scalar::<_, bool>(EXPIRED_LEASE).bind(character.as_bytes().as_slice()).bind(session.as_bytes().as_slice()).fetch_one(&mut **tx).await?)
+            Ok(sqlx::query_scalar::<_, sqlx::types::Uuid>(EXPIRED_LEASES).bind(asked).fetch_optional(&mut **tx).await?.is_some())
         })).await?;
         if !expired {
             return Ok(Vec::new());
@@ -62,6 +62,8 @@ impl DurabilityRoot {
         })).await
     }
 }
+mod round_look;
+
 pub(super) async fn admit(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterGameplayFence,

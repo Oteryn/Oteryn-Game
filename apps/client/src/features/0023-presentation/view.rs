@@ -12,6 +12,11 @@ mod icons;
 mod resources;
 #[path = "visual.rs"]
 mod visual;
+#[cfg(feature = "live-ui")]
+#[path = "view/combat_trace.rs"]
+mod combat_trace;
+#[path = "view/strike.rs"]
+mod strike;
 #[path = "view/numbers.rs"]
 mod numbers;
 #[path = "view/floors.rs"]
@@ -115,6 +120,12 @@ fn game_text(
         pen += advance(character);
     }
     Ok(())
+}
+
+/// Whether the square around an attacker is still drawn at `now`, after its hit at `hit`.
+fn attack_square_visible(hit: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(hit)
+        < oteryn_client_ui::analyser_hit_attribution::ATTACK_SQUARE_LIFETIME
 }
 
 fn rgb(color: PresentationColor) -> [u8; 3] {

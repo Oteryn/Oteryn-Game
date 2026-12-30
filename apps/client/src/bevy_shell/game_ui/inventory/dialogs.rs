@@ -1,4 +1,5 @@
 use super::super::GameModal;
+use super::extras::ItemExtras;
 use super::view::Projection;
 use super::*;
 use crate::bevy_shell::game_ui::modal::ModalGuard;
@@ -62,20 +63,14 @@ fn focus_amount_field(
         focus.set(field, bevy::input_focus::FocusCause::Navigated);
     }
 }
-/// Logical height of the item context menu: five fixed entries plus the admitted `extra`
-/// entries, each 16 pixels high with 3-pixel spacing inside the 4-pixel popup padding.
+/// Measure exactly the actions admitted for the current item.
 pub(super) fn menu_height(
     slot: Slot,
     extra: (bool, bool, bool),
     parent: Option<oteryn_session::ItemHandle>,
+    more: ItemExtras,
 ) -> f32 {
-    let rows = 5.
-        + f32::from(u8::from(parent.is_some()))
-        + f32::from(u8::from(matches!(
-            slot.location,
-            Location::Container { .. }
-        )))
-        + f32::from(u8::from(extra.0) + u8::from(extra.1) + u8::from(extra.2));
+    let rows = menu_entries(slot, extra, parent, more).len() as f32;
     rows * popup::ENTRY_HEIGHT + (rows - 1.) * popup::ENTRY_SPACING + 8.
 }
 /// The item menu entries in Tibia order. `extra` admits writing, timed items and Quick Loot.
@@ -83,31 +78,87 @@ pub(super) fn menu_entries(
     slot: Slot,
     extra: (bool, bool, bool),
     parent: Option<oteryn_session::ItemHandle>,
+    more: ItemExtras,
 ) -> Vec<(popup::Item, Control)> {
     use oteryn_client_ui::world_interaction::menu::Action;
-    let mut entries = vec![
-        (
+    if more.backpack {
+        let mut rows = vec![(
             popup::Item::shortcut("Look", "Shift"),
             Control::Context(slot, Action::Look),
-        ),
-        (
+        )];
+        if more.cyclopedia {
+            rows.push((popup::Item::entry("Inspect"), Control::InspectItem(slot)));
+            rows.push((popup::Item::entry("Cyclopedia"), Control::Cyclopedia(slot)));
+        }
+        rows.push((
+            popup::Item::shortcut("Open in New Window", "Ctrl"),
+            Control::Open(slot),
+        ));
+        if more.trade {
+            rows.push((
+                popup::Item::entry("Trade with ..."),
+                Control::TradeWith(slot),
+            ));
+        }
+        if more.manage {
+            rows.push((
+                popup::Item::entry("Manage Containers"),
+                Control::ManageContainers(slot),
+            ));
+        }
+        if let Some((_, listed)) = more.loot {
+            rows.push((
+                popup::Item::entry(if listed {
+                    "Remove from Loot List"
+                } else {
+                    "Add to Loot List"
+                }),
+                Control::LootList(slot, listed),
+            ));
+        }
+        if more.stow_contents {
+            rows.push((
+                popup::Item::entry("Stow container's content"),
+                Control::StowContents(slot),
+            ));
+        }
+        return rows;
+    }
+    use super::extras::MenuKind;
+    let mut entries = vec![(
+        popup::Item::shortcut("Look", "Shift"),
+        Control::Context(slot, Action::Look),
+    )];
+    if matches!(more.kind, MenuKind::Ordinary | MenuKind::Unknown) {
+        entries.push((
             popup::Item::shortcut("Use", "Ctrl"),
             Control::Context(slot, Action::Use),
-        ),
-        (
+        ));
+    }
+    if matches!(more.kind, MenuKind::Targeted | MenuKind::Unknown) {
+        entries.push((
             popup::Item::shortcut("Use with ...", "Ctrl"),
             Control::Context(slot, Action::UseWith),
-        ),
-        (
+        ));
+        // A multi-use appearance alone cannot distinguish a rune from another tool.
+        entries.push((
             popup::Item::entry("Use rune ..."),
             Control::Context(slot, Action::UseRune),
-        ),
-        (popup::Item::entry("Open"), Control::Open(slot)),
-    ];
-    if matches!(slot.location, Location::Container { .. }) {
+        ));
+    }
+    if matches!(more.kind, MenuKind::Container | MenuKind::Unknown) {
+        entries.push((popup::Item::entry("Open"), Control::Open(slot)));
+        if matches!(slot.location, Location::Container { .. }) {
+            entries.push((
+                popup::Item::entry("Open in New Window"),
+                Control::OpenSeparate(slot),
+            ));
+        }
+    }
+    if more.trade {
         entries.push((
-            popup::Item::entry("Open in New Window"),
-            Control::OpenSeparate(slot),
+            popup::Item::entry("Trade with ..."),
+            Control::TradeWith(slot),
         ));
     }
     if let Some(parent) = parent {
@@ -122,6 +173,38 @@ pub(super) fn menu_entries(
     if extra.2 {
         entries.push((popup::Item::entry("Quick Loot"), Control::QuickLoot(slot)));
     }
+    if let Some((_, listed)) = more.loot {
+        let caption = if listed {
+            "Remove from Loot List"
+        } else {
+            "Add to Loot List"
+        };
+        entries.push((popup::Item::entry(caption), Control::LootList(slot, listed)));
+    }
+    if more.stow {
+        entries.push((popup::Item::entry("Stow"), Control::Stow(slot)));
+    }
+    if more.stow_matching {
+        entries.push((
+            popup::Item::entry("Stow all items of this type"),
+            Control::StowMatching(slot),
+        ));
+    }
+    if more.stow_contents {
+        entries.push((
+            popup::Item::entry("Stow container's content"),
+            Control::StowContents(slot),
+        ));
+    }
+    if more.cyclopedia {
+        entries.push((popup::Item::entry("Cyclopedia"), Control::Cyclopedia(slot)));
+    }
+    if more.proficiency {
+        entries.push((
+            popup::Item::entry("Weapon Proficiency"),
+            Control::Proficiency(slot),
+        ));
+    }
     entries
 }
 /// The item popup menu at `position`; a click outside or Escape closes it.
@@ -132,9 +215,9 @@ pub(super) fn context(
     position: Vec2,
     extra: (bool, bool, bool),
     parent: Option<oteryn_session::ItemHandle>,
-    rotate: bool,
+    (rotate, more): (bool, ItemExtras),
 ) {
-    let entries = menu_entries(slot, extra, parent);
+    let entries = menu_entries(slot, extra, parent, more);
     let entries = if rotate {
         let mut entries = entries;
         let index = entries
@@ -142,7 +225,16 @@ pub(super) fn context(
             .position(|(_, control)| {
                 matches!(
                     control,
-                    Control::Write(_) | Control::Timed(_) | Control::QuickLoot(_)
+                    Control::TradeWith(_)
+                        | Control::Write(_)
+                        | Control::Timed(_)
+                        | Control::QuickLoot(_)
+                        | Control::LootList(..)
+                        | Control::Stow(_)
+                        | Control::StowMatching(_)
+                        | Control::StowContents(_)
+                        | Control::Cyclopedia(_)
+                        | Control::Proficiency(_)
                 )
             })
             .unwrap_or(entries.len());
@@ -151,7 +243,7 @@ pub(super) fn context(
     } else {
         entries
     };
-    let items: Vec<_> = entries.iter().map(|(item, _)| item.clone()).collect();
+    let items: Vec<_> = entries.iter().map(|(item, _)| item.context_row()).collect();
     let look = popup::Look {
         font: skins.font.clone(),
         frame: skins.frame.clone(),

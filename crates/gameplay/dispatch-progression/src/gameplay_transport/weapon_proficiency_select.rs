@@ -152,8 +152,10 @@ pub async fn execute(
     let occurrence = occurrence(actor, session, command.command_id)?;
     // A level reached by an uncheckpointed kill is committed before it is selected. The saver
     // takes its own revision slot, so it runs before this command acquires one.
-    if owner.save_weapon_proficiency(actor, session, false).await == TrainingSave::FencedOut {
-        return None;
+    match owner.save_weapon_proficiency(actor, session, false).await {
+        TrainingSave::FencedOut => return None,
+        TrainingSave::Unknown => return reply(SelectPerkResult::Busy, &[]),
+        TrainingSave::NotApplicable | TrainingSave::Saved => {}
     }
     let current = owner.current_quest_fence(session).await.ok()??;
     let mut slot = owner.revision_sequencer.acquire(current.character_id).await;

@@ -92,7 +92,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         fence: CurrentCharacterItemFence,
         kind: TrackerKind,
     ) -> Result<TrackerSnapshot, DurabilityError> {
-        let _permit = self
+        let permit = self
             .host
             .optional_spell_lane_permit()
             .await
@@ -100,9 +100,15 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         let rewards = self.host.reward_table();
         let tracked = self
             .root
-            .cyclopedia_tracker(self.character, self.holder, fence, kind, None, |key| {
-                stages(rewards, kind, key, 0).is_some()
-            })
+            .cyclopedia_tracker(
+                self.character,
+                self.holder,
+                fence,
+                kind,
+                None,
+                permit,
+                |key| stages(rewards, kind, key, 0).is_some(),
+            )
             .await?
             .ok_or(DurabilityError::CommitRejected)?;
         Ok(snapshot(rewards, kind, tracked))
@@ -143,14 +149,17 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         &self,
         admitted: AdmittedSession,
     ) -> Result<Option<Vec<u8>>, ()> {
+        use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::repeat_cancelled_read;
         let expected = current_fence(&admitted).ok_or(())?;
         let budget =
             oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget::for_command(
                 self.root,
             );
         let current = budget
-            .retry_durability("cyclopedia_tracker_fence", || {
+            .retry_durability("cyclopedia_tracker_fence", || async {
                 self.observed_quest_fence(admitted.game_session_id)
+                    .await
+                    .map_err(repeat_cancelled_read)
             })
             .await
             .map_err(|_| ())?
@@ -164,8 +173,10 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             barrier.1.notified().await;
         }
         budget
-            .retry_durability("cyclopedia_tracker_join", || {
+            .retry_durability("cyclopedia_tracker_join", || async {
                 self.read_cyclopedia_domains(expected)
+                    .await
+                    .map_err(repeat_cancelled_read)
             })
             .await
             .map(Some)
@@ -217,13 +228,15 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         admitted: AdmittedSession,
         command_type: u32,
         request: TrackerRequest,
-    ) -> Option<TrackerSnapshot> {
+    ) -> Result<Option<TrackerSnapshot>, DurabilityError> {
         let kind = match command_type {
             COMMAND_TYPE_BESTIARY_TRACKER => TrackerKind::Bestiary,
             COMMAND_TYPE_BOSSTIARY_TRACKER => TrackerKind::Bosstiary,
-            _ => return None,
+            _ => return Ok(None),
         };
-        let fence = current_fence(&admitted)?;
+        let Some(fence) = current_fence(&admitted) else {
+            return Ok(None);
+        };
         let rewards = self.host.reward_table();
         let change = match &request {
             TrackerRequest::Read => None,
@@ -231,18 +244,34 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                 action,
                 creature_key,
             } => {
-                stages(rewards, kind, creature_key, 0)?;
+                if stages(rewards, kind, creature_key, 0).is_none() {
+                    return Ok(None);
+                }
                 Some((*action, creature_key.as_str()))
             }
         };
-        let _permit = self.host.optional_spell_lane_permit().await?;
+        let Some(permit) = self.host.optional_spell_lane_permit().await else {
+            return Ok(None);
+        };
         let tracked = self
             .root
-            .cyclopedia_tracker(self.character, self.holder, fence, kind, change, |key| {
-                stages(rewards, kind, key, 0).is_some()
-            })
-            .await
-            .ok()??;
-        Some(snapshot(rewards, kind, tracked))
+            .cyclopedia_tracker(
+                self.character,
+                self.holder,
+                fence,
+                kind,
+                change,
+                permit,
+                |key| stages(rewards, kind, key, 0).is_some(),
+            )
+            .await;
+        match tracked {
+            Ok(rows) => Ok(rows.map(|rows| snapshot(rewards, kind, rows))),
+            Err(
+                error @ (DurabilityError::CommitOutcomeUnknown
+                | DurabilityError::RootPassDeadlineExceeded),
+            ) => Err(error),
+            Err(_) => Ok(None),
+        }
     }
 }

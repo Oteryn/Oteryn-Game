@@ -139,7 +139,7 @@ fn index(book: &crate::spell::SpellBook, words: &str) -> TestResult<std::num::No
 async fn conditions(client: &mut DevClientSession) -> TestResult<ConditionStatus> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             CAPABILITY_CONDITION_STATUS_V1,
             COMMAND_TYPE_CONDITION_STATUS_QUERY,
             &[],
@@ -309,7 +309,7 @@ async fn paid_strike(
 
 /// Release the prepared Character for the next row. A combat lock names its remaining time, at
 /// most 60 s.
-async fn release_sorcerer(client: &mut DevClientSession) -> TestResult {
+async fn release_after_fight(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::logout::LogoutResult;
     let deadline = Instant::now() + Duration::from_secs(65);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
@@ -318,11 +318,11 @@ async fn release_sorcerer(client: &mut DevClientSession) -> TestResult {
             Some(LogoutResult::Accepted) => return Ok(()),
             Some(LogoutResult::InFight { retry_after_ms }) => u64::from(retry_after_ms),
             Some(LogoutResult::Busy) => 250,
-            None => return Err("secondary-group: LOGOUT refused after the strikes".into()),
+            None => return Err("LOGOUT refused after the fight".into()),
         };
         let retry = Instant::now() + Duration::from_millis(wait);
         if retry >= deadline {
-            return Err("secondary-group: LOGOUT refused for longer than a combat lock".into());
+            return Err("LOGOUT refused for longer than a combat lock".into());
         }
         serve_until(client, retry).await?;
     }
@@ -421,7 +421,7 @@ async fn secondary_group(
     }
     serve_until(&mut client, received + special).await?;
     let cast_again = paid_strike(&mut client, peer, peer_cost).await?;
-    release_sorcerer(&mut client).await?;
+    release_after_fight(&mut client).await?;
     Ok((refused, cast_again))
 }
 
@@ -658,8 +658,12 @@ async fn place_fear_sources(
             );
             match request_fixture_control(session, "--spawn-forge", placement).await {
                 Ok(answer) => break answer,
-                // A busy holder changed nothing; every other refusal is final.
-                Err(error) if error == "holder_busy" && Instant::now() < deadline => {
+                // A busy holder changed nothing, and idle creatures walk about, so one can stand
+                // on the tile for a moment. Every other refusal is final.
+                Err(error)
+                    if (error == "holder_busy" || error.contains("no_free_tile"))
+                        && Instant::now() < deadline =>
+                {
                     serve_until(client, Instant::now() + Duration::from_millis(500)).await?;
                 }
                 Err(error) => {
@@ -680,7 +684,9 @@ async fn place_fear_sources(
             view.get(&source).map(|entry| entry.position)
         })
         .await?;
-        if tile(seen)? != at {
+        // It can take its first step before the player sees it.
+        let seen_at = tile(seen)?;
+        if seen_at.floor != at.floor || tiles_apart(seen_at, at) > 1 {
             return Err(format!("{FEAR_SOURCE} stands at {seen:?}; needed={at:?}").into());
         }
         sources.push((source, at));
@@ -766,7 +772,7 @@ async fn journey(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     secondary: TestResult<(CastOutcome, CastOutcome)>,
-) -> TestResult {
+) -> TestResult<DevClientSession> {
     let book = spell_book()?;
     let ordinary = index(&book, "exevo infir flam hur")?;
     let primary_peer = index(&book, "exori infir vis")?;
@@ -974,7 +980,7 @@ async fn journey(
         return Err(format!("fresh admission CAST reply={post:?}").into());
     }
     row.pass(7, (&post, durable_mana));
-    Ok(())
+    Ok(fresh)
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -998,12 +1004,15 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             Ok(result) => result,
             Err(_) => Err("secondary-group: deadline after real player commands".into()),
         };
-        verdict::indexed_timeout(
+        let mut fresh = verdict::indexed_timeout(
             Duration::from_secs(120),
             journey(&mut row, clients, world, secondary),
         )
         .await
-        .map_err(|_| "C04 journey deadline after real player commands")?
+        .map_err(|_| "C04 journey deadline after real player commands")??;
+        // The last cast started a fight. Without a LOGOUT the next row would wait for the grace to
+        // expire.
+        release_after_fight(&mut fresh).await
     })
     .await;
     row.finish(result);

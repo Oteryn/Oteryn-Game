@@ -130,6 +130,16 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // Ferumbras adds sixteen basin phases and one bone flute callback.
     // The per-entry World documents are counted from their files.
     // Cults of Tibia adds twelve investigation and vortex callbacks.
+    // Jungle Camp adds its hunter and dworc camp callbacks.
+    // The quest journey audits add nineteen: the blood goblet, the torch of Santiago,
+    // two Draconia plates, the ornamented shield switch and the lower Spike portal, the way
+    // off the Schrodinger island, six dreamer tower portals and three sewer repairs.
+    // The Rookie Guard audit adds its four reward containers.
+    // The Dark Cathedral adds six levers and their gate, the Tibia Tales the Edron orc cave lever.
+    // The merged audit adds 150 shared rows. Rookie Guard adds 90, world-callbacks 11,
+    // Shadows of Yalahar 10, Gravedigger 9, Gnome dailies 6, New Frontier and Roshamuul
+    // 4 each, Feaster and authored-world 3 each, Dreamer 2. Beginning, Demon Oak,
+    // Inquisition wards, Isle of Evil, L6 puzzles, questpc7, First Dragon and Too Hot add one each.
     let entry_rows = crate::r4_entries::rows("world-callbacks", "callbacks")?.len();
     // Six Cults callbacks moved from the shared document to the scripted entries.
     let cults: serde_json::Value = serde_json::from_str(include_str!(
@@ -148,7 +158,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
             "{key}"
         );
     }
-    assert_eq!(base.len(), 2_777 + entry_rows);
+    assert_eq!(base.len(), 2_960 + entry_rows);
     for key in [
         "oteryn:quest-callback/authored-make-believe-pocaro-approach",
         "oteryn:quest-callback/authored-windward-survey-entry",
@@ -183,8 +193,9 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
             )
         })
         .count();
-    // Bewitched adds one daily restart and Forgotten Knowledge adds seven map uses.
-    assert_eq!(bindings.world_callbacks().count(), 441 + bound_rows);
+    // Above staging's 441, New Frontier adds 12, Scatterbrained Sorcerer 7,
+    // Alawar's Vault and Within the Tides one each.
+    assert_eq!(bindings.world_callbacks().count(), 462 + bound_rows);
     // The composed runtime registry returned by world_callbacks::load_for().
     // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
     // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
@@ -195,7 +206,9 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // and Bewitched add the shared and bound rows counted above. The four
     // Grave Danger boss levers and the crackler room lever add five, the Scarlett
     // alcove wall one, the Grave Danger ways back thirteen.
-    assert_eq!(callbacks.len(), 3_217 + entry_rows + bound_rows);
+    // Jungle Camp adds its two callbacks here as well.
+    // The Dark Cathedral levers and their gate add seven, Ratmiral's water one.
+    assert_eq!(callbacks.len(), 3_421 + entry_rows + bound_rows);
     assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
     assert!(bindings.world_callbacks().next().is_some());
     // The authored ring reset replaces its base callback in the composed registry.
@@ -455,5 +468,30 @@ fn every_live_operation_keeps_the_tracks_that_world_callbacks_protect() -> Resul
     let mut alias = catalogue.transition(dream).ok_or(dream)?.clone();
     alias.key.push_str("-alias");
     assert!(validate_resolved_world(catalogue, &alias, false, callbacks).is_err());
+    Ok(())
+}
+
+/// Every start the classic dialogues commit stays reachable from the talk alone.
+#[test]
+fn classic_dialogue_starts_pass_without_a_world_occurrence() -> Result<(), String> {
+    let source = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = source.catalogue();
+    let callbacks = world_callbacks::resolved_callbacks(catalogue)?;
+    let refused: Vec<_> = catalogue
+        .transitions
+        .values()
+        .filter(|transition| {
+            transition
+                .key
+                .starts_with("oteryn:quest-transition/classic/")
+        })
+        .filter_map(|transition| {
+            validate_resolved_world(catalogue, transition, false, callbacks)
+                .err()
+                .map(|error| format!("{}: {error}", transition.key))
+        })
+        .collect();
+    assert_eq!(refused, Vec::<String>::new());
     Ok(())
 }

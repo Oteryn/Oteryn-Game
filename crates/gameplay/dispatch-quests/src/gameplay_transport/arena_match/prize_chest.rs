@@ -92,6 +92,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             supplied,
             world,
             channel,
+            issued: std::sync::Arc::default(),
         };
         let cause = CommandRef::new(command.game_session_id, id);
         // Without an answer the claim may have been saved: its receipt settles this USE.

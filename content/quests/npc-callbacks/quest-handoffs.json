@@ -48,9 +48,11 @@
       ],
       "sources": [
         "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/an_ominous_bat.lua:53-69",
-        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827",
+        "https://tibia.fandom.com/wiki/Bloody_Tusks_Quest"
       ],
-      "minimum_level": 250
+      "minimum_level": 250,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/dream-courts-join-summer",
@@ -106,6 +108,59 @@
       "requires_premium": true
     },
     {
+      "key": "oteryn:quest-reward/dream-courts-join-winter",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.undal",
+      "keywords": [
+        "task"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/the_winter_court",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/the_summer_court",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i30132",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take this dream talisman and empower the eight ward stones."
+      ],
+      "sources": [
+        "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/undal.lua:98-113"
+      ],
+      "minimum_level": 250,
+      "requires_premium": true
+    },
+    {
       "key": "oteryn:quest-reward/dream-courts-report-ward-stones",
       "quest": "oteryn:quest.the_dream_courts_quest",
       "npc": "oteryn:npc.vanys",
@@ -151,6 +206,56 @@
       ],
       "sources": [
         "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vanys.lua:90-97"
+      ],
+      "minimum_level": 250,
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/dream-courts-report-ward-stones-winter",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.undal",
+      "keywords": [
+        "task"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/the_winter_court",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/count",
+          "minimum": 8,
+          "maximum": 2147483647,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/the_seven_keys/questline",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The ward stones are empowered. Find the seven keys in the Dream Labyrinth."
+      ],
+      "sources": [
+        "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/undal.lua:90-97"
       ],
       "minimum_level": 250,
       "requires_premium": true
@@ -263,6 +368,111 @@
             "value": 0
           }
         }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/waterskin-of-mead-contact-offer",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.lurik",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 32,
+          "maximum": 32,
+          "set": 32,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You are the one who became an honorary barbarian! The one who made friends with the grim local musher and helped the shamans of Nibelor! The one they call old bearhugg ... erm ... I mean indeed I might have a mission for someone like you ...",
+        "We are trying to find out what is happening in the raider camps. Through our connection to the shamans we could get a covered contact in their major camp far to the south. We equipped our contact with a memory crystal so he could report all he knew ...",
+        "We need you to recover this crystal. Travel to the southern camp of the raiders and find our contact man there. Get the memory crystal and bring it here. The society and the shamans will then decide our next steps. Do you think you can do this?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua:98-104"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/waterskin-of-mead-contact-accept",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.lurik",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 32,
+          "maximum": 32,
+          "set": 33
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission08",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Excellent. Just report about your mission when you got the memory crystal."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua:135-139"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/waterskin-of-mead-memory-crystal",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.nor",
+      "keywords": [
+        "crystal",
+        "memory crystal"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 33,
+          "maximum": 33,
+          "set": 33,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission08",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i7281",
+        "count": 1
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here, take the memory crystal and leave immediately."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nor.lua:61-68",
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714#The_Contact_/_The_Contactman"
       ]
     }
   ]

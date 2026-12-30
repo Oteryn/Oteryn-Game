@@ -31,6 +31,7 @@ fn committed_handoff_cancels_checkout_and_preserves_directory()
         CHANNEL,
         CHANNEL,
         &[crate::character_selection::ChannelChoice {
+            ping: Default::default(),
             id: CHANNEL.into(),
             name: "Harbor".into(),
             pvp_type: oteryn_platform_contracts::DirectoryPvpType::OpenPvp,

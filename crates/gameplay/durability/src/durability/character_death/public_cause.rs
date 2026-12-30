@@ -229,6 +229,10 @@ pub(super) struct PreparedPlayers {
     players: Vec<(u8, String, CharacterId)>,
     most_damage: Option<CharacterId>,
     final_player: Option<[u8; 16]>,
+    /// The last hit was by another player or a player's summon.
+    pub(super) final_blow_by_player: bool,
+    /// Recorded damage of the cohort in the five-minute window.
+    pub(super) damage: u64,
 }
 
 impl PreparedPlayers {
@@ -282,25 +286,31 @@ pub(super) async fn prepare_names(
     players.sort_by(|a, b| {
         (a.0, a.1.as_bytes(), a.2.as_bytes()).cmp(&(b.0, b.1.as_bytes(), b.2.as_bytes()))
     });
-    let most_damage = most_damage_player(tx, victim, &players).await?;
+    let (most_damage, damage) = most_damage_player(tx, victim, &players).await?;
     Ok(PreparedPlayers {
         players,
         most_damage,
         final_player,
+        final_blow_by_player: matches!(
+            cause,
+            Some(PublicDeathCause::Player { .. } | PublicDeathCause::PlayerSession { .. })
+        ) && final_player.as_ref() != Some(victim.as_bytes()),
+        damage,
     })
 }
 
 /// Crystal `Player::death` (`mostDamageCreature`): the attacker with the largest damage
 /// total. Only player damage has durable amounts (`game_character_pvp_harm`, the same
 /// five-minute window as the live contributors), so this is the cohort player with the
-/// largest total; a tie keeps the earlier capture position.
+/// largest total; a tie keeps the earlier capture position. The second value is the sum of all
+/// totals.
 async fn most_damage_player(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     victim: CharacterId,
     players: &[(u8, String, CharacterId)],
-) -> std::result::Result<Option<CharacterId>, DurabilityError> {
+) -> std::result::Result<(Option<CharacterId>, u64), DurabilityError> {
     if players.is_empty() {
-        return Ok(None);
+        return Ok((None, 0));
     }
     let cohort: Vec<Vec<u8>> = players
         .iter()
@@ -308,6 +318,9 @@ async fn most_damage_player(
         .collect();
     let rows = sqlx::query("SELECT h.attacker::text AS attacker,sum(h.damage)::bigint AS total FROM game_character_pvp_harm h \
         WHERE h.victim=encode($1,'hex')::uuid AND h.damage>0 AND h.created_at>=clock_timestamp()-interval '5 minutes' \
+          AND h.created_at >= COALESCE((SELECT timestamptz 'epoch' + d.committed_at * interval '1 millisecond' \
+             FROM game_character_death_receipts d WHERE d.character_id=h.victim \
+             ORDER BY d.committed_character_revision DESC LIMIT 1), '-infinity'::timestamptz) \
           AND h.attacker IN (SELECT encode(c,'hex')::uuid FROM unnest($2::bytea[]) c) GROUP BY h.attacker LIMIT 81")
         .bind(victim.as_bytes().as_slice())
         .bind(&cohort)
@@ -323,6 +336,9 @@ async fn most_damage_player(
         .map_err(|_| DurabilityError::InvalidStoredState)?;
         totals.push((attacker, total));
     }
+    let damage = totals
+        .iter()
+        .fold(0_u64, |sum, (_, total)| sum.saturating_add(total.unsigned_abs()));
     let mut best: Option<(CharacterId, i64)> = None;
     for (_, _, character) in players {
         let Some(&(_, total)) = totals.iter().find(|(attacker, _)| attacker == character) else {
@@ -332,7 +348,7 @@ async fn most_damage_player(
             best = Some((*character, total));
         }
     }
-    Ok(best.map(|(character, _)| character))
+    Ok((best.map(|(character, _)| character), damage))
 }
 
 pub(super) async fn capture(

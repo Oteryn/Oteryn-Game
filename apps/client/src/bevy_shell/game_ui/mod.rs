@@ -1,4 +1,7 @@
 //! Shared in-game regions. Modules project the retained client owners into these anchors.
+pub(in crate::bevy_shell) mod otui {
+    include!(concat!(env!("OUT_DIR"), "/sidebar.rs"));
+}
 mod actions;
 mod analyser;
 mod bestiary;
@@ -31,7 +34,7 @@ pub(in crate::bevy_shell) mod hud_panes;
 mod imbuement_tracker;
 mod imbuing;
 mod install;
-pub(super) use install::install;
+pub(super) use install::{dialog_frame, install};
 mod inventory;
 pub(super) use inventory::ItemPointerCapture;
 #[cfg(test)]
@@ -39,14 +42,18 @@ pub(super) use inventory::initialize_item_pointer_test_state;
 pub(super) mod item_details;
 mod journal;
 pub(super) mod layout;
+#[cfg(test)]
+pub(super) mod live_client_tests;
 mod market;
 pub(super) mod minimap;
 pub(super) mod modal;
 mod npc_shop;
 pub(super) mod options;
 mod outfit;
+pub(super) use outfit::cancel_outfit;
 pub(super) mod party;
 mod prey;
+pub(in crate::bevy_shell) use prey::PreyTracker;
 mod proficiency;
 mod projection;
 pub(super) use projection::project;
@@ -57,6 +64,7 @@ mod reward_wall;
 pub(super) mod rule_violation;
 pub(super) mod satellite_map;
 mod spell_art;
+pub(in crate::bevy_shell) mod spell_dock;
 mod stash;
 mod store;
 mod store_inbox;

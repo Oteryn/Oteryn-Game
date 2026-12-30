@@ -43,6 +43,11 @@ FROZEN_COMPRESSED_SOURCES = {
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
         "6a6d5b59f5757a5ff73b2587c8968f7fb559ccb23a4e8e4a60d081b85b8fa020",
     ): "tools/content-migration/historical-item-stats-promotion-v2-successor8-v28.json.gz",
+    # The v32 receipt's packet, before eight soul cores with corrected names joined it.
+    (
+        "docs/agents/evidence/OTV2-20261003-item-market-true-promotion-v2.json",
+        "9a964ab1f168b88d31dc4f2cb6de09f3b5b70dffdee6c7d560b6e67ce6507fd3",
+    ): "tools/content-migration/historical-item-market-true-promotion-v2-successor8-v32.json.gz",
 }
 
 # The reviewed spawn map revisions preserve the bound quest placements.
@@ -80,6 +85,14 @@ QUEST_PLAN_PLACEMENT_RELOCATIONS = {
 # (pinned path, pinned sha256) -> (current path, current sha256)
 RELOCATIONS = {
     **QUEST_PLAN_PLACEMENT_RELOCATIONS,
+    # The name corrections qualify eight more soul cores; only the closed count changes.
+    (
+        "tools/content-schema/item-authoring/lower_client_market_packet.py",
+        "f00fa5306f1bcf7c84d0f316a325410dee7b8340f26563e8c789c6255564a9b2",
+    ): (
+        "tools/content-schema/item-authoring/lower_client_market_packet.py",
+        "97e2654cb91dec8752db112d9d9d4649eab54a310d010085dc9288e08df97cef",
+    ),
     # S2 port D: the Crystal placed ground changes only world-owner fingerprints.
     ("docs/agents/evidence/OTV2-20261002-item-name-promotion-v1.json", "1998d7e3fc88697182a9f813de4152ebb3271da486b8066de9790b4c0787e09f"): (
         "docs/agents/evidence/OTV2-20261002-item-name-promotion-v1.json",
@@ -110,7 +123,7 @@ RELOCATIONS = {
         "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
     ): (
         "content/world/placements/index.json",
-        "7d6a39d90a859530a62dc96f86d51d5c5cbb484ae916a5e02a617d0501e8041f",
+        "dcff89a9d766f33139dae986005ff5254750b8e92145a65669cfbe0aede4394f",
     ),
     # Train 5 admits the exact appearance-only Cradle arena ground witness.
     (

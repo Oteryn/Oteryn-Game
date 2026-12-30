@@ -321,7 +321,7 @@ impl DurabilityRoot {
    let mut now:i64=sqlx::query_scalar("SELECT game_platform_enforcement_now_ms()").fetch_one(&mut *tx).await?;
    if now<=0 {return Err(DurabilityError::Unavailable);}
    let generation=i64::try_from(recovery.recovery_generation).map_err(|_|DurabilityError::InvalidStoredState)?;
-   let (enabled,policy):(bool,Option<i64>)=sqlx::query_as("SELECT enabled,supported_policy_revision FROM game_platform_enforcement_configuration WHERE singleton FOR SHARE").fetch_one(&mut *tx).await?;
+   let (enabled,policy):(bool,Option<i64>)=sqlx::query_as("SELECT enabled,supported_policy_revision FROM game_platform_enforcement_configuration_read_locked()").fetch_one(&mut *tx).await?;
    if !enabled || policy.is_none() {return Err(DurabilityError::Unavailable);}
    let Some(c)=parsed else {
     // These exact immutable bytes can never execute. A terminal refusal leaves

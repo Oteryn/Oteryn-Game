@@ -25,8 +25,19 @@ pub(super) struct SceneCache {
     image: Option<Handle<Image>>,
     entities: Vec<Entity>,
     floor_alpha: std::collections::BTreeMap<i16, f32>,
+    fade_center: Option<(i32, i32, i16)>,
 }
 impl SceneCache {
+    fn update_fade_center(&mut self, center: (i32, i32, i16)) {
+        // On integer tiles the longest offset below three on both axes is
+        // (2, 2), still shorter than three. Avoid squaring large coordinates.
+        if self.fade_center.replace(center).is_none_or(|(x, y, z)| {
+            z != center.2 || x.abs_diff(center.0) >= 3 || y.abs_diff(center.1) >= 3
+        }) {
+            self.floor_alpha.clear();
+        }
+    }
+
     pub(crate) fn atlas_image(&self) -> Option<&Handle<Image>> {
         self.image.as_ref()
     }
@@ -43,12 +54,13 @@ pub(super) fn project(
     (mut images, mut mesh_assets): (ResMut<Assets<Image>>, smooth::MeshAssets),
     mut quads: Query<(&mut Sprite, &mut Transform, &mut RenderLayers), With<WorldQuad>>,
 ) {
-    cache.smooth.hide(&mut commands);
     let Some(play) = &owner.play else {
+        cache.smooth.hide(&mut commands);
         for entity in cache.entities.drain(..) {
             commands.entity(entity).despawn();
         }
         cache.floor_alpha.clear();
+        cache.fade_center = None;
         return;
     };
     let Ok(window) = window.single() else {
@@ -56,6 +68,7 @@ pub(super) fn project(
     };
     let scene = play.view.scene();
     if cache.atlas.as_ref() != Some(scene.atlas()) {
+        cache.smooth.invalidate_atlas();
         let atlas = scene.atlas();
         let image = Image::new(
             Extent3d {
@@ -97,6 +110,7 @@ pub(super) fn project(
         .camera_offset(std::time::Instant::now())
         .map_or(Vec2::ZERO, Vec2::from);
     let player_quads = scene.player_quads();
+    cache.update_fade_center(play.view.map_center());
     cache.floor_alpha.retain(|floor, _| {
         scene
             .floor_quad_ranges()
@@ -120,21 +134,17 @@ pub(super) fn project(
         smooth,
         ..
     } = &mut *cache;
+    // Scene tiles only clear the 15 x 11 playfield to BLACK_CELL. World objects,
+    // floors and effects are separate overlays with their own source indices.
+    let smooth_enabled = !lighting.sources.is_empty();
+    let solid_map = shared_frontend && !smooth_enabled;
     let ordered = scene
         .tiles()
         .instances()
         .iter()
+        .take(if solid_map { 1 } else { tile_count })
         .enumerate()
-        .map(|(i, q)| {
-            (
-                i,
-                q,
-                lighting.quad_tint(q, i, QuadLayer::Terrain),
-                false,
-                i,
-                QuadLayer::Terrain,
-            )
-        })
+        .map(|(i, q)| (i, q, 1.0, false, i, QuadLayer::Terrain))
         .chain(
             scene
                 .sprites()
@@ -144,28 +154,25 @@ pub(super) fn project(
                 .filter(|(i, _)| !shared_frontend || !hud_quads.contains(i))
                 .map(|(i, q)| {
                     let minimap = minimap_range.contains(&i);
-                    // The minimap is a panel, not a part of the lit world.
-                    let mut tint = if minimap {
-                        [1.; 4]
-                    } else {
-                        lighting.quad_tint(q, i, QuadLayer::Overlay)
-                    };
-                    if let Some((_, floor)) = scene
+                    let fade = scene
                         .floor_quad_ranges()
                         .iter()
                         .find(|(range, _)| range.contains(&i))
-                    {
-                        tint[3] *= floor_alpha.get(floor).copied().unwrap_or(1.0);
-                    }
-                    (tile_count + i, q, tint, minimap, i, QuadLayer::Overlay)
+                        .and_then(|(_, floor)| floor_alpha.get(floor))
+                        .copied()
+                        .unwrap_or(1.0);
+                    (tile_count + i, q, fade, minimap, i, QuadLayer::Overlay)
                 }),
         );
-    let smooth_enabled = !lighting.sources.is_empty();
-    let mut batches = [smooth::Vertices::default(), smooth::Vertices::default()];
+    if !smooth_enabled {
+        smooth.hide(&mut commands);
+    }
     let mut count = 0;
-    for (index, quad, tint, minimap, source_index, source_layer) in ordered {
-        let layer = RenderLayers::layer(if minimap { 2 } else { 1 });
-        let follows_player = index >= tile_count
+    for (index, quad, fade, minimap, source_index, source_layer) in ordered {
+        let quad = &inside_cell(quad, scene.atlas());
+        let follows_player = camera != Vec2::ZERO
+            && !minimap
+            && index >= tile_count
             && player_quads
                 .iter()
                 .any(|range| range.contains(&(index - tile_count)));
@@ -198,22 +205,41 @@ pub(super) fn project(
                 camera
             },
         };
-        let Some((sprite, transform)) =
-            project_quad(quad, tint, index, &image, scene.atlas(), viewport)
-        else {
-            continue;
-        };
         if smooth_enabled {
-            batches[usize::from(minimap)].push(
-                lighting,
-                quad,
-                source_index,
-                source_layer,
-                (&sprite, transform, viewport),
-                (!minimap).then_some(camera),
+            smooth.queue(
+                minimap,
+                smooth::Input {
+                    quad: *quad,
+                    fade,
+                    order: index,
+                    source_index,
+                    source_layer,
+                    viewport,
+                },
             );
             continue;
         }
+        let (sprite, transform) = if solid_map && index < tile_count {
+            let extent = viewport.clip_size;
+            let center = offset + (extent - size) * 0.5;
+            (
+                Sprite::from_color(Color::BLACK, extent / scale),
+                Transform::from_xyz(center.x / scale, -center.y / scale, -1.),
+            )
+        } else {
+            let mut tint = if minimap {
+                [1.; 4]
+            } else {
+                lighting.quad_tint(quad, source_index, source_layer)
+            };
+            tint[3] *= fade;
+            let Some(projected) = project_quad(quad, tint, index, &image, scene.atlas(), viewport)
+            else {
+                continue;
+            };
+            projected
+        };
+        let layer = RenderLayers::layer(if minimap { 2 } else { 1 });
         if let Some(entity) = entities.get(count) {
             if let Ok((mut old_sprite, mut old_transform, mut old_layer)) = quads.get_mut(*entity) {
                 if *old_layer != layer {
@@ -232,13 +258,35 @@ pub(super) fn project(
         count += 1;
     }
     if smooth_enabled {
-        smooth.draw(&mut commands, &mut mesh_assets, &image, batches);
+        smooth.draw(
+            &mut commands,
+            &mut mesh_assets,
+            &image,
+            scene.atlas(),
+            lighting,
+            camera,
+        );
     }
     for entity in entities.drain(count..) {
         commands.entity(entity).despawn();
     }
 }
-#[derive(Clone, Copy)]
+/// Atlas cells touch each other. At a zoom with fractions, a screen pixel on the edge of a quad
+/// can sample exactly on the border and take the neighbouring cell, which draws a stray line.
+fn inside_cell(quad: &QuadInstance, atlas: &AtlasImage) -> QuadInstance {
+    const INSET: f32 = 1. / 64.;
+    let mut quad = *quad;
+    let [u0, v0, u1, v1] = &mut quad.uv;
+    for (low, high, texels) in [(u0, u1, atlas.width()), (v0, v1, atlas.height())] {
+        let texel = (texels as f32).recip();
+        if *high - *low >= texel {
+            *low += texel * INSET;
+            *high -= texel * INSET;
+        }
+    }
+    quad
+}
+#[derive(Clone, Copy, PartialEq)]
 struct QuadViewport {
     scale: f32,
     size: Vec2,

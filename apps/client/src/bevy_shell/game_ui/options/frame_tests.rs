@@ -63,10 +63,11 @@ fn graphics_frame_limit_and_fps_indicator_apply_and_pace_frames() -> TestResult 
             .id();
         app.init_non_send::<crate::play::PerformancePacer>()
             .add_systems(Update, pace);
-        app.update();
+        // Ten frames a second: the second frame waits out the first one's 100 ms interval. The
+        // clock starts before the first frame, so a pause between them on a busy machine counts.
         let started = Instant::now();
         app.update();
-        // Ten frames a second: the second frame waits out the first one's 100 ms interval.
+        app.update();
         assert!(started.elapsed() >= Duration::from_millis(95));
         let text = app.world().get::<Text>(indicator).ok_or("indicator text")?;
         assert!(text.0.starts_with("FPS: "), "indicator: {}", text.0);
@@ -255,5 +256,54 @@ fn windowed_monitor_choice_centres_once_and_preserves_manual_moves() -> TestResu
         app.world().get::<Window>(entity).ok_or("window")?.position,
         moved
     );
+    Ok(())
+}
+
+#[test]
+fn applying_graphics_reconfigures_camera_and_present_mode() -> TestResult {
+    use bevy::window::{PresentMode, PrimaryWindow};
+    let mut app = super::tests::app(Page::Graphics, None)?;
+    app.init_resource::<UiScale>()
+        .add_systems(Update, crate::bevy_shell::render_settings::project_window);
+    let window = app
+        .world_mut()
+        .spawn((Window::default(), PrimaryWindow))
+        .id();
+    let camera = app.world_mut().spawn((Camera2d, Msaa::Off)).id();
+    for (enabled, samples, mode) in [
+        (true, Msaa::Sample4, PresentMode::AutoNoVsync),
+        (false, Msaa::Off, PresentMode::AutoVsync),
+    ] {
+        let choice = app
+            .world_mut()
+            .spawn(Control::Select(
+                "graphics.antialiasing",
+                usize::from(enabled),
+            ))
+            .observe(activate)
+            .id();
+        app.world_mut().trigger(Activate { entity: choice });
+        let check = app
+            .world_mut()
+            .spawn(Control::Check("graphics.vsync"))
+            .observe(toggle)
+            .id();
+        app.world_mut().trigger(ValueChange {
+            source: check,
+            value: !enabled,
+            is_final: true,
+        });
+        let apply = app.world_mut().spawn(Control::Apply).observe(activate).id();
+        app.world_mut().trigger(Activate { entity: apply });
+        app.update();
+        assert_eq!(app.world().get::<Msaa>(camera), Some(&samples));
+        assert_eq!(
+            app.world()
+                .get::<Window>(window)
+                .ok_or("window")?
+                .present_mode,
+            mode
+        );
+    }
     Ok(())
 }

@@ -20,6 +20,10 @@ use wire::world_object::{
 };
 use wire::world_spatial_entities as spatial;
 
+#[cfg(bevy_shell)]
+#[path = "crowded_tile.rs"]
+mod crowded_tile;
+
 const CAPS: &[u32] = &[4, 6, 11, 15, 18, 499];
 const LIMIT: Duration = Duration::from_secs(10);
 /// The admitted actor of `admit_item_peer`, and the tile east of it that is used.

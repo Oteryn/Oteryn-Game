@@ -4,11 +4,13 @@ use super::super::container_view::ContainerObservation;
 use super::super::host::{MovementHost, MovementOwner};
 use super::super::item_ref_admission::{definition_ref, pinned_index};
 use super::super::item_view::{ItemKey, ViewItem};
+use crate::durability::item_loop_move::{HouseFloorMove, HouseFloorOutcome, HouseFloorTarget};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::{CheckoutOutcome, consume_transform::HouseActionContext};
+use crate::durability::{CheckoutOutcome, CheckoutResult, consume_transform::HouseActionContext};
 use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
 use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
 use oteryn_protocol_oteryn::container_tree::MAX_CONTAINER_VIEW_ENTRIES;
+use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use std::num::NonZeroU32;
 
 pub(super) async fn observe(
@@ -152,6 +154,69 @@ pub(super) async fn observe(
     })
 }
 
+/// The floor tile `to` of the actor's House, under the rules of a drop outdoors: one tile of
+/// reach, an open cell and room on it.
+async fn floor_tile(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
+    context: &HouseActionContext,
+    (actor, session): (ExactActorRef, crate::foundation::GameSessionId),
+    to: WorldTilePosition,
+) -> Result<HouseFloorTarget, super::super::item_move::LoopMoveResult> {
+    use super::super::item_move::LoopMoveResult;
+    use crate::content::{CollisionClass, LogicalCell};
+    use crate::durability::item_loop_move::LoopMoveRefusal;
+    let blocked = LoopMoveResult::Refused(LoopMoveRefusal::Blocked);
+    // House coordinates count floors downwards, as collision cells do.
+    let position = [to.x, to.y, -i32::from(to.floor)];
+    let [x, y, z] = context.position();
+    if !oteryn_gameplay_items::reach::within_reach(
+        (x, y, z),
+        (position[0], position[1], position[2]),
+    ) {
+        return Err(LoopMoveResult::TooFar);
+    }
+    let cell = LogicalCell {
+        x: position[0],
+        y: position[1],
+        z: position[2],
+    };
+    let cells = &admission.movement_cells;
+    if cells.index().lookup(cells.scope(), cell) != Ok(CollisionClass::Walkable) {
+        return Err(blocked);
+    }
+    let shut = admission.door.lock().await.blocking_cells().contains(&cell);
+    if shut {
+        return Err(blocked);
+    }
+    let occupied = {
+        let at = crate::foundation::LocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor: i16::try_from(cell.z).map_err(|_| blocked)?,
+        };
+        (x, y, z) == (cell.x, cell.y, cell.z)
+            || admission
+                .runtime
+                .lock()
+                .await
+                .house_cell_occupied_except(actor, session, at)
+                .map_err(|_| LoopMoveResult::Refused(LoopMoveRefusal::Rejected))?
+    };
+    let base_items = admission
+        .host
+        .bundle_map()
+        .and_then(|map| super::items_on_tile(&map.overlay, &map.facts, to))
+        .unwrap_or(0);
+    let stored_max = super::TILE_ITEMS_MAX
+        .checked_sub(base_items)
+        .ok_or(blocked)?;
+    Ok(HouseFloorTarget::Tile {
+        position,
+        stored_max,
+        occupied,
+    })
+}
+
 #[cfg(any(test, feature = "test-support"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HouseMoveCommitFault {
@@ -212,10 +277,22 @@ pub(super) async fn move_item(
         };
         (context, native)
     };
-    let destination = match request.target {
-        LoopTarget::MainBackpack => LoopDestination::MainBackpack,
-        LoopTarget::Container(ItemKey::Instance(parent)) => LoopDestination::Container(parent),
-        _ => return refused(LoopMoveRefusal::NotSupported),
+    let (destination, floor_target) = match request.target {
+        LoopTarget::MainBackpack => (
+            Some(LoopDestination::MainBackpack),
+            HouseFloorTarget::MainBackpack,
+        ),
+        LoopTarget::Container(ItemKey::Instance(parent)) => (
+            Some(LoopDestination::Container(parent)),
+            HouseFloorTarget::Container(parent),
+        ),
+        LoopTarget::Container(_) => return refused(LoopMoveRefusal::NotSupported),
+        LoopTarget::Ground(to) => {
+            match floor_tile(admission, &context, (actor, command.game_session_id), to).await {
+                Ok(target) => (None, target),
+                Err(result) => return result,
+            }
+        }
     };
     let Ok(id) = crate::foundation::CommandId::new(command.command_id) else {
         return refused(LoopMoveRefusal::Rejected);
@@ -227,25 +304,77 @@ pub(super) async fn move_item(
     );
     let weights = super::super::item_ref_admission::NativeItemWeights(native)
         .for_pickup(&admission.0, fence.game_session_id);
-    let write = admission.root.commit_house_item_loop_drag_at(
-        permit,
-        admission.character,
-        admission.holder,
-        &context,
-        command_ref,
-        &weights,
-        LoopMoveRequest {
-            item,
-            count: request.count,
-            pickup_cell: None,
-            destination,
-        },
-        house_capacity_v2,
-        // Capability 510: the placed entry takes the requested slot in the same transaction.
-        request.slot,
-        binding,
-        equipped_slot,
-    );
+    let write = async {
+        if let Some(destination) = destination {
+            let looped = admission
+                .root
+                .commit_house_item_loop_drag_at(
+                    permit,
+                    admission.character,
+                    admission.holder,
+                    &context,
+                    command_ref,
+                    &weights,
+                    LoopMoveRequest {
+                        item,
+                        count: request.count,
+                        pickup_cell: None,
+                        destination,
+                    },
+                    house_capacity_v2,
+                    // Capability 510: the placed entry takes the requested slot in the same
+                    // transaction.
+                    request.slot,
+                    binding,
+                    equipped_slot,
+                )
+                .await
+                .checkout_outcome();
+            let answer = match looped {
+                // The loop owner knows no House floor, so this refusal asks the floor owner.
+                CheckoutOutcome::Acquired(Err(LoopMoveRefusal::NotSupported))
+                    if equipped_slot.is_none() =>
+                {
+                    None
+                }
+                CheckoutOutcome::Acquired(moved) => Some(CheckoutOutcome::Acquired(
+                    moved.map(|_| ()).map_err(refused),
+                )),
+                CheckoutOutcome::Busy(busy) => Some(CheckoutOutcome::Busy(busy)),
+                CheckoutOutcome::Failed(error) => Some(CheckoutOutcome::Failed(error)),
+            };
+            if let Some(answer) = answer {
+                return CheckoutResult::from_outcome(answer);
+            }
+        }
+        let floor = Box::pin(admission.root.commit_house_floor_move(
+            admission.character,
+            admission.holder,
+            &context,
+            command_ref,
+            &weights,
+            HouseFloorMove {
+                item,
+                count: request.count,
+                target: floor_target,
+                binding,
+                equipped_slot,
+                slot: request.slot,
+            },
+        ))
+        .await
+        .checkout_outcome();
+        CheckoutResult::from_outcome(match floor {
+            CheckoutOutcome::Acquired(outcome) => CheckoutOutcome::Acquired(match outcome {
+                HouseFloorOutcome::Moved => Ok(()),
+                HouseFloorOutcome::NotOnFloor => Err(refused(LoopMoveRefusal::NotSupported)),
+                HouseFloorOutcome::TooFar => Err(LoopMoveResult::TooFar),
+                HouseFloorOutcome::Refused(refusal) => Err(refused(refusal)),
+            }),
+            CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
+            CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
+        })
+    };
     #[cfg(any(test, feature = "test-support"))]
     let write = async {
         match HOUSE_MOVE_COMMIT_FAULT.try_with(|fault| *fault) {
@@ -284,7 +413,7 @@ pub(super) async fn move_item(
     }
     match result {
         CheckoutOutcome::Acquired(Ok(_)) => LoopMoveResult::Committed,
-        CheckoutOutcome::Acquired(Err(error)) => refused(error),
+        CheckoutOutcome::Acquired(Err(result)) => result,
         CheckoutOutcome::Busy(busy) => LoopMoveResult::HolderBusy(busy),
         CheckoutOutcome::Failed(error) => {
             if matches!(

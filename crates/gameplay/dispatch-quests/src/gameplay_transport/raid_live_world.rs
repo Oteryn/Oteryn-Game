@@ -21,7 +21,7 @@ use crate::movement::monster_map::CurrentMonsterMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal;
 use oteryn_gameplay_encounter_rules::raid::{
-    CatalogueSpawnMode, MAX_CREATURES, RAID_PLACEMENT_ATTEMPTS, RaidPosition, RaidRandom,
+    CatalogueSpawnMode, MAX_CREATURES, RAID_PLACEMENT_ATTEMPTS, RaidArea, RaidPosition, RaidRandom,
     SelectedRaid,
 };
 use oteryn_gameplay_entities::carrier::{NativeRaidSpawnSpec, RaidSpawnIdentity, RaidSpawnOutcome};
@@ -322,16 +322,30 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             if !map.validate_transaction(runtime).await {
                 return Err(DurabilityError::Unavailable);
             }
+            let forced = selected
+                .spawn_modes
+                .get(&(identity.wave, identity.entry))
+                .is_some_and(|mode| matches!(mode, CatalogueSpawnMode::Single));
+            let area = selected.areas.get(&creature.area_anchor).copied();
             let receipt = runtime
                 .realize_raid_spawn(stamp, identity, &spec, at.map(local), |owner, at| {
+                    // `select` proved the tile: the ordinary admission, or the
+                    // ground of a forced single spawn.
+                    let view = map.view();
                     Some(
-                        map.view().matches(owner) && map.view().admits(at) && non_house(bundle, at),
+                        view.matches(owner)
+                            && (view.admits(at) || forced && view.source_ground(at) == Some(true))
+                            && non_house(bundle, at),
                     )
                 })
                 .map_err(|_| DurabilityError::Unavailable)?;
+            let placed = matches!(receipt.outcome, RaidSpawnOutcome::Placed(_));
+            if !placed && !receipt.replayed {
+                log_unplaced(map, runtime, bundle, raid_key, creature, area, at);
+            }
             outcomes.push(RaidPlacementOutcome {
                 identity: creature.identity,
-                placed: matches!(receipt.outcome, RaidSpawnOutcome::Placed(_)),
+                placed,
             });
         }
         let mut moves = Vec::new();
@@ -538,6 +552,43 @@ pub fn non_house(bundle: &crate::map::boot::BundleMap, at: MovementLocalPosition
         .house_tile(crate::map::overlay::TilePos { x, y, floor })
 }
 
+/// Why a raid creature found no tile. A refused single spawn ends its raid, so
+/// the log is the only trace of it.
+fn log_unplaced(
+    map: &CurrentMonsterMap<'_, '_>,
+    runtime: &ChannelRuntimeV1,
+    bundle: &crate::map::boot::BundleMap,
+    raid_key: &str,
+    creature: &RaidCreaturePlan,
+    area: Option<RaidArea>,
+    selected: Option<RaidPosition>,
+) {
+    let Some(from) = area.map(|area| area.from) else {
+        return;
+    };
+    let at = local(from);
+    let reason = if selected.is_some() {
+        "creature_capacity"
+    } else if !non_house(bundle, at) {
+        "house"
+    } else if !runtime.native_summon_cell_free(at) {
+        "occupied"
+    } else {
+        match map.view().source_ground(at) {
+            None => "tile_unread",
+            Some(false) => "no_ground",
+            Some(true) => "not_admitted",
+        }
+    };
+    oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
+        "raid_creature_unplaced key={raid_key} creature={} x={} y={} floor={} reason={reason}",
+        creature.creature.as_str(),
+        from.x,
+        from.y,
+        from.floor,
+    ));
+}
+
 pub struct PlacementContext<'a> {
     pub random: &'a RaidRandom,
     pub selected: &'a SelectedRaid,
@@ -589,10 +640,17 @@ impl PlacementContext<'_> {
                 if area.from != area.to {
                     return Err(DurabilityError::InvalidStoredState);
                 }
-                Ok(self
-                    .admits(map, runtime, area.from)
-                    .await?
-                    .then_some(area.from))
+                if self.admits(map, runtime, area.from).await? {
+                    return Ok(Some(area.from));
+                }
+                // Crystal 201189f8 raids.cpp:391-405 forces a single spawn onto
+                // its tile whatever lies there. Only a House, another creature
+                // or a missing tile refuses it here.
+                let at = local(area.from);
+                Ok((non_house(self.bundle, at)
+                    && runtime.native_summon_cell_free(at)
+                    && map.view().source_ground(at) == Some(true))
+                .then_some(area.from))
             }
             CatalogueSpawnMode::Area => {
                 for attempt in 0..RAID_PLACEMENT_ATTEMPTS {

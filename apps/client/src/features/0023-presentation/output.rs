@@ -9,6 +9,9 @@ use std::io::Cursor;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[path = "../../launcher/score.rs"]
+mod score;
+
 struct Voice {
     source: PresentationSource,
     channel: SoundChannel,
@@ -52,13 +55,31 @@ impl AudioOutput {
     ) -> Result<Self, String> {
         #[cfg(test)]
         verify_audio_thread();
+        let catalog = Self::configured_catalog()?;
+        let stream = Self::open_stream(requested, report)?;
+        Ok(Self {
+            stream,
+            catalog,
+            voices: Vec::new(),
+            ambient: None,
+            error: None,
+        })
+    }
+
+    fn configured_catalog() -> Result<SoundCatalog, String> {
         let manifest = std::env::var("OTERYN_SOUND_MANIFEST")
             .map_err(|_| tr!("sound manifest not configured"))?;
         let pin = std::env::var("OTERYN_SOUND_MANIFEST_SHA256")
             .map_err(|_| tr!("sound manifest SHA-256 not configured"))?;
         let dir =
             std::env::var("OTERYN_SOUND_DIR").map_err(|_| tr!("sound directory not configured"))?;
-        let catalog = SoundCatalog::open(Path::new(&dir), Path::new(&manifest), &pin)?;
+        SoundCatalog::open(Path::new(&dir), Path::new(&manifest), &pin)
+    }
+
+    fn open_stream(
+        requested: &str,
+        report: std::sync::mpsc::SyncSender<String>,
+    ) -> Result<OutputStream, String> {
         pin_audio_host();
         let devices: Vec<_> = rodio::cpal::default_host()
             .output_devices()
@@ -73,20 +94,13 @@ impl AudioOutput {
                     .open_stream_or_fallback()
             })
         };
-        let stream = match select_audio_device(requested, &names)? {
+        match select_audio_device(requested, &names)? {
             None => OutputStreamBuilder::from_default_device()
                 .and_then(|builder| builder.with_error_callback(callback.clone()).open_stream())
                 .or_else(|error| devices.into_iter().find_map(|d| open(d).ok()).ok_or(error)),
             Some(index) => open(devices[index].clone()),
         }
-        .map_err(|e| e.to_string())?;
-        Ok(Self {
-            stream,
-            catalog,
-            voices: Vec::new(),
-            ambient: None,
-            error: None,
-        })
+        .map_err(|e| e.to_string())
     }
 
     /// Confirmed local UI tones share the bounded voices and stop with the session.
@@ -116,21 +130,34 @@ impl AudioOutput {
         }
     }
 
-    pub(crate) fn start_title(&mut self) -> Result<(), String> {
-        if let Some(bytes) = self.catalog.read_title()? {
+    /// Play the install's verified title override, or Oteryn's bundled entry score.
+    pub(crate) fn title_player(
+        requested: &str,
+        report: std::sync::mpsc::SyncSender<String>,
+    ) -> Result<impl FnMut(AudioSettings) + use<>, String> {
+        let custom = if std::env::var_os("OTERYN_SOUND_MANIFEST").is_some() {
+            Self::configured_catalog()?.read_title()?
+        } else {
+            None
+        };
+        let stream = Self::open_stream(requested, report)?;
+        let sink = Sink::connect_new(stream.mixer());
+        sink.set_volume(0.0);
+        let scale = if let Some(bytes) = custom {
             let source = Decoder::try_from(Cursor::new(bytes)).map_err(|e| e.to_string())?;
-            let sink = Sink::connect_new(self.stream.mixer());
-            sink.set_volume(0.0);
             sink.append(source);
-            self.voices.push(Voice {
-                source: PresentationSource::Global,
-                channel: SoundChannel::Music,
-                class: None,
-                sink,
-                scale: 1.0,
-            });
-        }
-        Ok(())
+            1.0
+        } else {
+            let track = score::loop_buffer().map_err(|e| e.to_string())?;
+            sink.append(rodio::source::from_iter(std::iter::repeat(track)));
+            0.39
+        };
+        Ok(move |settings: AudioSettings| {
+            let _keep_stream_alive = &stream;
+            sink.set_volume(
+                settings.channel_gain(PresentationSource::Global, SoundChannel::Music) * scale,
+            );
+        })
     }
 
     pub fn stop(&mut self) {

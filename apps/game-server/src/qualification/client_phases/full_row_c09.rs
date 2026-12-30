@@ -323,11 +323,16 @@ fn creature_in_melee(client: &DevClientSession) -> bool {
     })
 }
 
+pub(super) const POISON_SPIDER: &str = "oteryn:creature.poison_spider";
 /// Health the step wants to lose before it leaves the den.
 const WANTED_DAMAGE: u32 = 15;
 
 /// Leaves every creature behind: through the nearest protection zone, then one step out of it.
 /// Food regenerates nothing inside a protection zone, and in the den the character dies.
+/// Health that has to be missing before the meal: the first ticks fall while the meal is still
+/// checked, and the regeneration step needs one more after them.
+const MEAL_DEFICIT: u32 = 5;
+
 async fn rest_outside_protection_zone(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -354,22 +359,16 @@ async fn rest_outside_protection_zone(
     Ok(())
 }
 
-async fn damage_and_spend_mana(
+pub(super) async fn damage_and_spend_mana(
     client: &mut DevClientSession,
     world: &BundleWorld,
+    creature: &str,
 ) -> TestResult<(u32, u32, u32, u32)> {
     let metadata = crate::qualification::client_world::served_walk(&std::fs::read(required(
         "NODE_BOOT_WORLD_BUNDLE",
     )?)?)?;
     // The row needs one monster in melee range; which one blocks the sewer does not matter.
-    if let Err(error) = travel_to_spawn(
-        client,
-        world,
-        &metadata.spawns,
-        "oteryn:creature.poison_spider",
-    )
-    .await
-    {
+    if let Err(error) = travel_to_spawn(client, world, &metadata.spawns, creature).await {
         if !creature_in_melee(client) {
             return Err(error);
         }
@@ -482,7 +481,7 @@ pub(super) async fn food_remaining(
     use oteryn_protocol_oteryn::rest_status as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_REST_STATUS_V1,
             wire::COMMAND_TYPE_REST_STATUS_QUERY,
             &[],
@@ -568,6 +567,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let meat = provisioning::item_reference(&provisioning::item_index()?, 3577)?;
+    let own =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C19B_SORCERER_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &own.0,
+        characters: &own.1,
+        ..*clients
+    };
+    character_prep::declare_seeded(
+        "C09.full",
+        "a level 100 sorcerer",
+        "a starter dies in the sewer den on the way back to the meal",
+    );
+    character_prep::prepare_build(clients, 1, 100, "sorcerer").await?;
     let mut client = connect_world(clients, 0xc9).await?;
     // Seven meats can fill the 20-minute stomach. Keep an additional unit
     // available to exercise the refusal after allowing the regeneration ticks.
@@ -588,24 +600,30 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("food-purchase", (initial, initial + u64::from(MEATS)));
     row.pass(
         "damage-and-mana-debit",
-        damage_and_spend_mana(&mut client, world).await?,
+        damage_and_spend_mana(&mut client, world, POISON_SPIDER).await?,
     );
     // Death ends the food and refills health and mana, so the meal waits for a safe place.
     rest_outside_protection_zone(&mut client, world).await?;
     let mut rested = *client.actor_vitals().ok_or("rested vitals absent")?;
-    if rested.health >= rested.max_health {
+    if rested.health + MEAL_DEFICIT > rested.max_health {
         // The fights on the way out can end the deficit, for one by an advance in level. Take the
-        // damage once more.
+        // damage once more, from a rat: the way to the den and back is too long to take twice.
         evidence(&format!("C09_REST repeated vitals={rested:?}"));
-        damage_and_spend_mana(&mut client, world).await?;
+        damage_and_spend_mana(&mut client, world, "oteryn:creature.rat").await?;
         rest_outside_protection_zone(&mut client, world).await?;
         rested = *client.actor_vitals().ok_or("rested vitals absent")?;
     }
-    if rested.health >= rested.max_health {
-        return Err(format!("the way out of the den ended with full health {}: the character died or healed before the meal", rested.health).into());
+    if rested.health + MEAL_DEFICIT > rested.max_health {
+        return Err(format!(
+            "the way out of the den left too little missing health for the meal: {} of {}",
+            rested.health, rested.max_health
+        )
+        .into());
     }
     if rested.mana >= rested.max_mana {
         spend_mana(&mut client).await?;
+        // The server uses no item while it still saves a cast.
+        client.service_liveness(Duration::from_secs(1)).await?;
     }
     let handle = client
         .inventory()

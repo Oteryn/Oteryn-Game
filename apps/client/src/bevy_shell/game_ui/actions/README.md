@@ -31,6 +31,12 @@ different atlas. Regenerate with
 `python3 apps/client/build_support/generate_spell_icons.py /path/to/spells.lua`.
 The generator verifies both the source index and the sheet digests.
 
+The HUD condition strip `images/game/states/player-state-flags.png` (41 cells of 9×9) is an
+unchanged copy of `data/images/game/states/player-state-flags.png` from
+`opentibiabr/otclient@bce8cd213cf2e309137f3be5d4431a562626971c`, under the MIT licence kept in
+[OTCLIENT-LICENSE.txt](../OTCLIENT-LICENSE.txt). Conditions without a cell use Oteryn's own
+glyphs from [condition_art.rs](../hud/condition_art.rs).
+
 Transport limitation: accepted `ActorCooldownsV1` is domain 20 of capability 23.
 The capability remains unoffered and the candidate cooldown publisher has no
 production caller at this base. This change does not enable the combined

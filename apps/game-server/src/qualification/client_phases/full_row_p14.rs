@@ -288,7 +288,7 @@ async fn training(client: &mut DevClientSession, target: ItemHandle) -> TestResu
         .map_err(|error| format!("offline training encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             CAPABILITY_TRAINING_V1,
             COMMAND_TYPE_OFFLINE_TRAINING,
             &payload,
@@ -378,7 +378,7 @@ async fn general_stats(client: &mut DevClientSession) -> TestResult<u16> {
     use oteryn_protocol_oteryn::cyclopedia_character::{self as wire, CharacterTab};
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             388,
             &[CharacterTab::GeneralStats as u8, 0, 0, 1],
@@ -404,7 +404,7 @@ async fn book_modal(
     use oteryn_protocol_oteryn::server_modal as modal;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             modal::CAPABILITY_SERVER_MODAL_V1,
             modal::COMMAND_TYPE_SERVER_MODAL_QUERY,
             &[],

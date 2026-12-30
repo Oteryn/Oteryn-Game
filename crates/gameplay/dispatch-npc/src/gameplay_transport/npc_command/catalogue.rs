@@ -12,6 +12,9 @@ use std::sync::Arc;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::Context;
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::DIALOGUE_ROUTES;
+
+/// The number of the question "which mission do you want to report" in both dialogue sources.
+const REPORT_TOPIC: u16 = 1;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::{
     Conversation, DelayedEnd, DialogueDamage, Pending,
 };
@@ -413,6 +416,14 @@ pub(super) fn prepare<H: NpcHost>(
             && tracks.get(crate::durability::quest_state::carlos_trade::GREETING) == Some(&7)
         {
             7
+        } else if state.quest_dialogue.topic(&context).number == REPORT_TOPIC
+            && source.answers_spike_report(&context.2, &intent.text)
+        {
+            // The shared reward menu asked which mission; its question ends with this answer.
+            state
+                .quest_dialogue
+                .apply_topic(context.clone(), Some(Default::default()));
+            i32::from(REPORT_TOPIC)
         } else {
             previous.as_ref().map_or(0, |p| p.topic)
         },
@@ -804,7 +815,7 @@ pub(super) async fn apply<H: NpcHost>(
     intent: NpcTalkIntent,
     step: Step,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let unknown = || NpcTalkOutcome {
         unknown: true,
         ..rejected()
@@ -1039,6 +1050,17 @@ pub(super) async fn apply<H: NpcHost>(
         .await;
     drop(slot);
     drop(item_permit);
+    #[cfg(any(test, feature = "test-support"))]
+    match &outcome {
+        Ok(commit) => {
+            if let QuestTransitionOutcome::Refused(reason) = &commit.transition
+                && !commit.read_only
+            {
+                eprintln!("npc program commit refused: {reason:?}");
+            }
+        }
+        Err(error) => eprintln!("npc program commit: {error:?}"),
+    }
     match outcome {
         Ok(commit)
             if commit.read_only
@@ -1263,7 +1285,7 @@ pub async fn resume<H: NpcHost>(
             }
             NpcTalkOutcome::only(NpcIntentDisposition::Ok)
         } else {
-            NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+            crate::gameplay_transport::npc_command::refused_talk()
         });
     }
     Some(match result {
@@ -1316,7 +1338,7 @@ pub async fn resume<H: NpcHost>(
         }
         Ok(None) => {
             install(admission, command.game_session_id, None);
-            NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+            crate::gameplay_transport::npc_command::refused_talk()
         }
         Err(_) => NpcTalkOutcome {
             unknown: true,

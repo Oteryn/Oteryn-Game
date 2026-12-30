@@ -9,7 +9,16 @@
         "position": null,
         "unique": 3073,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32795,
+            "y": 31152,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 5025
+        }
       },
       "lever": null,
       "reversible": false,
@@ -44,7 +53,178 @@
       "success_message": "You have used the crowbar on a grate.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:884-886",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:921-927"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:921-927",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4270-4273",
+        "content/world/placements/region-z08-x128-y121.b3:1#(32795,31152,8)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/l6/yalahar-sewer-pipe",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 3071,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32823,
+            "y": 31161,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 8435
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/sewer_pipe01",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/mission01",
+          "minimum": -1,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3304",
+        "alternatives": ["oteryn:item.tibia.i9598"],
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:884-886",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:890-904",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4262-4265",
+        "content/world/placements/region-z08-x128-y121.b3:1#(32823,31161,8)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/l6/yalahar-sewer-drain",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 3072,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32842,
+            "y": 31250,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 8615
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/sewer_pipe02",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/mission01",
+          "minimum": -1,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3304",
+        "alternatives": ["oteryn:item.tibia.i9598"],
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:884-886",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:905-920",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4266-4269",
+        "content/world/placements/region-z08-x128-y122.b3:1#(32842,31250,8)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/l6/yalahar-sewer-knot",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 3074,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32796,
+            "y": 31191,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 8431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/sewer_pipe04",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/mission01",
+          "minimum": -1,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3304",
+        "alternatives": ["oteryn:item.tibia.i9598"],
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have used the crowbar on a knot.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:884-886",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:928-935",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4274-4277",
+        "content/world/placements/region-z08-x128-y121.b3:1#(32796,31191,8)"
       ]
     }
   ]

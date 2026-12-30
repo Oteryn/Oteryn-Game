@@ -785,12 +785,9 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemTransferError::AuthorityRejected)?;
-        let contents = self.issue_ready_semantic_pass()
-            .await?
-            .run(move |holder, deadline| {
+        let contents = self
+            .run_look(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
                     let player_corpse: Option<bool> = sqlx::query_scalar(
                         "SELECT r.loot_table_family='PlayerDeath' FROM game_item_mint_receipts r \
                              JOIN game_item_ground_locations g \
@@ -803,11 +800,10 @@ impl DurabilityRoot {
                     )
                     .bind(corpse_item_instance_id.as_slice())
                     .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await?;
                     let Some(player_corpse) = player_corpse else {
-                        commit_semantic_read(tx, deadline).await?;
-                        return Ok(Ok(None));
+                        return Ok(None);
                     };
                     let limit = if player_corpse {
                         PLAYER_CORPSE_ITEMS_MAX
@@ -826,7 +822,7 @@ impl DurabilityRoot {
                     )
                     .bind(corpse_item_instance_id.as_slice())
                     .bind(limit as i64 + 1)
-                    .fetch_all(&mut *tx)
+                    .fetch_all(&mut **tx)
                     .await?;
                     if rows.len() > limit {
                         return Err(DurabilityError::InvalidStoredState);
@@ -847,11 +843,11 @@ impl DurabilityRoot {
                             })
                         })
                         .collect::<std::result::Result<Vec<_>, DurabilityError>>()?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(Some(entries)))
+                    Ok(Some(entries))
                 })
             })
-            .await?;
+            .await
+            .map_err(ItemTransferError::from);
         #[cfg(any(test, feature = "test-support"))]
         if matches!(&contents, Ok(Some(_)))
             && matches!(
@@ -1200,7 +1196,13 @@ async fn admit(
         }
         _ => Vec::new(),
     };
-    let plan = match plan_transfer(&PlanInput {
+    let other_binding = match slot.as_ref() {
+        Some(slot) if !entries.is_empty() => {
+            other_binding(tx, request.source_item_instance_id, slot.item_instance_id).await?
+        }
+        _ => Vec::new(),
+    };
+    let input = PlanInput {
         destination: request.destination,
         item: &request.item,
         backpack: request.backpack.as_ref(),
@@ -1208,7 +1210,8 @@ async fn admit(
         source_has_entries,
         slot: slot.as_ref(),
         entries: &entries,
-    }) {
+    };
+    let plan = match plan_transfer_beside(&input, &other_binding) {
         Ok(plan) => plan,
         Err(refusal) => return Ok(Err(ItemTransferError::Refused(refusal))),
     };
@@ -1230,6 +1233,17 @@ async fn admit(
     {
         return Ok(Err(ItemTransferError::Refused(refusal)));
     }
+    if matches!(plan, TransferPlan::NewEntry { .. } | TransferPlan::TopUp { .. }) {
+        let occupied: i64 =
+            sqlx::query_scalar("SELECT game_item_loop_tree_size(encode($1,'hex')::uuid)")
+                .bind(fence.character_id.as_bytes().as_slice())
+                .fetch_one(&mut **tx)
+                .await?;
+        let incoming = tree.as_ref().map_or(1, |tree| tree.items.len() as i64);
+        if occupied + incoming > super::item_loop_move::ITEM_LOOP_TREE_ITEMS_MAX {
+            return Ok(Err(ItemTransferError::CapacityExceeded));
+        }
+    }
     if let TransferPlan::FullMerge { receiver, .. } | TransferPlan::TopUp { receiver, .. } = plan {
         let locked = sqlx::query(
             "SELECT 1 FROM game_item_instances \
@@ -1249,6 +1263,27 @@ async fn admit(
     }
     let tree = if equip { tree } else { None };
     Ok(Ok(Admitted { plan, source, tree }))
+}
+
+/// The entries of `parent` whose Character binding differs from the one of `source`.
+async fn other_binding(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    source: [u8; 16],
+    parent: [u8; 16],
+) -> std::result::Result<Vec<[u8; 16]>, DurabilityError> {
+    let rows: Vec<String> = sqlx::query_scalar(
+        "SELECT e.item_instance_id::text FROM game_item_container_entries e \
+          WHERE e.parent_item_instance_id=encode($2,'hex')::uuid \
+            AND (SELECT jsonb_build_array(world_id,character_id,cause) FROM game_item_bindings b \
+                  WHERE b.item_instance_id=e.item_instance_id) IS DISTINCT FROM \
+                (SELECT jsonb_build_array(world_id,character_id,cause) FROM game_item_bindings b \
+                  WHERE b.item_instance_id=encode($1,'hex')::uuid)",
+    )
+    .bind(source.as_slice())
+    .bind(parent.as_slice())
+    .fetch_all(&mut **tx)
+    .await?;
+    rows.iter().map(|row| uuid_text(row)).collect()
 }
 
 async fn is_player_corpse_entry(
@@ -1640,6 +1675,7 @@ async fn source_eligibility(
                 materialized_at,
                 row.try_get("db_now")?,
             )
+            && !corpse_is_open_to(tx, corpse.corpse_item_instance_id, fence.character_id).await?
         {
             return Ok(Err(ItemTransferError::Refused(
                 ItemTransferRefusal::CorpseExclusiveWindow,
@@ -1647,6 +1683,31 @@ async fn source_eligibility(
         }
     }
     Ok(Ok(()))
+}
+
+/// D133 for whoever loots or drags a corpse: the killer and the killer's party at once, everybody
+/// after the window. A player's corpse and one without a killer have no window.
+pub(super) async fn corpse_is_open_to(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    corpse: [u8; 16],
+    character: CharacterId,
+) -> std::result::Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT 1 FROM game_item_mint_receipts r \
+          WHERE r.item_instance_id=encode($1,'hex')::uuid AND r.loot_purpose_key=$3 \
+            AND r.loot_table_family<>'PlayerDeath' \
+            AND r.corpse_top_damage_character_id<>encode($2,'hex')::uuid \
+            AND floor(extract(epoch FROM clock_timestamp())*1000)::bigint < r.materialized_at+$4 \
+            AND NOT EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id) \
+                WHERE a.character_id=r.corpse_top_damage_character_id \
+                  AND b.character_id=encode($2,'hex')::uuid))",
+    )
+    .bind(corpse.as_slice())
+    .bind(character.as_bytes().as_slice())
+    .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
+    .bind(CORPSE_EXCLUSIVE_WINDOW_MS)
+    .fetch_one(&mut **tx)
+    .await
 }
 
 async fn load_source(

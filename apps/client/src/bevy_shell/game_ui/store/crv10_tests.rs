@@ -735,3 +735,26 @@ fn crv10_store_closed_during_the_name_lookup_reopens_with_products() -> ResultTe
     assert!(rx.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn store_says_why_a_paid_service_was_refused_and_allows_another_purchase() -> ResultTest {
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    outbox.bevy_store_refusal_reason();
+    app.update();
+    buy(&mut app, &mut rx)?;
+    let reason = wire::StoreRefusalReason::NameUnavailable;
+    reply(
+        &outbox,
+        wire::encode_refused_purchase(reason),
+        CommandStatus::Accepted,
+    );
+    app.update();
+    query(&mut rx)?;
+    accept(&outbox, &page(250))?;
+    app.update();
+    let notice = oteryn_client_ui::store_refusal_reason::notice(reason);
+    assert!(text(&mut app).contains(notice), "{}", text(&mut app));
+    assert!(link(&app)?.store_panel().confirmed_purchase.is_none());
+    buy(&mut app, &mut rx)?;
+    Ok(())
+}

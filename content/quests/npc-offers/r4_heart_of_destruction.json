@@ -1,0 +1,222 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.messenger_of_heaven",
+      "keywords": [
+        "alive"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/heart-of-destruction/accepted",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "With the world in {peril}, everyone's life is at stake."
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.messenger_of_heaven",
+      "keywords": [
+        "damage"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/heart-of-destruction/accepted",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "While the thing becomes more real, it sheds layers of destruction and negligence of reality. Those layers are becoming threats on their own. ...",
+        "They eat away matter as well as laws of nature. They are threatening the creation as a whole. Even without doing anything more than becoming more and more real, the thing might win by simply undoing creation. This has to be {stopped}!"
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.messenger_of_heaven",
+      "keywords": [
+        "destroying"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/heart-of-destruction/accepted",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "You will notice many incursions throughout the world. They are accompanied by waves of uncreated beings. By killing them, you weaken the incursion which they are part of. Yet, you will get tainted with their disruptive nature. ...",
+        "A person of strong will might resist the taint and even use it to enter the incursions. Beyond them awaits only a thin layer of ... let's call it yet undigested reality in which the non-avatars nest. ...",
+        "Each incursion, aside from similarities, hosts another of those things. All of them are kin to their source, the {Heart of Destruction}. ...",
+        "If you manage to destroy one of them, a part of its ungodly charge will be passed upon you. Again you might be able to use that to your advantage, though. ...",
+        "If you manage to slay the different masters of the greater incursions, you'll eventually blend in with their disruptive nature and might venture further into the incursions and challenge the heart itself. ...",
+        "But even getting to the masters of the incursions will not be an easy task. Each of them will be guarded by some kind of instinctive reaction that will have to be dealt with before you might advance to the incursion's master."
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.messenger_of_heaven",
+      "keywords": [
+        "heart of destruction"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/heart-of-destruction/accepted",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "One can only call this thing the world devourer. It eats away reality and feeds on the world itself. ...",
+        "The thing is as unfathomable as the thing that spawned it. It is doubtful that its creation was an act of will. Regardless it is the utmost threat that we face right now. ...",
+        "As long as the world devourer exists, the healing powers of reality will not suffice to contain the damage caused by the incursions. Likely sooner than later reality and its laws will begin to break. ...",
+        "The thing itself is nothing anyone has ever encountered yet. Its existence alone is an anathema to creation and is hurting the world. ...",
+        "It's something between existence and destruction, between force and creature. Its whole existence is a paradox itself and harmful to the world. We have no idea how it works or what are its weaknesses. ...",
+        "It will take a keen mind to figure this out and a {strong} heart and soul to endure the perils on the way."
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.messenger_of_heaven",
+      "keywords": [
+        "hi"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/heart-of-destruction/accepted",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Greetings! It's good to see you {alive}."
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.messenger_of_heaven",
+      "keywords": [
+        "peril"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/heart-of-destruction/accepted",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "The actions of Ferumbras and the sinister minions of the {thing} from beyond have shattered the world. The thing is worming its way into our reality and its workings will cause further {damage}."
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.messenger_of_heaven",
+      "keywords": [
+        "stopped"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/heart-of-destruction/accepted",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "The destruction that comes with that thing shares the intention of its progenitor to become more real. Therefore, the destruction has gathered into something that - under other circumstances - would be called avatars. ...",
+        "Some destructive and unnatural forces have condensed themselves to highly dangerous constructs that are gnawing at existence itself. Even now their workings can be felt. ...",
+        "All over the world incursions like this one here can be encountered. They eat away matter, sanity and order - sucking them into nothingness. Behind these incursions, on the brink to nothingness and annihilation, the non-avatars are lurking. ...",
+        "Their most potent incarnation has been named Heart of Destruction. But there are others - less potent but disruptive on their own. The heart gives those mindless forces unity and purpose. ...",
+        "It unites them to the threat that they are. Every incursion itself it only restricted to time and space. Reality will eventually heal and recover, although not for an unlimited amount of time. ...",
+        "It is the heart what makes them so dangerous and gives them drive. Under the hunger and anger of the Heart of Destruction, the incursions are more potent and reality is breaking. ...",
+        "To stop them from devouring reality, the destruction has to be stopped by {destroying} its heart."
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.messenger_of_heaven",
+      "keywords": [
+        "strong"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/heart-of-destruction/accepted",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Only the strong can hope to overcome the Heart of Destruction itself. Are you willing to take this task upon you?"
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.yana",
+      "keywords": [
+        "hi"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/questpc7/heart/programme",
+          "minimum": -1,
+          "maximum": 3
+        }
+      ],
+      "reply": [
+        "Blessings! How may I help you? Do you wish to trade some {token}s, prove your {worth} to receive powerful imbuements, or do you need some {information}?"
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.yana",
+      "keywords": [
+        "worth"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/questpc7/heart/programme",
+          "minimum": -1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "Disrupt the Heart of Destruction, fell the World Devourer to prove your worth and you will be granted the power to imbue 'Powerful Strike', 'Powerful Void' and 'Powerful Vampirism'."
+      ],
+      "reward_order": "before"
+    }
+  ]
+}

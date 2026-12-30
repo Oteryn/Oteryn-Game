@@ -41,13 +41,8 @@ pub(super) fn project(
     refresh(&owner, &mut ui, prompt);
     let raw = value(&ui);
     for (_, field, mut editor) in &mut fields {
-        if field.0 == prompt
-            && !editor
-                .pending_edits
-                .iter()
-                .any(bevy::text::TextEdit::is_destructive)
-            && editor.pending_paste.is_none()
-        {
+        // A held back amount would undo the click: `edited` writes the old field value back.
+        if field.0 == prompt && !crate::bevy_shell::pending_text::editing(&editor) {
             set_editor(&mut editor, &raw);
         }
     }
@@ -103,7 +98,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
     let panel = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             TabGroup {
                 order: 4,
                 modal: true,

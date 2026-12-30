@@ -2,6 +2,7 @@ use super::quest_dialogue::{Choice, Topic};
 use crate::durability::DurabilityError;
 use crate::gameplay_transport::npc_command::dialogue::events::TEXT as LINES;
 use oteryn_gameplay_quests::quest::hive_access::{BUY, FAVOUR};
+use oteryn_gameplay_quests::quest::shared_world_progress::ACCESS_COST;
 use std::collections::BTreeMap;
 
 pub(super) fn offer_keyword(text: &str) -> bool {
@@ -22,7 +23,7 @@ pub(super) fn select(
         "yes" if offered => (Some(BUY.into()), Topic::default(), LINES.scent_treated),
         "no" if offered => (None, Topic::default(), LINES.decline),
         _ if offer_keyword(text) => {
-            if tracks.get(FAVOUR).copied().unwrap_or(0) < 50 {
+            if tracks.get(FAVOUR).copied().unwrap_or(0) < ACCESS_COST {
                 (None, Topic::default(), LINES.scent_points)
             } else if !hive_open? {
                 (None, Topic::default(), LINES.scent_closed)

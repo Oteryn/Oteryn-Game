@@ -1,0 +1,267 @@
+//! What the `survey` step has seen in the world: which actors moved and how they faced. It reads
+//! the server's entities as the play view received them, never the drawn picture.
+pub(crate) use oteryn_client_ui::creature_health_hidden::health;
+use oteryn_session::{
+    ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, WorldSpatialEntity,
+};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Verdict {
+    Works,
+    Broken,
+    /// The run never reached a state that could answer this check.
+    NotTested,
+}
+
+#[derive(Debug, Eq, PartialEq, Serialize)]
+pub(crate) struct Finding {
+    pub check: String,
+    pub result: Verdict,
+    pub detail: String,
+}
+
+impl Finding {
+    pub fn new(check: impl Into<String>, result: Verdict, detail: impl Into<String>) -> Self {
+        Self {
+            check: check.into(),
+            result,
+            detail: detail.into(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Actors {
+    last: BTreeMap<EntityRef, ActorPosition>,
+    seen: BTreeSet<EntityRef>,
+    moved: BTreeSet<EntityRef>,
+    faced: u32,
+    misfaced: u32,
+}
+
+impl Actors {
+    fn observe<'a>(&mut self, rows: impl Iterator<Item = &'a WorldSpatialEntity>) {
+        let mut current = BTreeMap::new();
+        for row in rows {
+            self.seen.insert(row.entity);
+            current.insert(row.entity, row.position);
+            let Some(before) = self.last.get(&row.entity) else {
+                continue;
+            };
+            let delta = (
+                row.position.x.saturating_sub(before.x),
+                row.position.y.saturating_sub(before.y),
+            );
+            // A longer jump is a teleport, not a walk.
+            if before.floor != row.position.floor
+                || delta == (0, 0)
+                || delta.0.unsigned_abs().max(delta.1.unsigned_abs()) > 1
+            {
+                continue;
+            }
+            self.moved.insert(row.entity);
+            match direction(row) {
+                Some(facing) if faces(facing, delta) => self.faced += 1,
+                Some(_) => self.misfaced += 1,
+                None => {}
+            }
+        }
+        // An actor that left the view and came back elsewhere has not been seen walking.
+        self.last = current;
+    }
+
+    fn judge(&self, name: &str) -> [Finding; 2] {
+        let (seen, moved) = (self.seen.len(), self.moved.len());
+        let walking = match (seen, moved) {
+            (0, _) => Verdict::NotTested,
+            (_, 0) => Verdict::Broken,
+            _ => Verdict::Works,
+        };
+        let facing = match (self.faced, self.misfaced) {
+            (0, 0) => Verdict::NotTested,
+            // A monster may turn to its target right after a step.
+            (faced, misfaced) if misfaced > faced => Verdict::Broken,
+            _ => Verdict::Works,
+        };
+        [
+            Finding::new(
+                format!("{name}_move"),
+                walking,
+                format!("seen {seen}, moved {moved}"),
+            ),
+            Finding::new(
+                format!("{name}_face_their_step"),
+                facing,
+                format!("matching {}, other {}", self.faced, self.misfaced),
+            ),
+        ]
+    }
+}
+
+fn direction(row: &WorldSpatialEntity) -> Option<StepDirection> {
+    match &row.detail {
+        EntityDetail::Actor { direction, .. } | EntityDetail::ActorWithIcons { direction, .. } => {
+            Some(*direction)
+        }
+        _ => None,
+    }
+}
+
+/// A diagonal step may be drawn facing either of its two sides.
+fn faces(direction: StepDirection, (dx, dy): (i32, i32)) -> bool {
+    let (x, y) = match direction {
+        StepDirection::North => (0, -1),
+        StepDirection::East => (1, 0),
+        StepDirection::South => (0, 1),
+        StepDirection::West => (-1, 0),
+        StepDirection::NorthEast => (1, -1),
+        StepDirection::SouthEast => (1, 1),
+        StepDirection::SouthWest => (-1, 1),
+        StepDirection::NorthWest => (-1, -1),
+    };
+    x * dx + y * dy > 0
+}
+
+#[derive(Default)]
+pub(crate) struct Motion {
+    monsters: Actors,
+    npcs: Actors,
+}
+
+impl Motion {
+    pub fn observe(&mut self, entities: &[WorldSpatialEntity]) {
+        let of = |kind| entities.iter().filter(move |row| row.kind == kind);
+        self.monsters.observe(of(EntityKind::Creature));
+        self.npcs.observe(of(EntityKind::Npc));
+    }
+
+    pub fn findings(&self) -> Vec<Finding> {
+        [self.monsters.judge("monsters"), self.npcs.judge("npcs")]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+}
+
+/// The attackable monster closest to `own` on its floor.
+pub(crate) fn nearest_monster(
+    entities: &[WorldSpatialEntity],
+    own: ActorPosition,
+) -> Option<EntityRef> {
+    entities
+        .iter()
+        .filter(|row| row.kind == EntityKind::Creature && row.position.floor == own.floor)
+        .min_by_key(|row| distance(row.position, own))
+        .map(|row| row.entity)
+}
+
+pub(crate) fn distance(a: ActorPosition, b: ActorPosition) -> u32 {
+    a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn actor(
+        id: u8,
+        kind: EntityKind,
+        x: i32,
+        y: i32,
+        facing: StepDirection,
+    ) -> WorldSpatialEntity {
+        WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            kind,
+            entity: EntityRef {
+                identity: [id; 16],
+                generation: 1,
+            },
+            position: ActorPosition { x, y, floor: 7 },
+            detail: EntityDetail::Actor {
+                direction: facing,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        }
+    }
+
+    fn verdicts(motion: &Motion) -> Vec<Verdict> {
+        motion.findings().iter().map(|row| row.result).collect()
+    }
+
+    #[test]
+    fn standing_monsters_are_broken_and_absent_ones_are_not_tested() {
+        let mut motion = Motion::default();
+        for _ in 0..3 {
+            motion.observe(&[actor(1, EntityKind::Creature, 5, 5, StepDirection::South)]);
+        }
+        assert_eq!(
+            verdicts(&motion),
+            [
+                Verdict::Broken,
+                Verdict::NotTested,
+                Verdict::NotTested,
+                Verdict::NotTested
+            ]
+        );
+        assert_eq!(motion.findings()[0].detail, "seen 1, moved 0");
+    }
+
+    #[test]
+    fn a_step_counts_and_its_facing_is_compared() {
+        let mut motion = Motion::default();
+        motion.observe(&[
+            actor(1, EntityKind::Creature, 5, 5, StepDirection::South),
+            actor(2, EntityKind::Npc, 9, 9, StepDirection::South),
+        ]);
+        motion.observe(&[
+            actor(1, EntityKind::Creature, 6, 4, StepDirection::East),
+            actor(2, EntityKind::Npc, 8, 9, StepDirection::South),
+        ]);
+        assert_eq!(
+            verdicts(&motion),
+            [
+                Verdict::Works,
+                Verdict::Works,
+                Verdict::Works,
+                Verdict::Broken
+            ]
+        );
+    }
+
+    #[test]
+    fn a_teleport_or_a_return_to_the_view_is_not_a_step() {
+        let at = |x| [actor(1, EntityKind::Creature, x, 5, StepDirection::East)];
+        let mut motion = Motion::default();
+        motion.observe(&at(5));
+        motion.observe(&at(9));
+        motion.observe(&[]);
+        motion.observe(&at(10));
+        assert_eq!(verdicts(&motion)[0], Verdict::Broken);
+    }
+
+    #[test]
+    fn the_nearest_monster_on_the_own_floor_is_chosen() {
+        let own = ActorPosition {
+            x: 0,
+            y: 0,
+            floor: 7,
+        };
+        let mut above = actor(3, EntityKind::Creature, 1, 0, StepDirection::East);
+        above.position.floor = 6;
+        let rows = [
+            actor(1, EntityKind::Creature, 4, 4, StepDirection::East),
+            actor(2, EntityKind::Creature, -2, 3, StepDirection::East),
+            actor(4, EntityKind::Npc, 1, 1, StepDirection::East),
+            above,
+        ];
+        assert_eq!(nearest_monster(&rows, own), Some(rows[1].entity));
+        assert_eq!(nearest_monster(&[], own), None);
+        assert_eq!(health(&rows[1]), Some(100));
+    }
+}

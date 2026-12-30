@@ -142,9 +142,12 @@ fn periodic_looks_are_answered_while_the_write_connection_is_busy() -> TestResul
     with_player_and_reads("s02l_looks", 2, async |h, owner, mut admitted| {
         let world = admitted.world_id;
         install_policy(h, world).await?;
+        // This fixture has no bundle World, whose offer alone holds the inventory capacity.
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            owner.offered_capabilities(),
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
             &[
+                // The inventory capacity needs it; without it the selection drops 508.
+                oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
                 CAPABILITY_WORLD_SPATIAL_ENTITIES,
                 CAPABILITY_PARTY_V1,
                 CAPABILITY_PARTY_SKULL_V1,
@@ -152,6 +155,21 @@ fn periodic_looks_are_answered_while_the_write_connection_is_busy() -> TestResul
             ],
         )
         .ok_or("periodic look capabilities")?;
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_INVENTORY_CAPACITY_V1)
+        );
+        assert_eq!(
+            admitted.item_fence.ok_or("fence")?.connection_generation.get(),
+            admitted.continuity.connection_generation
+        );
+        // The same look with the write connection free: the busy one must change nothing.
+        let capacity = owner
+            .observe_inventory_capacity(admitted)
+            .await
+            .ok_or("idle capacity")?;
         let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         let icons = owner.observe_party_icons_for_push(admitted).await?;
         assert_eq!(
@@ -164,7 +182,7 @@ fn periodic_looks_are_answered_while_the_write_connection_is_busy() -> TestResul
                 .await
                 .is_some_and(|notices| notices.is_empty())
         );
-        assert!(owner.observe_inventory_capacity(admitted).await.is_some());
+        assert_eq!(owner.observe_inventory_capacity(admitted).await, Some(capacity));
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
 
         // An unannounced change shows after the shared read is renewed, and the pushed icons
@@ -288,10 +306,17 @@ fn with_player_and_reads(
         h.root = h.root.clone().with_test_read_connections(read_connections);
         prepare_current_session(&h).await?;
         let deps = Dependencies::new()?;
+        // Looks at carried things weigh them, which needs the active content.
+        let content = if read_connections > 0 {
+            Some(super::death_ml_loss_composed::production_generation_with_pin(deps.admitted.world_id, "content-1")?.0)
+        } else {
+            None
+        };
         let result = {
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
-            let owner = deps.owner(&h, &authority);
+            let mut owner = deps.owner(&h, &authority);
+            owner.active_generation = content.as_ref().and_then(|content| content.active());
             let mut admitted = deps.admitted;
             let current = FreshAdmissionStore::from_root(h.root.clone())
                 .current_session(admitted.game_session_id)

@@ -89,6 +89,11 @@ fn perform(
             ) else {
                 return false;
             };
+            // The outgoing intent already carries the chosen voice. Reset only after
+            // enqueue succeeded, never on a failed or still-queued editor submission.
+            if pending.channel.is_none() {
+                state.mode = widgets::after_local_send(pending.mode, &submitted);
+            }
             state.awaiting = Some(Awaiting {
                 entity: pending.entity,
                 generation: pending.generation,
@@ -106,7 +111,8 @@ fn perform(
                 return false;
             }
             play.link.chat_channel_dialog_name(&name);
-            play.link.chat_channel_dialog_confirm()
+            play.link
+                .chat_channel_dialog_confirm_entry(state.chosen.as_ref())
         }
     }
 }

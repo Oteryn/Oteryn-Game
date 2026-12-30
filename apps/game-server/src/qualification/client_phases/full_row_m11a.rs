@@ -126,7 +126,7 @@ async fn observed_level(client: &mut DevClientSession) -> TestResult<u32> {
     let request = [wire::CharacterTab::GeneralStats as u8, 0, 0, 1];
     let reply = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1, 388, &request)
+        .settled_reply(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1, 388, &request)
         .await?;
     if reply.status != CommandStatus::Accepted
         || general_stats::validate(&reply.payload, general_stats::selected(client)).is_err()

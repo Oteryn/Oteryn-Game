@@ -1,5 +1,5 @@
 //! Source-skinned HUD over the retained admitted session owners.
-use super::super::{owner::HostOwner, ui::Skins};
+use super::super::{controls::WindowRequest, owner::HostOwner, ui::Skins};
 use crate::bevy_shell::game_ui::modal::ModalGuard;
 use bevy::{prelude::*, ui::InteractionDisabled, ui_widgets::Activate};
 use oteryn_client_ui::battle::Action;
@@ -62,30 +62,77 @@ struct ExpertControls;
 #[derive(Resource, Default)]
 struct ExpertVisibility(Option<u64>);
 
+/// Combat controls outside the expert group.
+type ExpertToggles<'w, 's> = Query<
+    'w,
+    's,
+    (&'static HudAction, &'static Node),
+    (With<CombatControl>, Without<ExpertControls>),
+>;
+
+/// Shows or hides the expert PvP controls; without the server's confirmed modes there are none.
+fn toggle_expert(
+    owner: &HostOwner,
+    offline: bool,
+    visibility: &mut ExpertVisibility,
+    equipment: &mut EquipmentWidget,
+) {
+    let confirmed = owner.play.as_ref().is_some_and(|play| {
+        let state = play.link.pvp_expert_panel();
+        state.selected && state.confirmed.is_some()
+    });
+    if !offline && !confirmed {
+        return;
+    }
+    let shown = !equipment.minimised && visibility.0 == Some(owner.generation());
+    equipment.minimised = false;
+    visibility.0 = (!shown).then_some(owner.generation());
+}
+fn expert_key(
+    owner: NonSend<HostOwner>,
+    mut visibility: ResMut<ExpertVisibility>,
+    mut equipment: ResMut<EquipmentWidget>,
+) {
+    if owner.take_window_request(WindowRequest::ToggleExpertPvp) {
+        toggle_expert(&owner, false, &mut visibility, &mut equipment);
+    }
+}
+
 fn project_expert_group(
     owner: NonSend<HostOwner>,
     visibility: Res<ExpertVisibility>,
+    widget: Res<EquipmentWidget>,
+    toggle: ExpertToggles,
     mut groups: Query<&mut Node, With<ExpertControls>>,
 ) {
     for mut group in &mut groups {
-        group.display = if visibility.0 == Some(owner.generation()) {
+        let display = if !widget.minimised
+            && visibility.0 == Some(owner.generation())
+            && toggle.iter().any(|(action, node)| {
+                matches!(action.command, Command::ToggleExpert) && node.display != Display::None
+            }) {
             Display::Grid
         } else {
             Display::None
         };
+        if group.display != display {
+            group.display = display;
+        }
     }
 }
-/// The combat column of the inventory widget (Inventory.qml): a 42 px column with the Stop
-/// button over 20x20 buttons in three rows, filled top to bottom.
-const COMBAT_COLUMN: f32 = 42.;
-const COMBAT_BUTTON: f32 = 20.;
+// Classic 176 px sidebar, including the enclosing panel's 2 px inset.
+const SIDE_INSET: f32 = 2.;
+use super::otui;
+const COMBAT_BUTTON: f32 = otui::COMBAT;
+const COMBAT_GAP: f32 = otui::COMBAT_GAP;
+const COMBAT_COLUMN: f32 = 2. * COMBAT_BUTTON + COMBAT_GAP;
+const INVENTORY_HEIGHT: f32 = otui::INVENTORY;
 #[derive(Component)]
 struct VitalLabel(bool);
 #[derive(Component)]
 struct VitalFill(bool);
 #[derive(Clone, Copy, Component)]
 enum InfoText {
-    Analyser,
     Status,
 }
 
@@ -105,10 +152,12 @@ pub(super) fn install(app: &mut App) {
         Update,
         (
             project,
+            layout::project_resources,
+            layout::project_inventory,
             death_report::project,
             battle::project,
             battle::live_status::project,
-            project_expert_group,
+            (expert_key, project_expert_group).chain(),
             battle::marks::captions,
             battle::marks::hover,
             battle::portrait::project,
@@ -132,10 +181,10 @@ impl Default for DevOverlay {
         Self(std::env::var("OTERYN_DEV_OVERLAY").is_ok_and(|value| value == "1"))
     }
 }
-/// HitpointsMana.qml: a 12x11 symbol, a 94x11 bar and the current value in a 42 px column.
-const STATUS_ICON: Vec2 = Vec2::new(12., 11.);
-const STATUS_BAR: Vec2 = Vec2::new(94., 11.);
-const STATUS_VALUE: f32 = 42.;
+/// Classic sidebar: a 12x11 symbol, a 90x11 bar and a 44 px current value.
+const STATUS_ICON: Vec2 = Vec2::new(otui::ICON_W, otui::ICON_H);
+const STATUS_BAR: Vec2 = Vec2::new(otui::HP_W, otui::HP_H);
+const STATUS_VALUE: f32 = otui::VALUE_W;
 /// The monk row of the status widget, shown only while the character has harmony or serene.
 #[derive(Component)]
 struct MonkRow;
@@ -170,13 +219,16 @@ fn button(
     commands.entity(entity).add_child(caption);
     entity
 }
+#[allow(clippy::too_many_arguments)]
 fn activate(
     event: On<Activate>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
     guard: ModalGuard,
     actions: Query<&HudAction>,
     mut owner: NonSendMut<HostOwner>,
     mut menu: ResMut<battle::Menu>,
     mut expert_visibility: ResMut<ExpertVisibility>,
+    mut equipment: ResMut<EquipmentWidget>,
 ) {
     if !guard.allows(event.entity) {
         return;
@@ -291,8 +343,12 @@ fn activate(
         Command::Chase(mode) => play.link.battle_request(Action::Chase(mode)),
         Command::Secure(secure) => battle::request_pvp(&play.link, Some(secure), None),
         Command::ToggleExpert => {
-            expert_visibility.0 =
-                (expert_visibility.0 != Some(owner.generation())).then_some(owner.generation());
+            // Only the local expander is interactive in the offline HUD.
+            #[cfg(feature = "live-ui")]
+            let offline = preview.is_some() && play.view.preference_character().is_none();
+            #[cfg(not(feature = "live-ui"))]
+            let offline = false;
+            toggle_expert(&owner, offline, &mut expert_visibility, &mut equipment);
         }
         Command::Expert(mode) => battle::request_pvp(&play.link, None, Some(mode)),
         Command::BattleList(index) => {
@@ -311,6 +367,7 @@ fn activate(
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn project(
     mut commands: Commands,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
     (owner, playback): (
         NonSend<HostOwner>,
         Option<NonSend<crate::bevy_shell::audio::Playback>>,
@@ -322,10 +379,16 @@ fn project(
         Query<&mut Node, (With<MonkRow>, Without<VitalFill>)>,
         Query<(&mut Visibility, Has<SereneIcon>), Or<(With<SereneIcon>, With<HarmonyIcon>)>>,
     ),
-    mut fills: Query<(&VitalFill, &mut Node, &mut BackgroundColor), Without<MonkRow>>,
+    mut fills: Query<(&VitalFill, &mut Node), Without<MonkRow>>,
     mut actions: Query<(Entity, &mut HudAction, Has<InteractionDisabled>), Without<CombatControl>>,
     mut controls: Query<
-        (&mut HudAction, &mut BorderColor, &mut Node),
+        (
+            Entity,
+            &mut HudAction,
+            &mut BorderColor,
+            &mut Node,
+            Has<bevy::ui::Checked>,
+        ),
         (With<CombatControl>, Without<VitalFill>, Without<MonkRow>),
     >,
     mut entered: Local<Option<u64>>,
@@ -340,6 +403,19 @@ fn project(
         *entered = Some(generation);
     }
     let vitals = play.link.actor_vitals();
+    // Preview values belong only to the rendered HUD, never to the session mailbox.
+    #[cfg(feature = "live-ui")]
+    let vitals = vitals.or_else(|| {
+        (preview.is_some() && play.view.preference_character().is_none()).then(|| {
+            oteryn_session::ActorVitals {
+                health: 155,
+                max_health: 155,
+                mana: 60,
+                max_mana: 60,
+                ..default()
+            }
+        })
+    });
     for (label, mut text) in &mut labels {
         let value = vitals.map(|v| {
             if label.0 {
@@ -358,7 +434,7 @@ fn project(
             text.0 = next;
         }
     }
-    for (fill, mut node, mut color) in &mut fills {
+    for (fill, mut node) in &mut fills {
         let value = vitals.map(|v| {
             if fill.0 {
                 (v.mana, v.max_mana)
@@ -366,10 +442,6 @@ fn project(
                 (v.health, v.max_health)
             }
         });
-        if !fill.0 {
-            let (current, maximum) = value.unwrap_or((0, 0));
-            color.0 = crate::bevy_shell::health_circle::health_colour(current, maximum);
-        }
         let width = value
             .filter(|(_, max)| *max > 0)
             .map_or(0., |(current, max)| {
@@ -420,7 +492,6 @@ fn project(
                 super::super::owner::append_play_advice(&mut text, &play.link.outcome_advice());
                 text
             }
-            InfoText::Analyser => play.link.analyser_text().replace("\r\n", "\n"),
         };
         if text.0 != next {
             text.0 = next;
@@ -431,11 +502,18 @@ fn project(
     let combat = play.link.battle_panel().combat;
     let pvp = play.link.pvp_expert_panel();
     let expert = pvp.confirmed.filter(|_| pvp.selected);
-    for (mut action, mut border, mut node) in &mut controls {
+    // Keep the real capability and command guards. Preview reveals disabled
+    // controls for layout inspection without inventing negotiated PvP state.
+    #[cfg(feature = "live-ui")]
+    let offline = preview.is_some() && play.view.preference_character().is_none();
+    #[cfg(not(feature = "live-ui"))]
+    let offline = false;
+    for (entity, mut action, mut border, mut node, checked) in &mut controls {
         action.generation = generation;
         let (selected, shown) = match action.command {
             Command::Fight(mode) => (combat.is_some_and(|c| c.modes.fight_mode == mode), true),
             Command::Chase(mode) => (combat.is_some_and(|c| c.modes.chase == mode), true),
+            Command::ToggleExpert => (false, offline || expert.is_some()),
             Command::Secure(_) | Command::Expert(_) => match expert {
                 Some(state) => {
                     let controls = battle::pvp_controls(state);
@@ -448,10 +526,17 @@ fn project(
                     }
                     (controls.get(index).is_some_and(|control| control.2), true)
                 }
-                None => (false, false),
+                None => (false, offline),
             },
             _ => (false, true),
         };
+        if selected != checked {
+            if selected {
+                commands.entity(entity).try_insert(bevy::ui::Checked);
+            } else {
+                commands.entity(entity).remove::<bevy::ui::Checked>();
+            }
+        }
         let next = BorderColor::all(if selected {
             Color::srgb_u8(230, 230, 230)
         } else {

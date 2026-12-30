@@ -2834,7 +2834,15 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 let projected =
                     oteryn_gameplay_quests::quest::world_callbacks::timira_water::is_sparkle_callback(callback)
                         || callback.key
-                            == oteryn_gameplay_quests::quest::shards_laboratory::MAGNOLIA_ROPE;
+                            == oteryn_gameplay_quests::quest::shards_laboratory::MAGNOLIA_ROPE
+                        || oteryn_gameplay_items::event_planting::world_change_item_source(key)
+                            .is_some_and(|(appearance, x, y, z)| {
+                                let floor = -(z as i8);
+                                callback.is_world_change_station(
+                                    oteryn_gameplay_quests::quest::world_callbacks::Position { x, y, floor },
+                                    appearance,
+                                )
+                            });
                 let matched = if projected {
                     context.with_selected_projected_tool(source, intent, key)
                 } else {
@@ -3344,8 +3352,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         && let QuestCause::Use(command) = cause {
                         mead_blackout = Some((command, committed.changes.clone()));
                     }
-                    if fresh && let Some(spawn) = &callback.effects.actor_relative_spawn {
+                    if fresh_effects && let Some(spawn) = &callback.effects.actor_relative_spawn {
                         self.spawn_relative_quest_creature(runtime, map, actor, spawn);
+                    }
+                    // A use whose answer was lost still owes its creatures: the retained command is
+                    // published once, by the pass that resumes it.
+                    if fresh_effects && let QuestCause::Use(command) = cause {
+                        self.spawn_quest_ambush(runtime, map, actor, command, &callback.effects.ambush);
                     }
                     if fresh_effects
                         && let Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::MakeBelieveGong { interaction }) = callback.native_rule
@@ -3408,7 +3421,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     // fenced delivery may still find its undelivered encounter.
                     recover_ordinary_coffin = true;
                 }
-                _ => {
+                ended => {
+                    crate::gameplay_transport::quest_callbacks::refusal::note_unpaid(&ended);
                     if oteryn_gameplay_quests::quest::death_objectives::load().is_ok_and(|objectives|
                         objectives.iter().any(|objective| objective.quest == callback.quest && objective.guardian.is_some()))
                     {
@@ -4079,6 +4093,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             actor,
             session,
             crate::foundation::owner_timer::SemanticTimeMicros::from_micros(self.owner_now().get()),
+        );
+        self.cry_callback_wave(
+            runtime,
+            (actor, session),
+            callback,
+            wave.cry,
+            Position {
+                x: pos.x,
+                y: pos.y,
+                floor: pos.floor,
+            },
         );
         if callback.effects.loot_merchant {
             map.facts.emit_movement_effect(pos, EFFECTS.loot_effect);

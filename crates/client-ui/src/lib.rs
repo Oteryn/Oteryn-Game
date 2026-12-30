@@ -421,6 +421,8 @@ pub mod modal_dialogs;
 
 #[path = "components/notifications.rs"]
 pub mod notifications;
+#[path = "components/registered_key.rs"]
+pub mod registered_key;
 #[path = "features/0148-wheel-allocation/protocol/wheel_presentation.rs"]
 pub mod wheel_presentation;
 
@@ -433,6 +435,8 @@ pub mod server_modal_input;
 pub mod store_cosmetic_tokens;
 #[path = "features/0753-store-paid-awaiting-delivery/protocol.rs"]
 pub mod store_paid_awaiting_delivery;
+#[path = "features/0802-store-refusal-reason/protocol.rs"]
+pub mod store_refusal_reason;
 
 #[path = "features/0463-action-bar-cooldowns/mod.rs"]
 pub mod action_bar_cooldowns;
@@ -444,6 +448,9 @@ pub mod item_appearance;
 
 #[path = "features/0372-native-creature-icons/mod.rs"]
 pub mod native_creature_icons;
+
+#[path = "features/0803-creature-health-hidden/mod.rs"]
+pub mod creature_health_hidden;
 
 #[path = "features/0451-personal-map-marks/mod.rs"]
 pub mod personal_map_marks;

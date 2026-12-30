@@ -11,8 +11,8 @@
 //!    no projection from the starter equipment.
 //! 2. `baseline`: attack a live monster with the starter axe; require attributed player hits and
 //!    monster hits on the player.
-//! 3. `critical`: a hit whose tile the server marks with the critical effect while the equipped
-//!    axe (its Critical Hit imbuement is seeded) projects a critical chance and extra damage.
+//! 3. `critical`: a hit marked with the critical effect exceeds the ordinary axe damage ceiling.
+//!    The equipped axe's seeded Critical Hit imbuement also projects chance and extra damage.
 //! 4. `leech`: attacker health and mana rise beyond the rate observed without attacking, with
 //!    the health attributed by the server.
 //! 5. `reflect`: a monster hits the player, who does not attack, and takes the projected damage.
@@ -195,7 +195,10 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     row.finish(result);
 }
 
-async fn tab(client: &mut DevClientSession, tab: CharacterTab) -> TestResult<combat::CombatStats> {
+pub(super) async fn tab(
+    client: &mut DevClientSession,
+    tab: CharacterTab,
+) -> TestResult<combat::CombatStats> {
     use oteryn_dev_client::client_ui::cyclopedia_character::{
         CyclopediaCharacterPanel, Intent, request,
     };
@@ -211,7 +214,7 @@ async fn tab(client: &mut DevClientSession, tab: CharacterTab) -> TestResult<com
     let response = loop {
         let response = client
             .session_mut()
-            .gated_command(command.capability, command.kind, &command.payload)
+            .settled_reply(command.capability, command.kind, &command.payload)
             .await?;
         if !character_prep::is_busy_refusal(response.status, &response.payload)
             || tokio::time::Instant::now() >= deadline
@@ -491,7 +494,7 @@ async fn press_equip(
     .ok_or("C03 equip tier outside the wire range")?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             // The tier is a longer form of this command; the command still belongs to the base one.
             hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1,
             hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
@@ -968,7 +971,15 @@ async fn knight(row: &mut Row, clients: &SeamClients<'_>, town: &Town) -> TestRe
     full_row_s15b::retreat_and_logout(&mut client, town.world).await?;
     drop(client);
     let mut fresh = connect_world(&clients, 0xc4).await?;
-    let after = Stats::read(&mut fresh).await?;
+    // The Wheel of the new session is loaded after the admission.
+    let settled = tokio::time::Instant::now() + Duration::from_secs(5);
+    let after = loop {
+        let read = Stats::read(&mut fresh).await?;
+        if read.same(&worn) || tokio::time::Instant::now() >= settled {
+            break read;
+        }
+        fresh.service_liveness(Duration::from_millis(250)).await?;
+    };
     let new_session = fresh.join_snapshot().game_session_id != first_session;
     let carried = custody(&fresh)?;
     let revisions = |stats: &Stats| {
@@ -998,6 +1009,45 @@ async fn knight(row: &mut Row, clients: &SeamClients<'_>, town: &Town) -> TestRe
     logout(&mut fresh).await?;
     drop(fresh);
     wait_character_released(&clients, 1).await
+}
+
+fn ordinary_greataxe_ceiling(
+    stats: oteryn_protocol_oteryn::cyclopedia_character::GeneralStats,
+) -> TestResult<u64> {
+    use oteryn_gameplay_combat_rules::attack::{AttackConstants, player_melee_formula};
+
+    let source: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/items/definitions/items-21500-21999.json"
+    )))?;
+    let key = format!("oteryn:item.tibia.i{ELDRITCH_GREATAXE}");
+    let attack = source["records"]
+        .as_array()
+        .and_then(|records| {
+            records
+                .iter()
+                .find(|item| item["definition"]["identity"]["key"] == key)
+        })
+        .and_then(|item| {
+            item["definition"]["semantics"]["weapon"]["value"]["attack"]["value"].as_u64()
+        })
+        .ok_or("missing authored Eldritch Greataxe attack")?;
+    let constants = AttackConstants::checked_in().ok_or("missing attack constants")?;
+    // The ordinary knight swing uses the intrinsic axe attack, the live axe skill and the
+    // fixed player attack factor. The training machine's defenses can only lower this ceiling.
+    let (_, ceiling) = player_melee_formula(constants)
+        .bounds(&crate::spell::FormulaInputs {
+            level: stats.level,
+            magic_level: u32::from(stats.magic_level),
+            base_power: None,
+            attack_skill: u32::from(stats.skills[3]),
+            attack_value: u32::try_from(attack)?,
+            attack_factor: AttackConstants::PLAYER_ATTACK_FACTOR,
+            shielding_skill: 0,
+            shield_defense: None,
+        })
+        .map_err(|error| format!("ordinary axe damage bounds: {error:?}"))?;
+    Ok(u64::try_from(ceiling)?)
 }
 
 /// Every melee step; returns the projections of the equipment worn at the end.
@@ -1104,8 +1154,10 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
         );
     } else if owed(life) >= 1
         && owed(mana) >= 1
-        && drain.healed > 0
-        && drain.health_up as f64 > idle_hp * drain.seconds
+        // Regeneration stops at full health, so its idle rate is no bound for the fight. The
+        // server names every healing: the fight brings more of it, and the vitals rose by it.
+        && drain.healed as f64 > idle.healed as f64 / idle.seconds * drain.seconds
+        && drain.health_up >= drain.healed
         && drain.mana_up as f64 > idle_mp * drain.seconds
     {
         row.pass(
@@ -1203,11 +1255,19 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
         worn.off(Stat::CriticalChanceImbuement),
         worn.off(Stat::CriticalDamageImbuement),
     );
+    let before = ordinary_greataxe_ceiling(full_e2ef18::stats(client).await?)?;
     let sharp = fight(client, target, Duration::from_secs(80), |log| {
-        !log.marked(CRITICAL_EFFECT).is_empty()
+        log.marked(CRITICAL_EFFECT)
+            .into_iter()
+            .any(|hit| hit > before)
     })
     .await?;
     let marked = sharp.marked(CRITICAL_EFFECT);
+    // Training during this fight can raise the ordinary maximum. Compare against the
+    // larger ceiling so ordinary skill gain cannot be mistaken for critical damage.
+    let ceiling = before.max(ordinary_greataxe_ceiling(
+        full_e2ef18::stats(client).await?,
+    )?);
     if chance <= 0 || damage <= 0 {
         row.fail(
             "critical",
@@ -1221,8 +1281,13 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
                 sharp.on(target).len()
             ),
         );
+    } else if !marked.iter().any(|hit| *hit > ceiling) {
+        row.fail(
+            "critical",
+            format!("marked-hit-damage={marked:?};need=damage-above-ordinary-ceiling-{ceiling}"),
+        );
     } else {
-        row.pass("critical", (chance, damage, sharp.on(target).len(), marked));
+        row.pass("critical", (chance, damage, ceiling, marked));
     }
     Stats::read(client).await
 }

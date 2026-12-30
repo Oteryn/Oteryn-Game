@@ -302,6 +302,10 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PARTY_LOOT_NOTICE_V1,
     // Guild invitation and chat guest actions by character name (801, requires 36, 40 and 656).
     guild::CAPABILITY_GUILD_BY_NAME_V1,
+    // Creatures without a shown name or health bar, and The Monster's shields (803, requires 6).
+    oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_CREATURE_HEALTH_HIDDEN_V1,
+    // Content revision that an appearance change must name (804, requires 25).
+    property_services::appearance::content_revision::CAPABILITY_APPEARANCE_CONTENT_REVISION_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -362,6 +366,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
     property_services::character_info::CAPABILITY_CHARACTER_INFO_V1,
     oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_V1,
+    oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_TARGET_HANDLES,
     oteryn_protocol_oteryn::inspection::CAPABILITY_INSPECTION_V1,
     property_services::party_skull::CAPABILITY_PARTY_SKULL_V1,
     prey::CAPABILITY_PREY_V1,
@@ -470,6 +475,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::weapon_proficiency_receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1,
     cyclopedia_character::achievements::CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
     guild::CAPABILITY_GUILD_TEXT_V1,
+    property_services::appearance::content_revision::CAPABILITY_APPEARANCE_CONTENT_REVISION_V1,
 ];
 
 pub(super) fn gated_routes() -> impl Iterator<Item = (u32, &'static [u32], &'static [u32])> {
@@ -695,4 +701,10 @@ fn gmotd_is_negotiated_and_gated_as_guild_text() {
         gated_routes().any(|(id, commands, _)| id == guild::CAPABILITY_GUILD_TEXT_V1
             && commands.contains(&guild::COMMAND_TYPE_GUILD_TEXT_INTENT))
     );
+}
+
+#[cfg(test)]
+#[test]
+fn quick_loot_target_handles_have_a_real_gated_route() {
+    assert!(gated_routes().any(|(id, commands, _)| id == 799 && commands.contains(&6253)));
 }

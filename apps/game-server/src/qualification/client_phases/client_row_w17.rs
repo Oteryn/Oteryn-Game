@@ -26,7 +26,7 @@ async fn request(
 ) -> TestResult<Vec<u8>> {
     let reply = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_ARENA_V1, kind, payload)
+        .settled_reply(wire::CAPABILITY_ARENA_V1, kind, payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step={step} status={:?} payload={:?}", reply.status, reply.payload).into());

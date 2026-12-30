@@ -346,6 +346,7 @@ pub trait MovementHost: ImbuementHost + Sync {
         access: Option<PaleCountAccess>,
         generation: ScopeOwnershipGeneration,
         from: Option<MovementLocalPosition>,
+        party_walkthrough: bool,
     ) -> impl CellBlocker + 'b;
     fn primal_pods_step(
         &self,

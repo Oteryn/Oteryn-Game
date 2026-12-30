@@ -93,7 +93,7 @@ pub(super) fn entry(
         if panel.reshape_offer.is_some() {
             "Resolve paid reshape"
         } else {
-            "Gem Atelier / Workshop"
+            oteryn_client_ui::tr!("Gem Atelier / Workshop")
         },
     );
 }
@@ -251,6 +251,7 @@ fn project(
     skin: Res<Skins>,
     fields: Query<&bevy::text::EditableText, With<ModifierSearch>>,
     mut state: ResMut<State>,
+    mut focus: ResMut<InputFocus>,
 ) {
     let panel = owner.play.as_ref().map(|p| p.link.wheel_panel());
     if !state.open
@@ -276,13 +277,17 @@ fn project(
     }
     if let Some(root) = state.root.take() {
         commands.entity(root).despawn();
+    } else {
+        // The Wheel would keep the focus of the button that opened this window and raise itself
+        // over it with every answer of the server.
+        focus.clear();
     }
     let root = commands
         .spawn((
             GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("gem_atelier"),
             GlobalZIndex(176),
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
                 position_type: PositionType::Absolute,
                 left: percent(18.),

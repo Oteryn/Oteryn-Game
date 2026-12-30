@@ -19,6 +19,7 @@ use crate::durability::owner_watch::OwnerIdentity;
 use crate::durability::owner_watch::OwnerStanding;
 use crate::durability::owner_watch::OwnerWatch;
 use crate::durability::owner_watch::WatchedSession;
+use crate::durability::spell_field_policy::FieldWorldType;
 use crate::durability::spell_items_abi::DurableInventoryConsumption;
 use crate::durability::spell_items_abi::InventoryCustody;
 use crate::durability::task_board::BountyTalismanSnapshot;
@@ -313,9 +314,13 @@ impl Entry {
 
     /// Takes `worn` as what the player wears now, with its light.
     fn wear(&mut self, worn: Worn) {
-        self.glow = worn
-            .read
-            .equipment()
+        self.glow = Self::light_of(&worn.read);
+        self.worn = Some(worn);
+    }
+
+    /// The brightest light among the worn items.
+    fn light_of(read: &MovementEquipmentSnapshot) -> Option<(u8, u8)> {
+        read.equipment()
             .items
             .iter()
             .filter_map(|item| {
@@ -323,8 +328,7 @@ impl Entry {
                     &item.definition,
                 ))
             })
-            .reduce(|best, next| if next.0 > best.0 { next } else { best });
-        self.worn = Some(worn);
+            .reduce(|best, next| if next.0 > best.0 { next } else { best })
     }
 
     fn move_gear(&mut self, moves: u64) {
@@ -387,7 +391,7 @@ impl Entry {
 pub struct World {
     drops: u64,
     pub publication: Option<String>,
-    pub optional_pvp: Option<bool>,
+    pub field_mode: Option<FieldWorldType>,
     /// The city of the World's robbery, as the last proof read found it.
     pub robbed_city: Option<String>,
 }
@@ -654,6 +658,21 @@ impl OwnerCopies {
         });
     }
 
+    /// Lets the worn items shine from a look, before the first command keeps the worn equipment.
+    pub fn first_glow(&self, note: Note, read: &MovementEquipmentSnapshot) {
+        let (Some((session, drops)), Some(mut copies)) = (note.0, self.proven()) else {
+            return;
+        };
+        if let Some(entry) = copies.sessions.get_mut(&session)
+            && entry.drops == drops
+            && entry.ended == 0
+            && entry.worn.is_none()
+            && entry.glow.is_none()
+        {
+            entry.glow = Entry::light_of(read);
+        }
+    }
+
     /// Installs one combined read. `proficiency` is absent when the tracks were not read.
     pub fn install_swing(
         &self,
@@ -910,20 +929,25 @@ impl OwnerCopies {
         WorldNote(self.proven().map(|copies| copies.world.drops))
     }
 
-    pub fn install_world(&self, note: WorldNote, optional_pvp: bool) {
+    pub fn install_world(&self, note: WorldNote, mode: FieldWorldType) {
         if let Some(mut copies) = self.proven()
             && note.0 == Some(copies.world.drops)
         {
-            copies.world.optional_pvp = Some(optional_pvp);
+            copies.world.field_mode = Some(mode);
         }
     }
 
     /// Whether the World's policy makes PvP optional. Only for a session whose authority a
     /// proof read confirms.
     pub fn optional_pvp(&self, session: GameSessionId) -> Option<bool> {
+        self.field_mode(session)
+            .map(|mode| mode == FieldWorldType::NoPvp)
+    }
+
+    pub fn field_mode(&self, session: GameSessionId) -> Option<FieldWorldType> {
         let copies = self.proven()?;
         copies.sessions.get(&session)?.identity?;
-        copies.world.optional_pvp
+        copies.world.field_mode
     }
 
     /// Whether the World's current robbery concerns `city`. `None` while nothing is proven: the
@@ -1003,7 +1027,7 @@ impl OwnerCopies {
                 entry.identity = None;
             }
             copies.world.drops = copies.drops;
-            copies.world.optional_pvp = None;
+            copies.world.field_mode = None;
             copies.world.robbed_city = None;
             copies.proven = None;
             copies.replaced |= watch.standing == OwnerStanding::Replaced;
@@ -1013,7 +1037,7 @@ impl OwnerCopies {
         copies.world.robbed_city.clone_from(&watch.robbed_city);
         if copies.world.publication != watch.publication {
             copies.world.drops = copies.next_drop();
-            copies.world.optional_pvp = None;
+            copies.world.field_mode = None;
             copies.world.publication.clone_from(&watch.publication);
         }
         copies.sessions.retain(|_, entry| {

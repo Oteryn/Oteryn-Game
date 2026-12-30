@@ -18,6 +18,8 @@ impl ExchangeRegistry {
         self.entries.insert(
             id,
             Exchange {
+                #[cfg(bevy_shell)]
+                trace: request.command.diagnostic_trace(),
                 request,
                 progress: self.gate.new_exchange(),
                 held: None,
@@ -108,6 +110,8 @@ impl ExchangeRegistry {
             outcome,
             entry.progress.command_id().is_some(),
         );
+        #[cfg(bevy_shell)]
+        entry.trace.publish("reduced");
         if let ExchangeOutcome::Terminal(disposition) = outcome
             && !mailbox.terminal_claimed()
         {
@@ -163,6 +167,8 @@ impl ExchangeRegistry {
         mut entry: Exchange,
         reason: Release,
     ) {
+        #[cfg(bevy_shell)]
+        entry.trace.publish("released");
         mailbox.exchanges.gate.revoke_exchanges([&entry.progress]);
         entry.request.projection.resolved(
             mailbox,
@@ -515,6 +521,8 @@ impl ExchangeRegistry {
                 continue;
             }
             let entry = mailbox.exchanges.entries.get_mut(&id)?;
+            #[cfg(bevy_shell)]
+            entry.trace.dispatched();
             entry.request.projection.ordered_dispatch_started();
             return Some(WireExchange {
                 id,
@@ -629,6 +637,8 @@ impl ExchangeRegistry {
             let terminal = entry.request.kind == ExchangeKind::Terminal
                 && entry.request.projection.ends_before_drain(mailbox, &reply);
             if let Some(entry) = mailbox.exchanges.entries.get_mut(&id) {
+                #[cfg(bevy_shell)]
+                entry.trace.answered();
                 entry.held = Some(reply);
             }
             if terminal {

@@ -130,9 +130,9 @@ impl FreshAdmissionAuthority for QuestAuthority {
         _admitted: AdmittedSession,
         _mission_tracking: bool,
         selection: Vec<QuestTrackerEntry>,
-    ) -> bool {
+    ) -> Option<bool> {
         self.saved.replace(selection);
-        true
+        Some(true)
     }
 
     async fn observe_quest_log(

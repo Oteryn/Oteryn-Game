@@ -7,9 +7,9 @@
 //! 3. Attempt the invalid capability-75/core-STEP pairing; expect local CapabilityNotSelected
 //!    without a wire submission or command/sequence, countdown or position mutation. Control
 //!    owns reset; no player reset command exists.
-//! 4. Service the native connection through the reset-owner polling interval; when a planned
-//!    reset is in its five-minute window, expect a domain-40 delta whose revisions advance by
-//!    one, whose epoch stays constant from the first observed minute through minute 1.
+//! 4. Establish that the client joined before the planned five-minute window. Require the
+//!    five-minute warning, then each remaining domain-40 delta through minute 1 with sequential
+//!    revisions and a constant epoch.
 //! 5. Expect the planned reset to close the admitted session. A player must not be able to
 //!    suppress, move or trigger that reset; a still-live session after the observed countdown
 //!    is the refusal/lifecycle failure.
@@ -25,6 +25,7 @@ use oteryn_protocol_oteryn::server_save_countdown::{
     STATE_DOMAIN_SERVER_SAVE_COUNTDOWN, ServerSaveCountdown,
 };
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+use sqlx::Connection;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
@@ -83,6 +84,26 @@ pub(super) fn closed_transport(error: &DevClientError) -> bool {
     }
 }
 
+/// Read the calendar after admission so a late join cannot qualify the opening warning.
+/// The calendar supplies the window boundary independently of the notice under test.
+async fn joined_before_warning_window(clients: &SeamClients<'_>) -> TestResult<bool> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let before_window = sqlx::query_scalar::<_, bool>(
+        "WITH observed AS (SELECT clock_timestamp() AS at)
+         SELECT game_server_save_next(observed.at, game_server_save_day(e.activated_at, e.legacy_six_am))
+                - observed.at > make_interval(mins => $2)
+         FROM observed, game_world_reset_active a
+         JOIN game_world_reset_epochs e USING (world_id, reset_epoch)
+         WHERE a.world_id = encode($1, 'hex')::uuid
+           AND e.calendar = 'TIBIA_SERVER_SAVE_BERLIN_06'",
+    )
+    .bind(clients.world.as_slice())
+    .bind(i32::from(SERVER_SAVE_COUNTDOWN_MAX_MINUTES))
+    .fetch_optional(&mut database)
+    .await?;
+    Ok(before_window == Some(true))
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
     let mut client = connect_world(clients, 0xa5).await?;
     let admitted_session = client.join_snapshot().game_session_id;
@@ -99,6 +120,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
     if snapshot.revision != 0 || snapshot.payload != SERVER_SAVE_COUNTDOWN_SNAPSHOT {
         return Err(format!("step=admission observed=countdown-snapshot-{snapshot:?}").into());
     }
+    let joined_before_window = joined_before_warning_window(clients).await?;
 
     let before = client.world_spatial().actor_position;
     let (direction, moved) = move_once(&mut client).await?;
@@ -122,7 +144,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
         .cloned();
     let refusal = client
         .session_mut()
-        .gated_command(CAPABILITY_SERVER_SAVE_COUNTDOWN_V1, 1, &[])
+        .settled_reply(CAPABILITY_SERVER_SAVE_COUNTDOWN_V1, 1, &[])
         .await;
     if !matches!(refusal, Err(oteryn_dev_client::SessionError::CapabilityNotSelected { capability })
         if capability == CAPABILITY_SERVER_SAVE_COUNTDOWN_V1)
@@ -161,6 +183,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
             || !follows(None, delta.value)
         {
             return Err(format!("step=countdown observed=invalid-delta-{delta:?}").into());
+        }
+        if joined_before_window && delta.value.minutes_remaining != SERVER_SAVE_COUNTDOWN_MAX_MINUTES {
+            return Err(format!(
+                "step=opening-warning observed={} need={SERVER_SAVE_COUNTDOWN_MAX_MINUTES}",
+                delta.value.minutes_remaining
+            )
+            .into());
         }
         let initial_epoch = super::full_row_w13::query(&mut client, 4).await?.reset_epoch;
         if initial_epoch != delta.value.ending_epoch {
@@ -234,6 +263,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
             return Err(format!("step=post-reset-logout observed={cleanup:?}").into());
         }
 
+        // A client that joins inside the window can only see the warnings still to come.
+        evidence(if joined_before_window {
+            "W05a_CHECK step=opening-warning observed=five-minute-notice-after-early-admission"
+        } else {
+            "W05a_CHECK step=opening-warning observed=not-checked-joined-inside-window"
+        });
         return Ok(Outcome::ResetObserved);
     }
 

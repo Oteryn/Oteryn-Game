@@ -159,11 +159,11 @@ pub(super) fn build(
                     Button,
                     control,
                     bevy::input_focus::tab_navigation::TabIndex(0),
+                    crate::bevy_shell::primary_button::KeyActivated,
                 ))
                 // Keep the accessibility role, then handle clicks with their actual button.
                 .remove::<Button>()
                 .observe(member_click)
-                .observe(super::super::actions::key_activate)
                 .observe(activate);
             }
             if !summon && pending {

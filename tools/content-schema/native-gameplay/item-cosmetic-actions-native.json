@@ -4551,7 +4551,8 @@
               "binding": "canary.appearance:effect/green_hitarea",
               "effect_id": 272
             }
-          ]
+          ],
+          "speech": "You may wear the tailcoat now."
         }
       ]
     },
@@ -4574,7 +4575,8 @@
               "binding": "canary.appearance:effect/green_hitarea",
               "effect_id": 272
             }
-          ]
+          ],
+          "speech": "You may wear the hat now."
         }
       ]
     },
@@ -5288,7 +5290,12 @@
           "required": [
             "oteryn:item-grant.outfit.1722-1723.base"
           ],
-          "cues": []
+          "cues": [],
+          "achievement_when_full": "oteryn:achievement/the_rule_of_raccool",
+          "complete_grants": [
+            "oteryn:item-grant.outfit.1722-1723.addon1",
+            "oteryn:item-grant.outfit.1722-1723.addon2"
+          ]
         }
       ]
     },
@@ -5306,7 +5313,12 @@
           "required": [
             "oteryn:item-grant.outfit.1722-1723.base"
           ],
-          "cues": []
+          "cues": [],
+          "achievement_when_full": "oteryn:achievement/the_rule_of_raccool",
+          "complete_grants": [
+            "oteryn:item-grant.outfit.1722-1723.addon1",
+            "oteryn:item-grant.outfit.1722-1723.addon2"
+          ]
         }
       ]
     },
@@ -5331,7 +5343,7 @@
     },
     {
       "item_id": 48514,
-      "donor": "wiki:107079:1065255",
+      "donor": "wiki:107080:1066862",
       "mode": "direct",
       "premium": true,
       "choices": [
@@ -5343,13 +5355,18 @@
           "required": [
             "oteryn:item-grant.outfit.1774-1775.base"
           ],
-          "cues": []
+          "cues": [],
+          "achievement_when_full": "oteryn:achievement/the_rootwalker",
+          "complete_grants": [
+            "oteryn:item-grant.outfit.1774-1775.addon1",
+            "oteryn:item-grant.outfit.1774-1775.addon2"
+          ]
         }
       ]
     },
     {
       "item_id": 48515,
-      "donor": "wiki:107079:1065255",
+      "donor": "wiki:107080:1066862",
       "mode": "direct",
       "premium": true,
       "choices": [
@@ -5361,7 +5378,12 @@
           "required": [
             "oteryn:item-grant.outfit.1774-1775.base"
           ],
-          "cues": []
+          "cues": [],
+          "achievement_when_full": "oteryn:achievement/the_rootwalker",
+          "complete_grants": [
+            "oteryn:item-grant.outfit.1774-1775.addon1",
+            "oteryn:item-grant.outfit.1774-1775.addon2"
+          ]
         }
       ]
     },

@@ -151,7 +151,7 @@ pub(crate) fn enrollment(
 ) -> Result<serde_json::Value, PlatformClientError> {
     let public = URL_SAFE_NO_PAD.encode(key.public_key());
     let persistence = if remembered { "remembered" } else { "session" };
-    let input = serde_jcs::to_vec(&serde_json::json!({
+    let input = serde_jcs::strict::to_vec(&serde_json::json!({
         "access_token_sha256": sha256_hex(token.as_bytes()),
         "client_id": client_id,
         "persistence": persistence,

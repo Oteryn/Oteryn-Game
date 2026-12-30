@@ -4,8 +4,6 @@
 #[cfg(test)]
 use crate::movement::relocate::{accepted_entry_movement, cell_open, creature_cell_admissible};
 
-#[cfg(test)]
-use super::actor_spell::ChannelSpellStates;
 use super::{
     ComposedFreshAdmission,
     source_death::{KillDrainError, KillOutcome},
@@ -34,6 +32,7 @@ use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_ai_cycle::{
 use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_ai_cycle::PlayerBite;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_ai_cycle::spite_step_allows_cycle;
+use oteryn_gameplay_dispatch_monsters::gameplay_transport::source_death::source_death_silent;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn monster_ai_room(&self) -> Option<&QualifiedNativeEntryRoom> {
@@ -77,6 +76,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(KillOutcome::Idle);
         };
+        self.states.spell_states.lock().await.source_death_stop = None;
         for _ in 0..TURNS {
             let permit = self.spell_lane_permit().await?;
             Box::pin(self.drain_monster_melee_with_permit(permit, self.owner_now())).await?;
@@ -86,6 +86,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(_) => return Err(KillDrainError::local(())),
             }
         }
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        let native = self
+            .active_generation
+            .and_then(|active| active.native_gameplay());
+        source_death_silent(&runtime, &mut states, native, &head);
         Ok(KillOutcome::Idle)
     }
 

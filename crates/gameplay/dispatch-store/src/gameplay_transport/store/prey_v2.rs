@@ -157,7 +157,7 @@ pub(super) async fn purchase(
         return disabled();
     };
     let world = uuid_text(admitted.world_id.as_bytes());
-    let live = gameplay_fence(owner, admitted).await.is_some();
+    let fence = gameplay_fence(owner, admitted).await;
     let mut client = platform.lock().await;
     let Some(peer) = client.prey_v2() else {
         return disabled();
@@ -188,15 +188,19 @@ pub(super) async fn purchase(
             == 0;
     let current_quote = SELECTED_REVISION.as_ref()? == &request.catalog_revision
         && request.price == offer.unit_price;
+    purchase_recovery::prey_v2(&binding.purchase_request_id, &bytes);
     let journal = owner
         .root
         .reserve_prey_store_v2_purchase(
             owner.character,
+            fence.map(|fence| (owner.holder, fence)),
+            binding.account_id.clone(),
             binding.purchase_request_id.clone(),
             bytes.clone(),
-            enabled && current_quote && live,
+            enabled && current_quote && fence.is_some(),
         )
         .await
+        .inspect_err(purchase_recovery::flag)
         .ok()?;
     let Some(answer) = journal else {
         return if enabled && !current_quote {
@@ -214,11 +218,13 @@ pub(super) async fn purchase(
                     .root
                     .prey_store_slot_evidence(owner.character, &binding.account_id, &world)
                     .await
+                    .inspect_err(purchase_recovery::flag_durable)
                     .ok()?,
             )
         } else {
             None
         };
+        purchase_recovery::platform_sent();
         let answer = peer
             .exchange_with_evidence(Route::Purchase, &bytes, evidence.as_ref())
             .await
@@ -233,6 +239,7 @@ pub(super) async fn purchase(
                 answer.clone(),
             )
             .await
+            .inspect_err(purchase_recovery::flag_durable)
             .ok()?;
         answer
     };

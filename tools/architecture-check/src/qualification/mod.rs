@@ -16,7 +16,7 @@ use std::path::PathBuf;
 const PARITY_DIR: &str = "tools/qualification/parity";
 const INVENTORY: &str = include_str!("../../../qualification/parity/allowlist-inventory.tsv");
 const APPROVED_INVENTORY_SHA256: &str =
-    "c8729eb06f7a2ec6bef72d154d43559fe7a1731e95d355bb565f19e75c861efe";
+    "8d3a9f920a79930df6dd38c036cb80365a309813e0911580898a5c52b2dcdc0d";
 const DETECTORS: [&str; 4] = ["formulas", "refusal", "sql_reads", "ui"];
 
 #[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]

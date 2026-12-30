@@ -19,10 +19,23 @@ use winit::{
     event::{DeviceId, ElementState, MouseButton, WindowEvent},
     window::WindowId,
 };
+mod batch15_chase;
+mod batch15_mount;
+mod batch31_touch;
+mod battle_keys;
+mod click_walk;
+mod crosshair;
+mod gestures;
+mod held_walk;
+mod item_keys;
+mod world_click;
+mod world_objects;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 struct Fixture {
     app: App,
     commands: tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    outbox: crate::play::Outbox,
     world: Entity,
     editor: Entity,
     pointer: Entity,
@@ -124,6 +137,7 @@ fn fixture_with(
     Ok(Fixture {
         app,
         commands,
+        outbox,
         world,
         editor,
         pointer,
@@ -485,6 +499,14 @@ fn final_pointer(f: &mut Fixture, point: Vec2) -> TestResult {
     Ok(())
 }
 fn key(code: u16, pressed: bool, repeat: bool) -> TestEvent {
+    chord(code, oteryn_input_actions::Modifiers::NONE, pressed, repeat)
+}
+fn chord(
+    code: u16,
+    modifiers: oteryn_input_actions::Modifiers,
+    pressed: bool,
+    repeat: bool,
+) -> TestEvent {
     Ok(oteryn_input_actions::NormalizedInputEvent::Key {
         code: oteryn_input_actions::KeyCode::new(code)?,
         state: if pressed {
@@ -492,7 +514,7 @@ fn key(code: u16, pressed: bool, repeat: bool) -> TestEvent {
         } else {
             oteryn_input_actions::ButtonState::Released
         },
-        modifiers: oteryn_input_actions::Modifiers::NONE,
+        modifiers,
         repeat,
     })
 }
@@ -501,6 +523,23 @@ type TestEvent =
 fn press_key(f: &mut Fixture, event: TestEvent) -> TestResult {
     let mut owner = f.app.world_mut().non_send_mut::<HostOwner>();
     super::super::route_keyboard(&mut owner, event?, false, None);
+    Ok(())
+}
+/// Puts `action` on Ctrl+Shift+F9, as the hotkey options do.
+fn bind_hotkey(f: &mut Fixture, action: crate::play::CustomAction) -> TestResult {
+    let mut owner = f.app.world_mut().non_send_mut::<HostOwner>();
+    let mut preferences = owner.settings.preferences.clone();
+    preferences.assign_custom_hotkey("CTRL+SHIFT+F9", action)?;
+    owner.settings.apply(preferences);
+    Ok(())
+}
+/// The key press, its repeat while the key is down and its release.
+fn press_hotkey(f: &mut Fixture) -> TestResult {
+    use oteryn_input_actions::{Modifier, Modifiers};
+    let modifiers = Modifiers::one(Modifier::Control).with(Modifier::Shift);
+    for (pressed, repeat) in [(true, false), (true, true), (false, false)] {
+        press_key(f, chord(66, modifiers, pressed, repeat))?;
+    }
     Ok(())
 }
 /// Moves the mouse onto a panel covering the world.

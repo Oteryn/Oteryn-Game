@@ -12,6 +12,8 @@ pub struct GameplayPreferences {
     pub inspect_context_menu: bool,
     pub cancel_chase_on_walk: bool,
     pub secondary_click_loots_nearby: bool,
+    /// Off, the client confirms the server's quote for a whole-container stow it asked for.
+    pub confirm_stow_container: bool,
 }
 
 #[cfg(any(test, bevy_shell))]
@@ -25,8 +27,10 @@ impl Default for GameplayPreferences {
             sort_recursive: false,
             warn_recursive_sort: true,
             inspect_context_menu: true,
-            cancel_chase_on_walk: false,
+            // OTClient `data_options.lua` `autoChaseOverride`.
+            cancel_chase_on_walk: true,
             secondary_click_loots_nearby: false,
+            confirm_stow_container: true,
         }
     }
 }
@@ -41,6 +45,7 @@ impl PlayView {
             return;
         }
         if let Some(state) = link.battle_panel().combat
+            && state.target.is_some()
             && state.modes.chase == oteryn_session::ChaseMode::Chase
         {
             link.request_combat(crate::combat_input::CombatCommand::Modes(
@@ -124,7 +129,7 @@ impl PlayView {
         }
         let mailbox = crate::play::mailbox::lock(&link.mailbox);
         mailbox.discovery.loot.selected
-            && mailbox.world_context.targeting_action().is_none()
+            && !mailbox.world_context.armed()
             && !mailbox.use_with_pending
             && !mailbox.hireling_picking
     }

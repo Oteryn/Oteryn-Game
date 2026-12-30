@@ -115,7 +115,7 @@ async fn core_slices(
         bytes_field(&mut payload, 3, &encode_step_intent(direction));
         let result = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 target_move::CAPABILITY_TARGET_MOVE_V1,
                 target_move::COMMAND_TYPE_TARGET_MOVE_INTENT,
                 &payload,
@@ -341,11 +341,18 @@ async fn checked_step(
         let forecast = motion(client)
             .ok_or("own motion forecast missing")?
             .prewalk_ms[usize::from(direction as u8 - 1)];
+        // The server gives no forecast while something stands on the tile. It can walk off
+        // before the step, so the step waits for the forecast it is compared with.
+        if forecast == 0 && tokio::time::Instant::now() < occupied_until {
+            client.service_liveness(Duration::from_millis(100)).await?;
+            continue;
+        }
         let step = client.step_retrying(direction).await?;
+        // The tile is open ground. A creature blocks it for a while and can be gone from this
+        // view, or not yet in it, when the reply arrives; a tile that stays blocked still fails.
         let actual = tile(client.world_spatial().actor_position)?;
         if step.disposition == StepDisposition::Blocked
             && actual == from
-            && visible_blocking_tiles(client).contains(&expected)
             && tokio::time::Instant::now() < occupied_until
         {
             client.service_liveness(Duration::from_millis(500)).await?;

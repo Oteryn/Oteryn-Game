@@ -50,7 +50,7 @@ pub(super) async fn command(
     loop {
         let response = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 wire::CAPABILITY_MARKET_V1,
                 wire::COMMAND_TYPE_MARKET,
                 &payload,
@@ -100,7 +100,15 @@ pub(super) async fn deposit_bank_gold(
     row: &str,
     amount: i64,
 ) -> TestResult {
-    scheduled_expiry::deposit_gold(clients, index, row, amount).await
+    // One bank operation deposits at most this much.
+    const LARGEST_DEPOSIT: i64 = 20_000_000;
+    let mut left = amount;
+    while left > 0 {
+        let part = left.min(LARGEST_DEPOSIT);
+        scheduled_expiry::deposit_gold(clients, index, row, part).await?;
+        left -= part;
+    }
+    Ok(())
 }
 
 pub(super) async fn bank_balance(clients: &SeamClients<'_>, index: usize) -> TestResult<u64> {

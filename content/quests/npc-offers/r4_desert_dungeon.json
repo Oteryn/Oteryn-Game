@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.adrenius",
+      "keywords": [
+        "netlios"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "This fool! His book is nothing but a hoax! At least I believe that. Or did you find an answer for my questions?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.adrenius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [],
+      "reply": [
+        "By the way, I would like a donation for my temple. Are 500 gold ok?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.adrenius",
+      "keywords": [
+        "anaso, 41, attacked by mother-bear, 117 days"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "storage": [],
+      "reply": [
+        "Hmmm, maybe. What can you tell me about the second 'adventurer'?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.adrenius",
+      "keywords": [
+        "elaeus, 39, attacked by dragon, 100 days"
+      ],
+      "topic": 4,
+      "next_topic": 5,
+      "storage": [],
+      "reply": [
+        "Yes, that might be true. What did you find out about the third man?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.adrenius",
+      "keywords": [
+        "gadinius, 42, stepped in fire, 83 days"
+      ],
+      "topic": 5,
+      "next_topic": 6,
+      "storage": [],
+      "reply": [
+        "Correct again! Hmmmm... I doubt you know anything about the fourth person!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.adrenius",
+      "keywords": [
+        "heso, 40, attacked by troll, 66 days"
+      ],
+      "topic": 6,
+      "next_topic": 7,
+      "storage": [],
+      "reply": [
+        "Yes! Really, how did you figure that out? I bet, you don't know anything about the last adventurer!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.hagor",
+      "keywords": [
+        "morrin"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "Ah, I remember that man. We made a deal, guess about what."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.hagor",
+      "keywords": [
+        "key"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [],
+      "reply": [
+        "Right! We can make the same deal if you give a fresh delicious roll. Do you have any?"
+      ]
+    }
+  ]
+}

@@ -209,6 +209,10 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (738, &[6478], &[]),
         // Guild message-of-the-day text intent.
         (763, &[6411], &[]),
+        // Quick loot by target handle.
+        (799, &[6253], &[]),
+        // Content revision for appearance changes.
+        (804, &[], &[105]),
     ];
     let expected: std::collections::BTreeSet<_> = expected.iter().copied().collect();
     let derived: std::collections::BTreeSet<_> = gated_routes().collect();

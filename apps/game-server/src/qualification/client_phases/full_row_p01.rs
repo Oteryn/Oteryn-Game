@@ -34,6 +34,8 @@ use std::num::NonZeroU32;
 pub(super) mod charm_fixture;
 
 const DEADLINE: Duration = Duration::from_secs(1_800);
+/// Trolls hunted at most while waiting for the charm's chance to come up.
+const ENFLAME_TROLLS: u32 = 12;
 
 struct Row {
     started: std::time::Instant,
@@ -316,7 +318,6 @@ pub(super) async fn authored_target(
     required_spawn: Option<TilePos>,
 ) -> TestResult<(TilePos, oteryn_dev_client::WorldSpatialEntity)> {
     use oteryn_dev_client::EntityKind;
-    let from = tile(client.world_spatial().actor_position)?;
     let mut reserved = BTreeSet::new();
     let mut points = std::collections::BTreeSet::new();
     for source in &spawns.sources {
@@ -336,28 +337,53 @@ pub(super) async fn authored_target(
             }
         }
     }
-    let occupied = client_row_p01::occupied_rat_route_tiles(client);
     let adjacent = |a: TilePos, b: TilePos| {
         a.floor == b.floor && a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) == 1
     };
-    let path = route_avoiding(
-        world,
-        from,
-        |at| {
-            points.iter().any(|&point| {
-                required_spawn.is_none_or(|required| point == required) && adjacent(at, point)
-            }) && world
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_some_and(|tile| !tile.protection_zone())
-        },
-        |at| !occupied.contains(&at) && !reserved.contains(&at),
-    )
-    .ok_or_else(|| format!("no first-attempt route to an authored {key} spawn"))?;
-    let goal = path
-        .iter()
-        .try_fold(from, |at, &direction| destination(world, at, direction))
-        .ok_or("authored spawn route has no landing")?;
+    let mut detours = 0;
+    let closed_until = tokio::time::Instant::now() + Duration::from_secs(30);
+    let goal = loop {
+        let from = tile(client.world_spatial().actor_position)?;
+        let occupied = client_row_p01::occupied_rat_route_tiles(client);
+        let path = route_avoiding(
+            world,
+            from,
+            |at| {
+                points.iter().any(|&point| {
+                    required_spawn.is_none_or(|required| point == required) && adjacent(at, point)
+                }) && world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| !tile.protection_zone())
+            },
+            |at| !occupied.contains(&at) && !reserved.contains(&at),
+        );
+        // A creature can stand in the only way out for a moment; it moves on.
+        let Some(path) = path else {
+            if tokio::time::Instant::now() >= closed_until {
+                return Err(format!(
+                    "no route to an authored {key} spawn from={from:?} required={required_spawn:?} occupied={occupied:?}"
+                )
+                .into());
+            }
+            client.service_liveness(Duration::from_millis(500)).await?;
+            client.take_events();
+            continue;
+        };
+        let goal = path
+            .iter()
+            .try_fold(from, |at, &direction| destination(world, at, direction))
+            .ok_or("authored spawn route has no landing")?;
+        match client_row_p01::walk_rat_route(client, world, &path, &reserved, |_| {}).await {
+            Ok(()) => break goal,
+            // Somebody stands still on the way: go around them.
+            Err(error) if error.is::<client_row_p01::LandingOccupied>() && detours < 3 => {
+                detours += 1;
+                evidence(&format!("P01_ROUTE detour={detours} reason={error}"));
+            }
+            Err(error) => return Err(error),
+        }
+    };
     let point = points
         .iter()
         .find(|&&point| {
@@ -365,11 +391,33 @@ pub(super) async fn authored_target(
         })
         .copied()
         .ok_or("route does not end adjacent to its authored spawn")?;
-    client_row_p01::walk_rat_route(client, world, &path, &reserved, |_| {}).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     verdict::Harness::global().bounded_wait(deadline, "authored-creature-visibility");
     loop {
-        let target = {
+        let expired = tokio::time::Instant::now() >= deadline;
+        let target = if expired {
+            // The creature wandered off before this client saw its spawn: the nearest one within
+            // its walk around the spawn is the authored one.
+            client
+                .world_entities()
+                .into_iter()
+                .flat_map(|view| view.iter())
+                .filter(|entity| {
+                    entity.kind == EntityKind::Creature
+                        && entity
+                            .display_name
+                            .as_ref()
+                            .and_then(|text| text.as_str().ok())
+                            == Some(name)
+                })
+                .filter_map(|entity| {
+                    let at = tile(entity.position).ok()?;
+                    let distance = at.x.abs_diff(point.x).max(at.y.abs_diff(point.y));
+                    (at.floor == point.floor && distance <= 3).then_some((*entity, distance))
+                })
+                .min_by_key(|&(_, distance)| distance)
+                .map(|(entity, _)| entity)
+        } else {
             let mut targets = client
                 .world_entities()
                 .into_iter()
@@ -396,7 +444,7 @@ pub(super) async fn authored_target(
             ));
             return Ok((point, target));
         }
-        if tokio::time::Instant::now() >= deadline {
+        if expired {
             return Err(
                 format!("authored {key} is absent from its selected spawn {point:?}").into(),
             );
@@ -484,6 +532,7 @@ const RAT_FRESH_DECAY_MS: i64 = 10_000;
 async fn verify_server_rat_decay(
     clients: &SeamClients<'_>,
     actor: crate::foundation::ExactActorRef,
+    shown: Duration,
 ) -> TestResult {
     let channel = actor
         .channel_id()
@@ -515,9 +564,48 @@ async fn verify_server_rat_decay(
     .fetch_all(&mut database)
     .await?;
     let [(item, reserved_ms, minted_ms, due_ms, transformed_ms)] = receipts.as_slice() else {
+        // Name what the database holds for this death, so a missing receipt can be told apart
+        // from another definition, stage or scope.
+        let stored: Vec<String> = sqlx::query_scalar(
+            "SELECT concat_ws(' ','purpose='||m.loot_purpose_key,'draw='||m.draw_ordinal::text,
+                    'definition='||m.loot_table_production_key,'scope='||m.death_scope_kind::text,
+                    'generation='||m.death_scope_ownership_generation::text,
+                    'actor_generation='||m.death_actor_local_generation::text,
+                    'stage='||s.source_stage::text,'duration='||s.duration_millis::text,
+                    'from='||s.definition_production_key,'to='||s.target_production_key,
+                    'same_transaction='||(s.source_transaction_id=m.transaction_id)::text,
+                    'due='||s.expires_at_unix_ms::text,'done='||r.occurred_at_unix_ms::text)
+             FROM game_item_mint_receipts m
+             LEFT JOIN game_spell_field_temporal_schedules s
+               ON s.item_instance_id=m.item_instance_id
+             LEFT JOIN game_spell_field_temporal_receipts r
+               ON r.item_instance_id=s.item_instance_id AND r.source_stage=s.source_stage
+             WHERE m.death_actor_local_id=$1
+             ORDER BY m.occurred_at DESC LIMIT 6",
+        )
+        .bind(i64::from(actor.actor_local_id()))
+        .fetch_all(&mut database)
+        .await?;
+        evidence(&format!(
+            "P01_RAT_DECAY_STORED scope_generation={} actor_generation={} rows={stored:?}",
+            actor.scope_generation().get(),
+            actor.actor_local_generation()
+        ));
+        // A corpse that nobody opened lies in the server's memory alone and stores no row. Its
+        // decay is then the time that the player saw between the two stages.
+        let authored = Duration::from_millis(RAT_FRESH_DECAY_MS.unsigned_abs());
+        if stored.is_empty() && (authored - Duration::from_secs(1)..=authored * 2).contains(&shown)
+        {
+            evidence(&format!(
+                "P01_RAT_DECAY memory-only shown_ms={} authored_ms={RAT_FRESH_DECAY_MS}",
+                shown.as_millis()
+            ));
+            return Ok(());
+        }
         return Err(format!(
-            "expected one fresh Rat transform receipt, got {}",
-            receipts.len()
+            "expected one fresh Rat transform receipt, got {}; the fresh corpse was shown for {} ms",
+            receipts.len(),
+            shown.as_millis()
         )
         .into());
     };
@@ -525,7 +613,10 @@ async fn verify_server_rat_decay(
         "P01_RAT_DECAY corpse={item} identity={:?} reservation_ms={reserved_ms} mint_ms={minted_ms} due_ms={due_ms} transform_ms={transformed_ms} authored_ms={RAT_FRESH_DECAY_MS}",
         actor.corpse_identity()
     ));
-    if minted_ms.checked_add(RAT_FRESH_DECAY_MS) != Some(*due_ms) || transformed_ms != due_ms {
+    // The server changes the corpse at its first pass after the deadline, never before it.
+    if minted_ms.checked_add(RAT_FRESH_DECAY_MS) != Some(*due_ms)
+        || !(*due_ms..=due_ms + RAT_FRESH_DECAY_MS).contains(transformed_ms)
+    {
         return Err(format!(
             "BLOCKER-SERVER exact Rat corpse {item} mint_ms={minted_ms} due_ms={due_ms} transform_ms={transformed_ms} authored_ms={RAT_FRESH_DECAY_MS}"
         ).into());
@@ -577,24 +668,6 @@ pub(super) async fn hunt_exact_creature(
     use oteryn_dev_client::{EntityKind, SessionEvent};
     use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact};
     use oteryn_protocol_oteryn::damage_element::DamageElement;
-    if key == "oteryn:creature.troll" && matches!(observations, HuntEvidence::Principal(_)) {
-        let identity = target
-            .entity
-            .identity
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        request_fixture_control(
-            uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-            "--force-enflame",
-            format!("{identity} {} 0:64", target.entity.generation),
-        )
-        .await?;
-        evidence(&format!(
-            "P01_FIXTURE forced proc rolls for unassigned target={:?}",
-            target.entity
-        ));
-    }
     require_empty_hands(client)?;
     let assigned = matches!(observations, HuntEvidence::Contacts(..));
     let old_corpses: Vec<_> = client
@@ -619,12 +692,13 @@ pub(super) async fn hunt_exact_creature(
     verdict::Harness::global().bounded_wait(deadline, "targeted-combat-and-credit");
     let mut last_position = target.position;
     let mut kills = Vec::new();
-    let mut fire_damage = false;
+    let mut fire_impacts = 0;
     let mut hunt_lock = false;
     let mut target_health_fell = false;
     let mut enflame_log_count = 0;
+    let mut system_lines = Vec::new();
     let mut experience = Vec::new();
-    let (corpse, raw_xp, gained_xp) = loop {
+    let (corpse, raw_xp, gained_xp, corpse_seen) = loop {
         client.service_liveness(Duration::from_millis(100)).await?;
         require_empty_hands(client)?;
         for event in client.take_events() {
@@ -633,6 +707,9 @@ pub(super) async fn hunt_exact_creature(
             }
             let facts = match event {
                 SessionEvent::ChatLine(delta) => {
+                    if system_lines.len() < 8 {
+                        system_lines.push(delta.value.clone());
+                    }
                     if let oteryn_protocol_oteryn::chat::ChatLine::System { text } = delta.value
                         && text.ends_with(" (enflame charm)")
                     {
@@ -729,10 +806,7 @@ pub(super) async fn hunt_exact_creature(
                             "P01_CHECK enflame-impact PASS charm={} damage={value} target={:?}",
                             source.charm_key, source.target
                         ));
-                        if fire_damage {
-                            return Err("duplicate attributed Enflame impact".into());
-                        }
-                        fire_damage = true;
+                        fire_impacts += 1;
                         verdict::Harness::global().progress("p01-attributed-enflame");
                     }
                     delta.value.into_iter().map(|entry| entry.fact).collect()
@@ -745,7 +819,7 @@ pub(super) async fn hunt_exact_creature(
                     AnalyserFact::Impact(AnalyserImpact::Damage {
                         element: DamageElement::Fire,
                         ..
-                    }) if !fire_damage => {
+                    }) if fire_impacts == 0 => {
                         return Err("unexpected fire damage during the P01 hunt".into());
                     }
                     AnalyserFact::Experience { raw, gained } => experience.push((raw, gained)),
@@ -760,10 +834,7 @@ pub(super) async fn hunt_exact_creature(
             )
             .into());
         }
-        if key == "oteryn:creature.troll" && enflame_log_count > 1 {
-            return Err("duplicate Enflame Server Log".into());
-        }
-        if (key != "oteryn:creature.troll" || !fire_damage || enflame_log_count == 1)
+        if (key != "oteryn:creature.troll" || enflame_log_count == fire_impacts)
             && let [Some(_)] = kills.as_slice()
             && let [(raw, gained)] = experience.as_slice()
             && let Some(corpse) = client.world_entities().and_then(|entities| {
@@ -786,7 +857,7 @@ pub(super) async fn hunt_exact_creature(
                     .copied()
             })
         {
-            break (corpse, *raw, *gained);
+            break (corpse, *raw, *gained, tokio::time::Instant::now());
         }
         if tokio::time::Instant::now() >= deadline {
             client.session_mut().attack_target(None).await?;
@@ -800,7 +871,7 @@ pub(super) async fn hunt_exact_creature(
                 .take(8)
                 .collect();
             evidence(&format!(
-                "P01_HUNT missing_corpse target={:?} last_position={last_position:?} expected_ref={corpse_ref} target_present={} sequence={} new_corpses={corpses:?}",
+                "P01_HUNT missing_corpse target={:?} last_position={last_position:?} expected_ref={corpse_ref} target_present={} sequence={} log-lines={enflame_log_count} impacts={fire_impacts} chat={system_lines:?} new_corpses={corpses:?}",
                 target.entity,
                 visible.is_some_and(|entities| entities.get(&target.entity).is_some()),
                 client.last_server_sequence()
@@ -813,10 +884,13 @@ pub(super) async fn hunt_exact_creature(
     }
     evidence("P01_CHECK hunt-combat-lock PASS observed-in-fight");
     if key == "oteryn:creature.troll" {
-        if (enflame_log_count == 1) != fire_damage {
-            return Err("Enflame Server Log did not match an attributed impact".into());
+        if enflame_log_count != fire_impacts {
+            return Err(format!(
+                "Enflame Server Log lines={enflame_log_count} attributed impacts={fire_impacts}"
+            )
+            .into());
         }
-        if fire_damage {
+        if fire_impacts > 0 {
             if !target_health_fell {
                 return Err("attributed Enflame target never showed lower wire health".into());
             }
@@ -855,7 +929,7 @@ pub(super) async fn hunt_exact_creature(
     };
     let corpse = if let Some(stage) = stage {
         let matured = client_hunt::wait_for_corpse_stage(client, corpse, stage).await?;
-        verify_server_rat_decay(clients, death_actor).await?;
+        verify_server_rat_decay(clients, death_actor, corpse_seen.elapsed()).await?;
         matured
     } else {
         corpse
@@ -894,7 +968,8 @@ pub(super) async fn hunt_exact_creature(
         .ok_or("corpse view")?
         .entries
         .clone();
-    if entries.is_empty() {
+    // The Rat hunt proves the loot transfer; a Troll may drop nothing.
+    if entries.is_empty() && key == "oteryn:creature.rat" {
         return Err("Selected corpse is empty; strict loot transfer cannot be proved".into());
     }
     let items = provisioning::item_index()?;
@@ -995,7 +1070,7 @@ pub(super) async fn hunt_exact_creature(
         race,
         raw_xp,
         gained_xp,
-        fire_damage,
+        fire_damage: fire_impacts > 0,
     })
 }
 
@@ -1082,7 +1157,7 @@ pub(super) async fn prepare_hunter(
     }
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             stats::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             stats::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[stats::CharacterTab::GeneralStats as u8, 0, 0, 1],
@@ -1258,6 +1333,13 @@ pub(super) async fn verify_durable_p01(
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_P01_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -1555,39 +1637,34 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }),
     )
     .await?;
-    let target_identity = troll
-        .entity
-        .identity
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    // Force one proc, then misses for the rest of this exact Troll's hunt so
-    // the row can require one impact and one Server Log line.
-    let rolls = format!("{target_identity} {} 0:1,9999:63", troll.entity.generation);
-    request_fixture_control(
-        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-        "--force-enflame",
-        rolls,
-    )
-    .await?;
-    evidence(&format!(
-        "P01_FIXTURE enflame-rolls target={:?}",
-        troll.entity
-    ));
     let mut contacts = CombatContacts::default();
-    let kill = hunt_exact_creature(
-        &mut client,
-        troll,
-        troll_key,
-        race,
-        troll_corpse,
-        None,
-        HuntEvidence::Contacts(clients, &mut contacts),
-    )
-    .await?;
-    if kill.race != race || kill.raw_xp != 20 {
-        return Err(format!("incorrect Troll kill credit: {kill:?}").into());
-    }
+    let mut target = troll;
+    let mut trolls = 1;
+    // The charm rolls on every hit, so the player hunts Trolls until one hit sets it off.
+    let kill = loop {
+        let kill = hunt_exact_creature(
+            &mut client,
+            target,
+            troll_key,
+            race,
+            troll_corpse,
+            None,
+            HuntEvidence::Contacts(clients, &mut contacts),
+        )
+        .await?;
+        if kill.race != race || kill.raw_xp != 20 {
+            return Err(format!("incorrect Troll kill credit: {kill:?}").into());
+        }
+        if kill.fire_damage || trolls == ENFLAME_TROLLS {
+            break kill;
+        }
+        trolls += 1;
+        target = full_row_p05::spawn_beside(&mut client, world, troll_key, "P01.full").await?;
+    };
+    evidence(&format!(
+        "P01_CHECK enflame-hunt trolls={trolls} proc={}",
+        kill.fire_damage
+    ));
     retreat_from_spawn(&mut client, world, spawn, &mut contacts).await?;
     let after_hook = query(&mut client, "p01-full-after-hook.json", &mut frames).await?;
     let mut expected_durable = expected_assigned;

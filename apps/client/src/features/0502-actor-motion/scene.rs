@@ -12,6 +12,11 @@ pub(super) struct ActorClock {
     revision: u64,
     since: Instant,
     glide: Option<Glide>,
+    reported: Option<oteryn_session::StepDirection>,
+    /// The server sent another facing with or after the last step.
+    turned: bool,
+    /// The direction of the step, drawn instead of the reported facing.
+    pub(super) heading: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -63,36 +68,82 @@ impl ActorClocks {
         entity: &WorldSpatialEntity,
         own: bool,
     ) -> ((u64, Option<u32>), [f32; 2]) {
-        let Some(motion) = entity.motion else {
+        let npc = entity.kind == oteryn_session::EntityKind::Npc;
+        let creature = entity.kind == oteryn_session::EntityKind::Creature;
+        if entity.motion.is_none() && !npc && !creature {
             return ((0, None), [0.; 2]);
+        }
+        let reported = match &entity.detail {
+            oteryn_session::EntityDetail::Actor { direction, .. }
+            | oteryn_session::EntityDetail::ActorWithIcons { direction, .. } => Some(*direction),
+            _ => None,
         };
+        let motion = entity.motion.unwrap_or_default();
         let clock = self.entries.entry(entity.entity).or_insert(ActorClock {
             position: entity.position,
             revision: motion.translation_revision,
             since: self.now,
             glide: None,
+            reported,
+            turned: false,
+            heading: None,
         });
-        if clock.revision != motion.translation_revision {
+        let changed_tile = clock.position != entity.position;
+        let turned = clock.reported != reported;
+        clock.reported = reported;
+        clock.turned |= turned;
+        if clock.revision != motion.translation_revision || ((npc || creature) && changed_tile) {
+            #[cfg(feature = "live-ui")]
+            if (npc || creature) && std::env::var_os("OTERYN_TRACE_MOTION").is_some() {
+                let dx = entity.position.x.saturating_sub(clock.position.x);
+                let dy = entity.position.y.saturating_sub(clock.position.y);
+                eprintln!(
+                    "motion {:?} delta=({dx},{dy}) dir={reported:?} ms={:?}",
+                    entity.kind,
+                    entity.motion.map(|m| m.step_duration_ms)
+                );
+            }
+            let duration = if npc && entity.motion.is_none() {
+                250
+            } else {
+                motion.step_duration_ms
+            };
+            clock.heading = None;
+            clock.turned = turned;
             let from = TileCoord::new(clock.position.x, clock.position.y);
             let to = TileCoord::new(entity.position.x, entity.position.y);
             let previous = clock.glide;
             clock.glide = (clock.position.floor == entity.position.floor)
-                .then(|| {
-                    Glide::new(
-                        from,
-                        to,
-                        Duration::from_millis(u64::from(motion.step_duration_ms)),
-                    )
-                })
+                .then(|| Glide::new(from, to, Duration::from_millis(u64::from(duration))))
                 .flatten()
                 .map(|glide| {
                     previous.map_or(glide, |previous| {
                         glide.continuing(previous, self.now.saturating_duration_since(clock.since))
                     })
                 });
+            if clock.glide.is_some() {
+                clock.heading = match (
+                    entity.position.x.cmp(&clock.position.x),
+                    entity.position.y.cmp(&clock.position.y),
+                ) {
+                    (std::cmp::Ordering::Greater, _) => Some(1),
+                    (std::cmp::Ordering::Less, _) => Some(3),
+                    (_, std::cmp::Ordering::Less) => Some(0),
+                    (_, std::cmp::Ordering::Greater) => Some(2),
+                    _ => None,
+                };
+            }
             clock.position = entity.position;
             clock.revision = motion.translation_revision;
             clock.since = self.now;
+        }
+        // A walking actor looks where it goes; a turn sent meanwhile shows when the step ends.
+        // An NPC step may leave the reported facing stale, so its heading stays until a turn.
+        let walking = clock
+            .glide
+            .is_some_and(|glide| !glide.finished(self.now.saturating_duration_since(clock.since)));
+        if !walking && (!npc || clock.turned) {
+            clock.heading = None;
         }
         let walk = if own {
             self.own_walk
@@ -153,6 +204,26 @@ mod tests {
                 health_percent: 100,
             },
         };
+        let mut npc = actor(3);
+        npc.kind = EntityKind::Npc;
+        npc.motion = None;
+        clocks.sample(&npc, false);
+        npc.position.y -= 1;
+        assert_eq!(clocks.sample(&npc, false).0.1, Some(250));
+        assert_eq!(clocks.entries[&npc.entity].heading, Some(0));
+        clocks.now = now + Duration::from_millis(125);
+        assert_eq!(clocks.sample(&npc, false).1, [0., 16.]);
+        clocks.now = now + Duration::from_millis(300);
+        assert_eq!(clocks.sample(&npc, false).0.1, None);
+        assert_eq!(clocks.entries[&npc.entity].heading, Some(0));
+        if let EntityDetail::Actor { direction, .. } = &mut npc.detail {
+            *direction = StepDirection::West;
+        }
+        clocks.sample(&npc, false);
+        assert_eq!(clocks.entries[&npc.entity].heading, None);
+        npc.position.x += 3;
+        assert_eq!(clocks.sample(&npc, false).0.1, None);
+        clocks.now = now;
         let (mut fast, mut slow) = (actor(1), actor(2));
         clocks.sample(&fast, false);
         clocks.sample(&slow, false);

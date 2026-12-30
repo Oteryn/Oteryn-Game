@@ -138,6 +138,28 @@ pub struct ArenaAccess {
     pub summon_y: i32,
     pub award_category: u8,
     pub award: String,
+    #[serde(default)]
+    pub surrender: Surrender,
+}
+
+/// What the portal of a pit does to the one who gives up, beside ending the match. Crystal
+/// svargrond_arena/movements_arena_pit.lua:1-25.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Surrender {
+    pub look: u16,
+    pub look_for_ms: u32,
+    pub say: String,
+}
+
+impl Default for Surrender {
+    fn default() -> Self {
+        Self {
+            look: 111,
+            look_for_ms: 120_000,
+            say: "Coward!".into(),
+        }
+    }
 }
 
 // A malformed embedded record is a build defect.
@@ -164,6 +186,21 @@ pub struct ArenaCaller {
     pub supplied: crate::durability::item_transfer::CurrentCharacterItemFence,
     pub world: crate::foundation::WorldId,
     pub channel: crate::foundation::ChannelId,
+    /// Set before the first pass that may commit the answer of this command, and when the caller
+    /// is not the current session of its Character. Neither gets a Busy answer.
+    pub issued: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ArenaCaller {
+    fn issue(&self) {
+        self.issued
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// A replaced session or a wrong actor is refused without an answer.
+    fn refuse(&self) {
+        self.issue();
+    }
 }
 
 pub struct ArenaGroundBusy;
@@ -334,9 +371,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         {
             return None;
         }
-        let bytes = self
+        let issued = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let answer = self
             .arena_match_native(
                 ArenaCaller {
+                    issued: std::sync::Arc::clone(&issued),
                     actor,
                     supplied,
                     world: admitted.world_id,
@@ -348,7 +387,23 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 None,
                 None,
             )
-            .await?;
+            .await;
+        let Some(bytes) = answer else {
+            // A refused checkout repeats the command, and an issued answer is read again from its
+            // receipt. Anything else ended before the command wrote its answer: a pit that could
+            // not be prepared yet must not end the session of the fighter.
+            if issued.load(std::sync::atomic::Ordering::Relaxed)
+                || crate::durability::checkout_refusal_ended_attempt(false).is_some()
+            {
+                return None;
+            }
+            operator_event("event=arena_match_waits");
+            return wire::encode_match_result(&wire::ArenaResult {
+                disposition: D::Busy,
+                state: wire::ArenaState::default(),
+            })
+            .ok();
+        };
         let result = wire::decode_match_result(&bytes).ok()?;
         self.publish_arena_journal(admitted.game_session_id, action, &result);
         if result.state.completed_rank == 3
@@ -398,23 +453,24 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         );
         let mut fence = self.current_quest_fence(session).await.ok()??;
         if fence.item_fence() != supplied {
+            caller.refuse();
             return None;
         }
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         fence.expected_character_revision = slot.cursor(self.root, self.character).await.ok()?;
         {
             let mut runtime = self.runtime.lock().await;
+            let Ok(control) = runtime.player_control_facts(actor, session) else {
+                caller.refuse();
+                return None;
+            };
             let binding = runtime.binding();
             if binding.world_id() != caller.world
                 || binding.channel_id() != Some(caller.channel)
                 || binding.runtime_scope() != fence.runtime_scope
                 || binding.scope_generation() != fence.scope_ownership_generation
                 || runtime.owner_fence().is_err()
-                || runtime
-                    .player_control_facts(actor, session)
-                    .ok()?
-                    .control_loss
-                    .is_some()
+                || control.control_loss.is_some()
                 || !runtime
                     .bound_attacker_lease(actor, session)
                     .is_ok_and(|lease| {
@@ -427,7 +483,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             tick(self, &mut runtime);
             if let Some(expected) = expected
                 && (runtime.read_actor_position(actor) != Ok(expected)
-                    || !pit_exit::owns_exit(self, actor, session, expected.position()))
+                    || pit_exit::step_action(self, actor, session, expected.position())
+                        != Some(action))
             {
                 return None;
             }
@@ -591,6 +648,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                             .await
                         {
                             let native = self.active_generation?.native_gameplay()?;
+                            caller.issue();
                             let result = self
                                 .root
                                 .claim_arena_reward(
@@ -644,6 +702,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 disposition = D::ContentUnavailable;
             }
         }
+        caller.issue();
         let response = slot
             .commit_arena_match(
                 self.root,

@@ -17,6 +17,11 @@ pub enum CharacterAvailability {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OwnerCharacter {
+    /// Optional roster metadata. Older native character feeds omit these fields.
+    #[serde(default)]
+    pub level: Option<u32>,
+    #[serde(default)]
+    pub vocation: Option<String>,
     pub character_id: String,
     pub world_id: String,
     pub name: String,
@@ -70,6 +75,7 @@ impl NativeLoginClient {
             let response = self
                 .client
                 .get(endpoint)
+                .header("x-oteryn-roster", "profile-v1")
                 .bearer_auth(token.0.expose())
                 .send()
                 .await

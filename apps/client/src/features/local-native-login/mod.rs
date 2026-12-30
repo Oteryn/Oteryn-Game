@@ -9,6 +9,8 @@ use std::time::Instant;
 mod persistence;
 mod refusal;
 pub use refusal::error_text;
+mod test_server;
+pub(crate) use test_server::trust_root;
 #[cfg(test)]
 mod tests;
 
@@ -139,7 +141,11 @@ impl LoginSettings {
                 .map(|index| self.values()[index].to_owned())
                 .or_else(|| {
                     (name == "OTERYN_NATIVE_REMEMBERED_DEVICES_ENABLED")
-                        .then(|| std::env::var(name).ok())
+                        .then(|| {
+                            std::env::var(name)
+                                .ok()
+                                .or_else(|| test_server::remembered_devices(&self.platform_url))
+                        })
                         .flatten()
                 })
         })
@@ -218,6 +224,13 @@ impl LoginForm {
         if !self.pending {
             self.alert = Some(LoginAlert::Status("Login"));
         }
+        self.message = message;
+    }
+    /// An automatic reconnect is a pending sign-in: the form offers its Cancel, not a submit.
+    #[cfg(bevy_shell)]
+    pub(crate) fn start_reconnect(&mut self, message: String) {
+        self.pending = true;
+        self.alert = None;
         self.message = message;
     }
     /// A message box with its own short title (About, Survey, Login Error).

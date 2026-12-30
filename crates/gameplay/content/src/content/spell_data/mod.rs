@@ -50,6 +50,18 @@ impl Vocation {
             _ => return None,
         })
     }
+
+    /// The vocation a promotion turns this one into; a promoted vocation stays as it is.
+    pub const fn promoted(self) -> Self {
+        match self {
+            Self::Druid => Self::ElderDruid,
+            Self::Sorcerer => Self::MasterSorcerer,
+            Self::Knight => Self::EliteKnight,
+            Self::Paladin => Self::RoyalPaladin,
+            Self::Monk => Self::ExaltedMonk,
+            other => other,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

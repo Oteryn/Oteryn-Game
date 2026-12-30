@@ -125,6 +125,7 @@ fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Que
         let titles = play.link.character_info_panel();
         if titles.selected {
             let now = time.elapsed();
+            let loaded = titles.own_titles.is_some();
             if let Some(titles) = titles.own_titles {
                 queue.observe_titles(titles.earned, &mut notices);
                 queue.next_title_refresh.get_or_insert(now + TITLE_REFRESH);
@@ -133,7 +134,11 @@ fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Que
                 && queue.next_title_refresh.is_none_or(|next| now >= next)
                 && !play.view.gameplay_input_blocked(&play.link)
             {
-                play.link.request_own_character_title();
+                if loaded {
+                    play.link.refresh_own_character_titles();
+                } else {
+                    play.link.request_own_character_title();
+                }
                 queue.next_title_refresh = Some(now + TITLE_REFRESH);
             }
         }
@@ -235,14 +240,19 @@ fn project(
             text.0 = value.to_owned();
         }
         color.0.set_alpha(alpha);
-        node.display = if queue.current.is_some() {
+        let display = if queue.current.is_some() {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
 }
 
+#[cfg(test)]
+mod batch21_wire;
 #[cfg(test)]
 mod leader_monster_tests;
 

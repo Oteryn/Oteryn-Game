@@ -1,0 +1,609 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/bazir-exit-50105",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32821,
+          "y": 32346,
+          "floor": -13
+        },
+        "native": {
+          "position": {
+            "x": 32821,
+            "y": 32346,
+            "floor": -13
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [
+        {
+          "position": {
+            "x": 32816,
+            "y": 32345,
+            "floor": -13
+          },
+          "appearance": 1949,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_bazir_maze_lever.lua:1-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1087-1090"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/bazir-mirror",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32739,
+          "y": 32392,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 32739,
+            "y": 32392,
+            "floor": -14
+          },
+          "appearance": 6433,
+          "ordinal": 3
+        }
+      },
+      "lever": [
+        6433,
+        2634
+      ],
+      "reversible": true,
+      "passages": [
+        {
+          "position": {
+            "x": 32739,
+            "y": 32392,
+            "floor": -14
+          },
+          "appearance": 2634,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_bazir_mirror.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2339-2349",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/bazir-wrong-50095",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32815,
+          "y": 32333,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32815,
+            "y": 32333,
+            "floor": -15
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32806,
+        "y": 32328,
+        "floor": -15
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_bazir_wrong_levers.lua:1-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1041-1044",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/bazir-wrong-50096",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32824,
+          "y": 32323,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32824,
+            "y": 32323,
+            "floor": -15
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32806,
+        "y": 32328,
+        "floor": -15
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_bazir_wrong_levers.lua:1-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1046-1049",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/bazir-wrong-50097",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32811,
+          "y": 32357,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32811,
+            "y": 32357,
+            "floor": -15
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32806,
+        "y": 32328,
+        "floor": -15
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_bazir_wrong_levers.lua:1-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1050-1053",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/bazir-wrong-50098",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32803,
+          "y": 32353,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32803,
+            "y": 32353,
+            "floor": -15
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32806,
+        "y": 32328,
+        "floor": -15
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_bazir_wrong_levers.lua:1-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1054-1057",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/bazir-wrong-50099",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32804,
+          "y": 32357,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32804,
+            "y": 32357,
+            "floor": -15
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32806,
+        "y": 32328,
+        "floor": -15
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_bazir_wrong_levers.lua:1-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1059-1062",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/bazir-wrong-50100",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32814,
+          "y": 32349,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32814,
+            "y": 32349,
+            "floor": -15
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32806,
+        "y": 32328,
+        "floor": -15
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_bazir_wrong_levers.lua:1-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1064-1067",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/bazir-wrong-50101",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32814,
+          "y": 32348,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32814,
+            "y": 32348,
+            "floor": -15
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32806,
+        "y": 32328,
+        "floor": -15
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_bazir_wrong_levers.lua:1-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1069-1072",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/bazir-wrong-50102",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32808,
+          "y": 32322,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32808,
+            "y": 32322,
+            "floor": -15
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32806,
+        "y": 32328,
+        "floor": -15
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_bazir_wrong_levers.lua:1-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1074-1077",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/bazir-wrong-50103",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32802,
+          "y": 32362,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32802,
+            "y": 32362,
+            "floor": -15
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32806,
+        "y": 32328,
+        "floor": -15
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_bazir_wrong_levers.lua:1-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1079-1082",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/bazir-wrong-50104",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32821,
+          "y": 32341,
+          "floor": -13
+        },
+        "native": {
+          "position": {
+            "x": 32821,
+            "y": 32341,
+            "floor": -13
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32806,
+        "y": 32328,
+        "floor": -15
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_bazir_wrong_levers.lua:1-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1083-1086",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/oil-bridge",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32800,
+          "y": 32339,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 32800,
+            "y": 32339,
+            "floor": -11
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s1",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_oil.lua:1-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:550-553",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/fluids.lua:171-191",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:447"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i2524",
+        "alternatives": [
+          "oteryn:item.tibia.i2873",
+          "oteryn:item.tibia.i2874",
+          "oteryn:item.tibia.i2875",
+          "oteryn:item.tibia.i2876",
+          "oteryn:item.tibia.i2877",
+          "oteryn:item.tibia.i2879",
+          "oteryn:item.tibia.i2880",
+          "oteryn:item.tibia.i2881",
+          "oteryn:item.tibia.i2882",
+          "oteryn:item.tibia.i2885",
+          "oteryn:item.tibia.i2893",
+          "oteryn:item.tibia.i2901",
+          "oteryn:item.tibia.i2902",
+          "oteryn:item.tibia.i2903",
+          "oteryn:item.tibia.i2904",
+          "oteryn:item.tibia.i3465",
+          "oteryn:item.tibia.i3477",
+          "oteryn:item.tibia.i3478",
+          "oteryn:item.tibia.i3479",
+          "oteryn:item.tibia.i3480"
+        ],
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "pour_fluid": 7,
+        "target_transform": {
+          "position": {
+            "x": 32801,
+            "y": 32336,
+            "floor": -11
+          },
+          "from": 622,
+          "to": 5770,
+          "reset_after_ms": 600000
+        }
+      }
+    }
+  ]
+}

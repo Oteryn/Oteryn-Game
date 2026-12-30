@@ -118,13 +118,13 @@ lzma-rs = "=0.3.0"
 png = "=0.18.1"
 prost = "=0.14.6"
 reqwest = { version = "=0.13.5", default-features = false, features = ["form", "json", "rustls", "stream"] }
-rustix = { version = "=1.1.6", default-features = false, features = ["fs"] }
+rustix = { version = "=1.1.7", default-features = false, features = ["fs"] }
 rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "std"] }
 serde = "=1.0.230"
 serde_json = "=1.0.157"
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "migrate", "macros", "uuid"] }
 sha2 = { version = "=0.11.3", default-features = false }
-syn = { version = "=3.0.10", default-features = false, features = ["full", "parsing", "visit"] }
+syn = { version = "=3.0.12", default-features = false, features = ["full", "parsing", "visit"] }
 tokio = { version = "=1.53.1", default-features = false, features = ["io-util", "net", "rt-multi-thread", "sync", "time"] }
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 # With `console-subscriber`: a registry carrying only the console layer.
@@ -133,7 +133,7 @@ tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws
 rcgen = { version = "=0.14.12", default-features = false, features = ["crypto", "aws_lc_rs"] }
 wgpu = { version = "=30.0.2", default-features = false, features = ["std", "dx12", "wgsl"] }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
-zstd = { version = "=0.14.5", default-features = false }
+zstd = { version = "=0.14.6", default-features = false }
 
 [patch.crates-io]
 sqlx-core = { path = "vendor/sqlx-core-0.9.1" }
@@ -225,3 +225,109 @@ overflow-checks = true
 opt-level = 2
 debug-assertions = true
 overflow-checks = true
+
+# The click tests of the client start the whole window and draw hundreds of frames, each in its own
+# nextest process. Unoptimized layout, text, picking and image decoding took 5-20 s per test and
+# two thirds of that is gone at level 1. The game server builds none of these crates but png and
+# fdeflate.
+[profile.dev.package.bevy_app]
+opt-level = 1
+
+[profile.dev.package.bevy_asset]
+opt-level = 1
+
+[profile.dev.package.bevy_camera]
+opt-level = 1
+
+[profile.dev.package.bevy_ecs]
+opt-level = 1
+
+[profile.dev.package.bevy_image]
+opt-level = 1
+
+[profile.dev.package.bevy_input_focus]
+opt-level = 1
+
+[profile.dev.package.bevy_math]
+opt-level = 1
+
+[profile.dev.package.bevy_picking]
+opt-level = 1
+
+[profile.dev.package.bevy_platform]
+opt-level = 1
+
+[profile.dev.package.bevy_ptr]
+opt-level = 1
+
+[profile.dev.package.bevy_reflect]
+opt-level = 1
+
+[profile.dev.package.bevy_tasks]
+opt-level = 1
+
+[profile.dev.package.bevy_text]
+opt-level = 1
+
+[profile.dev.package.bevy_transform]
+opt-level = 1
+
+[profile.dev.package.bevy_ui]
+opt-level = 1
+
+[profile.dev.package.bevy_ui_render]
+opt-level = 1
+
+[profile.dev.package.bevy_ui_widgets]
+opt-level = 1
+
+[profile.dev.package.bevy_utils]
+opt-level = 1
+
+[profile.dev.package.bytemuck]
+opt-level = 1
+
+[profile.dev.package.fdeflate]
+opt-level = 1
+
+[profile.dev.package.fixedbitset]
+opt-level = 1
+
+[profile.dev.package.fontique]
+opt-level = 1
+
+[profile.dev.package.glam]
+opt-level = 1
+
+[profile.dev.package.harfrust]
+opt-level = 1
+
+[profile.dev.package.icu_segmenter]
+opt-level = 1
+
+[profile.dev.package.image]
+opt-level = 1
+
+[profile.dev.package.parley]
+opt-level = 1
+
+[profile.dev.package.png]
+opt-level = 1
+
+[profile.dev.package.read-fonts]
+opt-level = 1
+
+[profile.dev.package.skrifa]
+opt-level = 1
+
+[profile.dev.package.slotmap]
+opt-level = 1
+
+[profile.dev.package.swash]
+opt-level = 1
+
+[profile.dev.package.taffy]
+opt-level = 1
+
+[profile.dev.package.zeno]
+opt-level = 1

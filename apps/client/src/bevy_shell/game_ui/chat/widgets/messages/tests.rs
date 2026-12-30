@@ -76,6 +76,11 @@ fn transcript_preserves_entry_boundaries_and_feedback_order() {
         },
     ));
     let rows = texts(&panel);
+    assert_eq!(
+        speech_color(panel.lines.last()),
+        Color::srgb_u8(255, 255, 0),
+        "a player's channel speaks in the channel yellow"
+    );
     assert_eq!(rows.len(), 4);
     assert!(rows[0].contains("Participants"));
     assert!(rows[1].contains("channel speech"));
@@ -121,8 +126,8 @@ fn guild_line_colour_follows_speaker_rank() -> Result<(), Box<dyn std::error::Er
         let (link, mut peer, task) = wire_tests::start().await?;
         assert!(link.open_guild_chat());
         let speakers = [
-            (1, "Leader", Color::srgb_u8(255, 165, 0)),
-            (2, "Vice", Color::srgb_u8(255, 165, 0)),
+            (1, "Leader", Color::srgb_u8(246, 167, 49)),
+            (2, "Vice", Color::srgb_u8(246, 167, 49)),
             (3, "Member", Color::srgb_u8(255, 255, 0)),
             (20, "Custom rank", Color::srgb_u8(255, 255, 0)),
         ];
@@ -181,4 +186,23 @@ fn guild_line_colour_follows_speaker_rank() -> Result<(), Box<dyn std::error::Er
         task.await?;
         Ok(())
     })
+}
+
+#[test]
+fn plain_npc_rows_keep_the_npc_colour_without_keyword_spans() {
+    let mut panel = ChatPanel::default();
+    panel.console.current = Some(ChannelTab::Npc);
+    panel.console.npc_lines = vec!["hello".into()];
+    let rows = transcript_rows(&panel);
+    assert_eq!(rows[0].ink(), Color::srgb_u8(95, 247, 247));
+    assert_eq!(
+        speech_color(Some(&oteryn_session::ChatLine::Dropped)),
+        Color::srgb_u8(250, 96, 96)
+    );
+    assert_eq!(
+        speech_color(Some(&oteryn_session::ChatLine::System {
+            text: "ok".into()
+        })),
+        Color::WHITE
+    );
 }

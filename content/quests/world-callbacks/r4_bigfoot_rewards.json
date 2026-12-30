@@ -92,7 +92,8 @@
       "offerings": [],
       "return_on_failure": false,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest/Spoiler#Grindstone_Hunt"
       ],
       "requires_world_admission": true,
       "effects": {
@@ -118,7 +119,18 @@
         },
         "item_reward_per_use": true
       },
-      "success_message": "Your skill allowed you to grab a whetstone before the stone sinks into lava."
+      "success_message": "Your skill allowed you to grab a whetstone before the stone sinks into lava.",
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_found_at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/grindstone-32873-0",
@@ -211,7 +223,8 @@
       "offerings": [],
       "return_on_failure": false,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest/Spoiler#Grindstone_Hunt"
       ],
       "requires_world_admission": true,
       "effects": {
@@ -237,7 +250,18 @@
         },
         "item_reward_per_use": true
       },
-      "success_message": "Your skill allowed you to grab a whetstone before the stone sinks into lava."
+      "success_message": "Your skill allowed you to grab a whetstone before the stone sinks into lava.",
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_found_at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/grindstone-32892-0",
@@ -330,7 +354,8 @@
       "offerings": [],
       "return_on_failure": false,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest/Spoiler#Grindstone_Hunt"
       ],
       "requires_world_admission": true,
       "effects": {
@@ -356,7 +381,18 @@
         },
         "item_reward_per_use": true
       },
-      "success_message": "Your skill allowed you to grab a whetstone before the stone sinks into lava."
+      "success_message": "Your skill allowed you to grab a whetstone before the stone sinks into lava.",
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_found_at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/warzone-1-chest-0",
@@ -397,37 +433,9 @@
         },
         "item_reward": {
           "item": "oteryn:item.tibia.i16108",
-          "count": 100,
+          "count": 1,
           "contents": [],
           "additional": [
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 50
-            },
             {
               "item": "oteryn:item.tibia.i16102",
               "count": 1
@@ -495,37 +503,9 @@
         },
         "item_reward": {
           "item": "oteryn:item.tibia.i16108",
-          "count": 100,
+          "count": 1,
           "contents": [],
           "additional": [
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 50
-            },
             {
               "item": "oteryn:item.tibia.i16102",
               "count": 1
@@ -597,37 +577,9 @@
         },
         "item_reward": {
           "item": "oteryn:item.tibia.i16108",
-          "count": 100,
+          "count": 1,
           "contents": [],
           "additional": [
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 50
-            },
             {
               "item": "oteryn:item.tibia.i16102",
               "count": 1
@@ -699,37 +651,9 @@
         },
         "item_reward": {
           "item": "oteryn:item.tibia.i16108",
-          "count": 100,
+          "count": 1,
           "contents": [],
           "additional": [
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 50
-            },
             {
               "item": "oteryn:item.tibia.i16102",
               "count": 1
@@ -801,37 +725,9 @@
         },
         "item_reward": {
           "item": "oteryn:item.tibia.i16108",
-          "count": 100,
+          "count": 1,
           "contents": [],
           "additional": [
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16108",
-              "count": 50
-            },
             {
               "item": "oteryn:item.tibia.i16102",
               "count": 1
@@ -903,37 +799,9 @@
         },
         "item_reward": {
           "item": "oteryn:item.tibia.i16113",
-          "count": 100,
+          "count": 1,
           "contents": [],
           "additional": [
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 50
-            },
             {
               "item": "oteryn:item.tibia.i16102",
               "count": 1
@@ -1001,37 +869,9 @@
         },
         "item_reward": {
           "item": "oteryn:item.tibia.i16113",
-          "count": 100,
+          "count": 1,
           "contents": [],
           "additional": [
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 50
-            },
             {
               "item": "oteryn:item.tibia.i16102",
               "count": 1
@@ -1103,37 +943,9 @@
         },
         "item_reward": {
           "item": "oteryn:item.tibia.i16113",
-          "count": 100,
+          "count": 1,
           "contents": [],
           "additional": [
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 50
-            },
             {
               "item": "oteryn:item.tibia.i16102",
               "count": 1
@@ -1205,37 +1017,9 @@
         },
         "item_reward": {
           "item": "oteryn:item.tibia.i16113",
-          "count": 100,
+          "count": 1,
           "contents": [],
           "additional": [
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 100
-            },
-            {
-              "item": "oteryn:item.tibia.i16113",
-              "count": 50
-            },
             {
               "item": "oteryn:item.tibia.i16102",
               "count": 1

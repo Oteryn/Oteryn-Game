@@ -3,20 +3,25 @@
 pub mod exercise;
 pub mod multi_statue;
 
+use super::connection::AdmissionRefusal;
 use super::connection::AdmittedSession;
 use super::connection::FirstEntryOutcome;
 use super::connection::UseCommand;
 use super::connection::join_recovery::retain_entry_refusal;
 use super::item_view::ItemKey;
-use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::character_progression::{
+    CharacterProgressionError, CurrentCharacterGameplayFence,
+};
 use crate::durability::exercise_training::ExerciseDummyKey;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::loop_training::TrainingContext;
 use crate::durability::loop_training::TrainingLogout;
+use crate::durability::{DurabilityError, SqlxFailureClass};
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use crate::gameplay_transport::AdmissionOwners;
+use crate::gameplay_transport::AdmissionRetryBudget;
 use oteryn_gameplay_progression::loop_training::TrainingRates;
 use oteryn_protocol_oteryn::loop_training::OfflineTrainingSkills;
 use std::collections::HashMap;
@@ -40,6 +45,8 @@ pub struct ExerciseSession {
     pub run: Option<exercise::Run>,
     pub ready_at_us: u64,
     pub last_weapon: Option<crate::durability::exercise_training::TrainingWeapon>,
+    /// The Character revision of the last saved checkpoint of this session's training.
+    pub saved_revision: Option<crate::domain::CharacterRevision>,
 }
 
 impl TrainingRuntime {
@@ -167,16 +174,31 @@ impl AdmissionOwners<'_, '_, '_> {
             admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
             return;
         }
-        let (build, stamina) = match self
-            .root
-            .read_training_admission_projection(self.character, item.character_id)
-            .await
-        {
-            Ok(value) => value,
-            Err((step, error)) => {
-                retain_entry_refusal(step, format_args!("{error:?}"));
-                admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
-                return;
+        // The projection only reads, so a busy database is asked again: one refused pass here
+        // ended the whole login.
+        let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root);
+        let (build, stamina) = loop {
+            match self
+                .root
+                .read_training_admission_projection(self.character, item.character_id)
+                .await
+            {
+                Ok(value) => break value,
+                Err((_, CharacterProgressionError::Unavailable(error)))
+                    if (error.is_holder_unavailable()
+                        || matches!(
+                            error,
+                            DurabilityError::RootPassDeadlineExceeded
+                                | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+                        ))
+                        && budget
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await => {}
+                Err((step, error)) => {
+                    retain_entry_refusal(step, format_args!("{error:?}"));
+                    admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
+                    return;
+                }
             }
         };
         if let Some(actor) = admitted.runtime_actor {

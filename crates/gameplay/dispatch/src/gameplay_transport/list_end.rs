@@ -50,6 +50,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .timed_items
                 .weapon_charges
                 .record(&fence, journal);
+            // Nothing enters the list any more after this, so what an item action waits for comes
+            // first.
+            if let Some(track) = self.states.last_positions.tracked(session.game_session) {
+                let values = self.record_values(track.actor, session.game_session);
+                tokio::time::timeout_at(deadline, values).await.ok()?;
+            }
             let ready = journal.leave(session, deadline).await.ok()?;
             let written = self.write_owed_charges(&fence, true);
             if !tokio::time::timeout_at(deadline, written).await.ok()? {

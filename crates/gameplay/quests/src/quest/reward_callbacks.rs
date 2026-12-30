@@ -205,7 +205,7 @@ super::native_facts::objects::facts!("reward-callbacks.json",
     makeshift_base_stage: i64 => i64,
     makeshift_final_stage: i64 => i64,
     qb_prefixes: [&'static str; 3] => texts,
-    later_outfit_rewards: [&'static str; 9] => texts,
+    later_outfit_rewards: [&'static str; 11] => texts,
     quest_prefix: &'static str => text,
     progress_prefix: &'static str => text,
     reward_prefix: &'static str => text,
@@ -436,6 +436,7 @@ impl TrackRequirement {
 pub enum ActorConditionRequirement {
     Fire,
     Drunk,
+    Poison,
 }
 
 pub use super::map_marks::{MapMarkKind as QuestMapMarkIcon, QuestMapMark};
@@ -813,6 +814,9 @@ pub fn spike_commission_wait(
     (reported > 0 && remaining >= 0).then_some(remaining)
 }
 
+/// Markwin's bodyguards stand on every cell around him (Crystal markwin.lua:55-63).
+const MAX_GREETING_ENCOUNTER: usize = 9;
+
 impl RewardCallback {
     // Ongulf's authored finale grants settlement access in the completing receipt.
     // Imported saves prove the same prerequisite through the mission-six track.
@@ -1018,7 +1022,8 @@ impl RewardCallback {
                 source != target
                     && selected(source)
                     && selected(target)
-                    && self.give.is_some()
+                    // Two items that break each other give only progress.
+                    && (self.give.is_some() || self.storage.iter().any(|state| !state.preserve))
                     && self.peer_requires.is_none()
                     && self.creature_target.is_none()
             }
@@ -2430,7 +2435,7 @@ fn validate_document_with_capacity(
                     })
             })
             || (!c.greeting_encounter.is_empty()
-                && (c.greeting_encounter.len() > 8
+                && (c.greeting_encounter.len() > MAX_GREETING_ENCOUNTER
                     || c.greeting_encounter
                         .iter()
                         .any(|key| !slug(key, "oteryn:creature.", b"_", 160))

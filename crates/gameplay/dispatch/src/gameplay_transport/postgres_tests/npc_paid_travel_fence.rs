@@ -4,7 +4,10 @@ use super::fixture::{Harness, debug, id};
 use super::npc_paid_travel_fixtures::{line, scenario_with_client, seed_bank};
 use super::{ClientExercise, TestResult};
 use crate::gameplay_transport::connection::{AdmittedSession, FreshAdmissionAuthority, UseCommand};
-use crate::gameplay_transport::{ComposedFreshAdmission, newhaven_travel::PAID_CONFIRMATION_FENCE};
+use crate::gameplay_transport::{
+    ComposedFreshAdmission,
+    newhaven_travel::{PAID_CONFIRMATION_BACKPACK, PAID_CONFIRMATION_FENCE},
+};
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::future::Future;
@@ -14,14 +17,21 @@ use tokio::sync::Notify;
 #[test]
 fn npc_paid_travel_confirmation_retries_holder_and_records_arrival() -> TestResult {
     run("npc-paid-travel-holder", |h, owner, admitted| {
-        Box::pin(confirm(h, owner, admitted, false))
+        Box::pin(confirm(h, owner, admitted, false, false))
     })
 }
 
 #[test]
 fn npc_paid_travel_confirmation_reports_nontransient_fence_error() -> TestResult {
     run("npc-paid-travel-fence-error", |h, owner, admitted| {
-        Box::pin(confirm(h, owner, admitted, true))
+        Box::pin(confirm(h, owner, admitted, true, false))
+    })
+}
+
+#[test]
+fn npc_paid_travel_backpack_checkout_timeout_keeps_confirmation() -> TestResult {
+    run("npc-paid-travel-backpack-timeout", |h, owner, admitted| {
+        Box::pin(confirm(h, owner, admitted, false, true))
     })
 }
 
@@ -39,6 +49,7 @@ async fn confirm(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     missing_relation: bool,
+    busy_backpack: bool,
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("travel actor")?;
     let session = admitted.game_session_id;
@@ -103,6 +114,42 @@ async fn confirm(
             text: "yes".to_owned(),
         },
     );
+    if busy_backpack {
+        let barrier = Arc::new((Notify::new(), Notify::new()));
+        let mut attempt = std::pin::pin!(PAID_CONFIRMATION_BACKPACK.scope(
+            Arc::clone(&barrier),
+            crate::durability::DurabilityRoot::with_holder_owner(confirmation),
+        ));
+        tokio::select! {
+            result = attempt.as_mut() => return Err(format!("confirmation finished before the backpack read: {}", line(&result)).into()),
+            reached = tokio::time::timeout(Duration::from_secs(5), barrier.0.notified()) => reached?,
+        }
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
+            .map_err(debug)?;
+        barrier.1.notify_one();
+        let refused = tokio::time::timeout(Duration::from_secs(5), attempt).await?;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        assert_eq!(refused.disposition, NpcIntentDisposition::RateLimited);
+        assert!(!refused.unknown);
+        let retry = owner
+            .npc_talk(
+                actor,
+                command(8, Some(fence)),
+                NpcTalkIntent {
+                    npc_actor: captain,
+                    text: "yes".into(),
+                },
+            )
+            .await;
+        assert_eq!(
+            retry.disposition,
+            NpcIntentDisposition::Ok,
+            "{}",
+            line(&retry)
+        );
+        eprintln!("PG_EXECUTED npc_paid_travel_backpack_checkout_timeout_keeps_confirmation");
+        return Ok(());
+    }
     let barrier = Arc::new((Notify::new(), Notify::new()));
     let mut confirmation = std::pin::pin!(PAID_CONFIRMATION_FENCE.scope(
         Arc::clone(&barrier),

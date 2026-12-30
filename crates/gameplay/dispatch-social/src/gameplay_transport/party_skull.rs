@@ -6,6 +6,7 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, PartySnapshot, RuntimeS
 use crate::gameplay_transport::host::ChannelSpellStates;
 use crate::gameplay_transport::host::{AdmittedSession, SocialHost, SocialOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states;
 use oteryn_gameplay_dispatch_core::gameplay_transport::party_skull::PartyIconPeer;
 use oteryn_protocol_oteryn::{party_skull::PartyIcon, world_spatial_entities::EntityRef};
 use std::collections::BTreeMap;
@@ -82,6 +83,7 @@ fn current_fence(admitted: &AdmittedSession) -> Result<CurrentCharacterItemFence
 /// The observer's own actor still plays under the session's lease.
 fn assert_observer(
     runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
     admitted: &AdmittedSession,
     actor: ExactActorRef,
     fence: &CurrentCharacterItemFence,
@@ -94,6 +96,13 @@ fn assert_observer(
         .map_err(|_| DurabilityError::Unavailable)?;
     if lease.character_id().as_bytes() != fence.character_id.as_bytes()
         || lease.generation() != fence.character_lease_generation
+    {
+        return Err(DurabilityError::Unavailable);
+    }
+    // A resume keeps the actor, the session and the lease: only the connection generation
+    // tells the connection it replaced from the current one.
+    if states.cooldown_transport_generation(actor, admitted.game_session_id)
+        > admitted.continuity.connection_generation
     {
         return Err(DurabilityError::Unavailable);
     }
@@ -237,8 +246,9 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
         let fence = current_fence(&admitted)?;
         let observer = *fence.character_id.as_bytes();
         let (scope, generation, players) = {
-            let runtime = self.runtime.lock().await;
-            assert_observer(&runtime, &admitted, actor, &fence)?;
+            let (runtime, states) =
+                lock_runtime_and_spell_states(&self.runtime, self.host.spell_states()).await;
+            assert_observer(&runtime, &states, &admitted, actor, &fence)?;
             let binding = runtime.binding();
             (
                 binding.runtime_scope(),
@@ -261,9 +271,9 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
             )?
             .await?;
         let peers = {
-            let runtime = self.runtime.lock().await;
-            assert_observer(&runtime, &admitted, actor, &fence)?;
-            let states = self.host.spell_states().lock().await;
+            let (runtime, states) =
+                lock_runtime_and_spell_states(&self.runtime, self.host.spell_states()).await;
+            assert_observer(&runtime, &states, &admitted, actor, &fence)?;
             let attack = self.host.attack().lock().await;
             self.icon_peers(&runtime, &states, &attack, &facts, *channel_id.as_bytes())?
         };

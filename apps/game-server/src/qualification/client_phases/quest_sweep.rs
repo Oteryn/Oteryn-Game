@@ -1066,7 +1066,7 @@ impl Journey<'_, '_> {
                 let result = self
                     .client
                     .session_mut()
-                    .gated_command(
+                    .settled_reply(
                         wire::CAPABILITY_TASK_BOARD_V1,
                         wire::COMMAND_TYPE_TASK_BOARD,
                         &payload,
@@ -2100,7 +2100,7 @@ async fn experience(client: &mut DevClientSession) -> TestResult<u64> {
     .ok_or("experience-command-unavailable")?;
     let reply = client
         .session_mut()
-        .gated_command(command.capability, command.kind, &command.payload)
+        .settled_reply(command.capability, command.kind, &command.payload)
         .await?;
     if reply.status != CommandStatus::Accepted || !panel::apply_result(&mut view, &reply) {
         return Err("experience-query-refused".into());

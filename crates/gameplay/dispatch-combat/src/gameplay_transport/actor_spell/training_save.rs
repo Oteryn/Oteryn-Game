@@ -224,6 +224,15 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         force: bool,
         budget: &AdmissionRetryBudget<'_>,
     ) -> Result<TrainingSave, DurabilityError> {
+        // Dropped play trained nothing.
+        if self
+            .states
+            .journal
+            .get()
+            .is_some_and(|journal| journal.went_back(session))
+        {
+            return Ok(TrainingSave::FencedOut);
+        }
         let listed = self.host.list_training(actor, session, force, budget).await;
         if force && listed == Some(TrainingSave::Unknown) {
             return Ok(TrainingSave::Unknown);

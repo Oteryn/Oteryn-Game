@@ -657,6 +657,9 @@ pub struct CallbackEffects {
     /// Independent creature spawn at an offset from the player who committed the Use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor_relative_spawn: Option<ActorRelativeSpawn>,
+    /// Creatures called to fixed places by the commit of this Use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ambush: Vec<super::Ambush>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -1763,10 +1766,10 @@ pub(super) fn valid_ground_item_triggers(callback: &Callback) -> bool {
         && super::super::valid_quest_key(&add.item)
         && add.fluid_subtype != 0
         && (1..=MAX_EFFECTS).contains(&add.magic.len())
-        && add
-            .magic
-            .iter()
-            .all(|cue| (1..=255).contains(&cue.effect) && (-15..=0).contains(&cue.position.floor))
+        && add.magic.iter().all(|cue| {
+            (1..=super::MAX_MAGIC_EFFECT).contains(&cue.effect)
+                && (-15..=0).contains(&cue.position.floor)
+        })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -2101,7 +2104,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
     let unique: BTreeSet<_> = inputs.iter().map(|input| &input.item).collect();
     if effects.target_magic.is_some_and(|effect| {
         effect == 0
-            || effect > 255
+            || effect > super::MAX_MAGIC_EFFECT
             || (callback.selector.target_definition.is_none()
                 && super::super::live_targets::of(&callback.key).is_none())
     }) || inputs.len() > 8
@@ -2117,7 +2120,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     .is_some_and(|target| target.item == input.item)
         })
         || (!inputs.is_empty()
-            && ((callback.trigger != Trigger::Use && deployment.is_none())
+            && ((!matches!(callback.trigger, Trigger::Use | Trigger::StepIn)
+                && deployment.is_none())
                 || !callback.has_state()
                 || callback.is_read_only()
                 || (effects.scene.is_some() && !callback.has_fenced_scene())
@@ -2182,7 +2186,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
     if effects.item_reward.as_ref().is_some_and(|reward| {
         (callback.trigger != Trigger::Use && !callback.has_fenced_step_reward())
             || callback.is_read_only()
-            || (!callback.offerings.is_empty() && !paid_craft)
+            || (!callback.offerings.is_empty() && !paid_craft && !callback.pays_once())
             || callback.item_on_target.as_ref().is_some_and(|input| {
                 (input.reusable
                     && !super::super::threatened_dreams::retains_panpipes(callback)
@@ -2254,9 +2258,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || !callback.is_read_only()
             || !callback.return_on_failure
             || callback.failure_teleport.is_none()))
-        || effects
-            .failure_magic
-            .is_some_and(|effect| effect == 0 || effect > 255 || !effects.force_failure_teleport)
+        || effects.failure_magic.is_some_and(|effect| {
+            effect == 0 || effect > super::MAX_MAGIC_EFFECT || !effects.force_failure_teleport
+        })
     {
         return false;
     }
@@ -2510,7 +2514,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 || !callback.item_on_target.as_ref().is_some_and(|tool| {
                     tool.selected_instance
                         && (tool.replacement.as_deref() == Some(FACTS.charge_tool)
-                            || (tool.reusable && tool.item == FACTS.charge_tool))
+                            || tool.item == FACTS.charge_tool)
                 })
                 || rule.minimum.x > rule.maximum.x
                 || rule.minimum.y > rule.maximum.y
@@ -2977,6 +2981,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 item.selected_instance && !item.target_remove && item.target_replacement.is_none()
             }))
     {
+        return false;
+    }
+    if !super::ambush::valid(callback) {
         return false;
     }
     if let Some(spawn) = &effects.actor_relative_spawn

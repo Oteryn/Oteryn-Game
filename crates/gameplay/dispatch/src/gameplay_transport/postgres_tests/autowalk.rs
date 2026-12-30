@@ -141,10 +141,30 @@ fn snowbunny_live_step_gates_publication_on_postgres() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario_with_snow(false, None, true).map_err(|error| error.to_string()))?
+        .spawn(|| {
+            scenario_with_movement_case(false, None, Some(MovementCase::Snow { lose_ack: false }))
+                .map_err(|error| error.to_string())
+        })?
         .join()
         .map_err(|_| "snowbunny transaction scenario panicked")??;
     Ok(())
+}
+
+#[test]
+fn snowbunny_live_step_publishes_after_lost_commit_ack() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("snowbunny-lost-ack", || {
+        scenario_with_movement_case(false, None, Some(MovementCase::Snow { lose_ack: true }))
+    })
+}
+
+#[test]
+fn snowbunny_staff_ghost_step_skips_progress_and_projection() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("snowbunny-staff-ghost", || {
+        scenario_with_movement_case(false, None, Some(MovementCase::GhostSnow))
+    })
 }
 
 #[test]
@@ -223,6 +243,13 @@ fn snowbunny_transaction_scenario() -> TestResult {
             tokio::time::Instant::now() + Duration::from_secs(5),
         )
         .await?;
+        crate::durability::account_achievement::commit_snowbunny_progress(
+            h.pool.begin().await?,
+            character,
+            &event,
+            tokio::time::Instant::now() + Duration::from_secs(5),
+        )
+        .await?;
         let progress: i64 = sqlx::query_scalar(
             "SELECT progress FROM game_character_achievement_progress WHERE \
              character_id=encode($1,'hex')::uuid AND achievement_key=$2",
@@ -231,7 +258,10 @@ fn snowbunny_transaction_scenario() -> TestResult {
         .bind(crate::durability::account_achievement::SNOWBUNNY_KEY)
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!(progress, 1, "one committed snow step adds exactly one");
+        assert_eq!(
+            progress, 1,
+            "replaying one committed snow step adds exactly one"
+        );
         Ok(())
     })
 }
@@ -240,6 +270,8 @@ async fn snowbunny_live_step(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
+    lose_ack: bool,
+    ghost: bool,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_spatial::{
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
@@ -308,6 +340,14 @@ async fn snowbunny_live_step(
                     break;
                 }
             }
+            if ghost {
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .set_staff_visibility(actor, admitted.game_session_id, true, false)
+                    .map_err(debug)?;
+            }
             let step = encode_step_intent(StepDirection::East);
             send(&mut client, 1, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, &step).await?;
             let (reply, steps) = result(&mut client, 1).await?;
@@ -315,6 +355,16 @@ async fn snowbunny_live_step(
                 sqlx::query_scalar("SELECT is_called FROM snowbunny_write_attempt")
                     .fetch_one(&h.pool)
                     .await?;
+            if ghost {
+                assert_eq!(
+                    decode_step_result(&reply).map_err(debug)?,
+                    StepDisposition::Moved
+                );
+                assert!(!attempted, "staff ghosts do not write Snowbunny progress");
+                assert_eq!(appearance(), Some(799));
+                assert_eq!(progress().await?, None);
+                return Ok(());
+            }
             assert!(
                 attempted,
                 "live STEP reached the injected PostgreSQL write failure"
@@ -363,27 +413,58 @@ async fn snowbunny_live_step(
         client.shutdown().await?;
         exercise
     };
+    use crate::durability::account_achievement::LOSE_SNOWBUNNY_COMMIT_ACK;
     let (_, result) = join_two(
-        DurabilityRoot::with_holder_owner(serve_admitted(
-            &mut server,
-            admitted,
-            owner,
-            IDLE_LIVENESS,
-        )),
+        LOSE_SNOWBUNNY_COMMIT_ACK.scope(std::cell::Cell::new(lose_ack), async {
+            let result = DurabilityRoot::with_holder_owner(serve_admitted(
+                &mut server,
+                admitted,
+                owner,
+                IDLE_LIVENESS,
+            ))
+            .await;
+            assert!(!LOSE_SNOWBUNNY_COMMIT_ACK.with(std::cell::Cell::get));
+            result
+        }),
         client_flow,
     )
     .await;
     result
 }
 
-fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResult {
-    scenario_with_snow(target_move, expire_pickup, false)
+#[derive(Clone, Copy)]
+enum MovementCase {
+    Snow { lose_ack: bool },
+    GhostSnow,
+    ProjectedHole,
+    Party { icon_facts: bool },
 }
 
-fn scenario_with_snow(
+#[test]
+fn autowalk_routes_around_live_projected_hole() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("autowalk-live-hole", || {
+        scenario_with_movement_case(false, None, Some(MovementCase::ProjectedHole))
+    })
+}
+
+#[test]
+fn party_walkthrough_allows_step_out_of_protection_zone() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("party-walkthrough", || {
+        for icon_facts in [false, true] {
+            scenario_with_movement_case(false, None, Some(MovementCase::Party { icon_facts }))?;
+        }
+        Ok(())
+    })
+}
+
+fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResult {
+    scenario_with_movement_case(target_move, expire_pickup, None)
+}
+
+fn scenario_with_movement_case(
     target_move: bool,
     expire_pickup: Option<PickupExpiry>,
-    snow_step: bool,
+    movement_case: Option<MovementCase>,
 ) -> TestResult {
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "autowalk", true, false).await?;
@@ -419,7 +500,10 @@ fn scenario_with_snow(
                 .ok_or("item ref")
         };
         let (mut bytes, mut pins) = bundle(reference(DOOR)?.get() - 1, reference(COIN)?.get() - 1)?;
-        if snow_step {
+        if matches!(
+            movement_case,
+            Some(MovementCase::Snow { .. } | MovementCase::GhostSnow)
+        ) {
             use oteryn_world_bundle::writer;
             let mut snow = writer::read(&bytes).map_err(debug)?;
             let palette = snow.manifest.palette.len().try_into()?;
@@ -444,6 +528,40 @@ fn scenario_with_snow(
             });
             bytes =
                 writer::write(&snow.manifest, &snow.sectors, &Default::default()).map_err(debug)?;
+            pins.digest = writer::read(&bytes).map_err(debug)?.digest;
+        }
+        if matches!(
+            movement_case,
+            Some(MovementCase::ProjectedHole | MovementCase::Party { .. })
+        ) {
+            use oteryn_world_bundle::writer;
+            let mut scene = writer::read(&bytes).map_err(debug)?;
+            let ground = u32::try_from(scene.manifest.palette.len())?;
+            if matches!(movement_case, Some(MovementCase::ProjectedHole)) {
+                for key in ["oteryn:item.tibia.i593", "oteryn:item.tibia.i594"] {
+                    scene.manifest.palette.push(writer::PaletteEntry {
+                        key: key.into(),
+                        family: writer::Family::Item,
+                        id: reference(key)?.get() - 1,
+                        terrain: None,
+                    });
+                }
+            }
+            for tile in &mut scene.sectors[0].tiles {
+                match (movement_case, tile.x, tile.y) {
+                    (Some(MovementCase::ProjectedHole), 2, 1) => {
+                        tile.items.push(oteryn_world_bundle::sector::Item {
+                            palette: ground,
+                            depth: 0,
+                            attrs: Default::default(),
+                        })
+                    }
+                    (Some(MovementCase::ProjectedHole), 3, 1) => tile.items.truncate(1),
+                    (Some(MovementCase::Party { .. }), 1, 1) => tile.flags |= 1,
+                    _ => {}
+                }
+            }
+            bytes = writer::write(&scene.manifest, &scene.sectors, &scene.spawns).map_err(debug)?;
             pins.digest = writer::read(&bytes).map_err(debug)?.digest;
         }
         let base = crate::map::load(&bytes, &pins).map_err(debug)?;
@@ -600,8 +718,54 @@ fn scenario_with_snow(
                 current.current_character_lease(),
             )
             .map_err(debug)?;
-        if snow_step {
-            let result = snowbunny_live_step(&h, &owner, admitted).await;
+        if let Some(case) = movement_case {
+            let result = match case {
+                MovementCase::Snow { lose_ack } => {
+                    snowbunny_live_step(&h, &owner, admitted, lose_ack, false).await
+                }
+                MovementCase::GhostSnow => {
+                    snowbunny_live_step(&h, &owner, admitted, false, true).await
+                }
+                MovementCase::ProjectedHole => {
+                    let moved =
+                        crate::map::view::placement_key(pos(2, 1), 1).ok_or("hole placement")?;
+                    let map = owner.bundle_map().ok_or("map")?;
+                    let target = {
+                        let runtime = owner.runtime.lock().await;
+                        owner
+                            .wire_position_frame(&runtime)
+                            .and_then(|frame| frame.project(at(3, 1)))
+                            .ok_or("target movement frame")?
+                    };
+                    let route = || async {
+                        owner
+                            .item_walk_route(
+                                deps.actor,
+                                admitted.game_session_id,
+                                AutoWalkTarget::Cell(target),
+                            )
+                            .await
+                            .map_err(|_| "no route")?
+                            .ok_or("missing route")
+                    };
+                    use oteryn_protocol_oteryn::world_spatial::StepDirection::East;
+                    assert_eq!(route().await?.steps.front(), Some(&East));
+                    assert!(map.facts.transform_movement_item(moved, 594));
+                    let route = route().await?;
+                    assert!(!route.deferred && !route.steps.is_empty());
+                    assert_ne!(
+                        route.steps.front(),
+                        Some(&East),
+                        "the route cannot step onto the projected hole"
+                    );
+                    Ok(())
+                }
+                MovementCase::Party { icon_facts } => {
+                    super::fresh_session_fixtures::publish_open_world_policy(&h).await?;
+                    deps.initialize(&owner).await;
+                    party_walkthrough(&owner, admitted, deps.actor, icon_facts).await
+                }
+            };
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1647,4 +1811,123 @@ async fn result_at_rest(
             return Ok(result.payload.to_vec());
         }
     }
+}
+
+async fn party_walkthrough(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: crate::foundation::ExactActorRef,
+    icon_facts: bool,
+) -> TestResult {
+    use crate::foundation::{
+        CharacterLease, GameSessionId, PartyMemberSnapshot, PartyPresence, PartySnapshot,
+    };
+    use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let peer_session = GameSessionId::decode(&id(98)).map_err(debug)?;
+        let reservation = runtime.reserve_fresh_session(peer_session).map_err(debug)?;
+        let peer = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(peer, at(2, 1))
+            .map_err(debug)?;
+        let peer_character = crate::foundation::CharacterId::decode(&id(99)).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(
+                peer,
+                peer_session,
+                CharacterLease::new(peer_character, 1).map_err(debug)?,
+            )
+            .map_err(debug)?;
+        let party = PartySnapshot {
+            world: *admitted.world_id.as_bytes(),
+            character: id(99),
+            party_id: Some(id(97)),
+            revision: Some(1),
+            leader: Some(id(41)),
+            shared_xp_enabled: false,
+            members: [id(41), id(99)]
+                .into_iter()
+                .zip(1..)
+                .map(|(character, invitation_order)| PartyMemberSnapshot {
+                    character,
+                    invitation_order,
+                    presence_revision: 1,
+                    presence: PartyPresence::Channel,
+                    channel: Some(*admitted.channel_id.as_bytes()),
+                })
+                .collect(),
+            observed_database_micros: 1,
+        };
+        if icon_facts {
+            use crate::durability::world_party::{PartyIconFacts, PartyIconPlayer};
+            use oteryn_gameplay_dispatch_core::gameplay_transport::party_skull::IconTurn;
+            let binding = runtime.binding();
+            let key = (binding.runtime_scope(), binding.scope_generation().get());
+            let IconTurn::Read(read) = owner.states.party_icon_updates.icon_turn(key, id(41))
+            else {
+                return Err("party icon read turn".into());
+            };
+            let players = [
+                PartySnapshot {
+                    character: id(41),
+                    ..party.clone()
+                },
+                party,
+            ]
+            .into_iter()
+            .map(|party| {
+                (
+                    party.character,
+                    PartyIconPlayer {
+                        party,
+                        level: None,
+                        skull: 0,
+                        pz_blocked: false,
+                    },
+                )
+            })
+            .collect();
+            read.finish(PartyIconFacts {
+                players,
+                ..Default::default()
+            });
+        } else {
+            runtime
+                .project_world_party(peer, peer_session, party)
+                .map_err(debug)?;
+        }
+    }
+    assert_eq!(
+        owner
+            .observe_special_movement_policy(actor, admitted.game_session_id)
+            .await
+            .map_err(debug)?,
+        Some(false)
+    );
+    let (outcome, _) = owner
+        .ordinary_paced_step(
+            actor,
+            admitted.game_session_id,
+            StepDirection::East,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        outcome.disposition,
+        StepDisposition::Moved,
+        "party member outside PZ is walkable"
+    );
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position(),
+        at(2, 1)
+    );
+    Ok(())
 }

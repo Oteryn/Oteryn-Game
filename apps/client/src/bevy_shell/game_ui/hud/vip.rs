@@ -10,6 +10,18 @@ use bevy::{
 };
 use model::{Contact, Snapshot};
 use oteryn_client_ui::vip::Intent;
+#[cfg(test)]
+#[path = "vip/batch13_edit_wire.rs"]
+mod batch13_edit_wire;
+#[cfg(test)]
+#[path = "vip/batch18_sort_and_hide.rs"]
+mod batch18_sort_and_hide;
+#[cfg(test)]
+#[path = "vip/batch25_consent.rs"]
+mod batch25_consent;
+#[cfg(test)]
+#[path = "vip/batch9_login_wire.rs"]
+mod batch9_login_wire;
 #[path = "vip/consent.rs"]
 mod consent;
 #[cfg(test)]
@@ -183,6 +195,32 @@ fn current(owner: &HostOwner, draft: &Draft) -> bool {
                 .is_some_and(|snapshot| snapshot.entries.iter().any(|entry| entry == contact))
         })
 }
+fn vip_label(label: &str) -> &str {
+    use oteryn_client_ui::localization::{Language, current};
+    if current() != Language::Pl {
+        return label;
+    }
+    match label {
+        "Add new VIP" | "Add VIP" => "Dodaj do listy VIP",
+        "Add new group" | "Add VIP Group" => "Dodaj grupę VIP",
+        "Next page" => "Następna strona",
+        "Refresh" => "Odśwież",
+        "Close" => "Zamknij",
+        "Cancel" => "Anuluj",
+        "Sort: Name" => "Sortuj wg nazwy",
+        "Sort: Status" => "Sortuj wg statusu",
+        "Sort: Icon" => "Sortuj wg ikony",
+        "Hide offline" => "Ukryj niedostępnych",
+        "Show offline" => "Pokaż niedostępnych",
+        "Toggle grouped display" => "Przełącz grupowanie",
+        "Group name" => "Nazwa grupy",
+        "Character name" => "Nazwa postaci",
+        "Edit VIP" => "Edytuj kontakt VIP",
+        "Rename VIP Group" => "Zmień nazwę grupy VIP",
+        _ => label,
+    }
+}
+
 fn button(
     commands: &mut Commands,
     skins: &Skins,
@@ -200,7 +238,7 @@ fn button(
         .observe(input::activate)
         .id();
     let text = commands
-        .spawn(source::button_caption(label, skins.font.clone()))
+        .spawn(source::button_caption(vip_label(label), skins.font.clone()))
         .id();
     commands.entity(entity).add_child(text);
     entity

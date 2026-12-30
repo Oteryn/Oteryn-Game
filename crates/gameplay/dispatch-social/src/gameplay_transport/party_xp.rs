@@ -1,7 +1,7 @@
 //! PARTY-XP-1 planning under the consuming runtime/player and SQL locks.
 use crate::domain::CharacterId;
 use crate::durability::{
-    DurabilityRoot,
+    DurabilityError, DurabilityRoot,
     kill_picture::KillPicture,
     spell_item_transaction::{SpellItemError, SpellItemScopeAuthority},
     world_party,
@@ -10,6 +10,7 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, PartySnapshot, RuntimeScopeRefV1,
 };
 use crate::gameplay_transport::host::{ChannelSpellStates, PendingKillSettlement};
+use oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivity;
 use oteryn_gameplay_social_rules::shared_experience_split::{
     SharedExperienceMember, SharedExperiencePool, damage_experience_pool, shared_experience_share,
 };
@@ -61,17 +62,29 @@ pub async fn plan_shared_xp_in_transaction(
 ) -> Result<PartyXpPlan> {
     let mut groups = Groups::new(runtime, entry)?;
     while let Some((actor, session)) = groups.take_next() {
-        let observed = world_party::read_world_party_xp_for_scope_actor_in_transaction(
+        let observed = match world_party::read_world_party_xp_for_scope_actor_in_transaction(
             tx, root, scope, runtime, actor, session,
         )
-        .await?;
+        .await
+        {
+            Ok(observed) => observed,
+            // The body still plays here but its stored claim does not match yet: the kill
+            // waits. Once the body has left, the refusal is final.
+            Err(SpellItemError::Rejected(_))
+                if runtime.bound_attacker_lease(actor, session).is_ok() =>
+            {
+                return Err(DurabilityError::Unavailable.into());
+            }
+            Err(error) => return Err(error),
+        };
         let mut source = observed.source;
         source.shared_xp_enabled = observed.enabled;
         let mut local = local_members(runtime, states, entry, &source)?;
         for member in &mut local {
             let current = crate::durability::admission_journal::party_target_binding::current_colocated_party_character_for_scope_in_transaction(tx, root, scope, runtime, member.actor, member.session).await?;
             if current != Some(*member.character.as_bytes()) {
-                return Err(SpellItemError::Rejected("XP current actor"));
+                // This member has a body here, so its stale claim passes or the body leaves.
+                return Err(DurabilityError::Unavailable.into());
             }
             let level: Option<i64> = sqlx::query_scalar(
                 "SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
@@ -554,11 +567,8 @@ pub fn capture_activity_at_death(
     runtime: &ChannelRuntimeV1,
     principal: crate::foundation::CharacterId,
     damage_shares: &[crate::foundation::RewardDamageShare],
-    activity: &[oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivity],
-) -> std::result::Result<
-    Option<Vec<oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivity>>,
-    crate::foundation::CarrierError,
-> {
+    activity: &[SharedExperienceActivity],
+) -> std::result::Result<Option<Vec<SharedExperienceActivity>>, crate::foundation::CarrierError> {
     // Cache data bounds event capture only. Every contributing party is independently
     // resolved again under the World owner at consumption, before any award.
     let mut captured = std::collections::BTreeSet::new();
@@ -600,8 +610,16 @@ pub fn capture_activity_at_death(
             break;
         }
     }
-    Ok(if captured.len() > 50 {
-        None
+    Ok(captured_activity(&captured, activity))
+}
+
+fn captured_activity(
+    captured: &BTreeSet<[u8; 16]>,
+    activity: &[SharedExperienceActivity],
+) -> Option<Vec<SharedExperienceActivity>> {
+    if captured.len() > 50 {
+        // No complete activity picture fits. Keep the damage-based plan for each contributor.
+        Some(Vec::new())
     } else {
         let mut cells = std::collections::BTreeMap::new();
         for cell in activity
@@ -615,12 +633,32 @@ pub fn capture_activity_at_death(
             }
         }
         Some(cells.into_values().collect())
-    })
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::damage_experience;
+    use super::{SharedExperienceActivity, captured_activity, damage_experience};
+
+    #[test]
+    fn oversized_party_activity_allows_damage_only_experience() {
+        let mut captured = (0..51)
+            .map(|member| [member; 16])
+            .collect::<super::BTreeSet<_>>();
+        let cell = SharedExperienceActivity {
+            character: [0; 16],
+            lease_generation: 1,
+            at: oteryn_simulation_determinism::SemanticTimeMicros::from_micros(1),
+        };
+        assert!(captured_activity(&captured, &[cell]).is_some_and(|cells| cells.is_empty()));
+        assert!(captured.remove(&[50; 16]));
+        assert!(matches!(
+            captured_activity(&captured, &[cell]).as_deref(),
+            Some([only]) if only.character == cell.character
+                && only.lease_generation == cell.lease_generation
+                && only.at == cell.at
+        ));
+    }
 
     /// Crystal creature.cpp:1114-1133,1225-1238: each attacker is rounded down by itself, then a
     /// summon's share is halved and rounded down again.

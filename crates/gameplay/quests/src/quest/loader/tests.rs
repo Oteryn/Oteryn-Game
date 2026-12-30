@@ -461,8 +461,8 @@ fn quest_parity_explorer_society_loads_ordered_enrollment_and_powder_report() ->
     }
     for (name, uid, reward, before, after) in [
         ("family-brooch", 14029, 4834, 2, 3),
-        ("bonelord-parchment", 14030, 173, 30, 31),
-        ("orc-powder", 14031, 13974, 33, 34),
+        ("bonelord-parchment", 14030, 4846, 30, 31),
+        ("orc-powder", 14031, 4838, 33, 34),
         ("elven-poetry", 14032, 4844, 36, 37),
         ("memory-stone", 14033, 4841, 39, 40),
         ("spectral-dress", 14034, 4836, 48, 49),
@@ -1026,6 +1026,8 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
         "worldchg-m31/hive_outpost/outpost",
         "worldchg-m31/hive_outpost/survey",
         "worldchg-m31/insectoid_invasion/incursion",
+        "worldchg-m31/jungle_camp/dworc-camp",
+        "worldchg-m31/jungle_camp/hunter-camp",
         "worldchg-m31/kingsday/royal-visit",
         "worldchg-m31/lumberjack/clearing",
         "worldchg-m31/spirit_grounds/arrival",
@@ -1039,7 +1041,7 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
     ] {
         assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
     }
-    assert_eq!(expected.len() - before_qmech_native, 81 + 18);
+    assert_eq!(expected.len() - before_qmech_native, 81 + 20);
     let before_ape_city_and_beginning = expected.len();
     for suffix in [
         "ape-city-amphora-40092",
@@ -1067,14 +1069,16 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
         "ape-city-wall-1040",
         "ape-city-wall-1041",
         "ape-city-witches-cap",
+        "beginning-carlos-bridge",
         "beginning-santiago-cellar",
         "beginning-santiago-coat",
+        "beginning-santiago-torch",
         "beginning-zirella-rope",
         "beginning-zirella-shovel",
     ] {
         assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
     }
-    assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
+    assert_eq!(expected.len() - before_ape_city_and_beginning, 31);
     assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
     let before_secret_library = expected.len();
     for suffix in [
@@ -1126,12 +1130,16 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
         "roshamuul-handover-mortar",
         "roshamuul-leave-chalk-cave",
         "roshamuul-mark-plateau",
+        "roshamuul-morax-pillow",
+        "roshamuul-mouthpiece",
+        "roshamuul-pond-chest",
         "roshamuul-resonance-chamber",
+        "roshamuul-stony-pond",
         "roshamuul-upper-passage",
     ] {
         assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
     }
-    assert_eq!(expected.len() - before_roshamuul, 17);
+    assert_eq!(expected.len() - before_roshamuul, 21);
     let before_lightbearer = expected.len();
     for suffix in [
         "lightbearer/all",
@@ -1176,8 +1184,26 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
         )));
     }
     for key in [
+        // The six levers and the gate of the Dark Cathedral.
+        "dark-cathedral-lever-1",
+        "dark-cathedral-lever-2",
+        "dark-cathedral-lever-3",
+        "dark-cathedral-lever-4",
+        "dark-cathedral-lever-5",
+        "dark-cathedral-lever-6",
+        "dark-cathedral-lever-gate",
         "shadows-m02-cannon",
         "shadows-m02-dispenser",
+        "shadows-m05-charge-1",
+        "shadows-m05-charge-2",
+        "shadows-m05-charge-3",
+        "shadows-m05-charge-4",
+        "shadows-m05-charge-5",
+        "shadows-m05-charge-6",
+        "shadows-m11-shower",
+        "shadows-m12-fenrock-enter",
+        "shadows-m12-fenrock-leave",
+        "shadows-m13-activate",
         // Seasonal gate derived from the Tinder Box summit (world_callbacks/seasonal.rs).
         "tinder-box-summit-entry",
     ] {

@@ -9,6 +9,9 @@ use oteryn_session::test_support::wire::{
 use oteryn_session::{Admission, CommandStatus, Session, read_frame, write_frame};
 use std::{num::NonZeroU32, time::Duration};
 
+#[path = "batch19_pages.rs"]
+mod batch19_pages;
+
 type Error = Box<dyn std::error::Error + Send + Sync>;
 type Exchange = (u32, Vec<u8>, Vec<u8>);
 

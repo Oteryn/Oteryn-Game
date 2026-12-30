@@ -11,7 +11,17 @@
     "oteryn:quest-callback/elvenbane-mirror-crystal": "oteryn:quest-callback/to-blind-the-enemy/mirror",
     "oteryn:quest-callback/threatened-dreams-poacher-discovery-32949": "oteryn:quest-callback/authored-threatened-dreams/wolf-tent",
     "oteryn:quest-callback/threatened-dreams-poacher-discovery-32950": "oteryn:quest-callback/authored-threatened-dreams/wolf-tent",
-    "oteryn:quest-callback/threatened-dreams-poacher-discovery-32951": "oteryn:quest-callback/authored-threatened-dreams/wolf-tent"
+    "oteryn:quest-callback/threatened-dreams-poacher-discovery-32951": "oteryn:quest-callback/authored-threatened-dreams/wolf-tent",
+    "oteryn:quest-callback/galthen-forest-entry": "oteryn:quest-callback/royal-bounacean-advisor/forest-entry",
+    "oteryn:quest-callback/galthen-forest-return": "oteryn:quest-callback/royal-bounacean-advisor/forest-return",
+    "oteryn:quest-callback/grimvale-ancient-exit-5": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-exit-yirkas_blue_scales",
+    "oteryn:quest-callback/grimvale-ancient-exit-6": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-exit-srezz_yellow_eyes",
+    "oteryn:quest-callback/grimvale-ancient-exit-7": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-exit-utua_stone_sting",
+    "oteryn:quest-callback/grimvale-ancient-exit-8": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-exit-katex_blood_tongue",
+    "oteryn:quest-callback/secret-library/museum-trial-entry": "oteryn:quest-callback/secret-library-museum-last-room",
+    "oteryn:quest-callback/cults_of_tibia/barkless_symbol_10": "oteryn:quest-callback/cults_of_tibia/barkless_object_32740",
+    "oteryn:quest-callback/cults_of_tibia/barkless_symbol_11": "oteryn:quest-callback/cults_of_tibia/barkless_object_32741",
+    "oteryn:quest-callback/hunter-hymn-piano": "oteryn:quest-callback/authored-hunter-hymn-piano"
   },
   "animals": [
     "hyena",
@@ -33,7 +43,8 @@
   },
   "chest_owners": {
     "oteryn:quest-callback/outlaw-camp-treasure": "oteryn:quest-callback/authored-outlaw-camp-s3-treasure",
-    "oteryn:quest-callback/paradox-tower/talons": "oteryn:quest-callback/paradox-claim-talon"
+    "oteryn:quest-callback/paradox-tower/talons": "oteryn:quest-callback/paradox-claim-talon",
+    "oteryn:quest-callback/authored-liquid-black-coordinates": "oteryn:quest-callback/liquid-black-coordinates-notes"
   },
   "ape_stage": "oteryn:quest-progress/chosen/ape-city/stage",
   "inscription": "oteryn:quest-callback/authored-lions-rock-inscription-",
@@ -59,6 +70,10 @@
     "oteryn:quest-callback/mages-tower-exit": 2
   },
   "elevators": [
+    "carpet-lift",
+    "carpet-lift-reset",
+    "carpet-return",
+    "carpet-return-reset",
     "mine-lift",
     "mine-lift-reset",
     "mine-return",
@@ -66,7 +81,15 @@
     "route-to-zao",
     "route-to-zao-reset",
     "route-to-farmine",
-    "route-to-farmine-reset"
+    "route-to-farmine-reset",
+    "scout-lift",
+    "scout-lift-reset",
+    "scout-return",
+    "scout-return-reset",
+    "upper-lift",
+    "upper-lift-reset",
+    "upper-return",
+    "upper-return-reset"
   ],
   "elevator_appearances": [
     2772,

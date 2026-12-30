@@ -95,10 +95,17 @@ impl<S: SessionStream> Session<S> {
         self.replay = Default::default();
         self.admission_snapshots = None;
         self.join_snapshot.game_session_id = GameSessionId::decode(&ack.session)?;
+        // Each destination starts its stash view and revision in a new namespace.
+        let source_domain = |domain| {
+            matches!(
+                domain,
+                wire::STATE_DOMAIN_HOUSE_SCOPE | oteryn_protocol_oteryn::stash::DOMAIN_STASH
+            )
+        };
         self.gated_snapshots
-            .retain(|domain| domain.domain_id != wire::STATE_DOMAIN_HOUSE_SCOPE);
+            .retain(|domain| !source_domain(domain.domain_id));
         self.gated_revisions
-            .retain(|(domain, _)| *domain != wire::STATE_DOMAIN_HOUSE_SCOPE);
+            .retain(|(domain, _)| !source_domain(*domain));
         let envelope = decode_wire_envelope(&frame)?;
         envelope.validate(Direction::ServerToClient, true)?;
         self.check_generation(&envelope)?;

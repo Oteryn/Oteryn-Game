@@ -19,6 +19,8 @@ pub(super) fn setup(
             top: px(8.),
             width: px(90.),
             height: px(22.),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
             ..default()
         },
     ));

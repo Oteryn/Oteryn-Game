@@ -74,6 +74,7 @@ fn fixture(p: Panel) -> Result<Fixture, Error> {
         .insert_non_send(owner)
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
+    super::super::install::install_scroll_memory(&mut app);
     install(&mut app);
     app.update();
     Ok((app, commands, outbox))
@@ -169,6 +170,32 @@ fn forge_tabs() -> Result<(), Error> {
     }
     assert!(
         matches!(commands.try_recv()?, PlayCommand::ServerMechanic(c) if Request::decode(&c.payload).is_some_and(|r| r.operation == Operation::QueryHistory))
+    );
+    Ok(())
+}
+#[test]
+fn forge_list_keeps_its_place_when_a_reply_rebuilds_it() -> Result<(), Error> {
+    use bevy::ui::ScrollPosition;
+    let mut p = panel()?;
+    p.open = true;
+    let (mut app, _commands, outbox) = fixture(p.clone())?;
+    let list = |app: &mut App| {
+        app.world_mut()
+            .query_filtered::<Entity, With<crate::bevy_shell::game_ui::install::RememberScroll>>()
+            .single(app.world())
+    };
+    let before = list(&mut app)?;
+    app.world_mut()
+        .entity_mut(before)
+        .insert(ScrollPosition(Vec2::new(0., 90.)));
+    p.preview.items.push(item(4, 2)?);
+    outbox.bevy_forge_test_panel(p);
+    app.update();
+    let after = list(&mut app)?;
+    assert_ne!(after, before);
+    assert_eq!(
+        app.world().get::<ScrollPosition>(after).map(|s| s.0.y),
+        Some(90.)
     );
     Ok(())
 }
@@ -956,5 +983,7 @@ fn lane03_forge_effects_button_queries_selected_receiver() -> Result<(), Error> 
     Ok(())
 }
 
+#[path = "batch7_fusion.rs"]
+mod batch7_fusion;
 #[path = "late_reply_cases.rs"]
 mod late_reply_cases;

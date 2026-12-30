@@ -101,7 +101,7 @@ fn project(
     let root = commands
         .spawn((
             Name::new("Choose your vocation"),
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
                 position_type: PositionType::Absolute,
                 top: percent(20.),
@@ -528,6 +528,13 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "batch13_vocation.rs"]
+mod batch13_vocation;
+#[cfg(test)]
+#[path = "batch34_hints.rs"]
+mod batch34_hints;
 
 #[cfg(test)]
 #[path = "../../../features/0504-tutorial-vocation/tests/native_poll.rs"]

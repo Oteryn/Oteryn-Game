@@ -206,6 +206,20 @@ impl FeatureForm {
     pub fn all() -> &'static [FeatureForm] {
         FORMS
     }
+    /// The form a toolbar entry opens, by the entry's id.
+    #[cfg(bevy_shell)]
+    pub(crate) fn of_button(id: &str) -> Option<Self> {
+        let build: fn(&PlayLink) -> Form = match id {
+            "memorial" => crate::play::feature_0025_appearance::view::memorial::form,
+            "premium" => crate::play::feature_0154_store::view::premium_game::premium_form,
+            "private" => crate::play::feature_0080_chat_private_channel::view::form,
+            "returner" => crate::play::feature_0182_daily_reward::view::returner_form,
+            "sanctions" => crate::play::feature_0199_cyclopedia_character::view::sanctions::form,
+            "tibia.friends" => crate::play::feature_0043_vip::input::account::form,
+            _ => return None,
+        };
+        Some(entry(build, None))
+    }
     /// The window title the form was registered with.
     #[must_use]
     pub fn title(&self, link: &PlayLink) -> &'static str {
@@ -290,6 +304,18 @@ impl PlayLink {
 }
 
 #[cfg(all(test, bevy_shell))]
+impl PlayLink {
+    /// Opens the form as its own key or opener does, without a request to the server.
+    pub(crate) fn bevy_feature_form_open(&self, form: FeatureForm) {
+        let built = (form.build)(self);
+        let mut mailbox = lock(&self.mailbox);
+        // The Exiva buttons wait for the session's capability.
+        mailbox.exiva.selected = true;
+        (built.set_open)(&mut mailbox, true);
+    }
+}
+
+#[cfg(all(test, bevy_shell))]
 impl crate::play::Outbox {
     /// Admits the capabilities the generic form window tests drive; no server reply is made up.
     pub(crate) fn bevy_feature_forms_selected(&self) {
@@ -315,6 +341,26 @@ impl crate::play::Outbox {
         mailbox.properties.house_podium.selected = true;
         mailbox.chat_private.selected = true;
         mailbox.chat.selected = true;
+    }
+
+    /// Admits capability 87 with the server's confirmed modes and combat state.
+    pub(crate) fn bevy_pvp_expert_confirmed(
+        &self,
+        modes: oteryn_client_runtime::pvp_expert::ExpertFightModes,
+    ) {
+        let mut mailbox = lock(&self.0);
+        mailbox.properties.pvp_expert.selected = true;
+        mailbox.properties.pvp_expert.confirmed = Some(modes);
+        mailbox.battle.combat = Some(oteryn_session::ActorCombatState {
+            target: None,
+            modes: modes.modes,
+            in_fight: false,
+        });
+    }
+
+    /// Admits capability 54, the training window.
+    pub(crate) fn bevy_training_selected(&self) {
+        lock(&self.0).properties.training.selected = true;
     }
 
     /// Answers the public-channel, boss-difficulty and store requests in flight.

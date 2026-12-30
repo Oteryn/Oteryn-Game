@@ -51,22 +51,24 @@ impl RespawnWake for MonotonicRespawnWake {
     }
 }
 
+/// How long a refused draw of the daily boost waits for its next try.
+const DAILY_BOOST_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     pub async fn run_world_respawns(
         &self,
         shutdown: &CancellationToken,
     ) -> (&'static str, RespawnExit) {
         // The boost enriches kills. A refused draw must leave the spawn owner runnable.
-        if stopping_first(
+        let Some(drawn) = stopping_first(
             self.root
                 .with_background_operation(self.initialize_daily_boost()),
             shutdown,
         )
         .await
-        .is_none()
-        {
+        else {
             return ("unknown", RespawnExit::Shutdown);
-        }
+        };
 
         // A permanent refusal keeps the loop, as an operator can still repair the stored World,
         // but names itself once: until it is repaired this Channel spawns nothing.
@@ -112,6 +114,24 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .await
         };
         tokio::pin!(ordinary);
+        // A busy store at the start must not leave the World without its boost for the day.
+        let boost = async {
+            if drawn.is_err() {
+                loop {
+                    tokio::time::sleep(DAILY_BOOST_RETRY).await;
+                    if self
+                        .root
+                        .with_background_operation(self.initialize_daily_boost())
+                        .await
+                        .is_ok()
+                    {
+                        break;
+                    }
+                }
+            }
+            std::future::pending::<()>().await;
+        };
+        tokio::pin!(boost);
         let trial = self.refresh_competitive_respawn(shutdown);
         tokio::pin!(trial);
         let bosses = self.run_boss_spawns(shutdown);
@@ -124,6 +144,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         tokio::pin!(raids);
         std::future::poll_fn(|cx| {
             use std::task::Poll;
+            // It never ends, and nothing here waits for it.
+            let _ = boost.as_mut().poll(cx);
             if trial.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(("ordinary", RespawnExit::Shutdown));
             }

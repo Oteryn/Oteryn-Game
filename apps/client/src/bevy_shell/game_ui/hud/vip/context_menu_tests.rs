@@ -90,7 +90,13 @@ fn vip_list_actions_open_from_the_right_click_menu_without_a_header() -> TestRes
         .world_mut()
         .query_filtered::<Entity, With<List>>()
         .single(app.world())?;
-    app.world_mut().trigger(secondary_click(list));
+    assert!(
+        app.world()
+            .get::<crate::bevy_shell::ui::window_layout::ContentMenu>(list)
+            .is_some()
+    );
+    let blank = app.world_mut().spawn((Node::default(), ChildOf(list))).id();
+    app.world_mut().trigger(secondary_click(blank));
     app.update();
     assert_eq!(display(&app), Some(Display::Flex));
     let entries: Vec<String> = app

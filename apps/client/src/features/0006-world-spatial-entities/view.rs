@@ -10,13 +10,14 @@ impl PlayView {
     ) -> Result<(), BatchError> {
         let changed = {
             let mailbox = crate::play::mailbox::lock(&link.mailbox);
-            let palette = mailbox
+            let catalogue = mailbox
                 .properties
                 .appearance
                 .catalogue
-                .as_ref()
-                .map_or(&[][..], |catalogue| catalogue.palette.as_slice());
-            self.scene.set_outfit_palette(palette)
+                .as_ref();
+            let palette = catalogue.map_or(&[][..], |c| c.palette.as_slice());
+            let starter = catalogue.is_some_and(|c| c.selected.is_none() && c.palette.len() >= 133);
+            self.scene.set_outfit_palette(palette) | self.scene.set_starter_colours(starter)
         };
         if changed {
             self.rebuild()?;

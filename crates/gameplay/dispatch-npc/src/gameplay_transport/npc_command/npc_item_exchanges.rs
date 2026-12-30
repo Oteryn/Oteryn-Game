@@ -22,6 +22,8 @@ struct Recipe {
     prompt: Option<&'static str>,
     success: &'static str,
     cancel: Option<&'static str>,
+    /// Said when the player confirms without the wanted items.
+    missing: Option<&'static str>,
 }
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,7 +84,7 @@ pub(super) async fn talk<H: NpcHost>(
     command: UseCommand,
     intent: &NpcTalkIntent,
 ) -> Option<NpcTalkOutcome> {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let unknown = || NpcTalkOutcome {
         unknown: true,
         ..rejected()
@@ -411,6 +413,14 @@ pub(super) async fn talk<H: NpcHost>(
             super::NpcReadRefusal::Durability(error).reply(intent, command, "npc_exchange_commit"),
         ),
         Err(NpcTradeError::Unavailable(_)) => Some(unknown()),
+        // Crystal uzgod.lua:71-73: the offer ends with its line when the items are not there.
+        Err(NpcTradeError::ItemNotFound) => {
+            let Some(missing) = recipe.missing else {
+                return Some(rejected());
+            };
+            let step = step?.with_reply(vec![missing.into()]);
+            Some(quest_dialogue::apply(admission, actor, command, intent.clone(), step).await)
+        }
         Err(_) => Some(rejected()),
     }
 }

@@ -305,3 +305,41 @@ fn normal_exit_waits_for_a_queued_preference_replacement() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn exit_dialog_uses_hud_skin_and_logout_keeps_application_open() -> TestResult {
+    use crate::play::{PlayView, play_channel};
+    let (mut app, window) = app(true)?;
+    let (link, mut commands, _outbox) = play_channel();
+    link.use_shared_frontend();
+    let mut view = PlayView::new(oteryn_renderer::TileCoord::new(0, 0), 0, &[])?;
+    view.use_shared_frontend();
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
+        owner.phase = Phase::Playing;
+    }
+    close(&mut app, window);
+    let panel = app.world().resource::<State>().panel.ok_or("exit panel")?;
+    assert!(app.world().get::<ImageNode>(panel).is_some());
+    let logout = app
+        .world_mut()
+        .query_filtered::<Entity, With<widgets::Logout>>()
+        .single(app.world())?;
+    for entity in [logout, button(&mut app, false)?, button(&mut app, true)?] {
+        assert!(
+            app.world()
+                .get::<oteryn_client_ui_bevy::ButtonImages>(entity)
+                .is_some()
+        );
+    }
+    app.world_mut().trigger(Activate { entity: logout });
+    app.update();
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::Logout
+    ));
+    assert!(app.world().resource::<State>().pending.is_none());
+    assert_eq!(exits(&mut app), 0);
+    Ok(())
+}

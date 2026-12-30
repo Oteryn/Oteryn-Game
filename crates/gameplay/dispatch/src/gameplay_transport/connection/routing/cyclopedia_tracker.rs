@@ -17,6 +17,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     match authority
         .cyclopedia_tracker(*admitted, command.command_type, request)
         .await
+        .ok()?
     {
         Some(snapshot) => Some(Dispatch::Reply(
             CommandStatus::Accepted,

@@ -6,6 +6,7 @@ use super::{
 };
 use crate::bevy_shell::gameplay_dialogs::scale::{Module, ModuleScale};
 use bevy::{
+    input::mouse::MouseWheel,
     input_focus::{FocusCause, InputFocus},
     prelude::*,
     text::EditableText,
@@ -15,10 +16,12 @@ use oteryn_client_ui_bevy as source;
 
 mod channels;
 mod commands;
+mod console_clicks;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
 mod mirror_tests;
+mod skin;
 mod submission;
 #[cfg(test)]
 mod tests;
@@ -46,6 +49,8 @@ struct ChatState {
     source: Option<(u64, ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>)>,
     npc_target: Option<oteryn_session::EntityRef>,
     menu: Option<Entity>,
+    /// The highlighted entry of the channel dialog. Its row number can change under it.
+    chosen: Option<ChannelEntry>,
 }
 impl Default for ChatState {
     fn default() -> Self {
@@ -66,6 +71,7 @@ impl Default for ChatState {
             source: None,
             npc_target: None,
             menu: None,
+            chosen: None,
         }
     }
 }
@@ -154,6 +160,7 @@ enum Field {
 enum Action {
     ComposerMode,
     Mode,
+    Link(widgets::ChatLink),
     PreviousTab,
     NextTab,
     Channels,
@@ -174,6 +181,14 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<ChatState>()
         .init_resource::<bevy::clipboard::Clipboard>()
         .add_systems(Startup, widgets::setup.after(super::setup))
+        .add_systems(PostStartup, skin::attach)
+        .add_systems(
+            PreUpdate,
+            settle_scroll
+                .run_if(wheel_turned)
+                .before(bevy::picking::PickingSystems::Hover),
+        )
+        .add_systems(Last, skin::update.after(widgets::overflow_colors))
         .add_systems(
             Update,
             (
@@ -291,11 +306,7 @@ fn keyboard(
                     && state.awaiting.is_none()
                     && let Some(entity) = focused
                     && let Ok((_, Field::Message, mut text)) = fields.get_mut(entity)
-                    && text.pending_paste.is_none()
-                    && !text
-                        .pending_edits
-                        .iter()
-                        .any(bevy::text::TextEdit::is_destructive)
+                    && !crate::bevy_shell::pending_text::editing(&text)
                 {
                     state
                         .history
@@ -345,8 +356,8 @@ fn mirror(
     // The pane lies between the tab and input rows, which follow the chat module's scale.
     let factor = scale.map_or(1., |scale| scale.get(Module::Chat));
     let (top, bottom) = (
-        px(widgets::TAB_HEIGHT * factor),
-        px(widgets::INPUT_HEIGHT * factor),
+        px(widgets::TAB_HEIGHT * factor + widgets::BUFFER_GAP),
+        px(widgets::INPUT_HEIGHT * factor + widgets::INPUT_BOTTOM),
     );
     for (mut node, _, _) in &mut panes {
         if node.display != display {
@@ -386,8 +397,29 @@ fn mirror(
 
 /// Whether a scrolled log shows its last line.
 fn at_end(node: &ComputedNode, position: &ScrollPosition) -> bool {
-    let max = ((node.content_size().y - node.size().y) * node.inverse_scale_factor).max(0.);
-    position.y >= max - 3.
+    position.y >= end(node) - 3.
+}
+
+/// The scroll position of a log that shows its last line.
+fn end(node: &ComputedNode) -> f32 {
+    ((node.content_size().y - node.size().y) * node.inverse_scale_factor).max(0.)
+}
+
+fn wheel_turned(wheel: Option<Res<Messages<MouseWheel>>>) -> bool {
+    wheel.is_some_and(|wheel| !wheel.is_empty())
+}
+
+type ScrolledLog = Or<(With<HistoryScroll>, With<MirrorPane>)>;
+
+/// A log that follows its last line has a position past its end. The wheel moves it from
+/// that position, so it returns to the end first.
+fn settle_scroll(mut logs: Query<(&ComputedNode, &mut ScrollPosition), ScrolledLog>) {
+    for (node, mut position) in &mut logs {
+        let end = end(node);
+        if position.y > end {
+            position.y = end;
+        }
+    }
 }
 
 // Queries describe independent retained console widgets, not separate chat owners.
@@ -517,11 +549,31 @@ fn project(
             }
         }
     }
+    let pl =
+        oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl;
     let composer_mode = match panel.console.mode {
-        oteryn_client_ui::chat::ComposerMode::On => "Chat On",
-        oteryn_client_ui::chat::ComposerMode::Auto => "Chat Auto",
+        oteryn_client_ui::chat::ComposerMode::On => {
+            if pl {
+                "Czat wł."
+            } else {
+                "Chat On"
+            }
+        }
+        oteryn_client_ui::chat::ComposerMode::Auto => {
+            if pl {
+                "Czat auto"
+            } else {
+                "Chat Auto"
+            }
+        }
         oteryn_client_ui::chat::ComposerMode::Off
-        | oteryn_client_ui::chat::ComposerMode::Temporary => "Chat Off",
+        | oteryn_client_ui::chat::ComposerMode::Temporary => {
+            if pl {
+                "Czat wył."
+            } else {
+                "Chat Off"
+            }
+        }
     };
     for children in &chat_mode_buttons {
         for child in children {
@@ -566,7 +618,8 @@ fn project(
         for parent in &tabs {
             commands.entity(parent).despawn_children();
             for (tab, label) in current_tabs.iter().zip(&labels) {
-                let width = widgets::TAB_WIDTH;
+                let layout = widgets::tab_layout(label);
+                let width = layout.1.size.x;
                 let button = widgets::button(
                     &mut commands,
                     &skins,
@@ -575,9 +628,7 @@ fn project(
                     Action::Tab(tab.clone()),
                     owner.generation(),
                 );
-                commands
-                    .entity(button)
-                    .try_insert(widgets::fixed(Vec2::new(width, widgets::TAB_HEIGHT)));
+                commands.entity(button).try_insert(layout);
                 if selected(tab) {
                     commands.entity(button).try_insert(bevy::ui::Checked);
                 }

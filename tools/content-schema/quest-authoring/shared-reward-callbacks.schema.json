@@ -67,7 +67,9 @@
           "required": {
             "type": "integer"
           },
-          "restore": {"$ref": "#/$defs/position"},
+          "restore": {
+            "$ref": "#/$defs/position"
+          },
           "sources": {
             "type": "array",
             "minItems": 1,
@@ -103,14 +105,21 @@
   },
   "$defs": {
     "surveyArea": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["minimum", "maximum"],
-          "properties": {
-            "minimum": {"$ref": "#/$defs/position"},
-            "maximum": {"$ref": "#/$defs/position"}
-          }
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minimum",
+        "maximum"
+      ],
+      "properties": {
+        "minimum": {
+          "$ref": "#/$defs/position"
         },
+        "maximum": {
+          "$ref": "#/$defs/position"
+        }
+      }
+    },
     "position": {
       "type": "object",
       "additionalProperties": false,
@@ -375,12 +384,23 @@
           "type": "boolean"
         },
         "weekday": {
-          "enum": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+          "enum": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday"
+          ]
         },
         "mint_decay": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["duration_millis", "target"],
+          "required": [
+            "duration_millis",
+            "target"
+          ],
           "properties": {
             "duration_millis": {
               "type": "integer",
@@ -483,7 +503,9 @@
             "maxLength": 1024
           }
         },
-        "achievement_requires_full_outfit": {"type": "boolean"},
+        "achievement_requires_full_outfit": {
+          "type": "boolean"
+        },
         "achievement": {
           "oneOf": [
             {
@@ -586,22 +608,45 @@
         "blessing_purchase": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["service", "discount_gold"],
+          "required": [
+            "service",
+            "discount_gold"
+          ],
           "properties": {
-            "service": { "type": "string", "pattern": "^oteryn:service\\.blessing\\.[a-z0-9_]+$" },
-            "discount_gold": { "type": "integer", "minimum": 0, "maximum": 9223372036854775807 }
+            "service": {
+              "type": "string",
+              "pattern": "^oteryn:service\\.blessing\\.[a-z0-9_]+$"
+            },
+            "discount_gold": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            }
           }
         },
         "blessing_turn_in": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["required", "refund_below_level"],
+          "required": [
+            "required",
+            "refund_below_level"
+          ],
           "properties": {
             "required": {
-              "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
-              "items": { "type": "string", "pattern": "^oteryn:blessing\\.[a-z0-9_]+$" }
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^oteryn:blessing\\.[a-z0-9_]+$"
+              }
             },
-            "refund_below_level": { "type": "integer", "minimum": 2, "maximum": 4294967295 }
+            "refund_below_level": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 4294967295
+            }
           }
         },
         "requires_premium": {
@@ -754,24 +799,50 @@
         },
         "survey": {
           "type": "object",
-          "required": ["selection", "areas"],
+          "required": [
+            "selection",
+            "areas"
+          ],
           "additionalProperties": false,
           "properties": {
-            "selection": {"enum": ["personal", "world_reset"]},
+            "selection": {
+              "enum": [
+                "personal",
+                "world_reset"
+              ]
+            },
             "areas": {
-              "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true,
-              "items": {"$ref": "#/$defs/surveyArea"}
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/surveyArea"
+              }
             }
           }
         },
-        "npc_area": {"$ref": "#/$defs/surveyArea"},
+        "npc_area": {
+          "$ref": "#/$defs/surveyArea"
+        },
         "corpse_target": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["appearance", "maximum_age_ms"],
+          "required": [
+            "appearance",
+            "maximum_age_ms"
+          ],
           "properties": {
-            "appearance": {"type": "integer", "minimum": 1, "maximum": 4294967295},
-            "maximum_age_ms": {"type": "integer", "minimum": 1, "maximum": 3600000}
+            "appearance": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "maximum_age_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600000
+            }
           }
         },
         "creature_target": {
@@ -846,13 +917,20 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["effect"],
+            "required": [
+              "effect"
+            ],
             "properties": {
               "effect": {
                 "type": "string",
                 "pattern": "^CONST_ME_[A-Z0-9_]+$"
               },
-              "target": {"enum": ["npc", "player"]}
+              "target": {
+                "enum": [
+                  "npc",
+                  "player"
+                ]
+              }
             }
           }
         },
@@ -911,7 +989,8 @@
           "maximum": 100000000
         },
         "per_occurrence_mint": {
-          "type": "boolean"
+          "type": "boolean",
+          "default": false
         },
         "weighted_rewards": {
           "type": "array",
@@ -919,10 +998,19 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["chance", "reward"],
+            "required": [
+              "chance",
+              "reward"
+            ],
             "properties": {
-              "chance": {"type": "integer", "minimum": 1, "maximum": 99},
-              "reward": {"$ref": "#/$defs/give"}
+              "chance": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 99
+              },
+              "reward": {
+                "$ref": "#/$defs/give"
+              }
             }
           }
         },
@@ -995,7 +1083,9 @@
         },
         "requires_raid_reset": {
           "type": "object",
-          "required": ["raid_key"],
+          "required": [
+            "raid_key"
+          ],
           "additionalProperties": false,
           "properties": {
             "raid_key": {
@@ -1016,10 +1106,6 @@
             "maxLength": 128
           }
         },
-        "per_occurrence_mint": {
-          "type": "boolean",
-          "default": false
-        },
         "counter": {
           "$ref": "#/$defs/rewardCounter"
         },
@@ -1034,6 +1120,28 @@
             "type": "string",
             "maxLength": 256,
             "pattern": "^oteryn:reward-claim\\.[a-z0-9._/:-]+$"
+          }
+        },
+        "map_mark": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "position",
+            "kind",
+            "text"
+          ],
+          "properties": {
+            "position": {
+              "$ref": "#/$defs/position"
+            },
+            "kind": {
+              "const": "cross"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
           }
         }
       },

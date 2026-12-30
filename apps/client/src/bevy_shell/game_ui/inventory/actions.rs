@@ -1,3 +1,4 @@
+use super::extras::ItemExtras;
 use super::*;
 use crate::bevy_shell::game_ui::modal::ModalGuard;
 use bevy::picking::events::{PointerClick, PointerDragDrop, PointerDragStart};
@@ -79,6 +80,19 @@ pub(super) fn click(
     if slot.current_item(&owner).is_none() {
         return;
     }
+    // OTClient: Shift alone with either button looks at the item, in every scheme.
+    let held = |wanted: [KeyCode; 2]| keys.as_ref().is_some_and(|keys| keys.any_pressed(wanted));
+    if matches!(
+        event.button,
+        PointerButton::Primary | PointerButton::Secondary
+    ) && held([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+        && !held([KeyCode::ControlLeft, KeyCode::ControlRight])
+        && !held([KeyCode::AltLeft, KeyCode::AltRight])
+    {
+        let look = oteryn_client_ui::world_interaction::menu::Action::Look;
+        choose(Control::Context(*slot, look), &owner, &mut ui);
+        return;
+    }
     // As on the map, Classic opens the menu with Ctrl and either button.
     let classic_menu = owner.settings.preferences.controls.scheme
         == crate::play::MouseScheme::Classic
@@ -89,13 +103,29 @@ pub(super) fn click(
         && keys
             .as_ref()
             .is_some_and(|keys| keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]));
-    let direct = !classic_menu
+    // OTClient: outside Classic, Ctrl alone with either button uses the item, and a container
+    // opens. Left Smart does so only with a container outside other containers; for any other
+    // item it opens the menu.
+    let ctrl_use = owner.settings.preferences.controls.scheme != crate::play::MouseScheme::Classic
         && matches!(
-            (owner.settings.preferences.controls.scheme, event.button),
-            (crate::play::MouseScheme::Classic, PointerButton::Secondary)
-                | (crate::play::MouseScheme::LeftSmart, PointerButton::Primary)
-        );
-    if classic_menu || !direct && event.button == PointerButton::Secondary {
+            event.button,
+            PointerButton::Primary | PointerButton::Secondary
+        )
+        && held([KeyCode::ControlLeft, KeyCode::ControlRight])
+        && !held([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+        && !held([KeyCode::AltLeft, KeyCode::AltRight]);
+    let smart_menu = ctrl_use
+        && owner.settings.preferences.controls.scheme == crate::play::MouseScheme::LeftSmart
+        && !(matches!(slot.location, Location::Equipment(_)) && is_container(*slot, &owner));
+    let menu_click = classic_menu || smart_menu;
+    let direct = !menu_click
+        && (ctrl_use
+            || matches!(
+                (owner.settings.preferences.controls.scheme, event.button),
+                (crate::play::MouseScheme::Classic, PointerButton::Secondary)
+                    | (crate::play::MouseScheme::LeftSmart, PointerButton::Primary)
+            ));
+    if menu_click || !direct && event.button == PointerButton::Secondary {
         select_slot(*slot, &owner, &mut ui);
         let mut position = event.pointer.position;
         // The same capability flags decide which rows the menu shows (view::project).
@@ -126,6 +156,7 @@ pub(super) fn click(
                             owner.play.as_ref().and_then(|play| {
                                 slot.parent_container(&play.link.container_panel())
                             }),
+                            ItemExtras::of(*slot, &owner),
                         ))
                         * scale.0)
                     .max(0.),
@@ -171,6 +202,14 @@ pub(super) fn click(
         };
         choose(control, &owner, &mut ui);
     }
+}
+fn is_container(slot: Slot, owner: &HostOwner) -> bool {
+    use oteryn_client_ui::world_interaction::menu::Action;
+    slot.current_item(owner)
+        .zip(owner.play.as_ref())
+        .is_some_and(|(item, play)| {
+            play.view.scene().smart_item_action(item.appearance_id) == Some(Action::Open)
+        })
 }
 pub(super) fn drag_start(
     event: On<PointerDragStart>,
@@ -269,6 +308,14 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
                 ui.menu = None;
             }
         }
+        Control::TradeWith(slot) => {
+            if ItemExtras::of(slot, owner).trade
+                && let Some((play, item)) = owner.play.as_ref().zip(slot.current_item(owner))
+            {
+                play.link.player_trade_pick_partner(item.handle);
+            }
+            ui.menu = None;
+        }
         Control::MoveUp(slot, parent) => {
             if let Some(play) = &owner.play
                 && let Some(item) = slot.current_item(owner)
@@ -296,6 +343,83 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
                 play.link.item_rotate(
                     &oteryn_session::world_context::world_object::UseTarget::Item(item.handle),
                 );
+            }
+            ui.menu = None;
+        }
+        Control::Stow(slot) | Control::StowMatching(slot) | Control::StowContents(slot) => {
+            let offered = ItemExtras::of(slot, owner);
+            if let Some(item) = slot.current_item(owner)
+                && let Some(play) = &owner.play
+            {
+                use oteryn_client_ui::stash::Intent;
+                match control {
+                    Control::Stow(_) if offered.stow => {
+                        play.link.stash_request(Intent::Stow(item.handle));
+                    }
+                    Control::StowMatching(_) if offered.stow_matching => {
+                        play.link.stash_request(Intent::StowMatching(item.handle));
+                    }
+                    Control::StowContents(_) if offered.stow_contents => {
+                        play.link.stash_container_preview_item(
+                            item.handle,
+                            owner.settings.preferences.gameplay.confirm_stow_container,
+                        );
+                    }
+                    _ => {}
+                }
+            }
+            ui.menu = None;
+        }
+        Control::LootList(slot, offered) => {
+            if let Some((mode, listed)) = ItemExtras::of(slot, owner).loot
+                && listed == offered
+                && let Some(item) = slot.current_item(owner)
+                && let Some(play) = &owner.play
+            {
+                use oteryn_client_ui::quick_loot::Action;
+                let definition = item.item_definition_ref.get();
+                play.link.quick_loot_action(if listed {
+                    Action::Remove { mode, definition }
+                } else {
+                    Action::Add { mode, definition }
+                });
+            }
+            ui.menu = None;
+        }
+        Control::InspectItem(slot) | Control::ManageContainers(slot) => {
+            let offered = ItemExtras::of(slot, owner);
+            if offered.backpack
+                && let Some(item) = slot.current_item(owner)
+                && let Some(play) = &owner.play
+            {
+                match control {
+                    Control::InspectItem(_) if offered.cyclopedia => {
+                        play.link
+                            .inspect(oteryn_client_ui::inspection::Request::Item(item.handle));
+                    }
+                    Control::ManageContainers(_) if offered.manage => {
+                        play.link.discovery_open(98);
+                    }
+                    _ => {}
+                }
+            }
+            ui.menu = None;
+        }
+        Control::Cyclopedia(slot) | Control::Proficiency(slot) => {
+            let offered = ItemExtras::of(slot, owner);
+            if let Some(item) = slot.current_item(owner)
+                && let Some(play) = &owner.play
+            {
+                let definition = item.item_definition_ref.get();
+                match control {
+                    Control::Cyclopedia(_) if offered.cyclopedia => {
+                        play.link.item_catalogue_show(definition);
+                    }
+                    Control::Proficiency(_) if offered.proficiency => {
+                        play.link.open_weapon_proficiency(definition);
+                    }
+                    _ => {}
+                }
             }
             ui.menu = None;
         }

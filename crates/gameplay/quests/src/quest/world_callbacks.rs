@@ -19,7 +19,7 @@ mod vengoth_tests;
 
 mod wave;
 mod witness;
-pub use wave::Wave;
+pub use wave::{Cries, Lure, Wave};
 
 crate::quest::native_facts::objects::facts!("world-callbacks.json",
     braindeath_coffin: &'static str => text,
@@ -120,12 +120,14 @@ pub const MAX_CALLBACKS: usize = 512;
 pub const BRAINDEATH_COFFIN: &str = FACTS.braindeath_coffin;
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
-// Eight documents' worth: the authored quest rows outgrew the five- and six-document bounds.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 8 * MAX_CALLBACKS;
+// Ten documents' worth: the authored quest rows outgrew the eight-document bound.
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 10 * MAX_CALLBACKS;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
 pub const MAX_EFFECTS: usize = 8;
+/// The last magic effect of Crystal's `MagicEffectClasses` (`CONST_ME_FIST_ATTACK`).
+pub(super) const MAX_MAGIC_EFFECT: u16 = 309;
 /// So many rows may share one selector, each for a part of what a player can bring to it.
 const MAX_SELECTOR_PEERS: usize = 16;
 pub const MAX_SELECTOR_POSITIONS: usize = 8;
@@ -150,6 +152,8 @@ pub enum Trigger {
 
 #[cfg(test)]
 mod admission_tests;
+mod ambush;
+pub use ambush::Ambush;
 mod arbaziloth;
 mod asura_authored;
 mod character_requirements;
@@ -188,7 +192,7 @@ pub mod ground_add;
 mod ground_stack;
 mod guarded_routes;
 mod harm;
-pub use harm::{ChanceBand, Harm, HarmElement, PlayerVitals};
+pub use harm::{ChanceBand, Harm, HarmElement, LifeShare, PlayerVitals};
 #[cfg(test)]
 mod harm_tests;
 #[cfg(test)]
@@ -918,6 +922,16 @@ pub struct Callback {
 }
 
 impl Callback {
+    /// Whether an item of a World change stands at the one place this row names.
+    #[must_use]
+    pub fn is_world_change_station(&self, at: Position, appearance: u16) -> bool {
+        self.world_change.is_some()
+            && self.trigger == Trigger::Use
+            && self.requires_world_admission
+            && self.selector.position == Some(at)
+            && self.selector.appearance == Some(appearance)
+    }
+
     /// Exact map placement sampled with a retained obsidian knife.
     #[must_use]
     pub fn skinning_target(&self) -> Option<NativeSelector> {
@@ -943,6 +957,29 @@ impl Callback {
             ordinal: u8::try_from(self.selector.ordinal?).ok()?,
             appearance: self.selector.appearance?,
         })
+    }
+
+    /// A bare use that teleports the player and changes nothing on the map or in the bag.
+    pub fn only_carries_its_user(&self) -> bool {
+        let effects = &self.effects;
+        self.trigger == Trigger::Use
+            && self.actor_kind == ActorKind::Player
+            && self.teleport.is_some()
+            && self.remote_teleport.is_none()
+            && self.lever.is_none()
+            && self.passages.is_empty()
+            && self.offerings.is_empty()
+            && self.item_on_target.is_none()
+            && self.item_reward.is_none()
+            && self.world_requirements.is_empty()
+            && effects.iter().next().is_none()
+            && **effects
+                == CallbackEffects {
+                    teleport_effect: effects.teleport_effect,
+                    teleport_departure_effect: effects.teleport_departure_effect,
+                    achievement_at: effects.achievement_at.clone(),
+                    ..CallbackEffects::default()
+                }
     }
 
     /// Crystal's return use changes only the switch; its opening timers keep running.
@@ -2371,13 +2408,13 @@ fn validate_document(
                 .teleport_effect
                 .is_some_and(|effect| {
                     effect == 0
-                        || effect > 255
+                        || effect > MAX_MAGIC_EFFECT
                         || (callback.teleport.is_none()
                             && callback.step_any().is_none()
                             && !callback.effects.return_home)
                 })
             || callback.effects.failure_teleport_effect.is_some_and(|effect| {
-                !(1..=255).contains(&effect)
+                !(1..=MAX_MAGIC_EFFECT).contains(&effect)
                     || callback.trigger != Trigger::StepIn
                     || !callback.return_on_failure
                     || callback.teleport.is_none()

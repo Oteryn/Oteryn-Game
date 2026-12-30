@@ -10,17 +10,15 @@ use crate::domain::hireling::catalogue::DECORATION_KIT_ITEM_ID;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::item_mint::TypedDefinitionRef;
-#[cfg(test)]
-use crate::durability::item_timed_runtime::TimedOperation;
-use crate::durability::item_timed_runtime::TimedRequest;
-#[cfg(test)]
-use crate::durability::item_timed_state::TimedDefinitionFacts;
+use crate::durability::item_timed_runtime::{TimedOperation, TimedRequest};
 use crate::durability::item_timed_state::TimedWriteError;
 use crate::durability::item_transfer::{CharacterBackpack, ItemTransferError};
 use crate::foundation::ExactActorRef;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::foundation::GameSessionId;
+use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::repeat_cancelled_read;
+use oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout_ref;
 use oteryn_protocol_oteryn::timed_item::*;
 use sha2::{Digest, Sha256};
 
@@ -221,6 +219,15 @@ impl TimedCommandStore for FencedTimedStore<'_, '_, '_, '_> {
             .root
             .read_character_backpack(self.owner.character, self.fence.character_id)
             .await
+            .map_err(|error| match error {
+                // A busy holder is not an empty backpack: the command is repeated.
+                ItemTransferError::Unavailable(error) => {
+                    let error = repeat_cancelled_read(error);
+                    flag_checkout_ref(&error);
+                    ItemTransferError::Unavailable(error)
+                }
+                error => error,
+            })
     }
 
     async fn nested_definition(&self, item: [u8; 16]) -> Option<TypedDefinitionRef> {
@@ -255,10 +262,17 @@ impl TimedCommandStore for FencedTimedStore<'_, '_, '_, '_> {
     }
 
     async fn commit(&self, request: TimedRequest) -> Result<TimedItemResult, TimedWriteError> {
-        self.owner
+        let inspect = matches!(request.operation, TimedOperation::Inspect);
+        let result = self
+            .owner
             .root
             .commit_timed_action(self.owner.character, self.owner.holder, self.fence, request)
-            .await
+            .await;
+        // An Inspect writes nothing, so one that met a busy holder is repeated.
+        if inspect && let Err(TimedWriteError::Unavailable(error)) = &result {
+            flag_checkout_ref(error);
+        }
+        result
     }
 }
 

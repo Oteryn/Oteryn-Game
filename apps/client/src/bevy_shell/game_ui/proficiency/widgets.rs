@@ -38,7 +38,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
     let window = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
                 width: px(1000.),
                 height: px(600.),
@@ -128,7 +128,7 @@ pub(super) fn render(
                     kind: Kind::ResetCommitted,
                 },
                 "Reset committed perks",
-                panel.selected && !panel.pending && !panel.mutation_uncertain,
+                panel.selected && !draft::busy(panel) && !panel.mutation_uncertain,
             );
         }
         let grid = commands
@@ -186,7 +186,7 @@ pub(super) fn render(
                     },
                     &caption,
                     panel.selected
-                        && !panel.pending
+                        && !draft::busy(panel)
                         && !panel.mutation_uncertain
                         && unlocked
                         && !selected,
@@ -242,7 +242,7 @@ pub(super) fn render(
             kind: Kind::Refresh,
         },
         tr!("Refresh"),
-        panel.selected && !panel.pending,
+        panel.selected && !draft::busy(panel),
     );
     button(
         commands,
@@ -313,7 +313,7 @@ fn shaping(
         }
         return;
     };
-    let enabled = panel.selected && !panel.pending && !panel.mutation_uncertain;
+    let enabled = panel.selected && !draft::busy(panel) && !panel.mutation_uncertain;
     let control = |kind| Control { key, kind };
     text(
         commands,

@@ -10,7 +10,7 @@ use crate::durability::raid_runner::CommittedRaidStep;
 #[cfg(test)]
 use crate::durability::raid_runner::RaidStepIdentity;
 #[cfg(test)]
-use crate::foundation::{ChannelRuntimeV1, GameSessionId, RuntimeScopeRefV1};
+use crate::foundation::GameSessionId;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_encounter_rules::raid::MAX_ANNOUNCEMENTS;

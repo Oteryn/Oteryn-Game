@@ -22,6 +22,7 @@ struct Icon {
     count: usize,
     capacity: Option<String>,
     hidden_on_bar: bool,
+    cell: Option<u8>,
 }
 impl Icon {
     fn new(key: &str, label: &str, count: usize) -> Self {
@@ -31,6 +32,7 @@ impl Icon {
             count,
             capacity: None,
             hidden_on_bar: false,
+            cell: state_cell(key),
         }
     }
 }
@@ -46,7 +48,8 @@ pub(super) struct HudConditions;
 const ICON: f32 = 9.;
 /// The cell of a condition in the Tibia `player-state-flags` strip, by its player-state bit
 /// (Poison 1 -> 0 ... Feared 1048576 -> 20; the new mana shield, Agony and Powerless sit at
-/// 26-28). Conditions without a Tibia state bit have no cell.
+/// 26-28), and the hunger cell 31. The taints pick their cell by level. The other conditions
+/// have no cell and show a glyph.
 fn state_cell(key: &str) -> Option<u8> {
     Some(match key {
         "Poison" => 0,
@@ -67,16 +70,18 @@ fn state_cell(key: &str) -> Option<u8> {
         "Mana Shield" => 26,
         "Agony" => 27,
         "Powerless" => 28,
+        "Hungry" => 31,
         _ => return None,
     })
 }
 /// The art slot key of a state: its `player-state-flags-<cell>` strip cell, else `condition-`
 /// and the lowercase key with every other character turned into a dash.
-fn slot_key(key: &str) -> String {
-    if let Some(cell) = state_cell(key) {
+fn slot_key(icon: &Icon) -> String {
+    if let Some(cell) = icon.cell {
         return format!("player-state-flags-{cell}");
     }
-    let slug: String = key
+    let slug: String = icon
+        .key
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() {
@@ -179,11 +184,20 @@ pub(super) fn project_live_feedback(
         });
         if text.0 != caption.unwrap_or_default() {
             text.0 = caption.unwrap_or_default().into();
-            node.display = if caption.is_some() {
-                Display::Flex
-            } else {
-                Display::None
-            };
+        }
+        // Keep the text for accessibility and inspection. In compact mode
+        // only failed requests warrant a permanent line next to the map.
+        let idle = actor.as_ref().is_some_and(|state| match kind {
+            LiveFeedback::Follow => matches!(state.follow, Some(Ok(None))),
+            LiveFeedback::Shield => matches!(state.shield, Some(Ok(0))),
+        });
+        let display = if caption.is_some() && !(owner.settings.preferences.compact_status && idle) {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
         }
     }
 }
@@ -248,7 +262,7 @@ pub(super) fn project(
         }
         // Keep the strip in player-state bit order, followed by the remaining conditions
         // in wire catalogue order.
-        next.sort_by_key(|icon| state_cell(&icon.key).unwrap_or(u8::MAX));
+        next.sort_by_key(|icon| icon.cell.unwrap_or(u8::MAX));
         if let Some(capacity) =
             view::shield_capacity(play.link.actor_live_state().shield_capacity())
         {
@@ -276,6 +290,7 @@ pub(super) fn project(
             if taints.soul_war > 0 {
                 let mut icon = Icon::new("Soul War", &lfmt!("Soul War {}", taints.soul_war), 1);
                 icon.capacity = Some(taints.soul_war.to_string());
+                icon.cell = Some(20 + taints.soul_war.min(5));
                 next.push(icon);
             }
             if taints.rotten_blood > 0 || taints.rotten_blood_final {
@@ -284,6 +299,13 @@ pub(super) fn project(
                     &lfmt!("Rotten Blood {}", taints.rotten_blood),
                     1,
                 );
+                // Cells 32-35 draw one to four taints, 36-40 the final taint with none to four.
+                let level = taints.rotten_blood.min(4);
+                icon.cell = Some(if taints.rotten_blood_final {
+                    36 + level
+                } else {
+                    31 + level
+                });
                 icon.capacity = Some(if taints.rotten_blood_final {
                     tr!("Final").into()
                 } else {
@@ -398,7 +420,7 @@ fn render_icons(
         let slot = super::super::art::spawn(
             commands,
             &skins.font,
-            slot_key(&icon.key),
+            slot_key(icon),
             &fallback,
             Vec2::splat(ICON),
         );

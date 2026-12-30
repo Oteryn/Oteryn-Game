@@ -441,7 +441,7 @@ async fn daily_wall(
     // Unlike the UI convenience Query, this raw Query does not implicitly USE.
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DAILY_REWARD_V2,
             wire::COMMAND_TYPE_DAILY_REWARD_QUERY,
             &[],
@@ -740,7 +740,7 @@ async fn rest_status(
     use oteryn_protocol_oteryn::rest_status as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_REST_STATUS_V1,
             wire::COMMAND_TYPE_REST_STATUS_QUERY,
             &[],
@@ -814,7 +814,7 @@ async fn resting_bonuses(
         }
         let initial_vitals = client.actor_vitals().copied().ok_or("P10 deficit vitals missing")?;
         row.pass("player-earned-deficits", (initial_vitals, resting_stamina(&mut client).await?));
-        resting_walk(&mut client, world, inside).await?;
+        let started = resting_reentry(&mut client, world, inside).await?;
         daily_wall(&mut client).await?; // Install the saved streak; do not reset cadence during observation.
         client.take_events();
         let mut previous = client.actor_vitals().copied().ok_or("P10 resting vitals missing")?;
@@ -823,9 +823,9 @@ async fn resting_bonuses(
         let mut health = false;
         let mut mana = false;
         let mut soul = false;
-        let started = tokio::time::Instant::now();
-        let deadline = started + Duration::from_secs(390);
-        let mut next_stamina_read = started;
+        // The server counts whole seconds from the step into the protection zone.
+        let mut next_stamina_read = tokio::time::Instant::now();
+        let deadline = next_stamina_read + Duration::from_secs(390);
         let mut stamina = stamina_before;
         let stamina_after = loop {
             verdict::Harness::global().bounded_wait(deadline, "p10-resting-bonus");
@@ -1145,14 +1145,8 @@ async fn temple_respawn(
         {
             return Err("temple journey requires the native bundle map capability".into());
         }
-        // This unprovisioned Character has made no citizenship change. The bundle's
-        // configured hometown fixes the expected temple BEFORE observing the death.
-        let towns = &world.base().subareas;
-        let home = towns
-            .default_town
-            .and_then(|id| towns.town(id))
-            .and_then(|town| town.temple)
-            .ok_or("compiled world has no default home temple")?;
+        // The stored hometown fixes the expected temple BEFORE observing the death.
+        let home = character_prep::home_temple(clients, 1, world).await?;
         let basis = spatial_basis::current(&mut client)?;
         let temple = ActorPosition {
             x: i32::from(home.x),
@@ -1298,7 +1292,7 @@ async fn self_look(client: &mut DevClientSession) -> TestResult<String> {
     .map_err(|error| format!("self look intent: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::ITEM_LOOK_CAPABILITY_ID.ok_or("native look capability unallocated")?,
             wire::ITEM_LOOK_COMMAND_ID.ok_or("native look command unallocated")?,
             &payload,
@@ -1335,6 +1329,44 @@ async fn assert_build(
 
 /// Consume a new conversation frame after this particular command result. A
 /// greeting cached before the confirmation cannot prove a successful choice.
+/// Oressa walks about, so she can leave the talk range after the player's last step. Only that
+/// refusal makes the player step after her and greet again, for at most ten seconds.
+async fn greet_oressa(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    npc: oteryn_dev_client::EntityRef,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let greeted = oressa_talk(
+            client,
+            npc,
+            "hi",
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Ok,
+            "Welcome. Ask about a vocation when you are ready to choose.",
+        )
+        .await;
+        match greeted {
+            Err(error)
+                if error.to_string().contains("observed NotInRange")
+                    && tokio::time::Instant::now() < deadline =>
+            {
+                evidence(&format!(
+                    "E2EF6_SERVICE Oressa out of range own={:?} npc={:?}",
+                    client.world_spatial().actor_position,
+                    client
+                        .world_entities()
+                        .and_then(|entities| entities.get(&npc))
+                        .map(|entry| entry.position)
+                ));
+                client.service_liveness(Duration::from_millis(250)).await?;
+                step_into_talk_range(client, world, npc).await?;
+            }
+            greeted => return greeted,
+        }
+    }
+}
+
 async fn oressa_talk(
     client: &mut DevClientSession,
     npc: oteryn_dev_client::EntityRef,
@@ -1617,7 +1649,7 @@ async fn first_vocation(
             .ok_or("no other vocation")?;
         let question = format!("Do you wish to become a {other}? Say yes to confirm, or no to reconsider.");
         let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.oressa").await?;
-        oressa_talk(&mut client, npc, "hi", Accepted, "Welcome. Ask about a vocation when you are ready to choose.").await?;
+        greet_oressa(&mut client, world, npc).await?;
         row.pass("oressa-reachable", npc);
         oressa_talk(&mut client, npc, "yes", Rejected, "Choose a vocation before confirming.").await?;
         assert_build(&mut client, initial, vocation).await?;
@@ -1646,7 +1678,7 @@ async fn first_vocation(
         if earned.0 < hunted.0 || earned.1 < hunted.1 {
             return Err(format!("the way home lost progress: hunted={hunted:?} observed={earned:?}").into());
         }
-        oressa_talk(&mut client, npc, "hi", Accepted, "Welcome. Ask about a vocation when you are ready to choose.").await?;
+        greet_oressa(&mut client, world, npc).await?;
         oressa_talk(&mut client, npc, other, Accepted, &question).await?;
         assert_build(&mut client, earned, vocation).await?;
         oressa_talk(&mut client, npc, "no", Accepted, "Take your time before choosing your vocation.").await?;
@@ -1701,7 +1733,7 @@ async fn tab(client: &mut DevClientSession, id: u8) -> TestResult<Vec<u8>> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[id, 0, 0, 50],
@@ -1846,7 +1878,7 @@ async fn reach(
     if path.is_none() {
         let start = start.ok_or_else(|| format!("no walkable fixture tile near {purpose}"))?;
         place(client, slot, world, start, purpose).await?;
-        path = route(world, start, &goal);
+        path = route(world, tile(client.world_spatial().actor_position)?, &goal);
     }
     let path = path.ok_or_else(|| format!("no walking route to {purpose}"))?;
     walk(client, world, &path).await
@@ -1870,19 +1902,10 @@ async fn place(
     *client = connect_character(slot.clients, 0xd5, slot.index).await?;
     let mut entered = tile(client.world_spatial().actor_position)?;
     // The killing blow can fall after the last vitals frame the client read. The entry at the
-    // home temple shows that death: these characters never changed their citizenship, and a
-    // living character enters at its saved tile, which was just set to `at`.
-    let towns = &world.base().subareas;
-    let home = towns
-        .default_town
-        .and_then(|id| towns.town(id))
-        .and_then(|town| town.temple)
-        .map(|temple| TilePos {
-            x: temple.x,
-            y: temple.y,
-            floor: temple.floor,
-        });
-    if entered != at && (died || Some(entered) == home) {
+    // home temple shows that death: a living character enters at its saved tile, which was just
+    // set to `at`.
+    let home = character_prep::home_temple(slot.clients, slot.index, world).await?;
+    if entered != at && (died || entered == home) {
         // Server rule: a character that left dead respawns at its home temple at the next login,
         // whatever its saved tile (composed_admission/first_entry.rs, `AdmissionPosition::Respawn`).
         // That login has used up the respawn, so the placement counts from here.
@@ -1896,7 +1919,31 @@ async fn place(
         *client = connect_character(slot.clients, 0xd5, slot.index).await?;
         entered = tile(client.world_spatial().actor_position)?;
     }
-    if entered != at {
+    // A login puts the character beside a saved tile that a creature stands on.
+    let beside = |client: &DevClientSession, entered: TilePos| {
+        entered.floor == at.floor
+            && entered.x.abs_diff(at.x).max(entered.y.abs_diff(at.y)) == 1
+            && client.world_entities().is_some_and(|entities| {
+                entities
+                    .iter()
+                    .any(|entry| tile(entry.position).ok() == Some(at))
+            })
+    };
+    if entered != at && !beside(client, entered) {
+        // The body of an earlier session can have left the tile since the login. A second login
+        // must then restore it exactly; a real placement fault fails again.
+        evidence(&format!(
+            "FIXTURE_PLACEMENT row={} purpose={purpose} entered={entered:?} without a seen occupant, placed again",
+            slot.row
+        ));
+        logout(client).await?;
+        character_prep::place_released_character(slot.clients, slot.index, slot.row, at, purpose)
+            .await?;
+        *client = connect_character(slot.clients, 0xd5, slot.index).await?;
+        entered = tile(client.world_spatial().actor_position)?;
+    }
+    let beside = beside(client, entered);
+    if entered != at && !beside {
         return Err(format!(
             "{} admission did not restore fixture tile {at:?}: entered={entered:?} purpose={purpose} vitals-at-logout={left:?}",
             slot.row
@@ -2147,7 +2194,7 @@ async fn service_answer(
     let reply = loop {
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 wire::CAPABILITY_NPC_SERVICE_V1,
                 wire::COMMAND_TYPE_NPC_TALK_INTENT,
                 &payload,
@@ -2187,7 +2234,7 @@ async fn service_answer(
             if std::mem::take(&mut greet_again) {
                 client
                     .session_mut()
-                    .gated_command(
+                    .settled_reply(
                         wire::CAPABILITY_NPC_SERVICE_V1,
                         wire::COMMAND_TYPE_NPC_TALK_INTENT,
                         &payload,
@@ -2238,7 +2285,7 @@ async fn service_confirm(
         let sent_after = client.last_server_sequence();
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 wire::CAPABILITY_NPC_SERVICE_V1,
                 wire::COMMAND_TYPE_NPC_TALK_INTENT,
                 &payload,
@@ -2352,20 +2399,31 @@ async fn observed_death_carrying(
     }
     let history = deaths(client).await?;
     let before = progress(client).await?;
-    let home = world
-        .base()
-        .subareas
-        .default_town
-        .and_then(|id| world.base().subareas.town(id))
-        .and_then(|town| town.temple)
-        .ok_or("compiled default temple unavailable")?;
+    let home = character_prep::home_temple(slot.clients, slot.index, world).await?;
     let basis = spatial_basis::current(client)?;
     let temple = ActorPosition {
         x: i32::from(home.x),
         y: i32::from(home.y),
         floor: basis.floor(home.floor),
     };
-    approach_spawn(client, slot, world, spawns, LETHAL).await?;
+    // A caller that already stands beside the monster read the ground there, so it stays.
+    let name = creature_sweep::display_name(LETHAL)?;
+    let here = client.world_spatial().actor_position;
+    let beside = client.world_entities().is_some_and(|entities| {
+        entities.others().any(|entry| {
+            creature_sweep::creature_named(entry, name)
+                && entry.position.floor == here.floor
+                && entry
+                    .position
+                    .x
+                    .abs_diff(here.x)
+                    .max(entry.position.y.abs_diff(here.y))
+                    <= 3
+        })
+    });
+    if !beside {
+        approach_spawn(client, slot, world, spawns, LETHAL).await?;
+    }
     let encounter = client.world_spatial().actor_position;
     if encounter == temple {
         return Err("lethal encounter coincides with temple".into());
@@ -2623,7 +2681,7 @@ async fn opened_container(
     .map_err(|error| format!("container open encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             tree::CAPABILITY_CONTAINER_TREE_V1,
             tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
             &payload,
@@ -2702,7 +2760,7 @@ async fn ground_entries(
     .map_err(|error| format!("death ground browse encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_BROWSE_FIELD_V1,
             wire::COMMAND_TYPE_BROWSE_FIELD_INTENT,
             &payload,
@@ -3250,7 +3308,7 @@ async fn settled_death_loss(
     }
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DEATH_AND_BLESSINGS_V1,
             wire::COMMAND_TYPE_DEATH_REPORT_QUERY,
             &[],
@@ -3394,6 +3452,7 @@ fn named_step<T, E: std::fmt::Display>(step: &str, result: Result<T, E>) -> Resu
 }
 
 async fn observed_pvp_death(
+    slot: Slot<'_>,
     victim: &mut DevClientSession,
     attacker: &mut DevClientSession,
     world: &BundleWorld,
@@ -3411,13 +3470,7 @@ async fn observed_pvp_death(
         .entity;
     let before = named_step("victim-progress", progress(victim).await)?;
     let history = named_step("victim-deaths", deaths(victim).await)?;
-    let home = world
-        .base()
-        .subareas
-        .default_town
-        .and_then(|id| world.base().subareas.town(id))
-        .and_then(|town| town.temple)
-        .ok_or("PvP default temple missing")?;
+    let home = character_prep::home_temple(slot.clients, slot.index, world).await?;
     let basis = spatial_basis::current(victim)?;
     let temple = ActorPosition {
         x: i32::from(home.x),
@@ -3580,7 +3633,7 @@ async fn adventurer_journey(
                 }
             }
             row.pass("adventurer-earned-prerequisites", (build, progress(&mut attacker).await?, &held));
-            let (before, after) = observed_pvp_death(&mut victim, &mut attacker, world, spawns).await?;
+            let (before, after) = observed_pvp_death(slot, &mut victim, &mut attacker, world, spawns).await?;
             if before != build || after != build || blessings(&mut victim).await? != held {
                 return Err(format!("Adventurer protection not observed: before={before:?} after={after:?} expected={build:?}; requires Open policy, never reached 21 and no forfeiture/skull").into());
             }
@@ -3653,7 +3706,7 @@ async fn blessing_death(
             let (prior, _, _) = client_row_c20c::read_protection(&mut client).await?;
             let prior = prior.0.ok_or("Twist PvP prerequisite has no preceding PvE death receipt")?;
             let carried = client.inventory().ok_or("Twist PvP inventory missing")?.clone();
-            let (before, after) = observed_pvp_death(&mut client, &mut attacker, world, spawns).await?;
+            let (before, after) = observed_pvp_death(slot, &mut client, &mut attacker, world, spawns).await?;
             let regular = vec![WISDOM.2.to_owned()];
             if after.0 >= before.0 || blessings(&mut client).await? != regular {
                 return Err(format!("Twist PvP must lose XP, consume only Twist and retain Wisdom: before={before:?} after={after:?}").into());

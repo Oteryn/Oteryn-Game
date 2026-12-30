@@ -446,6 +446,9 @@ fn run_route(route: Route, relog: bool) -> TestResult {
                         ),
                 )
                 .await?;
+                if matches!(route, Route::Combat | Route::Complete) {
+                    wield_magic_sword(&h.pool, *fence.character_id.as_bytes()).await?;
+                }
                 if ranged {
                     // Seed a stack in the existing equipped spear slot so random
                     // breakage cannot turn a full-room test into a fists fight.
@@ -786,6 +789,37 @@ pub(super) async fn use_target(
     use_target_with_achievement_status(owner, member, target, None).await
 }
 
+/// A use from out of reach, asked of the owner itself: over the wire the server would first walk
+/// the player to the object.
+pub(super) async fn refuse_distant_use(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    member: &AdmittedSession,
+    target: &WorldObjectTarget,
+) -> TestResult {
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("clock")?;
+    let fence = owner
+        .current_quest_fence(member.game_session_id)
+        .await
+        .map_err(|_| "fence")?
+        .ok_or("current session")?;
+    let outcome = owner
+        .use_world_object(
+            member.runtime_actor.ok_or("actor")?,
+            crate::gameplay_transport::connection::UseCommand {
+                game_session_id: member.game_session_id,
+                command_id: member.continuity.next_command_id,
+                item_fence: Some(fence.item_fence()),
+            },
+            target.clone(),
+        )
+        .await;
+    assert_eq!(outcome.disposition, UseDisposition::TooFar);
+    Ok(())
+}
+
 pub(super) async fn use_target_with_achievement_status(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     member: &mut AdmittedSession,
@@ -815,6 +849,36 @@ pub(super) async fn use_target_with_achievement_status(
     )
     .await?;
     oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)
+}
+
+/// An angry demon heals about as much as a starter axe takes from it, so a fight with the
+/// starter kit has no end the test can wait for. The participant carries the magic sword.
+async fn wield_magic_sword(pool: &sqlx::PgPool, character: [u8; 16]) -> TestResult {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let swapped = sqlx::query(
+        "UPDATE game_item_instances AS i \
+         SET definition_production_key='oteryn:item.tibia.i3288' \
+         FROM game_character_equipment_slots AS e \
+         WHERE i.item_instance_id=e.item_instance_id \
+         AND e.character_id=encode($1,'hex')::uuid \
+         AND i.definition_production_key='oteryn:item.tibia.i7773' AND i.lifecycle=1",
+    )
+    .bind(character.as_slice())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(swapped.rows_affected(), 1, "the starter kit's steel axe");
+    sqlx::query(
+        "UPDATE game_character_equipment_state SET revision=revision+1 \
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 pub(super) async fn level(

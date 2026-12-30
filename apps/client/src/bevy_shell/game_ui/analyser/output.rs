@@ -47,9 +47,9 @@ pub(super) fn finish_copy(mut copy: ResMut<CopyTask>, owner: NonSend<HostOwner>)
         && let Some(play) = &owner.play
     {
         play.link.analyser_feedback(if saved {
-            "Report copied"
+            labels::translate("Report copied")
         } else {
-            "Clipboard unavailable"
+            labels::translate("Clipboard unavailable")
         });
     }
     copy.pending = None;
@@ -93,9 +93,9 @@ pub(super) fn finish(mut job: ResMut<ExportTask>, owner: NonSend<HostOwner>) {
         && let Some(play) = &owner.play
     {
         play.link.analyser_feedback(if result.is_ok() {
-            "Hunt report saved"
+            labels::translate("Hunt report saved")
         } else {
-            "Choose a new writable file path"
+            labels::translate("Choose a new writable file path")
         });
     }
     job.0 = None;

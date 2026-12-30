@@ -8,6 +8,9 @@ use oteryn_client_runtime::{
     raw_feature::{CommandStatus, GatedCommandResult},
 };
 use oteryn_renderer::TileCoord;
+
+mod batch20_typed_report;
+
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 
 fn fixture() -> std::result::Result<
@@ -325,5 +328,35 @@ fn bug_report_ctrl_z_respects_input_fences() -> Result {
             .bug
             .open
     );
+    Ok(())
+}
+#[test]
+fn a_field_that_lost_the_focus_leaves_review_usable() -> Result {
+    use bevy::text::TextEdit;
+    let (mut app, _commands, _outbox) = fixture()?;
+    edit(&mut app, 1, "Opening the map closes the client")?;
+    let review = action(&mut app, Kind::Review)?;
+    // The press on the button queues the IME clear; a typed letter still holds the button.
+    for (queued, held) in [
+        (TextEdit::Insert("a".into()), true),
+        (TextEdit::clear_ime_compose(), false),
+    ] {
+        for mut text in app
+            .world_mut()
+            .query_filtered::<&mut EditableText, With<Field>>()
+            .iter_mut(app.world_mut())
+        {
+            text.pending_edits.clear();
+            text.queue_edit(queued.clone());
+        }
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<bevy::ui::InteractionDisabled>(review)
+                .is_some(),
+            held,
+            "{queued:?}"
+        );
+    }
     Ok(())
 }

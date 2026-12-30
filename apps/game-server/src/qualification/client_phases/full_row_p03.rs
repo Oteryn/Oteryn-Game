@@ -19,6 +19,7 @@
 //!    creature, bonus, remaining time, reroll deadline, and selection epoch to
 //!    equal the last acknowledged checkpoint.
 use super::*;
+use crate::node::serve::{W11_BOSS_LEVEL, W11_BOSS_PROFILE};
 use oteryn_dev_client::client_runtime::prey::{self, CommandStatus};
 use prey::prey as wire;
 
@@ -85,9 +86,48 @@ fn same_checkpoint(left: &wire::Slot, right: &wire::Slot) -> bool {
         && left.selection_epoch == right.selection_epoch
 }
 
+async fn hunt(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    race: &str,
+) -> TestResult<full_row_p05::KillSample> {
+    let target = full_row_p05::spawn_beside(client, world, race, "P03.full").await?;
+    full_row_p05::hunt_target(client, race, target).await
+}
+
+/// Give the active slot of the released slot 1 character the experience bonus of its grade.
+async fn seed_experience_bonus(clients: &SeamClients<'_>, slot: u8) -> TestResult {
+    use sqlx::Connection as _;
+    wait_character_released(clients, 1).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let written = sqlx::query(
+        "UPDATE game_character_prey_slots SET bonus_type='XP',bonus_percent=3*grade+10
+         WHERE character_id=encode($1,'hex')::uuid AND slot=$2 AND state='ACTIVE'",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(i16::from(slot))
+    .execute(&mut *tx)
+    .await?;
+    if written.rows_affected() != 1 {
+        return Err("P03 step=seeded-bonus observed=no-active-slot".into());
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_P02_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -95,7 +135,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0xa1).await?;
+    character_prep::declare_seeded(
+        "P03.full",
+        "level 1000 Knight, crystal coins and the drawn creature spawned beside the character",
+        "an ordinary new character cannot kill every drawn race",
+    );
+    character_prep::prepare_build(clients, 1, W11_BOSS_LEVEL, W11_BOSS_PROFILE).await?;
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0xa1, &[(3043, 100)]).await?;
     let initial_session = client.join_snapshot().game_session_id;
     let initial = query(&mut client, "query").await?;
     let unlocked = initial
@@ -122,32 +169,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let from = tile(client.world_spatial().actor_position)?;
-    let (index, creature) = draw
-        .creatures
-        .iter()
-        .enumerate()
-        .find(|(_, creature)| {
-            full_row_p05::has_reachable_spawn(world, from, &metadata.spawns, creature)
-        })
-        .ok_or_else(|| {
-            format!(
-                "P03 step=select need=drawn-race-with-reachable-authored-spawn draw={:?}",
-                draw.creatures
-            )
-        })?;
-    let baseline =
-        full_row_p05::hunt_for_race(&mut client, world, &metadata.spawns, creature).await?;
-    let active = accepted(
+    let creature = &draw.creatures[0];
+    let premium = full_e2ef18::premium_active(&mut client).await?;
+    let baseline_stats = full_row_p09::xp_stats(&mut client).await?;
+    let baseline = hunt(&mut client, world, creature).await?;
+    let mut active = accepted(
         &mut client,
         wire::Request::Select {
             slot: number,
-            index: u8::try_from(index + 1)?,
+            index: 1,
         },
         "select",
     )
     .await?;
-    let selected = slot(&active, number)?.clone();
+    let mut selected = slot(&active, number)?.clone();
     if selected.state != 2
         || selected.selected != *creature
         || selected.bonus == 0
@@ -157,6 +192,31 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         || selected.selection_epoch == 0
     {
         return Err(format!("P03 step=select observed={selected:?}").into());
+    }
+    evidence(&format!("P03_CHECK step=select bonus={}", selected.bonus));
+    // Only the experience bonus has an exact measurable award. The bonus kind is a server
+    // roll that a new list keeps, so another kind is replaced in the released character.
+    if selected.bonus != 3 {
+        character_prep::declare_seeded(
+            "P03.full",
+            "the experience kind of the drawn Prey bonus",
+            "the kind is random and only experience has an exact award",
+        );
+        full_row_p05::logout_after_combat(&mut client).await?;
+        drop(client);
+        seed_experience_bonus(clients, number).await?;
+        client = connect_world(clients, 0xa3).await?;
+        active = query(&mut client, "seeded-bonus").await?;
+        let seeded = slot(&active, number)?.clone();
+        if seeded.state != 2
+            || seeded.selected != selected.selected
+            || seeded.bonus != 3
+            || seeded.grade != selected.grade
+            || seeded.selection_epoch != selected.selection_epoch
+        {
+            return Err(format!("P03 step=seeded-bonus observed={seeded:?}").into());
+        }
+        selected = seeded;
     }
 
     let bonus_reroll = command(&mut client, wire::Request::BonusReroll { slot: number }).await?;
@@ -176,7 +236,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if receipt.status != 0
             || receipt.wildcard_balance.checked_add(1) != Some(active.wildcard_balance)
             || rerolled.selected != selected.selected
-            || rerolled.selection_epoch != selected.selection_epoch
+            // The bonus reroll starts a new two-hour selection for the same creature.
+            || selected.selection_epoch.checked_add(1) != Some(rerolled.selection_epoch)
+            || rerolled.state != 2
+            || rerolled.hunting_seconds != 7_200
+            || current.wildcard_balance != receipt.wildcard_balance
             || (rerolled.bonus, rerolled.grade, rerolled.percent)
                 == (selected.bonus, selected.grade, selected.percent)
         {
@@ -188,8 +252,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         rerolled
     } else if bonus_reroll.status == CommandStatus::Rejected {
         let after = query(&mut client, "bonus-reroll-refusal-check").await?;
-        if !same_checkpoint(&selected, slot(&after, number)?) {
+        if !same_checkpoint(&selected, slot(&after, number)?)
+            || after.wildcard_balance != active.wildcard_balance
+        {
             return Err("P03 step=bonus-reroll-refusal observed=active-state-mutated".into());
+        }
+        // Only a character without a wildcard may be refused here.
+        if active.wildcard_balance > 0 {
+            return Err(format!(
+                "P03 step=bonus-reroll observed=refused-with-{}-wildcards need=reroll",
+                active.wildcard_balance
+            )
+            .into());
         }
         selected
     } else {
@@ -220,16 +294,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("P03 step=refusal observed=active-state-mutated".into());
     }
 
-    let measured =
-        full_row_p05::hunt_for_race(&mut client, world, &metadata.spawns, &selected.selected)
-            .await?;
-    // Keep answering liveness while the interval runs out; a bare sleep lets
-    // the server drop the session as unresponsive.
-    let until = tokio::time::Instant::now() + Duration::from_secs(61);
-    while tokio::time::Instant::now() < until {
-        client.service_liveness(Duration::from_millis(500)).await?;
+    let measured_stats = full_row_p09::xp_stats(&mut client).await?;
+    let measured = hunt(&mut client, world, &selected.selected).await?;
+    // Hunting time runs only between hits at most a minute apart, so the hunt goes on until a
+    // hit lies more than a minute behind this kill.
+    let first = tokio::time::Instant::now();
+    loop {
+        // Keep answering liveness while the pause runs; a bare sleep lets the server drop the
+        // session as unresponsive.
+        let until = tokio::time::Instant::now() + Duration::from_secs(20);
+        while tokio::time::Instant::now() < until {
+            client.service_liveness(Duration::from_millis(500)).await?;
+        }
+        let last = first.elapsed() > Duration::from_secs(61);
+        hunt(&mut client, world, &selected.selected).await?;
+        if last {
+            break;
+        }
     }
-    full_row_p05::hunt_for_race(&mut client, world, &metadata.spawns, &selected.selected).await?;
     let checkpoint = query(&mut client, "effect-checkpoint").await?;
     let checkpoint = slot(&checkpoint, number)?.clone();
     if checkpoint.state != 2
@@ -239,7 +321,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         || checkpoint.selection_epoch != selected.selection_epoch
         || checkpoint.hunting_seconds >= selected.hunting_seconds
     {
-        return Err(format!("P03 step=effect-checkpoint observed={checkpoint:?}").into());
+        client.service_liveness(Duration::from_secs(5)).await?;
+        let later = query(&mut client, "effect-checkpoint-later").await?;
+        return Err(format!(
+            "P03 step=effect-checkpoint observed={checkpoint:?} later-hunting-seconds={} selected={selected:?} measured={measured:?}",
+            slot(&later, number)?.hunting_seconds
+        )
+        .into());
     }
 
     full_row_p05::logout_after_combat(&mut client).await?;
@@ -257,26 +345,37 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     full_row_p05::logout_after_combat(&mut client).await?;
+    // The rule of the server for one kill: stamina and Premium count for both hunts.
+    let award = |percent: i16, (level, stamina): (u32, i32)| -> Option<u64> {
+        oteryn_gameplay_characters::hunting_experience::hunting_experience(
+            i64::try_from(baseline.raw_xp).ok()?,
+            percent,
+            0,
+            stamina,
+            premium,
+            level,
+        )
+        .ok()
+        .and_then(|value| u64::try_from(value).ok())
+    };
+    let plain = award(0, baseline_stats);
+    let boosted = award(i16::from(checkpoint.percent), measured_stats);
     if checkpoint.bonus == 3
         && baseline.race == measured.race
         && baseline.raw_xp == measured.raw_xp
-        && baseline.gained_xp == baseline.raw_xp
         && baseline.raw_xp > 0
-        && let Some(award) = baseline
-            .raw_xp
-            .checked_mul(100 + u64::from(checkpoint.percent))
-            .map(|n| n / 100)
-        && award > baseline.gained_xp
-        && measured.gained_xp == award
+        && plain == Some(baseline.gained_xp)
+        && boosted == Some(measured.gained_xp)
+        && boosted > plain
     {
         evidence(&format!(
             "P03_CHECK step=prey-xp-effect raw={} credited={} percent={}",
-            measured.raw_xp, award, checkpoint.percent
+            measured.raw_xp, measured.gained_xp, checkpoint.percent
         ));
         return Ok(());
     }
     Err(format!(
-        "step=combat-effect need=measured-bonus-{}-on-selected-race-{};checkpoint-proven;source=crates/gameplay/dispatch-combat/src/gameplay_transport/attack/drain.rs:3609",
+        "step=combat-effect baseline={baseline:?} expected={plain:?} measured={measured:?} expected-boosted={boosted:?} premium={premium};need=measured-bonus-{}-on-selected-race-{};checkpoint-proven;source=crates/gameplay/dispatch-combat/src/gameplay_transport/attack/drain.rs:3609",
         checkpoint.bonus, checkpoint.selected
     ).into())
 }
@@ -368,6 +467,6 @@ fn review_2_p03() {
     assert!(
         include_str!("full_row_p03.rs")
             .split_once("#[cfg(test)]")
-            .is_some_and(|(body, _)| body.contains("hunt_for_race"))
+            .is_some_and(|(body, _)| body.contains("hunt_target"))
     );
 }

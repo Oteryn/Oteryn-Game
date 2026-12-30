@@ -29,9 +29,14 @@ pub(super) fn prepare<H: NpcHost>(
         intent,
     )?;
     (contact.2 == LULLABY_NPC
-        && ["challenge", "baby", "yes", "no"]
-            .iter()
-            .any(|topic| intent.text.trim().eq_ignore_ascii_case(topic)))
+        && [
+            DEMONS_LULLABY.care_topic,
+            DEMONS_LULLABY.return_topic,
+            "yes",
+            "no",
+        ]
+        .iter()
+        .any(|topic| intent.text.trim().eq_ignore_ascii_case(topic)))
     .then_some(contact)
 }
 
@@ -42,7 +47,7 @@ pub(super) async fn apply<H: NpcHost>(
     intent: NpcTalkIntent,
     contact: Contact,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let reply = |line: &str| NpcConversations::bank_reply(&intent, line.into());
     let session = command.game_session_id;
     let returning = {
@@ -50,10 +55,9 @@ pub(super) async fn apply<H: NpcHost>(
             return rejected();
         };
         let state = sessions.entry(session).or_default();
-        if intent.text.trim().eq_ignore_ascii_case("challenge")
-            || intent.text.trim().eq_ignore_ascii_case("baby")
-        {
-            let returning = intent.text.trim().eq_ignore_ascii_case("baby");
+        let says = |topic: &str| intent.text.trim().eq_ignore_ascii_case(topic);
+        let returning = says(DEMONS_LULLABY.return_topic);
+        if returning || says(DEMONS_LULLABY.care_topic) {
             state.carried_demand = Some(Pending {
                 contact,
                 returning,

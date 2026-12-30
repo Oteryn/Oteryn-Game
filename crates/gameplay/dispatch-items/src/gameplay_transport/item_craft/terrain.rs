@@ -4,7 +4,7 @@ use crate::durability::DurabilityError;
 use crate::durability::item_craft::{ItemCraftRequest, gathering_roll};
 use crate::durability::item_decay_retire::CorpseDecayFence;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::terrain_tool::{TerrainMutation, TerrainScope};
+use crate::durability::terrain_tool::{GobbleProgress, TerrainMutation, TerrainScope};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
 use crate::gameplay_transport::item_craft::{retry_busy, write_disposition};
@@ -18,6 +18,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::{
     NativeItemWeights, pinned_index,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
+use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::TerrainQuestController;
 use oteryn_gameplay_world::terrain_tools;
 use oteryn_gameplay_world::terrain_tools::SandDig;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
@@ -316,7 +317,12 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 drop(permit);
                 oteryn_gameplay_dispatch_core::gameplay_transport::without_command_parking(async {
                     self.refresh_terrain_tools().await;
-                    self.host.after_tool(actor, command).await;
+                    if !self.host.after_tool(actor, command).await {
+                        self.states.command_ingress.queue_terrain_quest(
+                            command_ref,
+                            TerrainQuestController { actor, fence },
+                        );
+                    }
                 })
                 .await;
             }
@@ -813,7 +819,9 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     return Err(JamRouteError::Failed);
                 }
             };
+            let progress = std::sync::Arc::new(std::sync::OnceLock::new());
             let experience = Box::new(TerrainExperience {
+                progress: std::sync::Arc::clone(&progress),
                 fence: xp_fence,
                 request: ExperienceAwardRequest {
                     occurrence: voice_experience_occurrence(command_ref)
@@ -845,6 +853,20 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             let result = terrain_write_disposition(durable)?;
             if result == UseDisposition::Committed {
                 self.states.level_refresh.mark([fence.character_id]);
+                if let Some(speech) = &TERRAIN.gobble
+                    && let Some(progress) = progress.get()
+                {
+                    drop(slot);
+                    let runtime = self.runtime.lock().await;
+                    for line in speech.lines(*progress) {
+                        self.states.chat.publish_quest_speech(
+                            &runtime,
+                            actor,
+                            command.game_session_id,
+                            line,
+                        );
+                    }
+                }
             }
             result
         } else {
@@ -878,8 +900,10 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     self.host
                         .refresh_quest_session(command.game_session_id, false)
                         .await;
-                } else {
-                    self.host.after_tool(actor, command).await;
+                } else if !self.host.after_tool(actor, command).await {
+                    self.states
+                        .command_ingress
+                        .queue_terrain_quest(command_ref, TerrainQuestController { actor, fence });
                 }
             })
             .await;
@@ -887,7 +911,36 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         Ok(Some(outcome(result)))
     }
 
+    /// Shows a committed tool use on the map. The use itself may have been a first attempt
+    /// that is not allowed to wait for the store, and its time may be used up: the change is
+    /// already stored, so its picture gets its own turn and time. Without it a freshly dug
+    /// hole stays closed until the clock reads the rows again.
     pub async fn refresh_terrain_tools(&self) {
+        use oteryn_gameplay_dispatch_core::gameplay_transport as core;
+        let shown = core::detect_parked_command(core::with_fresh_command_window(async {
+            let budget = AdmissionRetryBudget::for_command(self.root);
+            loop {
+                let Err(_busy) =
+                    core::detect_parked_command(self.refresh_terrain_tools_inner()).await
+                else {
+                    return true;
+                };
+                if !budget
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    return false;
+                }
+            }
+        }))
+        .await;
+        if !matches!(shown, Ok(true)) {
+            core::operator_event("event=terrain_refresh_deferred");
+        }
+    }
+
+    /// The clock's own reading of the same rows, in its background turn.
+    pub async fn refresh_terrain_tools_on_clock(&self) {
         self.root
             .with_background_operation(self.refresh_terrain_tools_inner())
             .await;
@@ -918,12 +971,29 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 scope_ownership_generation: owner.generation(),
             }
         };
-        let Ok(rows) = self
-            .root
-            .terrain_tool_snapshot(&permit, self.character, self.holder, fence, scope)
-            .await
-        else {
-            return;
+        let looked = if self.root.has_read_connections() {
+            self.root
+                .terrain_tool_look(&permit, self.character, self.holder, fence, scope.clone())
+                .await
+        } else {
+            Ok(None)
+        };
+        let read = match looked {
+            Ok(Some(rows)) => Ok(rows),
+            _ => {
+                self.root
+                    .terrain_tool_snapshot(&permit, self.character, self.holder, fence, scope)
+                    .await
+            }
+        };
+        let rows = match read {
+            Ok(rows) => rows,
+            Err(error) => {
+                oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout(
+                    oteryn_gameplay_dispatch_core::gameplay_transport::command_write::repeat_cancelled_read(error),
+                );
+                return;
+            }
         };
         let runtime = self.runtime.lock().await;
         if !runtime
@@ -1138,6 +1208,39 @@ pub struct TerrainContent {
     pub damage_max: i64,
     pub terrain: Vec<u32>,
     pub gathering: Vec<u32>,
+    /// What a player says over the slime fungus of Their Master's Voice.
+    #[serde(default)]
+    pub gobble: Option<GobbleSpeech>,
+}
+
+/// Crystal data-global/lib/quests/their_masters_voice.lua:124-146, in speaking order.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GobbleSpeech {
+    /// Every gobble.
+    pub gobbled: String,
+    /// The gobble that qualifies the player for this period.
+    pub qualified: String,
+    /// The gobble that calls the first servant wave.
+    pub wave_called: String,
+}
+
+impl GobbleSpeech {
+    fn lines(&self, progress: GobbleProgress) -> impl Iterator<Item = &str> {
+        [
+            (true, &self.gobbled),
+            (progress.qualified, &self.qualified),
+            (progress.wave_called, &self.wave_called),
+        ]
+        .into_iter()
+        .filter_map(|(spoken, line)| spoken.then_some(line.as_str()))
+    }
+
+    fn valid(&self) -> bool {
+        [&self.gobbled, &self.qualified, &self.wave_called]
+            .into_iter()
+            .all(|line| crate::durability::chat_text::ChatText::parse(line).is_ok())
+    }
 }
 
 // Invalid embedded content is a build defect.
@@ -1149,6 +1252,7 @@ pub static TERRAIN: std::sync::LazyLock<TerrainContent> = std::sync::LazyLock::n
     .expect("invalid interactions/terrain-use content");
     assert!(
         content.damage_min <= content.damage_max
+            && content.gobble.as_ref().is_none_or(GobbleSpeech::valid)
             && crate::map::daily::FUNGUS_X.0 <= crate::map::daily::FUNGUS_X.1
             && crate::map::daily::FUNGUS_Y.0 <= crate::map::daily::FUNGUS_Y.1
     );
@@ -1158,4 +1262,24 @@ pub static TERRAIN: std::sync::LazyLock<TerrainContent> = std::sync::LazyLock::n
 #[test]
 pub fn load_terrain_content() {
     assert!(!TERRAIN.jam.is_empty());
+}
+
+#[test]
+fn a_gobble_speaks_only_the_lines_that_it_reached() -> Result<(), serde_json::Error> {
+    let speech: GobbleSpeech =
+        serde_json::from_str(r#"{"gobbled":"munch","qualified":"grip","wave_called":"rise"}"#)?;
+    assert!(speech.valid());
+    let spoken = |qualified, wave_called| {
+        speech
+            .lines(GobbleProgress {
+                qualified,
+                wave_called,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(spoken(false, false), ["munch"]);
+    assert_eq!(spoken(true, false), ["munch", "grip"]);
+    assert_eq!(spoken(false, true), ["munch", "rise"]);
+    assert_eq!(spoken(true, true), ["munch", "grip", "rise"]);
+    Ok(())
 }

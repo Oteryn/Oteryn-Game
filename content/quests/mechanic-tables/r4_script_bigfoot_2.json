@@ -15,11 +15,6 @@
           "otherwise": "skip",
           "do": [
             {
-              "message": {
-                "text": "Your mind feels refreshed!"
-              }
-            },
-            {
               "say": {
                 "text": "Gulp!"
               }
@@ -29,6 +24,96 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_beer.lua:1-14"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/grindstone",
+      "on": {
+        "every": {
+          "every_ms": 75000,
+          "near": {
+            "from": {
+              "x": 32829,
+              "y": 31874,
+              "floor": -15
+            },
+            "to": {
+              "x": 32911,
+              "y": 31932,
+              "floor": -11
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32849,
+                    "y": 31890,
+                    "floor": -13
+                  },
+                  {
+                    "x": 32873,
+                    "y": 31908,
+                    "floor": -13
+                  },
+                  {
+                    "x": 32892,
+                    "y": 31917,
+                    "floor": -13
+                  }
+                ],
+                "from": 15824,
+                "to": 15825
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 17000,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32849,
+                    "y": 31890,
+                    "floor": -13
+                  },
+                  {
+                    "x": 32873,
+                    "y": 31908,
+                    "floor": -13
+                  },
+                  {
+                    "x": 32892,
+                    "y": 31917,
+                    "floor": -13
+                  }
+                ],
+                "from": 15825,
+                "to": 15824
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest/Spoiler#Grindstone_Hunt",
+        "content/quests/world-callbacks/r4_bigfoot_rewards.json:5-397",
+        "crates/gameplay/world/src/movement/interest.rs:24-33,125-139,166-178"
       ]
     },
     {
@@ -818,15 +903,6 @@
           "only_if": [
             {
               "check": {
-                "roll": {
-                  "of": 3,
-                  "from": 1,
-                  "to": 1
-                }
-              }
-            },
-            {
-              "check": {
                 "any": [
                   {
                     "object": {
@@ -862,243 +938,12 @@
               }
             }
           ]
-        },
-        {
-          "after_ms": 0,
-          "only_if": [
-            {
-              "check": {
-                "roll": {
-                  "of": 3,
-                  "from": 2,
-                  "to": 2
-                }
-              }
-            },
-            {
-              "check": {
-                "any": [
-                  {
-                    "object": {
-                      "appearance": 15705
-                    }
-                  },
-                  {
-                    "object": {
-                      "appearance": 15706
-                    }
-                  },
-                  {
-                    "object": {
-                      "appearance": 15707
-                    }
-                  },
-                  {
-                    "object": {
-                      "appearance": 15708
-                    }
-                  }
-                ]
-              }
-            }
-          ],
-          "otherwise": "skip",
-          "do": [
-            {
-              "lock": {
-                "lock": "bigfoot/mushroom",
-                "scope": "tile",
-                "for_ms": 180000
-              }
-            }
-          ]
-        },
-        {
-          "after_ms": 0,
-          "only_if": [
-            {
-              "check": {
-                "roll": {
-                  "of": 3,
-                  "from": 3,
-                  "to": 3
-                }
-              }
-            },
-            {
-              "check": {
-                "any": [
-                  {
-                    "object": {
-                      "appearance": 15705
-                    }
-                  },
-                  {
-                    "object": {
-                      "appearance": 15706
-                    }
-                  },
-                  {
-                    "object": {
-                      "appearance": 15707
-                    }
-                  },
-                  {
-                    "object": {
-                      "appearance": 15708
-                    }
-                  }
-                ]
-              }
-            }
-          ],
-          "otherwise": "skip",
-          "do": [
-            {
-              "lock": {
-                "lock": "bigfoot/mushroom",
-                "scope": "tile",
-                "for_ms": 240000
-              }
-            }
-          ]
         }
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_mushroom.lua:1-25",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:33657-33679"
-      ]
-    },
-    {
-      "kind": "quest_script",
-      "key": "oteryn:quest-script/bigfoot/repair-1",
-      "on": {
-        "reward": "oteryn:quest-reward/bigfoot-burden/repair-1"
-      },
-      "require": [],
-      "then": [
-        {
-          "after_ms": 0,
-          "only_if": [],
-          "otherwise": "skip",
-          "do": [
-            {
-              "message": {
-                "text": "The golem has been returned to the gnomish workshop."
-              }
-            },
-            {
-              "effect": {
-                "effect": 12,
-                "positions": [],
-                "on_player": true
-              }
-            }
-          ]
-        }
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_repair.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
-      ]
-    },
-    {
-      "kind": "quest_script",
-      "key": "oteryn:quest-script/bigfoot/repair-2",
-      "on": {
-        "reward": "oteryn:quest-reward/bigfoot-burden/repair-2"
-      },
-      "require": [],
-      "then": [
-        {
-          "after_ms": 0,
-          "only_if": [],
-          "otherwise": "skip",
-          "do": [
-            {
-              "message": {
-                "text": "The golem has been returned to the gnomish workshop."
-              }
-            },
-            {
-              "effect": {
-                "effect": 12,
-                "positions": [],
-                "on_player": true
-              }
-            }
-          ]
-        }
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_repair.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
-      ]
-    },
-    {
-      "kind": "quest_script",
-      "key": "oteryn:quest-script/bigfoot/repair-3",
-      "on": {
-        "reward": "oteryn:quest-reward/bigfoot-burden/repair-3"
-      },
-      "require": [],
-      "then": [
-        {
-          "after_ms": 0,
-          "only_if": [],
-          "otherwise": "skip",
-          "do": [
-            {
-              "message": {
-                "text": "The golem has been returned to the gnomish workshop."
-              }
-            },
-            {
-              "effect": {
-                "effect": 12,
-                "positions": [],
-                "on_player": true
-              }
-            }
-          ]
-        }
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_repair.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
-      ]
-    },
-    {
-      "kind": "quest_script",
-      "key": "oteryn:quest-script/bigfoot/repair-4",
-      "on": {
-        "reward": "oteryn:quest-reward/bigfoot-burden/repair-4"
-      },
-      "require": [],
-      "then": [
-        {
-          "after_ms": 0,
-          "only_if": [],
-          "otherwise": "skip",
-          "do": [
-            {
-              "message": {
-                "text": "The golem has been returned to the gnomish workshop."
-              }
-            },
-            {
-              "effect": {
-                "effect": 12,
-                "positions": [],
-                "on_player": true
-              }
-            }
-          ]
-        }
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_repair.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:33657-33679",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest/Spoiler#Spore_Gathering"
       ]
     },
     {

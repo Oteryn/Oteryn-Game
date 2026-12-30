@@ -45,6 +45,80 @@ struct Row {
     /// The source mission tool used on the object.
     #[serde(default)]
     tool: Option<u16>,
+    /// The objects of the map this Hive task works on, `position` being the first. Without them
+    /// the server shows one object of its own at `position`.
+    #[serde(default)]
+    objects: Option<Objects>,
+}
+
+/// Map objects that count once each until they are fresh again.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Objects {
+    /// The places of the other objects with the same appearance.
+    #[serde(default)]
+    others: Vec<(u16, u16, i8)>,
+    /// What a used object looks like.
+    spent: u16,
+    /// How long it stays that way.
+    reset_ms: u32,
+}
+const MAX_OBJECTS: usize = 64;
+const MAX_OBJECT_RESET_MS: u32 = 3_600_000;
+
+impl Objects {
+    fn valid(&self, first: (u16, u16, i8), fresh: u16) -> bool {
+        let mut places = BTreeSet::from([first]);
+        self.others.len() < MAX_OBJECTS
+            && self
+                .others
+                .iter()
+                .all(|place| place.0 > 0 && place.1 > 0 && places.insert(*place))
+            && places.iter().all(|place| (-15..=7).contains(&place.2))
+            && self.spent != 0
+            && self.spent != fresh
+            && (1..=MAX_OBJECT_RESET_MS).contains(&self.reset_ms)
+    }
+
+    /// One callback for each group of objects; the first keeps the key of the task.
+    fn place(
+        &self,
+        callback: &super::world_callbacks::Callback,
+    ) -> Vec<super::world_callbacks::Callback> {
+        let places: Vec<_> = callback
+            .selector
+            .position
+            .into_iter()
+            .chain(
+                self.others
+                    .iter()
+                    .map(|&(x, y, floor)| super::world_callbacks::Position { x, y, floor }),
+            )
+            .collect();
+        places
+            .chunks(super::world_callbacks::MAX_SELECTOR_POSITIONS)
+            .enumerate()
+            .map(|(group, places)| {
+                let mut placed = callback.clone();
+                placed.key = group_key(&callback.key, group);
+                placed.selector.position = places.first().copied();
+                placed.selector.position_aliases = places.iter().skip(1).copied().collect();
+                // The spent object still has its first appearance in the base map.
+                placed.effects.requires_form = callback.selector.appearance;
+                placed.effects.transform = Some(self.spent);
+                placed.effects.reset_after_ms = Some(self.reset_ms);
+                placed
+            })
+            .collect()
+    }
+}
+
+fn group_key(objective: &str, group: usize) -> String {
+    if group == 0 {
+        objective.to_owned()
+    } else {
+        format!("{objective}/objects-{group}")
+    }
 }
 
 #[derive(Default)]
@@ -52,6 +126,7 @@ struct Table {
     bindings: Vec<NativeBinding>,
     active_tracks: Vec<&'static str>,
     tools: Vec<Option<u16>>,
+    objects: Vec<Option<Objects>>,
 }
 
 use crate::quest::mechanic_facts::facts;
@@ -84,10 +159,10 @@ facts!(
     FLUID_POSITION: position = fluid_position,
     HATCHLING_APPEARANCE: u16 = hatchling_appearance,
     FLUID_APPEARANCE: u16 = fluid_appearance,
-    HATCHLING_COUNT: i64 = hatchling_count,
-    ACCESS_COST: i64 = access_cost,
+    pub HATCHLING_COUNT: i64 = hatchling_count,
+    pub ACCESS_COST: i64 = access_cost,
     TOOL_COUNT: u16 = tool_count,
-    CHITIN_TASK: u8 = chitin_task,
+    pub CHITIN_TASK: u8 = chitin_task,
     KOLLOS_TASK: usize = kollos_task,
     FLUID_TASK: u8 = fluid_task,
 );
@@ -118,6 +193,10 @@ fn parse(documents: &[(&str, &str)]) -> Result<Table, String> {
         if task != expected
             || row.active_track.is_some() != task.is_some()
             || !keys.insert(row.key.clone())
+            || row.objects.as_ref().is_some_and(|objects| {
+                task.is_none_or(|task| task == KOLLOS_TASK)
+                    || !objects.valid(row.position, row.appearance)
+            })
         {
             return Err(format!("{name}: invalid shared progress row {}", row.key));
         }
@@ -137,6 +216,7 @@ fn parse(documents: &[(&str, &str)]) -> Result<Table, String> {
         });
         table.active_tracks.extend(row.active_track.map(leak));
         table.tools.push(row.tool);
+        table.objects.push(row.objects);
     }
     if table.active_tracks.len() != HIVE_TASKS {
         return Err("shared progress: missing Hive tasks".into());
@@ -313,9 +393,30 @@ pub fn records_counter_progress(transition: &super::QuestTransition) -> bool {
         .any(|effect| counter_progress_track(&transition.quest, &effect.track))
 }
 
+fn objects_of(key: &str) -> Option<&'static Objects> {
+    let index: usize = key.strip_prefix(HIVE_OBJECTIVE_PREFIX)?.parse().ok()?;
+    TABLE.as_ref().ok()?.objects.get(index)?.as_ref()
+}
+
+/// The objects the server itself puts on the map. A task with map objects has none.
+pub fn callbacks() -> Vec<super::world_callbacks::Callback> {
+    let mut result = objective_callbacks();
+    result.retain(|callback| objects_of(&callback.key).is_none());
+    result
+}
+
+/// The tasks that work on objects of the map: each object counts once until it is fresh again.
+pub fn object_callbacks() -> Vec<super::world_callbacks::Callback> {
+    objective_callbacks()
+        .iter()
+        .filter_map(|callback| Some(objects_of(&callback.key)?.place(callback)))
+        .flatten()
+        .collect()
+}
+
 /// Existing object USE owner supplies real handle, range, position and revision.
 /// Tool appearances are source mission tools, retained across a successful action.
-pub fn callbacks() -> Vec<super::world_callbacks::Callback> {
+fn objective_callbacks() -> Vec<super::world_callbacks::Callback> {
     use super::world_callbacks::{Callback, ItemOnTarget, Position, Selector, Storage, Trigger};
     let mut result:Vec<_>=BINDINGS.iter().enumerate().filter(|(index,_)|*index!=KOLLOS_TASK).map(|(index,binding)| {
         let hive=index<HIVE_TASKS;
@@ -522,6 +623,25 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
             });
         }
     }
+    // Further groups of map objects write the same progress under their own keys.
+    for callback in object_callbacks() {
+        if transitions.contains_key(&callback.key) {
+            continue;
+        }
+        let objective = callback
+            .key
+            .rsplit_once('/')
+            .and_then(|(objective, _)| transitions.get(objective))
+            .cloned()
+            .ok_or("Hive objective")?;
+        transitions.insert(
+            callback.key.clone(),
+            QuestTransition {
+                key: callback.key,
+                ..objective
+            },
+        );
+    }
     tracks.insert(
         HATCHLINGS_TRACK.into(),
         QuestTrack {
@@ -700,6 +820,78 @@ mod tests {
         assert!(binding("oteryn:quest-callback/deeplings-boss-28574").is_none());
         assert!(binding("oteryn:quest-callback/deeplings-crystal").is_none());
     }
+
+    // The pore row of today, with map objects.
+    fn table_with(objects: serde_json::Value, row: usize) -> Result<Table, String> {
+        let (name, text) = R4_SHARED_PROGRESS.first().ok_or("shared progress")?;
+        let mut document: serde_json::Value =
+            serde_json::from_str(text).map_err(|error| error.to_string())?;
+        document["rows"][row]["objects"] = objects;
+        parse(&[(*name, document.to_string().as_str())])
+    }
+
+    #[test]
+    fn hive_objects_count_once_each_until_they_are_fresh_again() -> Result<(), String> {
+        let others: Vec<_> = (0..8).map(|step| (33_500 + step, 31_300, -9)).collect();
+        let table = table_with(
+            serde_json::json!({"others": others, "spent": 14065, "reset_ms": 60_000}),
+            3,
+        )?;
+        let objects = table.objects[3].as_ref().ok_or("objects")?;
+        let key = format!("{HIVE_OBJECTIVE_PREFIX}3");
+        let marker = objective_callbacks()
+            .into_iter()
+            .find(|callback| callback.key == key)
+            .ok_or("pore objective")?;
+        let placed = objects.place(&marker);
+        // Nine objects: a selector holds eight places.
+        assert_eq!(placed.len(), 2);
+        assert_eq!(placed[0].key, key);
+        assert_eq!(placed[1].key, format!("{key}/objects-1"));
+        assert_eq!(placed[0].selector.position, marker.selector.position);
+        assert_eq!(placed[0].selector.position_aliases.len(), 7);
+        for (x, y, floor) in others {
+            let place = super::super::world_callbacks::Position { x, y, floor };
+            assert_eq!(
+                placed
+                    .iter()
+                    .filter(|callback| callback.selector.matches_position(place))
+                    .count(),
+                1
+            );
+        }
+        for callback in &placed {
+            assert_eq!(callback.effects.requires_form, Some(14064));
+            assert_eq!(callback.effects.transform, Some(14065));
+            assert_eq!(callback.effects.reset_after_ms, Some(60_000));
+            assert_eq!(callback.storage, marker.storage);
+            assert_eq!(callback.item_on_target, marker.item_on_target);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn hive_objects_are_bounded_and_belong_to_a_task_done_with_a_tool() {
+        let place = |step: u16| (33_500 + step, 31_300, -9);
+        let good = serde_json::json!({"others": [place(1)], "spent": 14065, "reset_ms": 1});
+        assert!(table_with(good.clone(), 3).is_ok());
+        // Kollos counts kills, and row six is a Deepling source.
+        assert!(table_with(good.clone(), 4).is_err());
+        assert!(table_with(good, 6).is_err());
+        let many: Vec<_> = (0..64).map(place).collect();
+        for bad in [
+            serde_json::json!({"others": [place(1), place(1)], "spent": 14065, "reset_ms": 1}),
+            serde_json::json!({"others": [[33449, 31309, -7]], "spent": 14065, "reset_ms": 1}),
+            serde_json::json!({"others": [[33449, 31309, 8]], "spent": 14065, "reset_ms": 1}),
+            serde_json::json!({"others": many, "spent": 14065, "reset_ms": 1}),
+            serde_json::json!({"spent": 14064, "reset_ms": 1}),
+            serde_json::json!({"spent": 0, "reset_ms": 1}),
+            serde_json::json!({"spent": 14065, "reset_ms": 0}),
+            serde_json::json!({"spent": 14065, "reset_ms": 3_600_001}),
+        ] {
+            assert!(table_with(bad.clone(), 3).is_err(), "{bad}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -792,6 +984,12 @@ mod native_cycle_tests {
                     ("oteryn:achievement/minor_disturbance", 10),
                     ("oteryn:achievement/dazzler", 50),
                     ("oteryn:achievement/hive_blinder", 100),
+                ]
+            } else if index == 4 {
+                &[
+                    ("oteryn:achievement/guard_killer", 10),
+                    ("oteryn:achievement/hive_infiltrator", 50),
+                    ("oteryn:achievement/exterminator", 100),
                 ]
             } else {
                 &[]

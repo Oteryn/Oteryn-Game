@@ -65,7 +65,7 @@ fi
 # Seed only this run's extra synthetic accounts through the same portal binary
 # and disposable environment as the upstream harness and composition.py.
 seed_mp_accounts() {
-  python3 - "$WORK" "$PVP_WORLD_ID" "$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT,$C12_MONK_ACCOUNT,$C02_SORCERER_ACCOUNT,$C02_DRUID_ACCOUNT" "${PVP_ACCOUNT_IDS[@]}" "${BOOTSTRAP_ACCOUNTS[@]:4}" <<'PY_MP_SEED'
+  python3 - "$WORK" "$PVP_WORLD_ID" "$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT,$C12_MONK_ACCOUNT,$C02_SORCERER_ACCOUNT,$C02_DRUID_ACCOUNT,$C19B_SORCERER_ACCOUNT" "${PVP_ACCOUNT_IDS[@]}" "${BOOTSTRAP_ACCOUNTS[@]:4}" <<'PY_MP_SEED'
 import json
 from pathlib import Path
 import secrets
@@ -425,7 +425,7 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "
   platform_db="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")"
   [[ "$platform_db" =~ ^portal_e2e_[0-9a-f]{12}$ ]] || fail "invalid Premium fixture database"
   sweep_premium="$SECOND_ACCOUNT_ID"
-  if [[ ",${node_boot_groups}," == *,npc_sweep,* ]]; then
+  if [[ ",${node_boot_groups}," == *,npc_sweep,* || ",${node_boot_groups}," == *,item_sweep,* ]]; then
     sweep_premium="${EXTRA_WORLD_ACCOUNTS[4]}"
   fi
   docker exec -i "$GP_PG_CONTAINER" psql -Xq -v ON_ERROR_STOP=1 \
@@ -437,7 +437,7 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "
     -v c02_sorcerer="$C02_SORCERER_ACCOUNT" -v c02_druid="$C02_DRUID_ACCOUNT" -v c08="$C08_ACCOUNT" \
     -v c10="$C10_ACCOUNT" -v c17b="$C17B_ACCOUNT" \
     -v w09="$W09_ACCOUNT" -v w15c="$W15C_ACCOUNT" -v p04_400="$P04_400_ACCOUNT_ID" \
-    -v p06="$P06_ACCOUNT" -v p01="$P01_ACCOUNT" -v p07="$P07_ACCOUNT" -v p02="$P02_ACCOUNT" -v p22d="$P22D_ACCOUNT" -v g02="$G02_ACCOUNT" -v g23="$G23_ACCOUNT" -v s13_caster="$S13_CASTER_ACCOUNT" -v s13c="$S13C_ACCOUNT" -v m11a="$M11A_ACCOUNT" -v m11a_client="$M11A_CLIENT_ACCOUNT" -v m11b="$M11B_ACCOUNT" -v m11b_client="$M11B_CLIENT_ACCOUNT" -v i19="$I19_ACCOUNT" -v s04c_client="$S04C_CLIENT_ACCOUNT" \
+    -v p06="$P06_ACCOUNT" -v p01="$P01_ACCOUNT" -v p07="$P07_ACCOUNT" -v p02="$P02_ACCOUNT" -v p22d="$P22D_ACCOUNT" -v soulpit="$SOULPIT_ACCOUNT" -v m06="$M06_ACCOUNT" -v w16="$W16_ACCOUNT" -v g02="$G02_ACCOUNT" -v g23="$G23_ACCOUNT" -v s13_caster="$S13_CASTER_ACCOUNT" -v s13c="$S13C_ACCOUNT" -v m11a="$M11A_ACCOUNT" -v m11a_client="$M11A_CLIENT_ACCOUNT" -v m11b="$M11B_ACCOUNT" -v m11b_client="$M11B_CLIENT_ACCOUNT" -v i19="$I19_ACCOUNT" -v s04c_client="$S04C_CLIENT_ACCOUNT" \
     -v c13_owner="$C13_OWNER_ACCOUNT" -v m01_walker="$M01_WALKER_ACCOUNT" -v m01_peer="$M01_PEER_ACCOUNT" -v c03_client="$C03_CLIENT_ACCOUNT" -v c03_knight="$C03_KNIGHT_ACCOUNT" -v c03_sorcerer="$C03_SORCERER_ACCOUNT" -v c20a_client="$C20A_CLIENT_ACCOUNT" -v e05_seller="$E05_SELLER_ACCOUNT" -v e05_buyer="$E05_BUYER_ACCOUNT" -v e04_first="$E04_FIRST_ACCOUNT" -v e04_second="$E04_SECOND_ACCOUNT" -v p14_client="$P14_CLIENT_ACCOUNT" -v c17a_client="$C17A_CLIENT_ACCOUNT" -v c17b_client="$C17B_CLIENT_ACCOUNT" -v c17d_client="$C17D_CLIENT_ACCOUNT" -v s13_client_caster="$S13_CLIENT_CASTER_ACCOUNT" -v s05_bidder="$S05_BIDDER_ACCOUNT" -v n04_reporter="$N04_REPORTER_ACCOUNT" -v pvp_caster="${PVP_ACCOUNT_IDS[6]}" \
     -v pvp_adventurer="${PVP_ACCOUNT_IDS[2]}" -v pvp_consumption="${PVP_ACCOUNT_IDS[4]}" -v pvp_services="${PVP_ACCOUNT_IDS[5]}" \
     -v s04b_first="$S04B_FIRST_ACCOUNT" -v s04b_second="$S04B_SECOND_ACCOUNT" <<'SQL_PREMIUM_FIXTURE'
@@ -448,7 +448,7 @@ WITH accounts AS (
         (:'light'::uuid), (:'e2ef5_caster'::uuid), (:'c17d'::uuid),
         (:'c20a'::uuid), (:'p10'::uuid),
         (:'c02_sorcerer'::uuid), (:'c02_druid'::uuid), (:'c08'::uuid), (:'c10'::uuid), (:'c17b'::uuid),
-        (:'w09'::uuid), (:'w15c'::uuid), (:'p04_400'::uuid), (:'p06'::uuid), (:'p01'::uuid), (:'p07'::uuid), (:'p02'::uuid), (:'p22d'::uuid), (:'g02'::uuid), (:'g23'::uuid), (:'s13_caster'::uuid), (:'s13c'::uuid), (:'m11a'::uuid), (:'m11a_client'::uuid), (:'m11b'::uuid), (:'m11b_client'::uuid), (:'i19'::uuid), (:'s04c_client'::uuid), (:'pvp_caster'::uuid),
+        (:'w09'::uuid), (:'w15c'::uuid), (:'p04_400'::uuid), (:'p06'::uuid), (:'p01'::uuid), (:'p07'::uuid), (:'p02'::uuid), (:'p22d'::uuid), (:'soulpit'::uuid), (:'m06'::uuid), (:'w16'::uuid), (:'g02'::uuid), (:'g23'::uuid), (:'s13_caster'::uuid), (:'s13c'::uuid), (:'m11a'::uuid), (:'m11a_client'::uuid), (:'m11b'::uuid), (:'m11b_client'::uuid), (:'i19'::uuid), (:'s04c_client'::uuid), (:'pvp_caster'::uuid),
         (:'pvp_adventurer'::uuid), (:'pvp_consumption'::uuid), (:'pvp_services'::uuid),
         (:'c13_owner'::uuid), (:'m01_walker'::uuid), (:'m01_peer'::uuid), (:'c03_client'::uuid), (:'c03_knight'::uuid), (:'c03_sorcerer'::uuid), (:'c20a_client'::uuid), (:'e05_seller'::uuid), (:'e05_buyer'::uuid), (:'e04_first'::uuid), (:'e04_second'::uuid), (:'p14_client'::uuid),
         (:'c17a_client'::uuid), (:'c17b_client'::uuid), (:'c17d_client'::uuid), (:'s13_client_caster'::uuid), (:'s05_bidder'::uuid), (:'n04_reporter'::uuid),
@@ -618,6 +618,29 @@ if [[ "$NODE_BOOT_LIFECYCLE" == native_reference && "$NODE_BOOT_WORLD" == 1 && "
     "OTERYN_PREMIUM_CLIENT_IDENTITY_PEM=$BASE/node/secrets/premium.pem"
     "OTERYN_PREMIUM_PLATFORM_CA_PEM=$BASE/node/secrets/platform-roots.pem"
   )
+  # The coin market and gifts use their own purpose identity; the node reads DER files.
+  openssl x509 -in "$WP5_PKI/server-ca.crt" -outform DER \
+    | install_owned "$SERVICE_UID" -m 0600 /dev/stdin "$BASE/node/secrets/coins-roots.der"
+  openssl x509 -in "$PORTAL_E2E_OUT/certs/clients/coins.pem" -outform DER \
+    | install_owned "$SERVICE_UID" -m 0600 /dev/stdin "$BASE/node/secrets/coins.der"
+  openssl pkey -in "$PORTAL_E2E_OUT/certs/clients/coins.key" -outform DER \
+    | install_owned "$SERVICE_UID" -m 0600 /dev/stdin "$BASE/node/secrets/coins-key.der"
+  python3 - "$BASE/node/secrets" "$WP5_SOURCE_AUTHORITY" "$PORTAL_E2E_INTERNAL_PORT" "$WP5_SERVER_NAME" <<'PY' \
+    | install_owned "$SERVICE_UID" -m 0600 /dev/stdin "$BASE/node/secrets/coin-source.json"
+import json, sys
+secrets, authority, port, peer = sys.argv[1:]
+print(json.dumps({
+    "source_authority": authority,
+    "endpoint": f"127.0.0.1:{port}",
+    "peer_name": peer,
+    "trust_roots_der": [f"{secrets}/coins-roots.der"],
+    "client_certificate_der": f"{secrets}/coins.der",
+    "client_key_der": f"{secrets}/coins-key.der",
+    "market_enabled": True,
+    "transfers_enabled": True,
+}))
+PY
+  NODE_GAMEPLAY_ENV+=("OTERYN_COIN_SOURCE_CONFIG=$BASE/node/secrets/coin-source.json")
 fi
 secret_to "$SERVICE_UID" "$WP5_PKI/client.crt" "$BASE/node/secrets/platform-client.crt"
 secret_to "$SERVICE_UID" "$WP5_PKI/client.key" "$BASE/node/secrets/platform-client.key"

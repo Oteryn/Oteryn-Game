@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "callback_permit",
+      "callback": "oteryn:quest-callback/blood-brothers-map-black-gap",
+      "form": "area_tool",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_julius_map.lua:1-96"
+      ]
+    },
+    {
+      "kind": "callback_permit",
+      "callback": "oteryn:quest-callback/blood-brothers-map-bone-totems",
+      "form": "area_tool",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_julius_map.lua:1-96"
+      ]
+    },
+    {
+      "kind": "callback_permit",
+      "callback": "oteryn:quest-callback/blood-brothers-map-burning-trees",
+      "form": "area_tool",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_julius_map.lua:1-96"
+      ]
+    },
+    {
+      "kind": "callback_permit",
+      "callback": "oteryn:quest-callback/blood-brothers-map-castle-entrance",
+      "form": "area_tool",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_julius_map.lua:1-96"
+      ]
+    },
+    {
+      "kind": "callback_permit",
+      "callback": "oteryn:quest-callback/blood-brothers-map-castle-garden",
+      "form": "area_tool",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_julius_map.lua:1-96"
+      ]
+    },
+    {
+      "kind": "callback_permit",
+      "callback": "oteryn:quest-callback/blood-brothers-map-haunted-ruins",
+      "form": "area_tool",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_julius_map.lua:1-96"
+      ]
+    },
+    {
+      "kind": "callback_permit",
+      "callback": "oteryn:quest-callback/blood-brothers-map-lonely-grave",
+      "form": "area_tool",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_julius_map.lua:1-96"
+      ]
+    },
+    {
+      "kind": "callback_permit",
+      "callback": "oteryn:quest-callback/blood-brothers-map-old-shrine",
+      "form": "area_tool",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_julius_map.lua:1-96"
+      ]
+    }
+  ]
+}

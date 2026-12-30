@@ -25,10 +25,10 @@
       "next_topic": 0,
       "storage": [
         {
-          "track": "oteryn:quest-progress/too-hot/crystal-shield",
-          "minimum": 6,
-          "maximum": 6,
-          "set": 7
+          "track": "oteryn:quest-progress/too-hot/stage",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
         }
       ],
       "requires": [
@@ -36,6 +36,11 @@
           "track": "oteryn:quest-progress/too-hot/brainstealer-clear",
           "minimum": 1,
           "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/too-hot/crystal-shield",
+          "minimum": 6,
+          "maximum": 6
         }
       ],
       "take": [],
@@ -47,10 +52,11 @@
       "achievement": "oteryn:achievement/some_like_it_hot",
       "completes": true,
       "reply": [
-        "You silenced the Brainstealer. I have strengthened your shield. Take this casket."
+        "You silenced the Brainstealer. Take this casket. Ask me about your shield when you are ready for the final upgrade."
       ],
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=51796&oldid=424113"
+        "https://www.tibiawiki.com.br/index.php?curid=51796&oldid=424113",
+        "https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler?oldid=1107109#The_Brainstealer"
       ]
     },
     {
@@ -73,8 +79,8 @@
       "requires": [
         {
           "track": "oteryn:quest-progress/too-hot/stage",
-          "minimum": 3,
-          "maximum": 3
+          "minimum": 5,
+          "maximum": 5
         }
       ],
       "take": [],
@@ -86,7 +92,106 @@
         "Your work in the crypt is complete. Take this shield into the depths."
       ],
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=51796&oldid=424113"
+        "https://www.tibiawiki.com.br/index.php?curid=51796&oldid=424113",
+        "https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler?oldid=1107109#Cursed_Crypt"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/too-hot-brainstealer-upgrade",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "npc": "oteryn:npc.gnomevisor",
+      "keywords": [
+        "shield"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/too-hot/crystal-shield",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/too-hot/stage",
+          "minimum": 6,
+          "maximum": 6
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Your crystal shield is now at level seven."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler?oldid=1107109#Shield_Level_7",
+        "https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler?oldid=1107109#Transcripts"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/too-hot-crypt-news",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "npc": "oteryn:npc.gnomystery",
+      "keywords": [
+        "news"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/too-hot/stage",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "requires": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "So we were right. There is an entrance! We will send out people to get more knowledge about this place immediately."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler?oldid=1107109#Transcripts"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/too-hot-crypt-talk",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "npc": "oteryn:npc.gnomystery",
+      "keywords": [
+        "talk"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/too-hot/stage",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Do you have any news for me?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler?oldid=1107109#Transcripts"
       ]
     }
   ]

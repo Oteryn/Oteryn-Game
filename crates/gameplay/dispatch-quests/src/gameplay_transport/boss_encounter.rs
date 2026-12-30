@@ -1,5 +1,6 @@
 //! Mirror of `gameplay_transport::boss_encounter` in `oteryn-gameplay-dispatch`.
 
+use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::boss_reward_contribution::slot_bonus_rolls;
@@ -116,7 +117,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let mut fence = fence;
         if !querying {
             let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-            let Ok(revision) = slot.cursor(self.root, self.character).await else {
+            let revision = if removing {
+                slot.write_cursor(self.root, self.character).await
+            } else {
+                slot.cursor(self.root, self.character).await
+            };
+            let Ok(revision) = revision else {
                 return GuildReply::Unavailable;
             };
             fence.expected_character_revision = revision;
@@ -135,7 +141,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             )
         };
         let result = if querying {
-            use crate::durability::character_progression::CharacterProgressionError;
             match retry
                 .retry_command_guard(async || match execute(request.clone(), None).await {
                     Err(CharacterProgressionError::Unavailable(error)) => Err(error),
@@ -151,6 +156,30 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         drop(revision_slot);
         match result {
+            Err(CharacterProgressionError::Unavailable(
+                DurabilityError::CommitOutcomeUnknown | DurabilityError::RootPassDeadlineExceeded,
+            )) => {
+                use crate::durability::command_receipt::{LostCommandReply, ReplyReceipt};
+                let Ok(command) = crate::foundation::CommandId::new(id) else {
+                    return GuildReply::Unavailable;
+                };
+                match retry
+                    .retry_command_guard(async || {
+                        self.root
+                            .read_current_command_reply(
+                                expected,
+                                command,
+                                ReplyReceipt::BossSlot(occurrence),
+                            )
+                            .await
+                    })
+                    .await
+                {
+                    Ok(LostCommandReply::Stored { payload, .. }) => GuildReply::Payload(payload),
+                    Ok(LostCommandReply::Absent) => GuildReply::Rejected,
+                    _ => GuildReply::Unavailable,
+                }
+            }
             Ok(reply) => reply
                 .encode()
                 .map_or(GuildReply::Unavailable, GuildReply::Payload),

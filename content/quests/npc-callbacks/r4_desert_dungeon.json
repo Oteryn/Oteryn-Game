@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/desert-dungeon/adrenius-donation",
+      "quest": "oteryn:quest.desert_dungeon_quest",
+      "npc": "oteryn:npc.adrenius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/desert-dungeon/adrenius-paid",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "fee": {
+        "gold": 500,
+        "include_bank": false
+      },
+      "counter": {
+        "track": "oteryn:quest-progress/desert-dungeon/adrenius-donations",
+        "maximum": 2147483647
+      },
+      "reply": [
+        "Thank you very much. Now, name me the first person in alphabetical order, his age, his fate, and how long he was on his journeys!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Key_4023",
+        "https://tibia.fandom.com/wiki/Adrenius"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/desert-dungeon/adrenius-key-4023",
+      "quest": "oteryn:quest.desert_dungeon_quest",
+      "npc": "oteryn:npc.adrenius",
+      "keywords": [
+        "hestus, 38, drank poison, 134 days"
+      ],
+      "topic": 7,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/desert-dungeon/adrenius-paid",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i2969",
+        "count": 1,
+        "contents": [],
+        "key_number": 4023
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "That's right! Why didn't I see it? It's obvious, Netlios was right, and his stories are great! Wait, I'll give you something!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Key_4023",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:6502"
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/desert-dungeon/adrenius-keys-issued",
+        "maximum": 2147483647
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/desert-dungeon/hagor-key-4022",
+      "quest": "oteryn:quest.desert_dungeon_quest",
+      "npc": "oteryn:npc.hagor",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i3601",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i2969",
+        "count": 1,
+        "contents": [],
+        "key_number": 4022
+      },
+      "outfit": null,
+      "achievement": null,
+      "repeatable": true,
+      "reply": [
+        "Oh, fine! Here you are."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Key_4022",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:6502",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:11462"
+      ]
+    }
+  ]
+}

@@ -5,19 +5,21 @@
 //! 1. Send the full Task Board query and require an accepted, decodable snapshot.
 //! 2. Send the retired board purchase action and require a refusal.
 //! 3. Buy item 51978 from Hanna for 5,000 gold and observe it in carried inventory.
-//! 4. Open the bounty board, select an offered creature, kill it through native
-//!    combat until complete, and claim; require kill progress and bounty points.
-//! 5. Send Upgrade Talisman for the damage path; require the exact point debit,
-//!    level/bonus increase, then send an unaffordable repeat and require refusal
-//!    without a level or balance change.
-//! 6. Equip item 51978 in its player extra slot and fight the selected bounty
-//!    race; require an observed talisman combat proc and increased loot result.
+//! 4. Open the bounty board and select an offered creature.
+//! 5. Kill the bounty creature with the talisman in the backpack: one Bestiary kill. Move item
+//!    51978 to the extra slot and kill it again: every kill counts twice. Kill another creature:
+//!    one Bestiary kill, because the talisman works on the selected race only.
+//! 6. Finish and claim the bounty; require the exact bounty points. Send Upgrade Talisman for the
+//!    damage path; require the exact point debit and the level/bonus increase, and upgrade until
+//!    the balance is below the next cost; then require a refusal that changes nothing.
 //! 7. Log out normally, obtain a fresh admission, query again, and require the
-//!    purchased item and upgraded level/balance to remain durable.
+//!    worn talisman and upgraded level/balance to remain durable.
 //!
-//! The journey does not manufacture prerequisites. If an ordinary provisioned
-//! character cannot reach a step, its single FAIL names that step and includes
-//! the accepted/rejected status, refusal code, or missing delta actually seen.
+//! Seeded and declared: the level-1000 knight, the gold, the creatures spawned beside it, the
+//! Bestiary path at its maximum (only there is the double kill certain and not a roll), the
+//! bounty kills before the last one (P04.full plays them all) and the points that the first
+//! upgrade needs beyond the claimed ones. The damage, life-leech and loot paths act by chance per
+//! hit or per loot roll, so this row does not judge them.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -27,6 +29,7 @@ use std::collections::BTreeSet;
 pub(super) const P04_BOUNTY_KILL_BUDGET: Duration = Duration::from_secs(60);
 
 const TALISMAN_ITEM: u32 = 51_978;
+const HUNTER: usize = 1;
 
 #[derive(Debug)]
 struct StepFailure {
@@ -77,7 +80,7 @@ async fn command(
     })?;
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_TASK_BOARD_V1,
             wire::COMMAND_TYPE_TASK_BOARD,
             &payload,
@@ -162,32 +165,13 @@ pub(super) async fn wait_for_inventory(
     Ok(())
 }
 
-pub(super) async fn complete_bounty(
-    client: &mut DevClientSession,
-    clients: &SeamClients<'_>,
-    opened: &full::Reply,
-) -> TestResult<full::Reply> {
-    complete_bounty_with_placement(client, clients, opened, None).await
-}
-
 pub(super) async fn complete_p04_bounty(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     opened: &full::Reply,
     publish_count: tokio::sync::oneshot::Sender<u32>,
 ) -> TestResult<full::Reply> {
-    complete_bounty_with_placement(client, clients, opened, Some(publish_count)).await
-}
-
-async fn complete_bounty_with_placement(
-    client: &mut DevClientSession,
-    clients: &SeamClients<'_>,
-    opened: &full::Reply,
-    publish_count: Option<tokio::sync::oneshot::Sender<u32>>,
-) -> TestResult<full::Reply> {
-    let fixture = publish_count.is_some();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -196,29 +180,22 @@ async fn complete_bounty_with_placement(
         ChannelId::decode(&clients.channel)?,
     )?;
     let from = tile(client.world_spatial().actor_position)?;
-    let fixture_species = if fixture {
-        let input = native_input()?;
-        let profiles: oteryn_gameplay_content::content::native_gameplay::CreatureProfilesDocument =
-            serde_json::from_slice(&input.creature_profiles.bytes)?;
-        profiles.records.into_iter().map(|record| record.profile.target.key).collect()
-    } else {
-        std::collections::BTreeSet::new()
-    };
-    let can_place = fixture && p04_fixture_route(world, from, &p04_visible_blockers(client)).is_some();
+    let fixture_species = fixture_species()?;
+    let can_place = p04_fixture_route(world, from, &p04_visible_blockers(client)).is_some();
     let (index, offer) = bounty_offer(
         &opened.bounty.offers,
-        fixture,
-        |race| has_reachable_spawn(world, from, &metadata.spawns, race),
         |race| can_place && fixture_species.contains(race),
     )
     .ok_or_else(|| {
-        let eligibility = if fixture { "fixture-eligible offer" } else { "reachable authored spawn" };
-        format!("step=bounty-route no {eligibility} for {:?}", opened.bounty.offers)
+        format!(
+            "step=bounty-route no fixture-eligible offer for {:?}",
+            opened.bounty.offers
+        )
     })?;
 
-    if let Some(publish_count) = publish_count {
-        publish_count.send(offer.required).map_err(|_| "P04 journey deadline closed")?;
-    }
+    publish_count
+        .send(offer.required)
+        .map_err(|_| "P04 journey deadline closed")?;
     let mut state = accepted(4, command(client, 8, u16::try_from(index)?).await?)?;
     for previous in 0..offer.required {
         if state.bounty.active.as_ref().is_none_or(|active| {
@@ -233,30 +210,36 @@ async fn complete_bounty_with_placement(
             )
             .into());
         }
-        if fixture {
-            let kill = previous + 1;
-            let required = offer.required;
-            let deadline = tokio::time::Instant::now() + P04_BOUNTY_KILL_BUDGET;
-            verdict::Harness::global().bounded_wait(deadline, "p04-bounty-kill");
-            evidence(&format!("P04_BOUNTY kill={kill}/{required} state=start budget_seconds={} race={}", P04_BOUNTY_KILL_BUDGET.as_secs(), offer.race));
-            state = tokio::time::timeout_at(deadline, async {
-                hunt_p04_fixture(client, world, &offer.race).await?;
-                TestResult::Ok(accepted(4, command(client, 4, 0).await?)?)
-            })
-            .await
-            .map_err(|elapsed| {
-                verdict::record_error(&elapsed);
-                format!("P04 bounty kill {kill}/{required} hit its progress deadline")
-            })??;
-            if state.bounty.current != kill {
-                return Err(format!("P04 bounty kill {kill}/{required} credit observed={}", state.bounty.current).into());
-            }
-            verdict::Harness::global().progress("p04-bounty-credit");
-            evidence(&format!("P04_BOUNTY kill={kill}/{required} state=credited race={}", offer.race));
-        } else {
-            hunt_for_race(client, world, &metadata.spawns, &offer.race).await?;
-            state = accepted(4, command(client, 4, 0).await?)?;
+        let kill = previous + 1;
+        let required = offer.required;
+        let deadline = tokio::time::Instant::now() + P04_BOUNTY_KILL_BUDGET;
+        verdict::Harness::global().bounded_wait(deadline, "p04-bounty-kill");
+        evidence(&format!(
+            "P04_BOUNTY kill={kill}/{required} state=start budget_seconds={} race={}",
+            P04_BOUNTY_KILL_BUDGET.as_secs(),
+            offer.race
+        ));
+        state = tokio::time::timeout_at(deadline, async {
+            hunt_p04_fixture(client, world, &offer.race).await?;
+            TestResult::Ok(accepted(4, command(client, 4, 0).await?)?)
+        })
+        .await
+        .map_err(|elapsed| {
+            verdict::record_error(&elapsed);
+            format!("P04 bounty kill {kill}/{required} hit its progress deadline")
+        })??;
+        if state.bounty.current != kill {
+            return Err(format!(
+                "P04 bounty kill {kill}/{required} credit observed={}",
+                state.bounty.current
+            )
+            .into());
         }
+        verdict::Harness::global().progress("p04-bounty-credit");
+        evidence(&format!(
+            "P04_BOUNTY kill={kill}/{required} state=credited race={}",
+            offer.race
+        ));
     }
     if state.bounty.current != offer.required || state.bounty.state != 3 {
         return Err(format!(
@@ -274,6 +257,18 @@ async fn complete_bounty_with_placement(
         .into());
     }
     Ok(claimed)
+}
+
+/// The creatures that the fixture can spawn beside a character.
+fn fixture_species() -> TestResult<BTreeSet<String>> {
+    let input = native_input()?;
+    let profiles: oteryn_gameplay_content::content::native_gameplay::CreatureProfilesDocument =
+        serde_json::from_slice(&input.creature_profiles.bytes)?;
+    Ok(profiles
+        .records
+        .into_iter()
+        .map(|record| record.profile.target.key)
+        .collect())
 }
 
 pub(super) fn spawn_points(spawns: &oteryn_world_bundle::spawn::Table, race: &str) -> Vec<(TilePos, u32)> {
@@ -456,7 +451,7 @@ pub(super) struct KillSample {
     pub fire_damage: bool,
 }
 
-fn corpse_handle(detail: oteryn_dev_client::EntityDetail) -> Option<oteryn_dev_client::ItemHandle> {
+pub(super) fn corpse_handle(detail: oteryn_dev_client::EntityDetail) -> Option<oteryn_dev_client::ItemHandle> {
     use oteryn_dev_client::EntityDetail;
     match detail {
         EntityDetail::Object { item_handle, .. }
@@ -507,42 +502,74 @@ pub(super) async fn hunt_p04_fixture(
     world: &BundleWorld,
     key: &str,
 ) -> TestResult<KillSample> {
+    let target = spawn_beside(client, world, key, "P04.full").await?;
+    hunt_target(client, key, target).await
+}
+
+/// Walk to the nearest open combat tile and spawn one declared `key` beside the character.
+pub(super) async fn spawn_beside(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    key: &str,
+    row: &str,
+) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     let start = tile(client.world_spatial().actor_position)?;
     let path = p04_fixture_route(world, start, &p04_visible_blockers(client))
-        .ok_or("P04 hunt fixture needs a nearby open combat tile")?;
+        .ok_or_else(|| format!("{row} hunt fixture needs a nearby open combat tile"))?;
     if path.len() > 32 {
-        return Err("P04 hunt fixture route exceeds its 32-step budget".into());
+        return Err(format!("{row} hunt fixture route exceeds its 32-step budget").into());
     }
-    evidence(&format!("P04_HUNT_ROUTE from={start:?} race={key} directions={path:?}"));
+    evidence(&format!("HUNT_ROUTE row={row} from={start:?} race={key} directions={path:?}"));
     for direction in path {
         client.service_liveness(Duration::from_secs(1)).await?;
         super::harness_support::route_step(client, world, direction).await?;
     }
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let position = client.world_spatial().actor_position;
-    evidence(&format!("FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target_race={key}"));
+    evidence(&format!("FIXTURE_PLACEMENT row={row} fixture_hunt_position={position:?} target_race={key}"));
     let target = parse_spawned_entity(&request_spawn(session, key.to_owned()).await?)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let target = loop {
         if let Some(entity) = client.world_entities().and_then(|view| view.get(&target)).copied() {
             if entity.kind != oteryn_dev_client::EntityKind::Creature {
-                return Err("P04 hunt fixture target is not a creature".into());
+                return Err(format!("{row} hunt fixture target is not a creature").into());
             }
             break entity;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("P04 hunt fixture target {target:?} not visible from {position:?}").into());
+            return Err(format!("{row} hunt fixture target {target:?} not visible from {position:?}").into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     };
-    evidence(&format!("FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target={:?} target_position={:?}", target.entity, target.position));
-    hunt_target(client, key, target).await
+    evidence(&format!("FIXTURE_PLACEMENT row={row} fixture_hunt_position={position:?} target={:?} target_position={:?}", target.entity, target.position));
+    Ok(target)
 }
 
-async fn hunt_target(
+pub(super) async fn hunt_target(
     client: &mut DevClientSession,
     key: &str,
     target: oteryn_dev_client::WorldSpatialEntity,
+) -> TestResult<KillSample> {
+    hunt_target_reported(client, key, target, &mut Vec::new()).await
+}
+
+/// Keep the status texts of the pending events; the kill's loot line is one of them.
+fn note_status_texts(events: Vec<oteryn_dev_client::SessionEvent>, texts: &mut Vec<String>) {
+    texts.extend(events.into_iter().filter_map(|event| match event {
+        oteryn_dev_client::SessionEvent::ServerMessage(delta) => match delta.value {
+            oteryn_protocol_oteryn::zones_nologout::ServerMessage::StatusText(text) => Some(text),
+            _ => None,
+        },
+        _ => None,
+    }));
+}
+
+/// As `hunt_target`; `texts` receives every status text served during the hunt.
+pub(super) async fn hunt_target_reported(
+    client: &mut DevClientSession,
+    key: &str,
+    target: oteryn_dev_client::WorldSpatialEntity,
+    texts: &mut Vec<String>,
 ) -> TestResult<KillSample> {
     use oteryn_dev_client::{EntityDetail, EntityKind, SessionEvent};
     use oteryn_protocol_oteryn::analyser::AnalyserFact;
@@ -590,6 +617,10 @@ async fn hunt_target(
                 SessionEvent::AnalyserAttributedFacts(delta) => {
                     delta.value.into_iter().map(|fact| fact.fact).collect()
                 }
+                event @ SessionEvent::ServerMessage(_) => {
+                    note_status_texts(vec![event], texts);
+                    continue;
+                }
                 _ => continue,
             };
             for fact in facts {
@@ -629,8 +660,9 @@ async fn hunt_target(
             break (corpse, *raw, *gained);
         }
         if tokio::time::Instant::now() >= deadline {
+            let left = client.world_entities().and_then(|entities| entities.get(&target.entity).copied());
             client.session_mut().attack_target(None).await?;
-            return Err(format!("step=hunt-credit race={key} missing target corpse, kill credit or XP; kills={kills:?} experience={experience:?}").into());
+            return Err(format!("step=hunt-credit race={key} missing target corpse, kill credit or XP; kills={kills:?} experience={experience:?} target={left:?}").into());
         }
     };
     client.session_mut().attack_target(None).await?;
@@ -658,7 +690,7 @@ async fn hunt_target(
         .is_none_or(|view| view.container_handle != Some(handle))
     {
         client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
+        note_status_texts(client.take_events(), texts);
         if tokio::time::Instant::now() >= deadline {
             return Err("hunt corpse container delta missing".into());
         }
@@ -720,7 +752,7 @@ async fn hunt_target(
                 return Err("hunt loot inventory conservation failed".into());
             }
             client.service_liveness(Duration::from_millis(50)).await?;
-            client.take_events();
+            note_status_texts(client.take_events(), texts);
         }
     }
     Ok(KillSample {
@@ -753,20 +785,12 @@ pub(super) fn has_reachable_spawn(
 
 fn bounty_offer(
     offers: &[full::BountyOffer],
-    fixture: bool,
-    mut naturally_reachable: impl FnMut(&str) -> bool,
-    mut fixture_eligible: impl FnMut(&str) -> bool,
+    mut eligible: impl FnMut(&str) -> bool,
 ) -> Option<(usize, &full::BountyOffer)> {
     offers
         .iter()
         .enumerate()
-        .filter(|(_, offer)| {
-            !offer.elite && offer.required > 0 && if fixture {
-                fixture_eligible(&offer.race)
-            } else {
-                naturally_reachable(&offer.race)
-            }
-        })
+        .filter(|(_, offer)| !offer.elite && offer.required > 0 && eligible(&offer.race))
         .min_by_key(|(_, offer)| offer.required)
 }
 
@@ -775,7 +799,7 @@ async fn buy_talisman_from_hanna(
     clients: &SeamClients<'_>,
     reference: std::num::NonZeroU32,
 ) -> TestResult {
-    use oteryn_dev_client::{EntityKind, client_runtime::npc_shop};
+    use oteryn_dev_client::client_runtime::npc_shop;
     use oteryn_protocol_oteryn::npc_service as npc;
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -806,23 +830,11 @@ async fn buy_talisman_from_hanna(
             )
         })
     };
-    let path = route(world, from, near_hanna).ok_or("Hanna has no walking route")?;
-    walk(client, world, &path).await?;
-    let basis = spatial_basis::current(client)?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == EntityKind::Npc
-                    && hanna.placements.iter().any(|p| {
-                        entry.position.x == i32::from(p.x)
-                            && entry.position.y == i32::from(p.y)
-                            && entry.position.floor == basis.floor(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("Hanna actor absent at placement")?;
+    // Closed doors stand on the way into the shop.
+    let path =
+        town_action_route(world, from, near_hanna, true).ok_or("Hanna has no walking route")?;
+    walk_town_actions(client, world, &path).await?;
+    let actor = npc_lookup::live_npc(client, world, hanna).await?;
     for text in ["hi", "trade"] {
         let response = npc_shop::talk(
             client.session_mut(),
@@ -868,18 +880,224 @@ async fn buy_talisman_from_hanna(
     if response != npc::NpcIntentDisposition::Ok {
         return Err(format!("Hanna Bounty Talisman purchase returned {response:?}").into());
     }
+    // The hunts need the open ground near the start tile, not the shop.
+    let shop = tile(client.world_spatial().actor_position)?;
+    let back = town_action_route(world, shop, |at| at == from, true)
+        .ok_or("Hanna has no walking route back")?;
+    walk_town_actions(client, world, &back).await
+}
+
+fn failed(step: u8) -> impl Fn(Box<dyn std::error::Error>) -> StepFailure {
+    move |error| StepFailure {
+        step,
+        observed: error.to_string(),
+        source: Some(error),
+    }
+}
+
+fn mismatch(step: u8, observed: String) -> StepFailure {
+    StepFailure {
+        step,
+        observed,
+        source: None,
+    }
+}
+
+async fn admit(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    step: u8,
+) -> Result<DevClientSession, StepFailure> {
+    connect_character(clients, tag, HUNTER)
+        .await
+        .map_err(|error| {
+            verdict::record_error(verdict::IndexedError::as_error(&error));
+            StepFailure {
+                step,
+                observed: format!("admission-{error}"),
+                source: Some(error),
+            }
+        })
+}
+
+/// A new knight that can kill every offered creature and pay Hanna.
+async fn prepare_hunter(clients: &SeamClients<'_>) -> TestResult {
+    let mut seed = client_row_w10::provision_boss_knight(clients, HUNTER).await?;
+    character_prep::grant_items(&seed, &[(3043, 1)]).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    wait_character_released(clients, HUNTER).await
+}
+
+/// Set one number of the selected bounty of the released character.
+async fn seed_active_bounty(clients: &SeamClients<'_>, field: &str, value: u32) -> TestResult {
+    wait_character_released(clients, HUNTER).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let written = sqlx::query(
+        "UPDATE game_character_task_boards
+         SET body=jsonb_set(body, ARRAY['bounty','active',$2::text], to_jsonb($3::bigint), false)
+         WHERE character_id=encode($1,'hex')::uuid AND body#>>'{bounty,state}'='Active'
+           AND body#>ARRAY['bounty','active',$2::text] IS NOT NULL",
+    )
+    .bind(clients.characters[HUNTER].as_slice())
+    .bind(field)
+    .bind(i64::from(value))
+    .execute(&mut *tx)
+    .await?;
+    if written.rows_affected() != 1 {
+        return Err(format!("bounty-seed observed=no-active-bounty field={field}").into());
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn bestiary_kills(
+    client: &mut DevClientSession,
+    race: std::num::NonZeroU32,
+) -> TestResult<u32> {
+    use oteryn_protocol_oteryn::charm_progression::CharmProgressionAction;
+    let (_, _, view) =
+        client_row_p01::charm_command(client, &CharmProgressionAction::Query).await?;
+    Ok(view
+        .bestiary
+        .iter()
+        .find(|entry| entry.race == race)
+        .map_or(0, |entry| entry.kill_count))
+}
+
+async fn hunt_beside(client: &mut DevClientSession, world: &BundleWorld, key: &str) -> TestResult {
+    let target = spawn_beside(client, world, key, "P05.full").await?;
+    hunt_target(client, key, target).await?;
+    Ok(())
+}
+
+/// Kill one creature and return by how much its Bestiary entry grew.
+async fn bestiary_gain(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    key: &str,
+) -> TestResult<u32> {
+    let race = race_reference(key)?;
+    let before = bestiary_kills(client, race).await?;
+    hunt_beside(client, world, key).await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let after = bestiary_kills(client, race).await?;
+        if after != before {
+            return after
+                .checked_sub(before)
+                .ok_or_else(|| format!("bestiary {key} fell {before}->{after}").into());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("bestiary {key} stayed at {before} after a credited kill").into());
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+}
+
+fn wears(client: &DevClientSession, reference: std::num::NonZeroU32) -> bool {
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    client.inventory().is_some_and(|inventory| {
+        inventory.equipment.iter().any(|entry| {
+            entry.slot == EquipmentSlot::Ammo && entry.item.item_definition_ref == reference
+        })
+    })
+}
+
+async fn wear_talisman(
+    client: &mut DevClientSession,
+    reference: std::num::NonZeroU32,
+) -> TestResult {
+    use oteryn_protocol_oteryn::item_view as items;
+    let source = client
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == reference)
+        })
+        .ok_or("the bought talisman is not in the backpack")?
+        .handle;
+    let (moved, payload, _) = character_prep::move_item_unless_busy(
+        client,
+        &items::ItemMoveIntent {
+            source,
+            destination: items::ItemMoveDestination::Equipment(items::EquipmentSlot::Ammo),
+        },
+    )
+    .await?;
+    if moved.outcome != items::ItemMoveOutcome::Moved {
+        return Err(format!("talisman equip: {moved:?} payload={payload:?}").into());
+    }
+    wait_for_inventory(client, "talisman-equip", |client| {
+        wears(client, reference) && item_count(client, reference) == 0
+    })
+    .await
+}
+
+/// The worn talisman doubles the Bestiary kills of the selected race, and of no other race.
+async fn talisman_effect(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    race: &str,
+    reference: std::num::NonZeroU32,
+) -> TestResult {
+    let carried = bestiary_gain(client, world, race).await?;
+    if carried != 1 {
+        return Err(format!("carried-talisman bestiary-gain={carried} expected=1").into());
+    }
+    wear_talisman(client, reference).await?;
+    evidence("P05_CHECK step=5 status=PASS talisman-worn-in-the-extra-slot");
+    for kill in 1..=2 {
+        let worn = bestiary_gain(client, world, race).await?;
+        if worn != 2 {
+            return Err(
+                format!("worn-talisman kill={kill} bestiary-gain={worn} expected=2").into(),
+            );
+        }
+    }
+    let other = if race == "oteryn:creature.rat" {
+        "oteryn:creature.troll"
+    } else {
+        "oteryn:creature.rat"
+    };
+    let unselected = bestiary_gain(client, world, other).await?;
+    if unselected != 1 {
+        return Err(
+            format!("unselected-race={other} bestiary-gain={unselected} expected=1").into(),
+        );
+    }
+    evidence(&format!(
+        "P05_CHECK step=5 status=PASS race={race} carried-gain=1 worn-gain=2 unselected-gain=1"
+    ));
     Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
-    let mut client = connect_character(clients, 0xd5, 0).await.map_err(|error| {
-        verdict::record_error(verdict::IndexedError::as_error(&error));
-        StepFailure {
-            step: 1,
-            observed: format!("admission-{error}"),
-            source: Some(error),
-        }
-    })?;
+    use oteryn_gameplay_quests::quest::task_board as rules;
+
+    // The row keeps a bounty, a talisman and points, so it has a character of its own.
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(HUNTER, "NODE_BOOT_P14_CLIENT_ACCOUNT")])
+            .await
+            .map_err(failed(1))?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::declare_seeded(
+        "P05.full",
+        "level-1000-knight,royal-axe,crystal-coin,creatures-spawned-beside-the-character,bestiary-path-355,bounty-kills-before-the-last,points-missing-for-the-first-upgrade",
+        "one Beginner bounty needs at least 50 kills and pays less than an upgrade, and only the maximum Bestiary path doubles every kill",
+    );
+    prepare_hunter(clients).await.map_err(failed(1))?;
+    let mut client = admit(clients, 0xd5, 1).await?;
 
     let before = accepted(1, command(&mut client, 4, 0).await?)?;
     evidence(&format!(
@@ -889,11 +1107,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
 
     let reference = provisioning::item_index()
         .and_then(|definitions| provisioning::item_reference(&definitions, TALISMAN_ITEM))
-        .map_err(|error| StepFailure {
-            step: 2,
-            observed: format!("talisman-definition-{error}"),
-            source: Some(error),
-        })?;
+        .map_err(failed(2))?;
     let items_before = item_count(&client, reference);
     let (status, retired) = command(&mut client, 17, 0).await?;
     if status != CommandStatus::Accepted
@@ -903,116 +1117,186 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
                 && reply.bounty_points == before.bounty_points
         })
     {
-        return Err(StepFailure {
-            step: 2,
-            observed: "expected retired board purchase refusal with unchanged talisman paths"
-                .into(),
-            source: None,
-        });
+        return Err(mismatch(
+            2,
+            "expected retired board purchase refusal with unchanged talisman paths".into(),
+        ));
     }
     buy_talisman_from_hanna(&mut client, clients, reference)
         .await
-        .map_err(|error| StepFailure {
-            step: 3,
-            observed: error.to_string(),
-            source: Some(error),
-        })?;
-    let items_after = items_before.checked_add(1).ok_or_else(|| StepFailure {
-        step: 2,
-        observed: "talisman-count-overflow".into(),
-        source: None,
-    })?;
+        .map_err(failed(3))?;
     wait_for_inventory(&mut client, "talisman-purchase", |client| {
-        item_count(client, reference) == items_after
+        items_before.checked_add(1) == Some(item_count(client, reference))
     })
     .await
-    .map_err(|error| StepFailure {
-        step: 2,
-        observed: error.to_string(),
-        source: Some(error),
-    })?;
+    .map_err(failed(3))?;
     evidence("P05_CHECK step=3 status=PASS hanna-purchase-and-carried-inventory-delta");
 
-    let mut claimed = before;
-    for _ in 0..2 {
-        if claimed.bounty_points >= u64::from(claimed.talisman[0].next_cost) {
-            break;
-        }
-        let opened = accepted(4, command(&mut client, 7, 0).await?)?;
-        claimed = complete_bounty(&mut client, clients, &opened)
-            .await
-            .map_err(|error| StepFailure {
-                step: 4,
-                observed: error.to_string(),
-                source: Some(error),
-            })?;
-    }
-    if claimed.bounty_points < u64::from(claimed.talisman[0].next_cost) {
-        return Err(StepFailure {
-            step: 5,
-            observed: format!(
-                "upgrade-funding bounty-points={} next-cost={};need=more-completed-bounties",
-                claimed.bounty_points, claimed.talisman[0].next_cost
-            ),
-            source: None,
-        });
-    }
-    let prior = claimed.talisman[0];
-    let upgraded = accepted(5, command(&mut client, 18, 0).await?)?;
-    if prior.level.checked_add(1) != Some(upgraded.talisman[0].level)
-        || upgraded.talisman[0].bonus <= prior.bonus
-        || claimed
-            .bounty_points
-            .checked_sub(u64::from(prior.next_cost))
-            != Some(upgraded.bounty_points)
+    let opened = accepted(4, command(&mut client, 7, 0).await?)?;
+    let species = fixture_species().map_err(failed(4))?;
+    let races = canonical_races().map_err(failed(4))?;
+    let (index, offer) = bounty_offer(&opened.bounty.offers, |race| {
+        // A final threshold below the kills of this row would hide the double count.
+        species.contains(race)
+            && races
+                .iter()
+                .any(|(entry, _)| entry.key() == race && entry.final_kill_threshold() >= 10)
+    })
+    .ok_or_else(|| mismatch(4, format!("no-usable-offer {:?}", opened.bounty.offers)))?;
+    let slot = u16::try_from(index).map_err(|error| failed(4)(error.into()))?;
+    let selected = accepted(4, command(&mut client, 8, slot).await?)?;
+    if selected.bounty.current != 0
+        || selected.bounty.active.as_ref().is_none_or(|active| {
+            active.race != offer.race
+                || active.required != offer.required
+                || active.points != offer.points
+        })
     {
-        return Err(StepFailure {
-            step: 5,
-            observed: format!("upgrade-delta {prior:?} -> {:?}", upgraded.talisman[0]),
-            source: None,
-        });
+        return Err(mismatch(
+            4,
+            format!("selection {offer:?} -> {:?}", selected.bounty),
+        ));
     }
-    let next_cost = u64::from(upgraded.talisman[0].next_cost);
-    if next_cost > upgraded.bounty_points {
-        let refused = command(&mut client, 18, 0).await?;
-        if !matches!(refused, (CommandStatus::Accepted, Some(ref reply)) if reply.refusal == 4
-            && reply.talisman == upgraded.talisman && reply.bounty_points == upgraded.bounty_points)
+    evidence(&format!(
+        "P05_CHECK step=4 status=PASS race={} required={} points={}",
+        offer.race, offer.required, offer.points
+    ));
+    logout(&mut client).await?;
+    drop(client);
+    character_prep::seed_quest_track(
+        clients,
+        HUNTER,
+        rules::QUEST,
+        rules::TALISMAN_BESTIARY,
+        rules::TALISMAN_MAX_LEVEL,
+    )
+    .await
+    .map_err(failed(5))?;
+
+    let mut client = admit(clients, 0xd6, 5).await?;
+    let world = full_e2ef7::qualification_world(clients).map_err(failed(5))?;
+    let board = accepted(5, command(&mut client, 4, 0).await?)?;
+    // 10,000 hundredths of a percent: every kill of the selected race counts twice.
+    if board.talisman[3].bonus != 10_000 {
+        return Err(mismatch(
+            5,
+            format!("bestiary-path {:?}", board.talisman[3]),
+        ));
+    }
+    talisman_effect(&mut client, world, &offer.race, reference)
+        .await
+        .map_err(failed(5))?;
+    let hunted = accepted(5, command(&mut client, 4, 0).await?)?;
+    if hunted.bounty.current != 3 || hunted.bounty.state != 2 {
+        return Err(mismatch(
+            5,
+            format!("bounty-kills expected=3 {:?}", hunted.bounty),
+        ));
+    }
+    logout(&mut client).await?;
+    drop(client);
+
+    let last = offer
+        .required
+        .checked_sub(1)
+        .filter(|&last| last >= hunted.bounty.current)
+        .ok_or_else(|| mismatch(6, format!("bounty-too-short {offer:?}")))?;
+    seed_active_bounty(clients, "current", last)
+        .await
+        .map_err(failed(6))?;
+    let first_cost = u64::from(hunted.talisman[0].next_cost);
+    let missing = first_cost.saturating_sub(u64::from(offer.points));
+    if missing > hunted.bounty_points {
+        let points = i64::try_from(missing).map_err(|error| failed(6)(error.into()))?;
+        character_prep::seed_quest_track(
+            clients,
+            HUNTER,
+            rules::QUEST,
+            rules::BOUNTY_POINTS,
+            points,
+        )
+        .await
+        .map_err(failed(6))?;
+    }
+
+    let mut client = admit(clients, 0xd7, 6).await?;
+    if !wears(&client, reference) {
+        return Err(mismatch(6, "fresh-admission took the talisman off".into()));
+    }
+    hunt_beside(&mut client, world, &offer.race)
+        .await
+        .map_err(failed(6))?;
+    let done = accepted(6, command(&mut client, 4, 0).await?)?;
+    if done.bounty.current != offer.required || done.bounty.state != 3 {
+        return Err(mismatch(
+            6,
+            format!("last-kill {offer:?} -> {:?}", done.bounty),
+        ));
+    }
+    let claimed = accepted(6, command(&mut client, 9, 0).await?)?;
+    if done.bounty_points.checked_add(u64::from(offer.points)) != Some(claimed.bounty_points) {
+        return Err(mismatch(
+            6,
+            format!(
+                "claim balance={}->{} expected-credit={}",
+                done.bounty_points, claimed.bounty_points, offer.points
+            ),
+        ));
+    }
+    if claimed.bounty_points < first_cost {
+        return Err(mismatch(
+            6,
+            format!(
+                "upgrade-funding bounty-points={} next-cost={first_cost};need=more-completed-bounties",
+                claimed.bounty_points
+            ),
+        ));
+    }
+    // Every level costs more than the one before, so the balance runs out.
+    let mut board = claimed;
+    while board.bounty_points >= u64::from(board.talisman[0].next_cost) {
+        let prior = board.talisman[0];
+        let upgraded = accepted(6, command(&mut client, 18, 0).await?)?;
+        if prior.level.checked_add(1) != Some(upgraded.talisman[0].level)
+            || upgraded.talisman[0].bonus <= prior.bonus
+            || upgraded.talisman[0].next_cost <= prior.next_cost
+            || upgraded.talisman[1..] != board.talisman[1..]
+            || board.bounty_points.checked_sub(u64::from(prior.next_cost))
+                != Some(upgraded.bounty_points)
         {
-            return Err(StepFailure {
-                step: 5,
-                observed: format!("unaffordable-upgrade refusal/state mismatch {refused:?}"),
-                source: None,
-            });
+            return Err(mismatch(
+                6,
+                format!("upgrade-delta {prior:?} -> {:?}", upgraded.talisman[0]),
+            ));
         }
-    } else {
-        evidence(
-            "P05_CHECK step=unaffordable-upgrade status=UNPROVEN need=balance-below-next-cost",
-        );
+        board = upgraded;
     }
+    let refused = command(&mut client, 18, 0).await?;
+    if !matches!(refused, (CommandStatus::Accepted, Some(ref reply)) if reply.refusal == 4
+        && reply.talisman == board.talisman && reply.bounty_points == board.bounty_points)
+    {
+        return Err(mismatch(
+            6,
+            format!("unaffordable-upgrade refusal/state mismatch {refused:?}"),
+        ));
+    }
+    evidence(&format!(
+        "P05_CHECK step=6 status=PASS talisman={:?} balance={} unaffordable-upgrade=refused",
+        board.talisman[0], board.bounty_points
+    ));
+
     let saved = accepted(7, command(&mut client, 4, 0).await?)?;
     logout(&mut client).await?;
     drop(client);
-    let mut fresh = connect_character(clients, 0xd6, 0)
-        .await
-        .map_err(|error| StepFailure {
-            step: 7,
-            observed: format!("fresh-admission-{error}"),
-            source: Some(error),
-        })?;
+    let mut fresh = admit(clients, 0xd8, 7).await?;
     let persisted = accepted(7, command(&mut fresh, 4, 0).await?)?;
-    if persisted != saved || item_count(&fresh, reference) != items_after {
-        return Err(StepFailure {
-            step: 7,
-            observed: "fresh-admission lost board or talisman custody".into(),
-            source: None,
-        });
+    if persisted != saved || !wears(&fresh, reference) {
+        return Err(mismatch(
+            7,
+            "fresh-admission lost board or talisman custody".into(),
+        ));
     }
-    logout(&mut fresh).await?;
-    Err(StepFailure {
-        step: 6,
-        observed: "need=wire-equipment-slot-10-for-talisman-combat-and-loot;source=crates/protocol-oteryn/src/item_view.rs:209".into(),
-        source: None,
-    })
+    logout(&mut fresh).await
 }
 
 pub(super) async fn logout_after_combat(client: &mut DevClientSession) -> TestResult {
@@ -1053,7 +1337,7 @@ async fn logout(client: &mut DevClientSession) -> Result<(), StepFailure> {
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
+        verdict::indexed_timeout(Duration::from_secs(720), verdict::observe(journey(clients)))
             .await;
     match &result {
         Ok(Ok(())) => evidence("P05_GAP status=PASS"),
@@ -1087,7 +1371,7 @@ mod tests {
     use super::{bounty_offer, full, sanitize};
 
     #[test]
-    fn selects_shortest_eligible_ordinary_offer_at_its_wire_index_in_each_mode() {
+    fn selects_shortest_eligible_ordinary_offer_at_its_wire_index() {
         let offer = |race: &str, required, elite| full::BountyOffer {
             elite,
             dust: 0,
@@ -1104,15 +1388,14 @@ mod tests {
             offer("reachable", 4, false),
         ];
         assert_eq!(
-            bounty_offer(&offers, false, |race| race == "reachable", |_| true),
+            bounty_offer(&offers, |race| race == "reachable"),
             Some((3, &offers[3]))
         );
-        assert_eq!(bounty_offer(&offers, false, |_| false, |_| true), None);
+        assert_eq!(bounty_offer(&offers, |_| false), None);
         assert_eq!(
-            bounty_offer(&offers, true, |_| false, |race| race == "unreachable"),
+            bounty_offer(&offers, |race| race == "unreachable"),
             Some((0, &offers[0]))
         );
-        assert_eq!(bounty_offer(&offers, true, |_| true, |_| false), None);
     }
 
     #[test]

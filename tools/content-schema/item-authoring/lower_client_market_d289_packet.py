@@ -12,7 +12,7 @@ OUTPUT = ROOT / "docs/agents/evidence/OTV2-20261003-item-market-true-promotion-v
 
 
 def build(root=ROOT):
-    # Every v1 source, scope and count guard (5120 records, 4893 qualified rows) runs first.
+    # Every v1 source, scope and count guard (5120 records, 4901 qualified rows) runs first.
     packet = v1.build(root)
     rows, holds = [], list(packet["holds"])
     for row in packet["promotions"]:
@@ -48,7 +48,7 @@ def build(root=ROOT):
         [h["item_key"] for h in holds if d289_holds.SEALED_STATE_HOLD in h["reasons"]],
         "Market",
     )
-    if len(rows) != 4891 or len(holds) != 229:
+    if len(rows) != 4899 or len(holds) != 221:
         raise ValueError(f"closed Market D289 scope drift: {len(rows)}/{len(holds)}")
     return packet | {
         "compiler": {

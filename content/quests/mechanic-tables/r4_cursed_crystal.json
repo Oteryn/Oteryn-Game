@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cursed-crystal/destroy",
+      "on": {
+        "reward": "oteryn:quest-reward/cursed-crystal/destroy"
+      },
+      "require": [
+        {
+          "check": {
+            "inside": {
+              "from": {
+                "x": 31938,
+                "y": 32932,
+                "floor": -10
+              },
+              "to": {
+                "x": 31946,
+                "y": 32940,
+                "floor": -10
+              }
+            }
+          }
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 31942,
+                "y": 32936,
+                "floor": -10
+              },
+              "appearance": 10797
+            }
+          }
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 31942,
+                    "y": 32936,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 31942,
+                    "y": 32936,
+                    "floor": -10
+                  }
+                ],
+                "to": 10870,
+                "from": 10797
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 5000,
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 31942,
+                    "y": 32936,
+                    "floor": -10
+                  }
+                ],
+                "to": 10797,
+                "from": 10870
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_cursed_crystal/actions_Ointment.lua:3-22",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/the_cursed_crystal.lua:13",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58",
+        "content/world/placements/region-z10-x124-y128.b3:31942,32936,10/ordinal1"
+      ]
+    }
+  ]
+}

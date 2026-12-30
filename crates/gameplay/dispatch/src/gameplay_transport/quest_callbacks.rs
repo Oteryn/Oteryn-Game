@@ -95,8 +95,6 @@ use crate::foundation::{
 };
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
-#[cfg(test)]
-use crate::map::view::EntryFacts;
 use crate::map::view::MapFacts;
 #[cfg(test)]
 use crate::map::view::placement_key;
@@ -131,6 +129,7 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::change
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::commit_quest_step_refusal;
 pub use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::load_step_content;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::step_command;
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::wave::Lures;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
     CallbackPortals, blocked_step_destination,
 };
@@ -698,6 +697,44 @@ mod native_selector_tests {
             );
             assert!(!matches(index.map(), callback, above));
             assert!(!callback.return_on_failure);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_passage_authored_for_two_quests_still_carries_the_player() -> Result<(), String> {
+        let callbacks = world_callbacks::load()?;
+        for (first, second) in [
+            (
+                "galthen-forest-entry",
+                "royal-bounacean-advisor/forest-entry",
+            ),
+            (
+                "galthen-forest-return",
+                "royal-bounacean-advisor/forest-return",
+            ),
+            (
+                "grimvale-ancient-exit-5",
+                "questpc7-grimvale-ancient-feud-exit-yirkas_blue_scales",
+            ),
+            (
+                "secret-library/museum-trial-entry",
+                "secret-library-museum-last-room",
+            ),
+        ] {
+            let find = |name: &str| {
+                let key = format!("oteryn:quest-callback/{name}");
+                callbacks.iter().find(|row| row.key == key).ok_or(key)
+            };
+            let (first, second) = (find(first)?, find(second)?);
+            assert_eq!(first.teleport, second.teleport);
+            let tracks = std::collections::BTreeMap::new();
+            for order in [[first, second], [second, first]] {
+                assert_eq!(
+                    unique_eligible(order, &tracks, None).map(|row| &row.key),
+                    Some(&second.key)
+                );
+            }
         }
         Ok(())
     }

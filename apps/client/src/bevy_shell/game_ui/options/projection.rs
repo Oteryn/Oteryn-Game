@@ -5,15 +5,19 @@ type FeedbackRole = (
     With<Feedback>,
     Without<NumberCaption>,
     Without<ChoiceCaption>,
+    Without<OptionsDialog>,
+    Without<ChoicePopup>,
+    Without<Thumb>,
 );
 type DialogRole = (With<OptionsDialog>, Without<ChoicePopup>, Without<Thumb>);
 type PopupRole = (Without<OptionsDialog>, Without<Thumb>);
 type ThumbRole = (Without<OptionsDialog>, Without<ChoicePopup>);
 #[derive(SystemParam)]
 pub(super) struct Captions<'w, 's> {
+    monitors: Query<'w, 's, (), With<bevy::window::Monitor>>,
     numbers: Query<'w, 's, (&'static NumberCaption, &'static mut Text)>,
     choices: Query<'w, 's, (&'static ChoiceCaption, &'static mut Text), Without<NumberCaption>>,
-    feedback: Query<'w, 's, &'static mut Text, FeedbackRole>,
+    feedback: Query<'w, 's, (&'static mut Text, &'static mut Node), FeedbackRole>,
 }
 use bevy::ui::{Checked, InteractionDisabled};
 use bevy::ui_widgets::{SliderRange, SliderValue};
@@ -30,7 +34,7 @@ pub(super) fn project(
     navigation: Query<Entity, With<Navigation>>,
     bodies: Query<Entity, With<PageBody>>,
     controls: Query<(Entity, &Control, Option<&SliderValue>)>,
-    mut dialogs: Query<&mut Node, DialogRole>,
+    mut dialogs: Query<(&mut Node, &mut GlobalZIndex), DialogRole>,
     mut popups: Query<(&ChoicePopup, &mut Node), PopupRole>,
     mut thumbs: Query<(&Thumb, &mut Node), ThumbRole>,
     mut indicators: Query<(&Indicator, &mut ImageNode)>,
@@ -41,16 +45,28 @@ pub(super) fn project(
     if *hotkey_options != owner.hotkey_options {
         *hotkey_options = owner.hotkey_options;
         state.advanced = true;
-        state.page = Page::Controls;
+        state.page = Page::GeneralHotkeys;
+        state.binding = None;
     }
     let draft = owner.preferences_draft();
     let visible = draft.is_some();
-    for mut dialog in &mut dialogs {
-        dialog.display = if visible {
+    for (mut dialog, mut layer) in &mut dialogs {
+        // Entry chrome sits at 201–202. Keep the in-game modal order unchanged.
+        let entry = owner.login.visible
+            || owner.selection.pending().is_some()
+            || owner.selection.topology_pending().is_some();
+        let target = if visible && entry { 205 } else { 100 };
+        if layer.0 != target {
+            layer.0 = target;
+        }
+        let display = if visible {
             Display::Flex
         } else {
             Display::None
         };
+        if dialog.display != display {
+            dialog.display = display;
+        }
     }
     let Some(draft) = draft else {
         state.generation = None;
@@ -78,29 +94,14 @@ pub(super) fn project(
         state.generation = Some(generation);
         for parent in &navigation {
             commands.entity(parent).despawn_children();
-            let pages = if state.advanced {
-                &Page::ADVANCED[..]
-            } else {
-                &Page::BASIC_NAV[..]
-            };
-            for page in pages {
-                let caption = if page.child() {
-                    format!("   {}", page.label())
-                } else {
-                    format!("▾ {}", page.label())
-                };
-                let button = widgets::button(
-                    &mut commands,
-                    &skins,
-                    &caption,
-                    115.,
-                    Control::Page(*page),
-                    &format!("options.page.{page:?}"),
-                );
-                if *page == state.page {
-                    commands.entity(button).try_insert(Checked);
+            if state.advanced {
+                for pages in Page::CATEGORIES {
+                    widgets::category(&mut commands, &skins, parent, pages, state.page, true);
                 }
-                commands.entity(parent).add_child(button);
+            } else {
+                for page in Page::BASIC_NAV {
+                    widgets::category(&mut commands, &skins, parent, &[page], state.page, false);
+                }
             }
         }
         let help = state
@@ -200,18 +201,21 @@ pub(super) fn project(
         if let Some(row) = metadata::find(state.page, caption.0)
             && let Editor::Choice { read, values, .. } = row.editor
         {
-            let next = values.get(read(draft)).copied().unwrap_or("");
+            let next = widgets::localized(values.get(read(draft)).copied().unwrap_or(""));
             if text.0 != next {
                 text.0 = next.into();
             }
         }
     }
     for (popup, mut node) in &mut popups {
-        node.display = if state.choice == Some(popup.0) && !blocked {
+        let display = if state.choice == Some(popup.0) && !blocked {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
     for (thumb, mut node) in &mut thumbs {
         let Ok((_, Control::Number(id), _)) = controls.get(thumb.0) else {
@@ -223,12 +227,28 @@ pub(super) fn project(
         let Editor::Number { read, min, max, .. } = row.editor else {
             continue;
         };
-        let range = SliderRange::new(f32::from(min), f32::from(max));
-        node.left = percent(range.thumb_position(f32::from(read(draft))) * 100.);
+        let range = if *id == "graphics.monitor" {
+            let count = captions.monitors.iter().count().clamp(1, usize::from(max));
+            let range = SliderRange::new(0., count as f32);
+            commands
+                .entity(thumb.0)
+                .try_insert(SliderRange::new(0., count as f32));
+            range
+        } else {
+            SliderRange::new(f32::from(min), f32::from(max))
+        };
+        let left = percent(range.thumb_position(f32::from(read(draft))).clamp(0., 1.) * 100.);
+        if node.left != left {
+            node.left = left;
+        }
     }
-    for mut text in &mut captions.feedback {
+    for (mut text, mut node) in &mut captions.feedback {
         if text.0 != owner.settings.feedback {
             text.0.clone_from(&owner.settings.feedback);
+        }
+        let height = if text.0.is_empty() { px(0.) } else { Val::Auto };
+        if node.height != height {
+            node.height = height;
         }
     }
 }

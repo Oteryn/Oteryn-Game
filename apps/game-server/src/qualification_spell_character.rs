@@ -63,18 +63,29 @@ pub(super) async fn retry_holder<T, E>(
     }
 }
 
+/// The pass changed nothing: its holder was busy, or PostgreSQL ended the statement on a lock or
+/// time limit before COMMIT. An unknown COMMIT outcome is a different error and is not repeated.
+pub(super) fn pass_refused(error: &crate::durability::DurabilityError) -> bool {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    error.is_holder_unavailable()
+        || matches!(
+            error,
+            DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+        )
+}
+
 pub(super) fn progression_busy(
     error: &crate::durability::character_progression::CharacterProgressionError,
 ) -> bool {
     matches!(error, crate::durability::character_progression::CharacterProgressionError::Unavailable(
-            error) if error.is_holder_unavailable())
+            error) if pass_refused(error))
 }
 
 pub(super) fn authority_busy(
     error: &crate::durability::character_authority::CharacterAuthorityError,
 ) -> bool {
     matches!(error, crate::durability::character_authority::CharacterAuthorityError::Unavailable(
-            error) if error.is_holder_unavailable())
+            error) if pass_refused(error))
 }
 
 /// The caller must own the actual node proof and independently resolve the
@@ -596,7 +607,7 @@ pub(super) async fn prepare_w10_axe(
     .map_err(debug)?;
     let mut skills = before.skills();
     // SKILLS stores axe after fist, club and sword.
-    skills[3] = (120, 0);
+    skills[3] = (220, 0);
     let after = DurableBuildState::new("knight", before.magic(), skills).map_err(debug)?;
     if before == after {
         return Ok(());

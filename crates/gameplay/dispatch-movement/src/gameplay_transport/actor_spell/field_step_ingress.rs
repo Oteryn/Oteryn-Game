@@ -2,6 +2,7 @@
 //! reads only pause existing DOT; they never install or refresh an entry condition.
 
 use crate::content::{ReferenceItemField, ReferenceItemType};
+use crate::durability::DurabilityError;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::native_world_items::SpellGroundTarget;
@@ -91,32 +92,31 @@ pub fn bundle_environment_contact(
     if map.zone_flags(pos)?.1 {
         return None;
     }
-    // Atrad's hideout uses the permanent fire from the native base map.
-    let field = if destination == atrad_fire() {
-        CONTACT.fire
-    } else {
-        CONTACT.environment_energy_field
-    };
-    let external_id = field.strip_prefix("oteryn:item.tibia.i")?;
     let index = source.item_index()?;
-    let revision = index.revision(field)?;
-    let definition_ref = index.definition_ref("Item", field, revision)?;
     let tile = compose_tile(&map.overlay, &map.facts, pos).ok()??;
-    let placement = tile.entries.iter().find_map(|entry| match entry.source {
-        EntrySource::Base {
+    // Crystal 201189f8 `Tile::getFieldItem`: every field of the map burns whoever steps in.
+    tile.entries.iter().find_map(|entry| {
+        let EntrySource::Base {
             placement_key,
             movable: false,
             ..
-        } if entry.facts.definition == MapDefinition::Item(definition_ref) => Some(placement_key),
-        _ => None,
-    })?;
-    let policy = source.item_policy(field, revision)?;
-    environment_contact(
-        source,
-        policy.record().attributes.field_condition.as_ref()?,
-        external_id,
-        &format!("bundle:{placement}"),
-    )
+        } = &entry.source
+        else {
+            return None;
+        };
+        let MapDefinition::Item(definition) = entry.facts.definition else {
+            return None;
+        };
+        let (key, revision) = index.definition_at(definition)?;
+        let external_id = key.strip_prefix("oteryn:item.tibia.i")?;
+        let policy = source.item_policy(key, revision)?;
+        environment_contact(
+            source,
+            policy.record().attributes.field_condition.as_ref()?,
+            external_id,
+            &format!("bundle:{placement_key}"),
+        )
+    })
 }
 
 pub struct CurrentFieldCreator {
@@ -428,10 +428,11 @@ impl StepIngressRead<'_, '_> {
                 }
             }
         }
-        if first_magic_field
-            || (player_contact.is_none()
-                && non_player_contact.is_none()
-                && self.destination == atrad_fire())
+        if self.before.is_some()
+            && (first_magic_field
+                || (player_contact.is_none()
+                    && non_player_contact.is_none()
+                    && self.destination == atrad_fire()))
         {
             non_player_contact = bundle_environment_contact(
                 room.movement_cells(),
@@ -486,7 +487,16 @@ impl<'o, H: MovementHost> MovementOwner<'o, '_, '_, '_, H> {
             .read_actor_position(actor)
             .map_err(MovementError::Actor)?;
         if let Some(map) = self.host.bundle_map() {
-            let snow = snow_departures(map, actor, session, origin, now_us)?;
+            let snow = snow_departures(
+                map,
+                actor,
+                session,
+                origin,
+                now_us,
+                runtime
+                    .actor_staff_visibility(actor)
+                    .is_ok_and(|(ghost, _, _)| ghost),
+            )?;
             if !snow.is_empty() {
                 if map.overlay.runtime_scope() != runtime.binding().runtime_scope() {
                     return Err(MovementError::ScopeMismatch);
@@ -508,30 +518,38 @@ impl<'o, H: MovementHost> MovementOwner<'o, '_, '_, '_, H> {
                     let pin = runtime.content_pin().server_artifact_digest();
                     let step = step.stage(runtime)?;
                     let mut outcome = None;
-                    self.commit_snowbunny_departure(
-                        pass,
-                        permit,
-                        session,
-                        actor,
-                        pin,
-                        &snow,
-                        || {
-                            let (runtime, result) = step.publish(states, actor, session);
-                            outcome = Some(result);
-                            publish_snow_departures(states, map, now_us, &snow);
-                            publish(runtime, states, result);
-                        },
-                    )
-                    .await;
+                    let committed = self
+                        .commit_snowbunny_departure(
+                            pass,
+                            permit,
+                            session,
+                            actor,
+                            pin,
+                            &snow,
+                            || {
+                                let (runtime, result) = step.publish(states, actor, session);
+                                outcome = Some(result);
+                                publish_snow_departures(states, map, now_us, &snow);
+                                publish(runtime, states, result);
+                            },
+                        )
+                        .await;
+                    if matches!(committed, Err(DurabilityError::CommitOutcomeUnknown))
+                        && let Some(publication) = publication.as_mut()
+                    {
+                        publication.recollect_from_origin();
+                    }
                     return outcome.ok_or(MovementError::NotQualified);
                 }
             }
         }
         drop(pass);
         let cells = self.movement_cells();
+        // An actor without spell state has no health to burn: a field of the map lets it pass.
         let contact = self
             .active_generation
             .and_then(|active| active.native_gameplay())
+            .filter(|_| states.get(runtime, actor, session).is_some())
             .and_then(|source| {
                 let to = destination(runtime, cells, actor, session, origin, direction, blocking)
                     .ok()?;
@@ -690,7 +708,6 @@ impl<'o, H: MovementHost> MovementOwner<'o, '_, '_, '_, H> {
         // pool-return or an associated receipt's acknowledgement fails.
         let mut context = (self, blocking, None, None, step_publication);
         let result = pass.run_with_context(&mut context, move |holder, deadline, ctx| Box::pin(async move {
-            use crate::durability::DurabilityError;
             let (owner, blocking, outcome, publication, step_publication) = ctx;
             let mut tx = crate::durability::spell_item_transaction::begin_field_owner_transaction(holder, deadline).await?;
             let store = FreshAdmissionStore::from_root(owner.root.clone());
@@ -899,7 +916,7 @@ impl<'o, H: MovementHost> MovementOwner<'o, '_, '_, '_, H> {
                     if origin.position() != destination
                         && let Some(map) = owner.host.bundle_map()
                     {
-                        let snow = snow_departures(map, actor, session, origin, now_us)
+                        let snow = snow_departures(map, actor, session, origin, now_us, runtime.actor_staff_visibility(actor).is_ok_and(|(ghost, _, _)| ghost))
                             .map_err(|_| DurabilityError::Unavailable)?;
                         if !snow.is_empty() {
                             if map.overlay.runtime_scope() != fence.runtime_scope
@@ -958,6 +975,7 @@ impl<'o, H: MovementHost> MovementOwner<'o, '_, '_, '_, H> {
                                 // Publish before COMMIT, as the non-snow STEP does: a lost
                                 // acknowledgement parks the receipt with the actor already at
                                 // its destination, so recovery can reinstall it.
+                                pending.retain_snow_events(snow.iter().map(|departure| departure.event()).collect());
                                 let (runtime, states) = publish(true)?;
                                 pending.retain_step_cooldowns(runtime, states);
                                 let mut receipt = permit.detach_receipt(pending, H::park_player_field);
@@ -985,6 +1003,7 @@ impl<'o, H: MovementHost> MovementOwner<'o, '_, '_, '_, H> {
                                 let pending = PendingFieldRemoval {
                                     actor, fence, content: source.source_digest(), target: read.target().clone(),
                                     item, tool: None, command: None, binding: None,
+                                    snow_events: snow.iter().map(|departure| departure.event()).collect(),
                                 };
                                 publish(false)?;
                                 let mut receipt = permit.detach_receipt(pending, H::park_field_removal);
@@ -1003,9 +1022,28 @@ impl<'o, H: MovementHost> MovementOwner<'o, '_, '_, '_, H> {
                                 owner.states.loop_ground.invalidate();
                                 *publication = Some(permit.read_fence());
                             } else {
-                                crate::durability::account_achievement::commit_snowbunny_progress(
-                                    tx.into_inner(), fence.character_id, &last.event(), deadline,
-                                ).await?;
+                                let event = last.event();
+                                let result = crate::durability::account_achievement::commit_snowbunny_progress(
+                                    tx.into_inner(), fence.character_id, &event, deadline,
+                                ).await;
+                                if matches!(result, Err(DurabilityError::CommitOutcomeUnknown)) {
+                                    let events: Vec<_> = snow.iter().map(|departure| departure.event()).collect();
+                                    match crate::durability::account_achievement::snowbunny_departure_committed(
+                                        holder, deadline, fence, &events,
+                                    ).await {
+                                        Ok(true) => {}
+                                        Ok(false) => return Err(DurabilityError::Unavailable),
+                                        Err(_) => {
+                                            drop(publish);
+                                            if let Some(publication) = step_publication.as_mut() {
+                                                publication.recollect_from_origin();
+                                            }
+                                            return Err(DurabilityError::CommitOutcomeUnknown);
+                                        }
+                                    }
+                                } else {
+                                    result?;
+                                }
                                 publish(false)?;
                                 *publication = Some(permit.read_fence());
                             }
@@ -1059,7 +1097,7 @@ impl<'o, H: MovementHost> MovementOwner<'o, '_, '_, '_, H> {
                         return Ok(());
                     }
                     if let Some(item) = removal && outcome.as_ref().is_some_and(Result::is_ok) {
-                        let pending=PendingFieldRemoval{actor,fence,content:source.source_digest(),target:read.target().clone(),item,tool:None,command:None,binding:None};
+                        let pending=PendingFieldRemoval{actor,fence,content:source.source_digest(),target:read.target().clone(),item,tool:None,command:None,binding:None,snow_events:Vec::new()};
                         let mut receipt = permit.detach_receipt(pending, H::park_field_removal);
                         drop((objects, states_guard, runtime_guard));
                         #[cfg(any(test, feature = "test-support"))]

@@ -790,6 +790,8 @@ async fn collect_and_bless_lava(
     use crate::gameplay_transport::connection::UseCommand;
     use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
     use crate::gameplay_transport::item_view::ItemKey;
+    // Blue lava can only be collected at night: World minute 0.
+    use crate::gameplay_transport::quest_callbacks::threatened_dreams::LIGHT_TEST_TIME;
     use oteryn_protocol_oteryn::item_view::EquipmentSlot;
 
     const EMPTY_FLASK: u32 = 53696;
@@ -814,7 +816,9 @@ async fn collect_and_bless_lava(
          WHERE definition_production_key=$1 AND lifecycle=1",
     ).bind(MOON_MIRROR).fetch_one(&h.pool).await?;
     assert_eq!(
-        interact_from(owner, admitted, EMPTY_FLASK, LAVA_APPROACH, LAVA_POOL, 0).await?,
+        LIGHT_TEST_TIME
+            .scope(0, interact_from(owner, admitted, EMPTY_FLASK, LAVA_APPROACH, LAVA_POOL, 0))
+            .await?,
         UseDisposition::Rejected,
         "a Moon Mirror in the backpack does not protect against the heat",
     );
@@ -837,7 +841,9 @@ async fn collect_and_bless_lava(
     ).await;
     assert!(matches!(equipment, EquipmentMoveResult::Committed));
     assert_eq!(
-        interact_from(owner, admitted, EMPTY_FLASK, LAVA_APPROACH, LAVA_POOL, 0).await?,
+        LIGHT_TEST_TIME
+            .scope(0, interact_from(owner, admitted, EMPTY_FLASK, LAVA_APPROACH, LAVA_POOL, 0))
+            .await?,
         UseDisposition::Committed,
     );
     assert_eq!(quantity(h, owner, EMPTY_FLASK).await?, 0);

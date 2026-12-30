@@ -40,8 +40,17 @@ impl Scene {
                 let age = u64::try_from(now.saturating_duration_since(cue.received).as_millis())
                     .unwrap_or(u64::MAX);
                 match cue.kind {
-                    PresentationEventKind::MagicEffect { effect_id, .. } => {
-                        self.cache.visual(effect_id, false, age, [0, 0])
+                    PresentationEventKind::MagicEffect {
+                        position,
+                        effect_id,
+                        ..
+                    } => {
+                        // Relative to the map centre, before projecting floors or camera scroll.
+                        let offset = [
+                            position.x.saturating_sub(self.own.x),
+                            position.y.saturating_sub(self.own.y),
+                        ];
+                        self.cache.visual(effect_id, false, age, offset)
                     }
                     PresentationEventKind::Missile {
                         from,
@@ -76,6 +85,30 @@ impl Scene {
             )?;
         }
         Ok((frames, changed))
+    }
+
+    /// The indices of `cues` in the order they are painted. As in the reference, a magic effect
+    /// goes under the older ones, and one flagged as a top effect goes over all of them. The
+    /// other cues keep their places.
+    pub(crate) fn visual_order(&self, cues: &[VisualCue]) -> Vec<usize> {
+        let (mut effects, mut top) = (Vec::new(), Vec::new());
+        for (index, cue) in cues.iter().enumerate() {
+            if let PresentationEventKind::MagicEffect { effect_id, .. } = cue.kind {
+                if self.cache.top_effect(effect_id) {
+                    top.push(index);
+                } else {
+                    effects.push(index);
+                }
+            }
+        }
+        let mut effects = effects.into_iter().rev().chain(top);
+        cues.iter()
+            .enumerate()
+            .filter_map(|(index, cue)| match cue.kind {
+                PresentationEventKind::MagicEffect { .. } => effects.next(),
+                _ => Some(index),
+            })
+            .collect()
     }
 }
 

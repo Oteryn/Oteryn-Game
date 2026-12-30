@@ -340,25 +340,20 @@ fn graphics_help_is_scoped_to_the_page_and_available_in_basic_options() -> TestR
         is_final: true,
     });
     app.update();
-    for id in [
-        "graphics.fullscreen",
-        "graphics.vsync",
-        "graphics.integer_scaling",
-    ] {
-        let help = row(&mut app, &format!("{id}.help"))?;
-        let detail = row(&mut app, &format!("{id}.help.text"))?;
-        assert_eq!(
-            app.world().get::<Node>(detail).ok_or("help node")?.display,
-            Display::None
-        );
-        app.world_mut()
-            .trigger(bevy::ui_widgets::Activate { entity: help });
-        app.update();
-        assert_eq!(
-            app.world().get::<Node>(detail).ok_or("help node")?.display,
-            Display::Flex
-        );
-    }
+    // Only fullscreen is shared with the compact Graphics section.
+    let help = row(&mut app, "graphics.fullscreen.help")?;
+    let detail = row(&mut app, "graphics.fullscreen.help.text")?;
+    assert_eq!(
+        app.world().get::<Node>(detail).ok_or("help node")?.display,
+        Display::None
+    );
+    app.world_mut()
+        .trigger(bevy::ui_widgets::Activate { entity: help });
+    app.update();
+    assert_eq!(
+        app.world().get::<Node>(detail).ok_or("help node")?.display,
+        Display::Flex
+    );
     let cancel = row(&mut app, "options.cancel")?;
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: cancel });
@@ -374,5 +369,43 @@ fn graphics_help_is_scoped_to_the_page_and_available_in_basic_options() -> TestR
         display,
         "closed options must reject stale help activation"
     );
+    Ok(())
+}
+
+/// The line for the answer to an edit takes no place without a text and its own with one.
+#[test]
+fn the_feedback_line_has_the_height_of_its_text() -> TestResult {
+    fn heights(app: &mut App, feedback: &str) -> Result<[f32; 2], Box<dyn std::error::Error>> {
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .feedback = feedback.into();
+        for _ in 0..4 {
+            app.update();
+        }
+        let world = app.world_mut();
+        let line = world
+            .query_filtered::<&ComputedNode, With<Feedback>>()
+            .single(world)?
+            .size()
+            .y;
+        let page = world
+            .query_filtered::<&ComputedNode, With<PageBody>>()
+            .single(world)?
+            .size()
+            .y;
+        Ok([line, page])
+    }
+    let mut app = app()?;
+    let [empty, whole_page] = heights(&mut app, "")?;
+    assert!(empty.abs() < 0.01, "{empty}");
+    let [line, page] = heights(&mut app, "Invalid preferences or conflicting key binding")?;
+    // The small face has eight pixels.
+    assert!(line >= 8., "{line}");
+    assert!(
+        (whole_page - page - line).abs() < 1.01,
+        "{whole_page} {page} {line}"
+    );
+    assert!(heights(&mut app, "")?[0].abs() < 0.01);
     Ok(())
 }

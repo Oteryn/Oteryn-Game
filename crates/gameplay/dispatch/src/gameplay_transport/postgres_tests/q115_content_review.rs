@@ -32,7 +32,7 @@ fn q115_rookie_herbs_mint_through_npc_dispatch() -> TestResult {
             "q115_c7_profiles",
             &[("mission04", 1)],
             "lily",
-            &["herbs"],
+            &["mission", "yes"],
             Some((12671, 1)),
             ("mission04", 2),
             0,
@@ -103,9 +103,9 @@ fn q115_rookie_lost_items_recover_through_npc_dispatch() -> TestResult {
             match name {
                 "book" => tracks.extend([("library_chest", 1), ("library_door", 1)]),
                 "bone" => tracks.push(("sarcophagus", 1)),
-                // The wasp mission follows the finished catapult mission; without
-                // it Vascalir still offers to start the questline on "yes".
-                "poison" => tracks.push(("mission02", 5)),
+                // The wasp mission follows the finished catapult and rat missions; without
+                // them Vascalir still offers those on "yes".
+                "poison" => tracks.extend([("mission02", 5), ("mission03", 2)]),
                 _ => {}
             }
             npc(name, &tracks, speaker, words, item, (stage.0, after), xp)?;
@@ -130,14 +130,14 @@ fn q115_rookie_donor_rewards_commit_with_the_dialogue() -> TestResult {
                 "troll",
                 &[("mission09", 8)][..],
                 &["yes"][..],
-                None,
-                ("mission09", 9),
+                Some((3354, 1)),
+                ("mission09", 10),
                 50,
             ),
             (
                 "tomb",
                 &[("mission09", 10)][..],
-                &["tomb"][..],
+                &["yes"][..],
                 Some((3083, 1)),
                 ("mission10", 1),
                 0,

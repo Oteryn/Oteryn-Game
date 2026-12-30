@@ -96,10 +96,25 @@ impl PlayView {
                 .unwrap_or_default(),
         }
     }
+    /// The menu of a click on `tile`. As in the reference's `createThingMenu`, a creature gets Look
+    /// and the item below it keeps its own entries.
     pub fn world_context(&self, tile: TileCoord, link: &PlayLink) -> Option<Menu> {
-        self.world_context_for(tile, link, false)
+        use oteryn_client_runtime::world_interaction::Target;
+        let top = self.world_context_for(tile, link, false);
+        let item = matches!(
+            self.world_context_target_for(tile, false),
+            Some(Target::Creature(_))
+        )
+        .then(|| self.world_context_for(tile, link, true))
+        .flatten()
+        .filter(|menu| !matches!(menu.target, Target::Creature(_)));
+        match (top, item) {
+            (Some(top), Some(item)) => Some(top.with_item_below(item)),
+            (top, item) => top.or(item),
+        }
     }
-    fn world_context_for(
+    /// The menu of the topmost creature on `tile`, or of the item there with `prefer_item`.
+    pub(crate) fn world_context_for(
         &self,
         tile: TileCoord,
         link: &PlayLink,
@@ -135,7 +150,14 @@ impl PlayView {
         (!menu.entries.is_empty()).then_some(menu)
     }
     pub fn world_context_choose(&self, link: &PlayLink, menu: &Menu, action: Action) -> bool {
-        let prefer_item = matches!(action, Action::Use | Action::UseWith | Action::UseRune);
+        // The item below a creature is checked and commanded with its own target and binding.
+        if let Some(item) = &menu.item
+            && item.entries.iter().any(|(_, entry)| *entry == action)
+        {
+            return self.world_context_choose(link, item, action);
+        }
+        // Only Look means the creature on a tile that also has an item.
+        let prefer_item = action != Action::Look;
         if !menu.entries.iter().any(|(_, entry)| *entry == action)
             || menu.tile.is_some_and(|tile| {
                 self.world_context_target_for(tile, prefer_item).as_ref() != Some(&menu.target)

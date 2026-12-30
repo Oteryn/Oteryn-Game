@@ -65,6 +65,8 @@ impl NpcReadRefusal {
                 "event=session_durability_failed stage={stage} kind={}",
                 host::durability_failure_kind(error)
             ));
+        } else if matches!(self, Self::Unavailable) {
+            host::operator_event(&format!("event=npc_talk_unverified stage={stage}"));
         }
         let (disposition, line) = match self {
             Self::Durability(ref error)
@@ -90,6 +92,18 @@ impl NpcReadRefusal {
             ..NpcConversations::bank_reply(intent, line.into())
         }
     }
+}
+
+/// The answer to a talk that ends without a line, and where it ended.
+#[track_caller]
+pub fn refused_talk() -> NpcTalkOutcome {
+    let site = std::panic::Location::caller();
+    host::operator_event(&format!(
+        "event=npc_talk_refused at={}:{}",
+        site.file(),
+        site.line()
+    ));
+    NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
 }
 
 /// The holder was refused, so this talk sent nothing. `restore` puts back what the attempt
@@ -239,6 +253,7 @@ pub mod host;
 mod isle_of_evil;
 pub mod jimmy;
 mod liquid_black;
+pub mod local_greeting;
 mod magic_effects;
 mod marriage;
 mod monk;
@@ -396,7 +411,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
         unknown: true,
         ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
     };
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let reply = |text| NpcConversations::bank_reply(&intent, text);
     let reference = CommandId::new(command.command_id)
         .ok()
@@ -703,7 +718,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
             || conversations.current_npc(admission.host.chat(), &runtime, actor, session, &intent)
                 != context
         {
-            return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+            return crate::gameplay_transport::npc_command::refused_talk();
         }
         if let Some(remaining) = admission
             .host
@@ -1281,6 +1296,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
         }
         return match settled {
             Ok(Some(completion)) => {
+                follow_bank_visit(admission, actor, reference, &npc_key, &completion).await;
                 completed_bank_talk(
                     admission,
                     actor,
@@ -1719,7 +1735,9 @@ async fn settle_bank_talk<H: NpcHost>(
     {
         Ok(None) => guild_bank::resume(admission, fence, reference, original_npc)
             .await
-            .or_else(|| original_npc.map(|_| NpcTalkOutcome::only(NpcIntentDisposition::Rejected))),
+            .or_else(|| {
+                original_npc.map(|_| crate::gameplay_transport::npc_command::refused_talk())
+            }),
         Ok(Some(completion)) => {
             let intent = NpcTalkIntent {
                 npc_actor: EntityRef {
@@ -1728,6 +1746,19 @@ async fn settle_bank_talk<H: NpcHost>(
                 },
                 text: String::new(),
             };
+            let npc = {
+                let runtime = admission.runtime.lock().await;
+                admission.host.npc_conversations().current_npc(
+                    admission.host.chat(),
+                    &runtime,
+                    actor,
+                    command.game_session_id,
+                    &intent,
+                )
+            };
+            if let Some((_, _, npc)) = npc {
+                follow_bank_visit(admission, actor, reference, &npc, &completion).await;
+            }
             Some(
                 completed_bank_talk(
                     admission,
@@ -1882,6 +1913,37 @@ pub fn bank_request(
     };
     matches.then_some(request)
 }
+/// The balance move of a settled bank command. A refused one moved nothing.
+fn balance_move(
+    kind: crate::durability::bank::BankOperationKind,
+    result: crate::durability::bank::BankResult,
+) -> Option<oteryn_gameplay_quests::quest::quest_scripts::BalanceMove> {
+    use crate::durability::bank::{BankOperationKind, BankResult};
+    use oteryn_gameplay_quests::quest::quest_scripts::BalanceMove;
+    (result == BankResult::Ok).then_some(match kind {
+        BankOperationKind::Deposit => BalanceMove::Raised,
+        BankOperationKind::Withdraw | BankOperationKind::Transfer => BalanceMove::Lowered,
+    })
+}
+
+/// Starts the quest scripts of the banker. A replayed settlement starts them too, because the
+/// first answer may be lost: a credit is bound to the command and lands once.
+async fn follow_bank_visit<H: NpcHost>(
+    admission: &host::NpcOwner<'_, '_, '_, '_, H>,
+    actor: ExactActorRef,
+    command: crate::foundation::CommandRef,
+    npc: &str,
+    completion: &crate::durability::bank::BankNpcCompletion,
+) {
+    use crate::durability::bank::BankOperationOutcome;
+    let (BankOperationOutcome::Committed(record) | BankOperationOutcome::Replayed(record)) =
+        &completion.outcome;
+    if let Some(balance) = balance_move(record.kind, record.result) {
+        let visit = (npc, balance);
+        Box::pin(admission.host.run_bank_scripts(visit, actor, command)).await;
+    }
+}
+
 async fn completed_bank_talk<H: NpcHost>(
     admission: &host::NpcOwner<'_, '_, '_, '_, H>,
     actor: ExactActorRef,

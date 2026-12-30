@@ -27,9 +27,12 @@ macro_rules! authority_methods {
             _command_type: u32,
             _request: oteryn_protocol_oteryn::cyclopedia_tracker::TrackerRequest,
         ) -> impl std::future::Future<
-            Output = Option<oteryn_protocol_oteryn::cyclopedia_tracker::TrackerSnapshot>,
+            Output = Result<
+                Option<oteryn_protocol_oteryn::cyclopedia_tracker::TrackerSnapshot>,
+                $crate::durability::DurabilityError,
+            >,
         > {
-            async { None }
+            async { Ok(None) }
         }
 
         /// The domain 98 join snapshot; `None` is a server fault.
@@ -69,7 +72,10 @@ macro_rules! composed_methods {
             admitted: $crate::gameplay_transport::connection::AdmittedSession,
             command_type: u32,
             request: oteryn_protocol_oteryn::cyclopedia_tracker::TrackerRequest,
-        ) -> Option<oteryn_protocol_oteryn::cyclopedia_tracker::TrackerSnapshot> {
+        ) -> Result<
+            Option<oteryn_protocol_oteryn::cyclopedia_tracker::TrackerSnapshot>,
+            $crate::durability::DurabilityError,
+        > {
             self.execute_cyclopedia_tracker(admitted, command_type, request)
                 .await
         }
@@ -142,7 +148,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         command_type: u32,
         request: TrackerRequest,
-    ) -> Option<TrackerSnapshot> {
+    ) -> Result<Option<TrackerSnapshot>, crate::durability::DurabilityError> {
         self.progression()
             .execute_cyclopedia_tracker(admitted, command_type, request)
             .await

@@ -253,6 +253,35 @@ fn opening_and_reopening_form_preserves_upstream_editor_styles() -> TestResult {
     Ok(())
 }
 
+// Help opens a quick dialog first. Its account action opens the menu under test.
+pub(super) fn open_help_account_menu(app: &mut App) -> TestResult {
+    // MinimalPlugins lacks UiPlugin's ordering. Commit the replacement Help modal
+    // before finish_frame snapshots the stack for the next native activation.
+    app.configure_sets(
+        PostUpdate,
+        (bevy::ui::UiSystems::Prepare, bevy::ui::UiSystems::Stack).chain(),
+    );
+    let toggle = named(app, "login.toggle_top_bar")?;
+    app.world_mut().trigger(Activate { entity: toggle });
+    app.update();
+    for caption in ["O kliencie", "Pomoc techniczna i konto"] {
+        // The hidden account menu has its own LoginControl with the same About label.
+        let button = app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(label, parent)| {
+                let entity = parent.parent();
+                (label.0 == caption && app.world().get::<LoginControl>(entity).is_none())
+                    .then_some(entity)
+            })
+            .ok_or_else(|| format!("missing quick Help action: {caption}"))?;
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+    }
+    Ok(())
+}
+
 #[test]
 fn exit_confirmation_fences_login_keyboard_and_native_activate() -> TestResult {
     use bevy::{
@@ -275,6 +304,7 @@ fn exit_confirmation_fences_login_keyboard_and_native_activate() -> TestResult {
         .insert_non_send(host)
         .add_systems(Startup, (super::super::ui::setup, setup).chain())
         .add_systems(Update, (keyboard, project).chain());
+    hero::install(&mut app);
     super::super::game_ui::modal::install(&mut app);
     super::super::exit::install(&mut app);
     let window = app
@@ -282,6 +312,12 @@ fn exit_confirmation_fences_login_keyboard_and_native_activate() -> TestResult {
         .spawn((Window::default(), PrimaryWindow))
         .id();
     app.update();
+    let menu = named(&mut app, "login.top_bar")?;
+    open_help_account_menu(&mut app)?;
+    assert_eq!(
+        app.world().get::<Node>(menu).ok_or("login menu")?.display,
+        Display::Flex
+    );
     let cancel = app
         .world_mut()
         .query::<(Entity, &LoginControl)>()
@@ -292,6 +328,11 @@ fn exit_confirmation_fences_login_keyboard_and_native_activate() -> TestResult {
         .write_message(WindowCloseRequested { window });
     app.update();
     app.world_mut().trigger(Activate { entity: cancel });
+    app.update();
+    assert_eq!(
+        app.world().get::<Node>(menu).ok_or("login menu")?.display,
+        Display::Flex
+    );
     assert!(
         app.world().non_send::<HostOwner>().login.visible,
         "direct Activate behind quit confirmation must be fenced"
@@ -319,8 +360,12 @@ fn exit_confirmation_fences_login_keyboard_and_native_activate() -> TestResult {
     });
     app.update();
     assert!(
-        !app.world().non_send::<HostOwner>().login.visible,
-        "next Escape reaches the exposed login form"
+        app.world().non_send::<HostOwner>().login.visible,
+        "closing Help must preserve the login form"
+    );
+    assert_eq!(
+        app.world().get::<Node>(menu).ok_or("login menu")?.display,
+        Display::None
     );
     Ok(())
 }
@@ -338,6 +383,7 @@ fn login_app(host: HostOwner) -> App {
         .insert_non_send(host)
         .add_systems(Startup, (super::super::ui::setup, setup).chain())
         .add_systems(Update, (keyboard, project).chain());
+    hero::install(&mut app);
     super::super::game_ui::modal::install(&mut app);
     app.update();
     app
@@ -364,31 +410,60 @@ fn captions(app: &mut App, parent: Entity) -> Vec<String> {
         .into_iter()
         .flat_map(|children| children.iter())
         .filter_map(|button| world.get::<Children>(button))
-        .flat_map(|children| children.iter())
+        .filter_map(|children| children.iter().next())
         .filter_map(|caption| world.get::<Text>(caption).map(|text| text.0.clone()))
         .collect()
 }
 #[test]
-fn login_window_is_the_280_mask_with_advanced_fields_hidden() -> TestResult {
+fn login_hero_has_one_masthead_brand_and_keeps_advanced_fields_hidden() -> TestResult {
     let mut host = HostOwner::new(None)?;
     host.request_login();
     let mut app = login_app(host);
     let window = named(&mut app, "login.window")?;
     assert_eq!(
         app.world().get::<Node>(window).ok_or("node")?.width,
-        px(280.)
+        percent(100.)
+    );
+    let stack = app
+        .world()
+        .get::<ChildOf>(window)
+        .ok_or("login stack")?
+        .parent();
+    assert_eq!(
+        app.world()
+            .get::<Node>(stack)
+            .ok_or("login stack node")?
+            .width,
+        px(294.)
     );
     assert!(
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "Login")
+            .any(|text| text.0 == "Logowanie")
     );
     let fields = named(&mut app, "login.advanced_fields")?;
     assert_eq!(
         app.world().get::<Node>(fields).ok_or("fields")?.display,
         Display::None
     );
+    let next_scene = named(&mut app, "login.next_scene")?;
+    for expected in [
+        "Jaskinia",
+        "Most na szlaku",
+        "Brama miasta",
+        "Smocza przeprawa",
+    ] {
+        app.world_mut().trigger(Activate { entity: next_scene });
+        app.update();
+        assert!(
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .any(|text| text.0 == expected)
+        );
+    }
+    open_help_account_menu(&mut app)?;
     let advanced = control(&mut app, "login.advanced")?;
     app.world_mut().trigger(Activate { entity: advanced });
     app.update();
@@ -397,27 +472,41 @@ fn login_window_is_the_280_mask_with_advanced_fields_hidden() -> TestResult {
         app.world().get::<Node>(fields).ok_or("fields")?.display,
         Display::Flex
     );
-    // The main row is Login and Cancel; secondary actions sit in the entry top bar.
+    // The entry panel submits through the original handler, and help exposes secondary actions.
     let submit = control(&mut app, "login.submit")?;
     let footer = app.world().get::<ChildOf>(submit).ok_or("footer")?.parent();
-    assert_eq!(captions(&mut app, footer), ["Login", "Cancel"]);
+    assert!(app.world().get::<Children>(footer).is_some());
+    assert!(control(&mut app, "login.register").is_ok());
+    assert!(control(&mut app, "login.cancel").is_ok());
+    let brand = named(&mut app, "entry.brand")?;
+    let mast = named(&mut app, "entry.mast")?;
+    assert_eq!(
+        app.world()
+            .get::<ChildOf>(brand)
+            .ok_or("brand parent")?
+            .parent(),
+        mast
+    );
     let top = named(&mut app, "login.top_bar")?;
     assert_eq!(
         captions(&mut app, top),
         [
-            "News",
-            "About",
-            "Survey",
-            "Support",
-            "Cookie policy",
-            "Sign out device"
+            "Aktualności",
+            "O kliencie",
+            "Ankieta",
+            "Pomoc techniczna",
+            "Polityka plików cookie",
+            "Utwórz konto",
+            "Ustawienia połączenia",
+            "Wyloguj urządzenie",
+            "Zamknij"
         ]
     );
     assert!(
         app.world_mut()
-            .query::<&super::super::ui::ArtSlot>()
-            .iter(app.world())
-            .any(|slot| *slot == super::super::ui::ArtSlot::LoginBackground)
+            .query_filtered::<&ImageNode, With<hero::Scene>>()
+            .single(app.world())
+            .is_ok()
     );
     Ok(())
 }
@@ -574,4 +663,33 @@ fn c2a_sign_out_disarms_contended_login_save() -> TestResult {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+mod player_sign_in;
 mod resubmit;
+#[test]
+fn only_an_unconfigured_client_uses_the_test_server() -> TestResult {
+    let temp = Temp::new()?;
+    let path = temp.join("login.json");
+    let test = LoginSettings::test_server().ok_or("no test server in this build")?;
+
+    let mut state = LoginState::default();
+    state.load(Some(path.clone()), |_| None);
+    state.use_test_server_when_unconfigured();
+    assert!(state.form.settings == test);
+    assert_eq!(state.submit()?.platform_url, test.platform_url);
+    assert!(LoginSettings::load(&path)? == test);
+
+    let own = settings(&temp)?;
+    own.save(&path)?;
+    let mut state = LoginState::default();
+    state.load(Some(path.clone()), |_| None);
+    state.use_test_server_when_unconfigured();
+    assert!(state.form.settings == own);
+
+    std::fs::write(&path, b"not-json")?;
+    let mut state = LoginState::default();
+    state.load(Some(path.clone()), |_| None);
+    state.use_test_server_when_unconfigured();
+    assert!(state.form.settings == LoginSettings::default());
+    Ok(())
+}

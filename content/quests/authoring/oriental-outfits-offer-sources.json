@@ -1,0 +1,34 @@
+{
+  "document": "content/quests/npc-offers/r4_oriental_outfits.json",
+  "offers": [
+    {
+      "npc": "oteryn:npc.marina",
+      "keywords": [
+        "comb",
+        "mermaid comb"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marina.lua:130",
+        "https://tibia.fandom.com/wiki/Oriental_Outfits_Quest#Transcripts"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.miraia",
+      "keywords": [
+        "outfit"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/miraia.lua:106-107"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.razan",
+      "keywords": [
+        "outfit"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/razan.lua:106-107"
+      ]
+    }
+  ]
+}

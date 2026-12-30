@@ -19,14 +19,14 @@ pub use presentation::Presentation;
 mod state;
 mod view;
 pub use crate::chat_public_channels::apply_result;
-pub use input::{default_channel_key, open_key, temporary_mode_key};
+pub use input::{default_channel_key, enter_key, open_key, temporary_mode_key};
 pub use protocol::{
     channel_request, close_current, close_room, console_request, inline_text, open_conversation,
     open_entry, open_help, private_result, request,
 };
 pub use state::{
     ChannelTab, ChatPanel, CommunicationList, CommunicationLists, ComposerMode, Console,
-    ConsoleTab, Mode, PendingFocus,
+    ConsoleTab, Mode, NameList, PendingFocus,
 };
 pub use view::{
     ChannelEntry, channel_entries, channel_list_text, dialog_entries, mirror_text, npc_line,

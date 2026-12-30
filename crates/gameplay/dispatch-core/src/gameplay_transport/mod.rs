@@ -24,6 +24,7 @@ pub mod browse_field;
 pub mod bulletin;
 pub mod bundle_map_position;
 pub mod cake_event;
+pub mod cake_news;
 pub mod capabilities;
 pub mod cast;
 pub mod channel_journal;
@@ -80,6 +81,7 @@ pub mod highscores;
 pub mod hireling;
 pub mod hosted;
 pub mod hotkey_equip;
+pub mod house_eviction;
 pub mod house_item_use;
 pub mod house_query;
 pub mod house_transfer;
@@ -1768,6 +1770,23 @@ pub fn flag_checkout(error: crate::durability::DurabilityError) {
     flag_checkout_ref(&error);
 }
 
+/// Like [`flag_checkout`] for a read-only answer: a cancelled or timed-out statement is asked
+/// again too, and any other failure names itself in the log before the plain refusal.
+#[track_caller]
+pub fn flag_unread(error: crate::durability::DurabilityError) {
+    if transient_preparation(&error) {
+        flag_busy(HolderBusy::deadline());
+        return;
+    }
+    let at = std::panic::Location::caller();
+    operator_event(&format!(
+        "event=page_read_refused at={}:{} reason={}",
+        at.file(),
+        at.line(),
+        durability_error_token(&error),
+    ));
+}
+
 pub fn flag_checkout_ref(error: &crate::durability::DurabilityError) {
     if let Some(busy) = checkout_outcome(error) {
         flag_busy(busy);
@@ -2061,6 +2080,9 @@ impl<'r> AdmissionRetryBudget<'r> {
             }
             None => tokio::time::sleep_until((now + self.backoff).min(self.deadline)).await,
         }
+        // A turn can come without a wait. An attempt that ends before it takes the holder must
+        // not keep the other connections of this listener from running.
+        tokio::task::yield_now().await;
         tokio::time::Instant::now() < self.deadline
     }
 

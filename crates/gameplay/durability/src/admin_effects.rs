@@ -292,6 +292,6 @@ pub async fn read_effect_stage(
 
 fn matches_digest(body: &Value, digest: &str) -> Result<bool, sqlx::Error> {
     let canonical =
-        serde_jcs::to_vec(body).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        serde_jcs::strict::to_vec(body).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
     Ok(URL_SAFE_NO_PAD.encode(Sha256::digest(canonical)) == digest)
 }

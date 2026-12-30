@@ -30,6 +30,15 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::NativeAc
 use oteryn_gameplay_entities::carrier::soulpit::SoulpitWaveActor;
 use std::ops::Deref;
 
+fn releasing_session(error: crate::foundation::CarrierError) -> SoulpitRuntimeError {
+    match error {
+        crate::foundation::CarrierError::SupersededAttackerSession => {
+            SoulpitRuntimeError::AdapterUnavailable
+        }
+        error => error.into(),
+    }
+}
+
 pub struct Blockers<'a> {
     pub local: &'a std::collections::BTreeSet<LogicalCell>,
     pub bundle: Option<crate::map::floor::BundleDoors<'a>>,
@@ -208,8 +217,15 @@ where
                 .into_iter()
                 .find_map(|(actor, _, session)| (session == Some(member.session)).then_some(actor))
                 .ok_or(SoulpitRuntimeError::AdapterUnavailable)?;
-            let control = runtime.player_control_facts(actor, member.session)?;
-            if runtime.bound_attacker_lease(actor, member.session)? != lease
+            // A session that is being released has already lost its attacker lease. Until it is
+            // Terminal that is as uncertain as its absence, and no fault of this owner.
+            let control = runtime
+                .player_control_facts(actor, member.session)
+                .map_err(releasing_session)?;
+            if runtime
+                .bound_attacker_lease(actor, member.session)
+                .map_err(releasing_session)?
+                != lease
                 || states.get(&runtime, actor, member.session).is_none()
             {
                 return Err(SoulpitRuntimeError::AdapterUnavailable);
@@ -317,7 +333,11 @@ where
                             .monster_melee
                             .creature_ai
                             .state(*actor)
-                            .and_then(|ai| ai.target()),
+                            .and_then(|ai| ai.target())
+                            .filter(|target| {
+                                !states.is_dead(*target)
+                                    && census.iter().any(|(actor, _, _)| actor == target)
+                            }),
                     )
                 })
                 .collect(),
@@ -716,23 +736,25 @@ where
             // survivor's notice before its Instance connection is transferred.
             return self.queue_soulpit_completion_for(&stored, Some(member.session));
         }
-        if snapshot.phase.is_terminal() {
-            return Ok(());
-        }
-        owner.refresh_survivors().await?;
-        let survivors = owner
-            .survivors()?
-            .into_iter()
-            .filter(|fence| fence.character_id != member.character)
-            .collect();
-        let step = request(
-            binding,
-            &stored,
-            now,
-            SoulpitAction::Leave { slot: member.slot },
-            survivors,
-        )?;
-        owner.commit_progress(step).await?;
+        // shared_returning closes a nonterminal membership with the return receipt.
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::foundation::CarrierError;
+
+    #[test]
+    fn a_session_being_released_is_a_transient_gap_of_the_owner_pass() {
+        assert!(matches!(
+            releasing_session(CarrierError::SupersededAttackerSession),
+            SoulpitRuntimeError::AdapterUnavailable
+        ));
+        assert!(matches!(
+            releasing_session(CarrierError::InvalidCommitBinding),
+            SoulpitRuntimeError::Carrier(CarrierError::InvalidCommitBinding)
+        ));
     }
 }

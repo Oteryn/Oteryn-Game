@@ -11,6 +11,8 @@ pub struct BossRewardsPanel {
     pub item_names: std::collections::BTreeMap<u32, String>,
     pub collection_receipt: Option<boss_rewards::CollectReply>,
     pub pending: bool,
+    /// The reward of the Take in flight.
+    pub taking: Option<u16>,
     pub feedback: Option<&'static str>,
 }
 

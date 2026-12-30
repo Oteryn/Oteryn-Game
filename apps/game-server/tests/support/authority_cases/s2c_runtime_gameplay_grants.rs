@@ -157,13 +157,32 @@ async fn exercise_grants(h: &Harness) -> TestResult {
         );
     }
     for (signature, control) in [
+        ("game_account_inbox_market_reserved(uuid)", false),
+        ("game_bazaar_content_lock()", false),
+        ("game_bazaar_inbox_deliver(uuid)", false),
+        ("game_bazaar_inbox_lock(uuid)", false),
+        ("game_bazaar_item_successor(uuid)", false),
         ("game_boss_room_catalogue_read_locked(text,boolean)", true),
         (
             "game_boss_room_publication_read_locked(uuid,text,text,bytea,bytea,bytea)",
             true,
         ),
+        ("game_corpse_skinning_transform(uuid)", false),
+        ("game_dawnport_items_retire(uuid)", false),
         ("game_house_bed_sleep_receipted(uuid,numeric)", false),
+        ("game_house_tile_items(uuid,text,bytea)", false),
+        ("game_house_timed_item_due(uuid,text)", false),
+        ("game_item_house_placement(uuid)", false),
+        ("game_node_registration_ended(uuid,numeric)", false),
+        (
+            "game_platform_enforcement_configuration_read_locked()",
+            false,
+        ),
         ("game_player_death_container_slot_remove(uuid)", false),
+        (
+            "game_store_restore_conflict_record(uuid,numeric,uuid)",
+            true,
+        ),
     ] {
         let executes: (bool, bool, bool) = sqlx::query_as(
             "SELECT has_function_privilege('oteryn_game_runtime',p.oid,'EXECUTE'),

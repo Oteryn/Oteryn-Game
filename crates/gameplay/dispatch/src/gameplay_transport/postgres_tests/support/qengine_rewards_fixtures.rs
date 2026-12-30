@@ -347,7 +347,7 @@ fn offer_words(key: &str) -> &'static [&'static str] {
         "l7-druid-water" => &["waterskin"],
         "l7-druid-dust" => &["dust"],
         "l7-druid-chain" => &["chain"],
-        "l7-druid-hat" => &["addon"],
+        "l7-druid-hat" | "l7-druid-hat-female" => &["addon"],
         "l7-assassin-base-start" => &["sober", "potion", "yes"],
         "l7-assassin-eyes" => &["30 bonelord eyes"],
         "l7-assassin-scales" => &["10 red dragon scales"],
@@ -1735,13 +1735,33 @@ pub(super) async fn exercise(
     }
     if key.starts_with("l1-warmaster-")
         || key.starts_with("l1-wayfarer-")
+        // The bound rewards own the Yalahar tracks; a generic write is refused.
+        || key.starts_with("l1-yalaharian-")
         || key == "elane-gloves-sale"
     {
+        if key.starts_with("l1-yalaharian-")
+            && let Some(minimum) = callback.minimum_level
+        {
+            // Palimuth offers the addons to a current Premium account only.
+            owner.admit_premium(super::fixture::id(40), admitted.game_session_id);
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role = replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE game_character_progression_state SET total_experience=GREATEST(total_experience,(50*$1::bigint*$1*$1-300*$1*$1+850*$1-600)/3),level=GREATEST(level,$1) WHERE character_id=encode($2,'hex')::uuid")
+                .bind(i64::from(minimum))
+                .bind(super::fixture::id(41).as_slice())
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+        }
         // Keep the production catalogue so either addon and its completion branch
         // can be reached after the first exchange.
         let mut prerequisites = setup
             .storage
             .iter()
+            // An unset donor storage (-1) is a track nobody has written yet.
+            .filter(|state| state.minimum >= 0)
             .map(|state| (state.track.clone(), state.minimum))
             .collect::<Vec<_>>();
         if setup
@@ -1939,17 +1959,31 @@ pub(super) async fn exercise(
     let before = counts(h).await?;
     // Missing inputs must refuse without even a consumption receipt or progress change.
     if !callback.take.is_empty() || !callback.present.is_empty() {
+        // Palimuth answers "Come back when you do." and drops the offer; the others stay silent.
+        let palimuth = matches!(key, "l1-yalaharian-sage" | "l1-yalaharian-villain");
         assert_eq!(
             talk(owner, admitted, npc, command, &callback.keywords[0]).await?,
-            NpcIntentDisposition::Rejected
+            if palimuth {
+                NpcIntentDisposition::Ok
+            } else {
+                NpcIntentDisposition::Rejected
+            }
         );
         command += 1;
         assert_eq!(counts(h).await?, before);
         for s in &callback.storage {
+            let kept = if key == "outfox-helmet" {
+                1
+            } else if key.starts_with("l1-") || key == "elane-gloves-sale" {
+                // These routes leave an unset donor storage unwritten, which reads as 0.
+                s.minimum.max(0)
+            } else {
+                s.minimum
+            };
             assert_eq!(
                 super::classic_quests_fixtures::progress(owner, admitted, authority, &s.track)
                     .await?,
-                if key == "outfox-helmet" { 1 } else { s.minimum }
+                kept
             );
         }
     }

@@ -49,9 +49,8 @@ pub struct PlayView {
     battle_instinct_refresh: Option<std::time::Instant>,
     sounds: Vec<SoundCue>,
     visuals: Vec<VisualCue>,
-    combat_target: Option<oteryn_session::EntityRef>,
-    /// When the own character last took a hit from an attacker while attacking (N006).
-    hit_flash: Option<std::time::Instant>,
+    combat_target: CombatTarget,
+    hit_marks: HitMarks,
     spell_words: BTreeMap<u32, String>,
     pub(crate) tutorial_overlay: tutorial_overlay::Overlay,
     own: TileCoord,

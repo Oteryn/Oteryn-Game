@@ -361,7 +361,7 @@ def xml_variant(
 
 
 def raid_kind(record: dict) -> str:
-    if record["schedule"]["kind"] in {"calendar", "post_save"}:
+    if record["schedule"]["kind"] in {"calendar", "post_save", "save_interval"}:
         return "calendar"
     if len(record["variants"]) > 1 or record.get("variant_group"):
         return "multi_variant"

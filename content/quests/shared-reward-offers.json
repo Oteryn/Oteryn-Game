@@ -118,7 +118,51 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "I can see in your eyes that you are a honest and friendly person, |PLAYERNAME|. You were patient enough to learn our language and I will grant you a special gift. Will you accept it?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_majestic_warwolf",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+          "minimum": 0,
+          "maximum": 8,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "GRRRRRRRRRRRRR"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_majestic_warwolf",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+          "minimum": 9,
+          "maximum": 10,
+          "set": 9,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Interesting. A human who can speak the language of wolves."
       ]
     },
     {
@@ -397,6 +441,9 @@
         }
       ],
       "reply": [
+        "So Baa'leal thinks you are up to do a mission for us? ...",
+        "I think he is getting old, entrusting human scum such as you are with an important mission like that. ...",
+        "Personally, I don't understand why you haven't been slaughtered right at the gates. ...",
         "Anyway. Are you prepared to embark on a dangerous mission for us?"
       ]
     },
@@ -464,7 +511,7 @@
         }
       ],
       "reply": [
-        "Would you bring 100 minotaur leathers for a handmade backpack?"
+        "Ah, you noticed my new accessory? Sorry, this one is not for sale. It's handmade from rare minotaur leather."
       ]
     },
     {
@@ -512,7 +559,7 @@
         }
       ],
       "reply": [
-        "Did you bring 100 minotaur leathers? Your backpack takes two hours to make."
+        "Ah, right, almost forgot about the backpack! Have you brought me 100 pieces of minotaur leather as requested?"
       ]
     },
     {
@@ -520,7 +567,8 @@
       "keywords": [
         "backpack",
         "minotaur",
-        "leather"
+        "leather",
+        "minotaur leather"
       ],
       "topic": 1,
       "next_topic": 2,
@@ -539,7 +587,7 @@
         }
       ],
       "reply": [
-        "Would you bring 100 minotaur leathers for a handmade backpack?"
+        "Well, if you really like this backpack, I could make one for you, but minotaur leather is hard to come by these days. Are you willing to put some work into this?"
       ]
     },
     {
@@ -662,7 +710,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "You managed to deceive Erayo? Impressive. Well, I guess, since you have come that far, I might as well give you a task, too, eh?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/assassin_outfits/assassin_first_addon",
+          "minimum": 8,
+          "maximum": 8
+        }
       ]
     },
     {
@@ -687,20 +742,32 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Okay, listen. I don't have a list of stupid objects, I just want two things. A behemoth claw and a nose ring. Got that?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/assassin_outfits/assassin_first_addon",
+          "minimum": 8,
+          "maximum": 8
+        }
       ]
     },
     {
       "npc": "oteryn:npc.avar_tar",
       "keywords": [
         "outfit",
-        "demon outfit"
+        "demon outfit",
+        "outfits"
       ],
       "topic": 0,
       "next_topic": 1,
       "storage": [],
       "reply": [
-        "Choose the base, shield or helmet."
+        "I'm tired of all these young unskilled wannabe heroes. Every Tibian can show his skills or actions by wearing a special outfit. To prove oneself worthy of the demon outfit, this is how it goes: ...",
+        "The base outfit will be granted for completing the annihilator quest, which isn't much of a challenge nowadays, in my opinion. Anyway ...",
+        "The shield however will only be granted to those adventurers who have finished the demon helmet quest. ...",
+        "Well, the helmet is for those who really are tenacious and have hunted down all 6666 demons and finished the demon oak as well. ...",
+        "Are you interested?"
       ]
     },
     {
@@ -712,7 +779,7 @@
       "next_topic": 2,
       "storage": [],
       "reply": [
-        "Choose the base, shield or helmet."
+        "So you want to have the demon outfit, hah! Let's have a look first if you really deserve it. Tell me: {base}, {shield} or {helmet}?"
       ]
     },
     {
@@ -743,9 +810,21 @@
           "track": "oteryn:quest-progress/quest/u7_4/djinn_war/marid_faction/start",
           "minimum": 0,
           "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/faction/efreet_door",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/faction/marid_door",
+          "minimum": 0,
+          "maximum": 0
         }
       ],
       "reply": [
+        "Each mission and operation is a crucial step towards our victory! ...",
+        "Now that we speak of it ...",
         "Since you are no djinn, there is something you could help us with. Are you interested, human?"
       ]
     },
@@ -1015,7 +1094,7 @@
         }
       ],
       "reply": [
-        "Did you bring samples for me to analyse?"
+        "If. You. Bring. Slime. Fungus. Samples. Fro-Fro-Fro-Frrrr*chhhhchrk*From. Other. Tower. You. Must. Be. The. Master. Are. You. There. Master?"
       ]
     },
     {
@@ -1038,7 +1117,7 @@
         }
       ],
       "reply": [
-        "Did you bring samples for me to analyse?"
+        "If. You. Bring. Slime. Fungus. Samples. Fro-Fro-Fro-Frrrr*chhhhchrk*From. Other. Tower. You. Must. Be. The. Master. Are. You. There. Master?"
       ]
     },
     {
@@ -1058,7 +1137,7 @@
         }
       ],
       "reply": [
-        "Let me analyse the samples."
+        "I. Greet. You. Ma-Ma-Ma-ster! Did. You. Bring. Mo-Mo-Mo-M*chhhhrrrk*ore. Samples. For. Me. To-To-To. Analyse-lyse-lyse?"
       ]
     },
     {
@@ -1078,7 +1157,7 @@
         }
       ],
       "reply": [
-        "Let me analyse the samples."
+        "I. Greet. You. Ma-Ma-Ma-ster! Did. You. Bring. Mo-Mo-Mo-M*chhhhrrrk*ore. Samples. For. Me. To-To-To. Analyse-lyse-lyse?"
       ]
     },
     {
@@ -1272,7 +1351,8 @@
     {
       "npc": "oteryn:npc.cael",
       "keywords": [
-        "crest"
+        "crest",
+        "serpent crest"
       ],
       "topic": 0,
       "next_topic": 60,
@@ -1291,8 +1371,54 @@
           "set": 1
         }
       ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i10199",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      ],
       "reply": [
-        "Can I have that serpent crest?"
+        "Oh, wow! Now THAT is an interesting relic! Can I have that serpent crest?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cael",
+      "keywords": [
+        "crest",
+        "tribal crest"
+      ],
+      "topic": 0,
+      "next_topic": 61,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 27,
+          "maximum": 29,
+          "set": 27,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/warmaster_addon_2",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i10198",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        {
+          "item": "oteryn:item.tibia.i10199",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Oh, wow! Now THAT is an interesting relic! Can I have that tribal crest?"
       ]
     },
     {
@@ -1326,7 +1452,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1360,7 +1486,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1394,7 +1520,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1428,7 +1554,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1462,7 +1588,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1496,7 +1622,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1535,7 +1661,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1574,7 +1700,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1613,7 +1739,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1652,7 +1778,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1691,7 +1817,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1730,7 +1856,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1758,39 +1884,18 @@
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission08",
           "minimum": 2,
           "maximum": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission10_1",
+          "minimum": 2,
+          "maximum": 2
         }
       ],
       "failure_reply": [
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
-      ]
-    },
-    {
-      "npc": "oteryn:npc.cael",
-      "keywords": [
-        "tribal crest"
-      ],
-      "topic": 0,
-      "next_topic": 61,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-          "minimum": 27,
-          "maximum": 29,
-          "set": 27,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/warmaster_addon_2",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "reply": [
-        "Can I have that tribal crest?"
+        "Oh! That sounds fascinating. Have you found a Tome of Knowledge for me to read? I have the feeling though that I can only share some of my experience with you now. Is that alright with you?"
       ]
     },
     {
@@ -1816,8 +1921,67 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "What are you thinking! I would never allow you to slay my beloved friends for the sake of your narcism. Only Faolan can grant you a fur like this one."
       ]
+    },
+    {
+      "npc": "oteryn:npc.ceiron",
+      "keywords": [
+        "botanist's container"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "I can only give you one container, sorry. If you lose it, you have to buy one from a representative of the explorer's society."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ceiron",
+      "keywords": [
+        "ceiron's waterskin"
+      ],
+      "topic": 0,
+      "next_topic": 12,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/ceirons_waterskin",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Have you lost my waterskin?"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i5938",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "item": "oteryn:item.tibia.i5939",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true
     },
     {
       "npc": "oteryn:npc.ceiron",
@@ -1836,7 +2000,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Have you really found my wolf tooth chain??"
       ]
     },
     {
@@ -1856,7 +2020,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Were you really able to collect 100 ounces of demon dust?"
       ]
     },
     {
@@ -1876,7 +2040,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Were you able to obtain a sample of the Griffinclaw?"
       ]
     },
     {
@@ -1895,7 +2059,12 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Listen, your next task is not exactly easy either. ...",
+        "In the mountains between Ankrahmun and Tiquanda are two hydra lairs. The northern one has many waterfalls whereas the southern one has just tiny water trickles. ...",
+        "However, these trickles are said to contain water as pure and clean as nowhere else in Tibia. ...",
+        "If you could reach one of these trickles and retrieve a water sample for me, it would be a great help. ...",
+        "It is important that you take the water directly from the trickle, not from the pond - else it will not be so pure anymore. ...",
+        "Have you understood everything I told you and will you fulfil this task for me?"
       ]
     },
     {
@@ -1914,7 +2083,13 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "I'm glad that you are still with me, |PLAYERNAME|. Especially because my next task might require even more patience from your side than the ones before. ...",
+        "Demons... these unholy creatures should have never been able to walk the earth. They are a brood fuelled only by hatred and malice. ...",
+        "Even if slain, their evil spirit is not fully killed. It needs a blessed stake to release their last bit of fiendishness and turn them into dust. ...",
+        "It does not work all the time, but if you succeed, their vicious spirit is finally defeated. ...",
+        "I want proof that you are on the right side against Zathroth. Bring me 100 ounces of demon dust and I shall be convinced. ...",
+        "You'll probably need to ask a priest for help to obtain a blessed stake. ...",
+        "Have you understood everything I told you and will you fulfil this task for me?"
       ]
     },
     {
@@ -1939,14 +2114,19 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "I have one final task for you, |PLAYERNAME|. Many months ago, I was trying to free the war wolves which are imprisoned inside the orc fortress. ...",
+        "Unfortunately, my intrusion was discovered and I had to run for my life. During my escape, I lost my favourite wolf tooth chain. ...",
+        "It should still be somewhere in the fortress if the orcs did not try to eat it. I really wish you could retrieve it for me. ...",
+        "It has the letter 'C' carved into one of the teeth. Please look for it. ...",
+        "Have you understood everything I told you and will you fulfil this task for me?"
       ]
     },
     {
       "npc": "oteryn:npc.ceiron",
       "keywords": [
         "waterskin",
-        "water skin"
+        "water skin",
+        "water"
       ],
       "topic": 0,
       "next_topic": 7,
@@ -1959,7 +2139,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Did you bring me a sample of the water from the hydra cave?"
       ]
     },
     {
@@ -1984,7 +2164,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "I know where the great wolf mother lives, but I will not tell that to just anyone. You have to earn my respect first. Are you willing to help me?"
       ]
     },
     {
@@ -2009,8 +2189,52 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "I hope that I am not asking too much of you with this task. I heard of a flower which is currently unique in Tibia and can survive at only one place. ...",
+        "This place is somewhere in the bleak mountains of Nargor. I would love to have a sample of its blossom, but the problem is that it seldom actually blooms. ...",
+        "I cannot afford to travel there each day just to check whether the time has already come, besides I have no idea where to start looking. ...",
+        "I would be deeply grateful if you could support me in this matter and collect a sample of the blooming Griffinclaw for me. ...",
+        "Have you understood everything I told you and will fullfil this task for me?"
       ]
+    },
+    {
+      "npc": "oteryn:npc.ceiron",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 12,
+      "next_topic": 13,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/ceirons_waterskin",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I can give you a new one, but I fear that I have to take a small fee for it. Would you like to buy a waterskin for 1000 gold?"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i5938",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "item": "oteryn:item.tibia.i5939",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true
     },
     {
       "npc": "oteryn:npc.chavis",
@@ -2606,7 +2830,7 @@
         }
       ],
       "reply": [
-        "Perhaps you are willing to investigate this matter?"
+        "To be honest, I fear the omen in my dreams may be true. Perhaps Fugio is unable to see the danger down there. Perhaps ... you are willing to investigate this matter?"
       ],
       "requires": [
         {
@@ -2660,7 +2884,8 @@
         }
       ],
       "reply": [
-        "Do you have the old cape with you?"
+        "Do you have the old cape with you?",
+        "Mh, I zee, well I probably darned more capez in my time than you wore in your entire life. Give it here, one more or lezz will not make a differenze, right?"
       ]
     },
     {
@@ -2687,7 +2912,9 @@
         }
       ],
       "reply": [
-        "Do you have the sedge hat with you?"
+        "Do you have the sedge hat with you?",
+        "Do I look like your perzonal hatter?! ...",
+        "Well, on ze ozer hand, I do have zome experienze from my time working for zeze people. And zat hat surely needz a makeover. Care to give it to me?"
       ]
     },
     {
@@ -2727,7 +2954,7 @@
         }
       ],
       "reply": [
-        "Can it be? I recognize my family's arms! Please give that brooch to me."
+        "Can it be? I recognise my family's arms! You have found a treasure indeed! I am poor and all I can offer you is my friendship, but ... please ... give that brooch to me."
       ]
     },
     {
@@ -2746,7 +2973,7 @@
         }
       ],
       "reply": [
-        "I need five sturdy books for the first addon or twenty epaulettes for the second."
+        "Are you interested in one or two addons to your battle mage outfit?"
       ]
     },
     {
@@ -2765,7 +2992,7 @@
         }
       ],
       "reply": [
-        "I need five sturdy books for the first addon or twenty epaulettes for the second."
+        "I provide two addons. For the first one I need you to bring me five sturdy books. For the second addon you need twenty epaulettes. Do you want one of these addons?"
       ]
     },
     {
@@ -2784,7 +3011,7 @@
         }
       ],
       "reply": [
-        "I need five sturdy books for the first addon or twenty epaulettes for the second."
+        "What do you have for me: the sturdy books or the epaulettes?"
       ]
     },
     {
@@ -2992,13 +3219,15 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Oh, my winged tiara? Those are traditionally awarded after having completed a difficult task for our guild, only to female aspirants though. Male warriors will receive a hooded cloak."
       ]
     },
     {
       "npc": "oteryn:npc.elane",
       "keywords": [
-        "chicken wing"
+        "chicken wing",
+        "enchanted chicken wings",
+        "5 enchanted chicken wings"
       ],
       "topic": 0,
       "next_topic": 6,
@@ -3011,7 +3240,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Were you able to get hold of 5 enchanted chicken wings?"
       ]
     },
     {
@@ -3030,13 +3259,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "I'm so excited! Have you really found my crossbow?"
       ]
     },
     {
       "npc": "oteryn:npc.elane",
       "keywords": [
-        "leather"
+        "leather",
+        "leathers"
       ],
       "topic": 0,
       "next_topic": 5,
@@ -3049,7 +3279,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Did you bring me 100 pieces of lizard leather and 100 pieces of red dragon leather?"
       ]
     },
     {
@@ -3141,7 +3371,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Ah, have you brought one piece of royal steel, draconian steel and hell steel each?"
       ]
     },
     {
@@ -3166,7 +3396,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "So you are saying that you would like to prove that you deserve to wear such a hooded cloak?"
       ]
     },
     {
@@ -3191,7 +3421,13 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Alright, I will give you a chance. Pay close attention to what I'm going to tell you now. ...",
+        "Recently, one of our members moved to Liberty Bay out of nowhere, talking about some strange cult. That is not the problem, but he took my favourite crossbow with him. ...",
+        "Please find my crossbow. It has my name engraved on it and is very special to me. ...",
+        "Secondly, we need a lot of leather for new quivers. 100 pieces of lizard leather and 100 pieces of red dragon leather should suffice. ...",
+        "Third, since we are giving out tiaras, we are always in need of enchanted chicken wings. Please bring me 5, that would help us tremendously. ...",
+        "Lastly, for our arrow heads we need a lot of steel. Best would be one piece of royal steel, one piece of draconian steel and one piece of hell steel. ...",
+        "Did you understand everything I told you and are willing to handle this task?"
       ]
     },
     {
@@ -3234,6 +3470,33 @@
       ]
     },
     {
+      "npc": "oteryn:npc.elathriel",
+      "crystal_keyword": true,
+      "keywords": [
+        "key"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "If you are that curious, do you want to buy a key for 5000 gold? Don't blame me if you get sucked in."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.elathriel",
+      "crystal_keyword": true,
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Believe me, it's better for you that way."
+      ]
+    },
+    {
       "npc": "oteryn:npc.emperor_kruzak",
       "keywords": [
         "outfit",
@@ -3243,7 +3506,7 @@
       "next_topic": 1,
       "storage": [],
       "reply": [
-        "Choose armor, boots or helmet for your golden commission."
+        "In exchange for a truly generous donation, I will offer a special outfit. Do you want to make a donation?"
       ]
     },
     {
@@ -3255,7 +3518,8 @@
       "next_topic": 2,
       "storage": [],
       "reply": [
-        "Choose armor, boots or helmet for your golden commission."
+        "Excellent! Donate 1,000,000,000 gold pieces to wear the full Golden outfit.",
+        "The armor costs 500,000,000 gold pieces, the boots an additional 250,000,000 and the helmet another 250,000,000. What will it be?"
       ]
     },
     {
@@ -3275,7 +3539,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 500000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 500000000 gold to wear the unique armor? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -3295,7 +3559,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 250000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 250000000 gold to wear the unique boots? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -3315,13 +3579,14 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 250000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 250000000 gold to wear the unique helmet? If your account already owns it, say {already owned}."
       ]
     },
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "10 spools of yarn"
+        "10 spools of yarn",
+        "yarn"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3334,13 +3599,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 10 spools of yarn?"
       ]
     },
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "50 blue cloth"
+        "50 blue cloth",
+        "blue cloth"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3353,13 +3619,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 50 pieces of blue cloth?"
       ]
     },
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "50 brown cloth"
+        "50 brown cloth",
+        "brown cloth"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3372,13 +3639,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 50 pieces of brown cloth?"
       ]
     },
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "50 green cloth"
+        "50 green cloth",
+        "green cloth"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3391,13 +3659,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 50 pieces of green cloth?"
       ]
     },
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "50 red cloth"
+        "50 red cloth",
+        "red cloth"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3410,13 +3679,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 50 pieces of red cloth?"
       ]
     },
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "50 white cloth"
+        "50 white cloth",
+        "white cloth"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3429,13 +3699,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 50 pieces of white cloth?"
       ]
     },
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "50 yellow cloth"
+        "50 yellow cloth",
+        "yellow cloth"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3448,7 +3719,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 50 pieces of yellow cloth?"
       ]
     },
     {
@@ -3473,7 +3744,19 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Vescu gave you an assassin outfit? Haha. Noticed it lacks the head piece? You look a bit silly. Want my old head piece?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.erayo",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Maybe another time."
       ]
     },
     {
@@ -3498,7 +3781,34 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Thought so. Could use some help anyway. Listen, I need stuff. Someone gave me a strange assignment - sneak into Thais castle at night and shroud it with cloth without anyone noticing it. ...",
+        "I wonder why anyone would want to shroud a castle, but as long as the guy pays, no problem, I'll do the sneaking part. Need a lot of cloth though. ...",
+        "Gonna make it colourful. Bring me 50 pieces of blue cloth, 50 pieces of green cloth, 50 pieces of red cloth, 50 pieces of brown cloth, 50 pieces of yellow cloth and 50 pieces of white cloth. ...",
+        "Besides, gonna need 10 spools of yarn. Understood?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.erayo",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Maybe another time."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.erayo",
+      "keywords": [
+        "no"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Maybe another time."
       ]
     },
     {
@@ -3548,7 +3858,32 @@
       "next_topic": 0,
       "storage": [],
       "reply": [
-        "Ask about the base outfit, the dream warden mask, or the dream warden claw."
+        "What addon you are looking? I need for first addon: {dream warden mask} and for second {dream warden claw}."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.eshaya",
+      "keywords": [
+        "wanted"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/kilmaresh_quest/s21",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reward_order": "before",
+      "reply": [
+        "The poster names Amenef, Neferi, Petaris and Hetai. Will you help the Sapphire Blade find them?"
       ]
     },
     {
@@ -3634,7 +3969,8 @@
       "next_topic": 0,
       "storage": [],
       "reply": [
-        "Ask me about {minor} or {major} crystal token goods."
+        "You can buy different equipment for minor or for major tokens. So, which is the equipment you are interested in, the one for {minor} or {major} tokens? ...",
+        "By the way, if you want to have a look on the prismatic and gill items first, just head over to the depot and check the market."
       ],
       "any_topic": true,
       "preserve_topic": true,
@@ -3650,7 +3986,8 @@
       "next_topic": 0,
       "storage": [],
       "reply": [
-        "For major crystal tokens I offer {gill gugel}, {gill coat}, {gill legs}, {spellbook}, {prismatic helmet}, {prismatic armor}, {prismatic legs}, {prismatic boots}, {prismatic shield}, {iron loadstone}, {glow wine}, {basic soil guardian outfit}, {basic crystal warlord outfit}."
+        "For ten major tokens, I can offer you a {gill gugel}, a {gill coat}, {gill legs}, a {spellbook} of vigilance, a {prismatic helmet}, a {prismatic armor}, {prismatic legs}, {prismatic boots} or a {prismatic shield} ...",
+        "For twenty major tokens, I can offer you a {basic soil guardian outfit}, a {basic crystal warlord outfit}, an {iron loadstone} or a {glow wine}."
       ],
       "any_topic": true,
       "preserve_topic": true,
@@ -3666,7 +4003,8 @@
       "next_topic": 0,
       "storage": [],
       "reply": [
-        "For minor crystal tokens I offer {muck}, {mission}, {lamp}, {backpack}, {supply}, {addition to the soil guardian outfit}, {addition to the crystal warlord armor outfit}."
+        "For two minor tokens, you can buy one gnomish {supply} package! For eight tokens, you can buy a {muck} remover! For ten tokens, you can buy a {mission} crystal. For fifteen tokens, you can buy a crystal {lamp} or a mushroom {backpack}. ...",
+        "For seventy tokens, I can offer you a voucher for an {addition to the soil guardian outfit}, or a voucher for an {addition to the crystal warlord armor outfit}."
       ],
       "any_topic": true,
       "preserve_topic": true,
@@ -3742,7 +4080,7 @@
       "next_topic": 104,
       "storage": [],
       "reply": [
-        "Will you help me with this task?"
+        "Do you want to trade a gnomish voucher type CA1 for 70 minor tokens?"
       ],
       "any_topic": true
     },
@@ -3755,7 +4093,7 @@
       "next_topic": 102,
       "storage": [],
       "reply": [
-        "Will you help me with this task?"
+        "Do you want to trade a gnomish voucher type MA1 for 70 minor tokens?"
       ],
       "any_topic": true
     },
@@ -3781,7 +4119,7 @@
       "next_topic": 103,
       "storage": [],
       "reply": [
-        "Will you help me with this task?"
+        "Do you want to trade a gnomish voucher type CB for 20 major tokens?"
       ],
       "any_topic": true
     },
@@ -3794,7 +4132,7 @@
       "next_topic": 101,
       "storage": [],
       "reply": [
-        "Will you help me with this task?"
+        "Do you want to trade a gnomish voucher type MB for 20 major tokens?"
       ],
       "any_topic": true
     },
@@ -3989,7 +4327,7 @@
       "next_topic": 105,
       "storage": [],
       "reply": [
-        "Will you help me with this task?"
+        "Do you want to trade a gnomish supply package for 2 minor tokens?"
       ],
       "any_topic": true
     },
@@ -4701,13 +5039,13 @@
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "preserve": true
         }
       ],
       "reply": [
-        "Gnowful! Step into the transformer and destroy five monster nests."
+        "Gnowful! Step into the transformer and destroy eight monster nests."
       ]
     },
     {
@@ -4800,7 +5138,7 @@
         "seconds": 72001
       },
       "reply": [
-        "Will you use the gnomish transformer and destroy five monster nests?"
+        "Will you use the gnomish transformer and destroy eight monster nests?"
       ]
     },
     {
@@ -5225,7 +5563,7 @@
         }
       ],
       "reply": [
-        "Buy the basic outfit reward for 1,000 gold? This also costs 100 Spike fame."
+        "Buy the basic outfit reward for 1,000 gold?"
       ],
       "failure_reply": [
         "You need more experience or Spike fame."
@@ -5249,7 +5587,7 @@
         }
       ],
       "reply": [
-        "Buy the first outfit reward for 2,000 gold? This also costs 100 Spike fame."
+        "Buy the first outfit reward for 2,000 gold?"
       ],
       "failure_reply": [
         "You need more experience or Spike fame."
@@ -5273,7 +5611,7 @@
         }
       ],
       "reply": [
-        "Buy the second outfit reward for 3,000 gold? This also costs 100 Spike fame."
+        "Buy the second outfit reward for 3,000 gold?"
       ],
       "failure_reply": [
         "You need more experience or Spike fame."
@@ -5282,7 +5620,8 @@
     {
       "npc": "oteryn:npc.gregor",
       "keywords": [
-        "behemoth fang"
+        "behemoth fang",
+        "behemoth fangs"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -5307,7 +5646,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Have you really managed to fulfil the task and brought me 100 perfect behemoth fangs?"
       ]
     },
     {
@@ -5332,7 +5671,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Did you recover the helmet of Ramsay the Reckless?"
       ]
     },
     {
@@ -5357,13 +5696,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Ah, have you brought the royal steel?"
       ]
     },
     {
       "npc": "oteryn:npc.gregor",
       "keywords": [
-        "sweat"
+        "sweat",
+        "warrior's sweat"
       ],
       "topic": 0,
       "next_topic": 5,
@@ -5382,7 +5722,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Were you able to get hold of a flask with pure warrior's sweat?"
       ]
     },
     {
@@ -5407,7 +5747,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "You mean you would like to prove that you deserve to wear such a helmet?"
       ]
     },
     {
@@ -5432,7 +5772,11 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Well then, listen closely. First, you will have to prove that you are a fierce and restless warrior by bringing me 100 perfect behemoth fangs. ...",
+        "Secondly, please retrieve a helmet for us which has been lost a long time ago. The famous Ramsay the Reckless wore it when exploring an ape settlement. ...",
+        "Third, we need a new flask of warrior's sweat. We've run out of it recently, but we need a small amount for the show battles in our arena. ...",
+        "Lastly, I will have our smith refine your helmet if you bring me royal steel, an especially noble metal. ...",
+        "Did you understand everything I told you and are willing to handle this task?"
       ]
     },
     {
@@ -5725,7 +6069,7 @@
         }
       ],
       "reply": [
-        "Have you brought 10 of the requested materials?"
+        "Did you get me the 10 bat wings?"
       ]
     },
     {
@@ -5744,7 +6088,7 @@
         }
       ],
       "reply": [
-        "Have you brought 20 of the requested materials?"
+        "Ah! Have you brought 20 pieces of brown cloth?"
       ]
     },
     {
@@ -5763,7 +6107,7 @@
         }
       ],
       "reply": [
-        "Have you brought 30 of the requested materials?"
+        "Is this the lovely smell of 30 heaven blossoms?"
       ]
     },
     {
@@ -5782,7 +6126,7 @@
         }
       ],
       "reply": [
-        "Have you brought 50 of the requested materials?"
+        "Were you able to obtain 50 pieces of minotaur leather?"
       ]
     },
     {
@@ -5807,7 +6151,9 @@
         }
       ],
       "reply": [
-        "Will you help gather the materials for my creation?"
+        "I think I'm having an innovative vision! I feel that people are getting tired of attempting to look wealthy and of displaying their treasures. ...",
+        "A really new and innovative look would be - the 'poor man's look'! I can already see it in front of me... yes... a little ragged... but not too shabby! ...",
+        "I need material right now! Argh - the vision starts to fade... please hurry, can you bring me some stuff?"
       ]
     },
     {
@@ -5826,7 +6172,7 @@
         }
       ],
       "reply": [
-        "Have you come to collect your new outfit?"
+        "Eureka! Alas, the poor man's outfit is finished, but... to be honest... it turned out much less appealing than I expected. However, you can have it if you want, okay?"
       ]
     },
     {
@@ -5851,13 +6197,16 @@
         }
       ],
       "reply": [
-        "Will you help gather the materials for my creation?"
+        "Good! Listen, I need the following material - first, 20 pieces of brown cloth, like the worn and ragged ghoul clothing. ...",
+        "Secondly, 50 pieces of minotaur leather. Third, I need bat wings, maybe 10. And 30 heaven blossoms, the flowers elves cultivate. ...",
+        "Have you noted down everything and will help me gather the material?"
       ]
     },
     {
       "npc": "oteryn:npc.irmana",
       "keywords": [
-        "addon"
+        "addon",
+        "addons"
       ],
       "topic": 0,
       "next_topic": 19,
@@ -5868,16 +6217,81 @@
           "maximum": 0,
           "set": 0,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "Currently we are offering accessories for the nobleman - and, of course, noblewoman - outfit. Would you like to hear more about our offer?"
       ]
     },
     {
       "npc": "oteryn:npc.irmana",
       "keywords": [
-        "addon"
+        "addon",
+        "addons"
+      ],
+      "topic": 0,
+      "next_topic": 19,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Currently we are offering accessories for the nobleman - and, of course, noblewoman - outfit. Would you like to hear more about our offer?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.irmana",
+      "keywords": [
+        "addon",
+        "addons"
+      ],
+      "topic": 0,
+      "next_topic": 19,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Currently we are offering accessories for the nobleman - and, of course, noblewoman - outfit. Would you like to hear more about our offer?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.irmana",
+      "keywords": [
+        "addon",
+        "addons",
+        "accessory"
       ],
       "topic": 0,
       "next_topic": 24,
@@ -5891,51 +6305,19 @@
         }
       ],
       "reply": [
-        "Are you here to collect your accessory for 150000 gold?"
+        "Ah, are you here to pickup your accessory for 150000 gold pieces?"
       ]
     },
     {
       "npc": "oteryn:npc.irmana",
       "keywords": [
-        "addon"
-      ],
-      "topic": 0,
-      "next_topic": 25,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 0,
-          "preserve": true
-        }
-      ],
-      "reply": [
-        "The accessory costs 150000 gold carried with you."
-      ]
-    },
-    {
-      "npc": "oteryn:npc.irmana",
-      "keywords": [
-        "addon"
+        "addon",
+        "addons",
+        "accessory"
       ],
       "topic": 0,
       "next_topic": 30,
       "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
         {
           "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
           "minimum": 1,
@@ -5945,7 +6327,7 @@
         }
       ],
       "reply": [
-        "Are you here to collect your accessory for 150000 gold?"
+        "Ah, are you here to pickup your accessory for 150000 gold pieces?"
       ]
     },
     {
@@ -5955,17 +6337,9 @@
       ],
       "topic": 19,
       "next_topic": 20,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 0,
-          "preserve": true
-        }
-      ],
+      "storage": [],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "We are offering a fashionable top hat and a fancy coat for the nobleman, or a pretty hat and a beautiful dress for the noblewoman. Which one are you interested in?"
       ]
     },
     {
@@ -5986,7 +6360,28 @@
         }
       ],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "Great! Since our accessories are hand-tailored designer pieces, of course they are not made for citizens with an empty wallet. Should I inform you about our payment policy?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.irmana",
+      "keywords": [
+        "hat",
+        "top hat"
+      ],
+      "topic": 20,
+      "next_topic": 27,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Great! Since our accessories are hand-tailored designer pieces, of course they are not made for citizens with an empty wallet. Should I inform you about our payment policy?"
       ]
     },
     {
@@ -6006,7 +6401,7 @@
         }
       ],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "This accessory requires a small fee of 150000 gold pieces. You have to finish payment for one accessory before ordering the other. Are you interested in purchasing this accessory?"
       ]
     },
     {
@@ -6026,61 +6421,7 @@
         }
       ],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
-      ]
-    },
-    {
-      "npc": "oteryn:npc.irmana",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 25,
-      "next_topic": 26,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 0,
-          "preserve": true
-        }
-      ],
-      "reply": [
-        "The accessory costs 150000 gold carried with you."
-      ]
-    },
-    {
-      "npc": "oteryn:npc.irmana",
-      "keywords": [
-        "hat"
-      ],
-      "topic": 26,
-      "next_topic": 27,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 0,
-          "preserve": true
-        }
-      ],
-      "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "I'm very pleased to hear that! Say {150000} to pay the full price at once."
       ]
     },
     {
@@ -6092,13 +6433,6 @@
       "next_topic": 28,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
           "minimum": -1,
           "maximum": 0,
@@ -6107,7 +6441,7 @@
         }
       ],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "This accessory requires a small fee of 150000 gold pieces. You have to finish payment for one accessory before ordering the other. Are you interested in purchasing this accessory?"
       ]
     },
     {
@@ -6119,13 +6453,6 @@
       "next_topic": 29,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
           "minimum": -1,
           "maximum": 0,
@@ -6134,7 +6461,7 @@
         }
       ],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "I'm very pleased to hear that! Say {150000} to pay the full price at once."
       ]
     },
     {
@@ -6524,7 +6851,7 @@
       "next_topic": 1,
       "storage": [],
       "reply": [
-        "Choose armor, boots or helmet for your golden commission."
+        "In exchange for a truly generous donation, I will offer a special outfit. Do you want to make a donation?"
       ]
     },
     {
@@ -6536,7 +6863,8 @@
       "next_topic": 2,
       "storage": [],
       "reply": [
-        "Choose armor, boots or helmet for your golden commission."
+        "Excellent! Donate 1,000,000,000 gold pieces to wear the full Golden outfit.",
+        "The armor costs 500,000,000 gold pieces, the boots an additional 250,000,000 and the helmet another 250,000,000. What will it be?"
       ]
     },
     {
@@ -6556,7 +6884,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 500000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 500000000 gold to wear the unique armor? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -6576,7 +6904,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 250000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 250000000 gold to wear the unique boots? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -6596,7 +6924,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 250000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 250000000 gold to wear the unique helmet? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -7143,6 +7471,8 @@
         }
       ],
       "reply": [
+        "I guess this is the first time I entrust a human with a mission. And such an important mission, too. But well, we live in hard times, and I am a bit short of adequate staff. ...",
+        "Besides, Baa'leal told me you have distinguished yourself well in previous missions, so I think you might be the right person for the job. ...",
         "But think carefully, human, for this mission will bring you close to certain death. Are you prepared to embark on this mission?"
       ],
       "msg_contains": true,
@@ -7166,7 +7496,7 @@
       ],
       "requires": [],
       "reply": [
-        "Have you found Fa'hradin's lamp and placed it in Malor's personal chambers?"
+        "Have you found Fa'hradin's lamp and placed it in Gabel's personal chambers?"
       ],
       "msg_contains": true,
       "any_topic": true
@@ -7269,7 +7599,7 @@
         }
       ],
       "reply": [
-        "Did you bring the ape fur?"
+        "Have you really managed to fulfil the task and brought me 100 pieces of ape fur?"
       ]
     },
     {
@@ -7288,7 +7618,7 @@
         }
       ],
       "reply": [
-        "Did you bring the blue cloth?"
+        "Ah, have you brought the 100 pieces of blue cloth?"
       ]
     },
     {
@@ -7307,7 +7637,7 @@
         }
       ],
       "reply": [
-        "Did you bring the enchanted chicken wings?"
+        "Were you able to get hold of two enchanted chicken wings?"
       ]
     },
     {
@@ -7326,7 +7656,7 @@
         }
       ],
       "reply": [
-        "Did you bring the fish fins?"
+        "Were you able to discover the undersea race and retrieved 100 fish fins?"
       ]
     },
     {
@@ -7351,7 +7681,7 @@
         }
       ],
       "reply": [
-        "Bring ape fur, fish fins, enchanted chicken wings and blue cloth in order."
+        "You mean, you would like to prove that you deserve to wear such a veil?"
       ]
     },
     {
@@ -7376,7 +7706,12 @@
         }
       ],
       "reply": [
-        "Bring ape fur, fish fins, enchanted chicken wings and blue cloth in order."
+        "Alright, then listen to the following requirements. We are currently in dire need of ape fur since the Caliph has requested a new bathroom carpet. ...",
+        "Thus, please bring me 100 pieces of ape fur. Secondly, it came to our ears that the explorer society has discovered a new undersea race of fishmen. ...",
+        "Their fins are said to allow humans to walk on water! Please bring us 100 of these fish fin. ...",
+        "Third, if the plan of walking on water should fail, we need enchanted chicken wings to prevent the testers from drowning. Please bring me two. ...",
+        "Last but not least, just drop by with 100 pieces of blue cloth and I will happily show you how to make a turban. ...",
+        "Did you understand everything I told you and are willing to handle this task?"
       ]
     },
     {
@@ -7406,41 +7741,35 @@
     {
       "npc": "oteryn:npc.morgan",
       "keywords": [
-        "forge"
+        "forge",
+        "forge weapon"
       ],
       "topic": 0,
       "next_topic": 1,
+      "storage": [],
       "reply": [
-        "What would you like me to forge?"
-      ],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/knight_outfits/addon_sword",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        }
+        "What would you like me to forge for you? A knight's sword or a warrior's sword?"
       ]
     },
     {
       "npc": "oteryn:npc.morgan",
       "keywords": [
-        "forge"
+        "knight's sword",
+        "knights sword"
       ],
-      "topic": 0,
-      "next_topic": 1,
+      "topic": 1,
+      "next_topic": 0,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_8/warrior_outfits/warrior_sword_addon",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
+          "track": "oteryn:quest-progress/quest/u7_8/knight_outfits/addon_sword",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
         }
       ],
+      "transition": "oteryn:quest-reward/l7-knight-sword-start",
       "reply": [
-        "What would you like me to forge for you? A knight's sword or a warrior's sword?"
+        "Great! Simply bring me 100 Iron Ore and one Crude Iron and I will happily {forge} it for you."
       ]
     },
     {
@@ -7962,7 +8291,7 @@
         }
       ],
       "reply": [
-        "Have you brought a legion helmet, 50 honeycombs and 100 chicken feathers?"
+        "Oh, you're back already? Did you bring a legion helmet, 100 chicken feathers and 50 honeycombs?"
       ]
     },
     {
@@ -7989,7 +8318,7 @@
         }
       ],
       "reply": [
-        "Shall I teach you how to make a feather hat?"
+        "Pretty, isn't it? I made it myself, but I could teach you how to do that if you like. What do you say?"
       ]
     },
     {
@@ -8014,8 +8343,16 @@
       "topic": 0,
       "next_topic": 1,
       "storage": [],
+      "msg_contains": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12517",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      ],
       "reply": [
-        "Will you help me with this task?"
+        "Did you bring me the medicine pouch?"
       ]
     },
     {
@@ -8026,6 +8363,8 @@
       ],
       "topic": 0,
       "next_topic": 6,
+      "minimum_level": 80,
+      "requires_premium": true,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline",
@@ -8053,6 +8392,8 @@
       ],
       "topic": 0,
       "next_topic": 6,
+      "minimum_level": 80,
+      "requires_premium": true,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline",
@@ -8101,10 +8442,11 @@
         "royal"
       ],
       "topic": 0,
+      "any_topic": true,
       "next_topic": 14,
       "storage": [],
       "reply": [
-        "Choose armor, shield or crown for a token donation."
+        "I offer the Royal Costume in exchange for silver and gold tokens. Would you like to make a donation?"
       ]
     },
     {
@@ -8116,7 +8458,9 @@
       "next_topic": 15,
       "storage": [],
       "reply": [
-        "Choose armor, shield or crown for a token donation."
+        "The full costume costs 30,000 silver tokens and 25,000 gold tokens.",
+        "The armor costs 15,000 silver and 12,500 gold tokens. The shield and crown each cost 7,500 silver and 6,250 gold tokens.",
+        "Which piece would you like?"
       ]
     },
     {
@@ -8135,7 +8479,7 @@
         }
       ],
       "reply": [
-        "The donation is 15000 silver tokens and 12500 gold tokens."
+        "Would you like to donate 15,000 silver tokens and 12,500 gold tokens for the red armor?"
       ]
     },
     {
@@ -8154,7 +8498,7 @@
         }
       ],
       "reply": [
-        "The donation is 7500 silver tokens and 6250 gold tokens."
+        "Would you like to donate 7,500 silver tokens and 6,250 gold tokens for the crown?"
       ]
     },
     {
@@ -8173,7 +8517,7 @@
         }
       ],
       "reply": [
-        "The donation is 7500 silver tokens and 6250 gold tokens."
+        "Would you like to donate 7,500 silver tokens and 6,250 gold tokens for the shield?"
       ]
     },
     {
@@ -8206,7 +8550,7 @@
       "next_topic": 1,
       "storage": [],
       "reply": [
-        "Choose armor, boots or helmet for your golden commission."
+        "In exchange for a truly generous donation, I will offer a special outfit. Do you want to make a donation?"
       ]
     },
     {
@@ -8218,7 +8562,8 @@
       "next_topic": 2,
       "storage": [],
       "reply": [
-        "Choose armor, boots or helmet for your golden commission."
+        "Excellent! Donate 1,000,000,000 gold pieces to wear the full Golden outfit.",
+        "The armor costs 500,000,000 gold pieces, the boots an additional 250,000,000 and the helmet another 250,000,000. What will it be?"
       ]
     },
     {
@@ -8238,7 +8583,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 500000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 500000000 gold to wear the unique armor? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -8258,7 +8603,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 250000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 250000000 gold to wear the unique boots? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -8278,7 +8623,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 250000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 250000000 gold to wear the unique helmet? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -8556,7 +8901,7 @@
         }
       ],
       "reply": [
-        "Did you bring the ape fur?"
+        "Have you really managed to fulfil the task and brought me 100 pieces of ape fur?"
       ]
     },
     {
@@ -8575,7 +8920,7 @@
         }
       ],
       "reply": [
-        "Did you bring the blue cloth?"
+        "Ah, have you brought the 100 pieces of blue cloth?"
       ]
     },
     {
@@ -8594,7 +8939,7 @@
         }
       ],
       "reply": [
-        "Did you bring the enchanted chicken wings?"
+        "Were you able to get hold of two enchanted chicken wings?"
       ]
     },
     {
@@ -8613,7 +8958,7 @@
         }
       ],
       "reply": [
-        "Did you bring the fish fins?"
+        "Were you able to discover the undersea race and retrieved 100 fish fins?"
       ]
     },
     {
@@ -8638,7 +8983,7 @@
         }
       ],
       "reply": [
-        "Bring ape fur, fish fins, enchanted chicken wings and blue cloth in order."
+        "You mean, you would like to prove that you deserve to wear such a turban?"
       ]
     },
     {
@@ -8663,7 +9008,12 @@
         }
       ],
       "reply": [
-        "Bring ape fur, fish fins, enchanted chicken wings and blue cloth in order."
+        "Alright, then listen to the following requirements. We are currently in dire need of ape fur since the Caliph has requested a new bathroom carpet. ...",
+        "Thus, please bring me 100 pieces of ape fur. Secondly, it came to our ears that the explorer society has discovered a new undersea race of fishmen. ...",
+        "Their fins are said to allow humans to walk on water! Please bring us 100 of these fish fin. ...",
+        "Third, if the plan of walking on water should fail, we need enchanted chicken wings to prevent the testers from drowning. Please bring me two. ...",
+        "Last but not least, just drop by with 100 pieces of blue cloth and I will happily show you how to make a turban. ...",
+        "Did you understand everything I told you and are willing to handle this task?"
       ]
     },
     {
@@ -9221,7 +9571,7 @@
         }
       ],
       "reply": [
-        "Did you bring the fur and the 20000 gold fee?"
+        "Have you brought me the 100 pieces of ape fur and 20000 gold pieces?"
       ]
     },
     {
@@ -9246,7 +9596,7 @@
         }
       ],
       "reply": [
-        "Will you retrieve my favourite staff?"
+        "No, no. Our deal is finished, no complaining now, I don't have time all day. And no, you can't have my staff."
       ]
     },
     {
@@ -9285,7 +9635,7 @@
         }
       ],
       "reply": [
-        "Will you bring 100 ape fur and pay 20000 gold for our deal?"
+        "Haha, that beard is - well, not fake, but there's a trick behind it. I noticed people tend to be more generous towards a poor gramps. Want to know my trick?"
       ]
     },
     {
@@ -9311,7 +9661,7 @@
         }
       ],
       "reply": [
-        "Did you bring my favourite staff?"
+        "Did you bring my favourite staff??"
       ]
     },
     {
@@ -9355,7 +9705,7 @@
         }
       ],
       "reply": [
-        "Will you retrieve my favourite staff?"
+        "I said, no! Or well - I have a suggestion to make. Will you listen?"
       ]
     },
     {
@@ -9380,7 +9730,9 @@
         }
       ],
       "reply": [
-        "Will you retrieve my favourite staff?"
+        "When I was wandering around in Tibia, I lost my favourite staff somewhere in the northern ruins in Edron. ...",
+        "Uh, don't ask me what I was doing there... sort of a pilgrimage. Well anyway, if you could bring that staff back to me, I promise I'll give you my current one. ...",
+        "What do you say?"
       ]
     },
     {
@@ -9702,7 +10054,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "So you want to advance to a Hyaena rank? Did you bring 500 demonic essences with you?"
       ],
       "requires": [
         {
@@ -9736,7 +10088,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "So you want to advance to a Death Dealer rank? Did you bring 1000 demonic essences with you?"
       ],
       "requires": [
         {
@@ -9802,7 +10154,10 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "The Brotherhood of Bones has suffered greatly in the past, but we did survive as we always will ...",
+        "You have proven resourceful by beating the silly riddles the Nightmare Knights set up to test their candidates ...",
+        "It's an amusing thought that after passing their test you might choose to join the ranks of their sworn enemies ...",
+        "Do you want to join the Brotherhood of Bones?"
       ],
       "requires": [
         {
@@ -9834,7 +10189,8 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "But know that your decision will be irrevocable. You will abandon the opportunity to join any order whose doctrine is in contrast to our own ...",
+        "Do you still want to join the Brotherhood?"
       ],
       "requires": [
         {
@@ -9868,7 +10224,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "So you want to advance to a {Initiate} rank? Did you bring 500 demonic essences with you?"
       ],
       "requires": [
         {
@@ -9902,7 +10258,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "So you want to advance to a {Dreamer} rank? Did you bring 1000 demonic essences with you?"
       ],
       "requires": [
         {
@@ -10008,7 +10364,9 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "The Nightmare Knights are almost extinct now, and as far as I know I am the only teacher that is left. But you might beright and its time to accept new disciples ...",
+        "After all you have passed the Dream Challenge to reach this place, which used to be the process of initiation in the past...",
+        "So I ask you: do you wish to become a member of the ancient order of the Nightmare Knights?"
       ],
       "requires": [
         {
@@ -10045,7 +10403,9 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "The Nightmare Knights are almost extinct now, and as far as I know I am the only teacher that is left. But you might beright and its time to accept new disciples ...",
+        "After all you have passed the Dream Challenge to reach this place, which used to be the process of initiation in the past...",
+        "So I ask you: do you wish to become a member of the ancient order of the Nightmare Knights?"
       ],
       "requires": [
         {
@@ -10087,7 +10447,8 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Please know that your decision is irrevocable. You will abandon the opportunity to join any order whose doctrine is incontrast to our own ...",
+        "Do you still want to join our order?"
       ],
       "requires": [
         {
@@ -10124,7 +10485,8 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Please know that your decision is irrevocable. You will abandon the opportunity to join any order whose doctrine is incontrast to our own ...",
+        "Do you still want to join our order?"
       ],
       "requires": [
         {
@@ -10173,6 +10535,7 @@
         }
       ],
       "reply": [
+        "I can sense your evil intentions to imprison a djinn! You are longing for the lamp, which I still possess. ...",
         "Who do you want to trap in this cursed lamp?"
       ]
     },
@@ -10524,7 +10887,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Have you brought 50 bear paws and 50 wolf paws?"
       ]
     },
     {
@@ -10578,7 +10941,8 @@
     {
       "npc": "oteryn:npc.vescu",
       "keywords": [
-        "10 demon dust"
+        "10 demon dust",
+        "demon dust"
       ],
       "topic": 0,
       "next_topic": 4,
@@ -10591,13 +10955,15 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Have you slain enough d-demons to gather 10 ounces of demon dust? <hicks>"
       ]
     },
     {
       "npc": "oteryn:npc.vescu",
       "keywords": [
-        "10 red dragon scales"
+        "10 red dragon scales",
+        "red dragon scales",
+        "red dragon scale"
       ],
       "topic": 0,
       "next_topic": 4,
@@ -10610,13 +10976,15 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "D-did you get all of the 10 red dragon scales? <hicks>"
       ]
     },
     {
       "npc": "oteryn:npc.vescu",
       "keywords": [
-        "20 fish fins"
+        "20 fish fins",
+        "fish fins",
+        "fish fin"
       ],
       "topic": 0,
       "next_topic": 4,
@@ -10629,13 +10997,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Eww, is that disgusting smell coming from the 20 fish fins? <burps>"
       ]
     },
     {
       "npc": "oteryn:npc.vescu",
       "keywords": [
-        "20 vampire dust"
+        "20 vampire dust",
+        "vampire dust"
       ],
       "topic": 0,
       "next_topic": 4,
@@ -10648,13 +11017,15 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Have you collected 20 ounces of vampire d-dust? <hicks>"
       ]
     },
     {
       "npc": "oteryn:npc.vescu",
       "keywords": [
-        "30 bonelord eyes"
+        "30 bonelord eyes",
+        "bonelord eyes",
+        "bonelord eye"
       ],
       "topic": 0,
       "next_topic": 4,
@@ -10667,13 +11038,15 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Have you really managed to bring me 30 bonelord eyes? <hicks>"
       ]
     },
     {
       "npc": "oteryn:npc.vescu",
       "keywords": [
-        "30 lizard scales"
+        "30 lizard scales",
+        "lizard scales",
+        "lizard scale"
       ],
       "topic": 0,
       "next_topic": 4,
@@ -10686,7 +11059,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Ah, are those - <hicks> - the 30 lizard scales?"
       ]
     },
     {
@@ -10711,7 +11084,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "I wish there was like a potion which makes you sober in an instant. Dwarven rings wear off so fast. <hicks>"
       ]
     },
     {
@@ -10730,7 +11103,19 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "This s-smells even worse than the fish fins. Is that warrior's sweat?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vescu",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Then not <hicks>."
       ]
     },
     {
@@ -10755,7 +11140,19 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "It's so hard to know the exact time when to stop drinking. <hicks> C-could you help me to brew such a potion?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vescu",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Then not <hicks>."
       ]
     },
     {
@@ -10780,7 +11177,35 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "You're a true buddy. I promise I will t-try to avoid killing you even if someone asks me to. <hicks> ...",
+        "Listen, I have this old formula from my grandma. <hicks> It says... 30 bonelord eyes... 10 red dragon scales. ...",
+        "Then 30 lizard scales... 20 fish fins - ew, this sounds disgusting, I wonder if this is really a potion or rather a cleaning agent. ...",
+        "Add 20 ounces of vampire dust, 10 ounces of demon dust and mix well with one flask of warrior's sweat. <hicks> ...",
+        "Okayyy, this is a lot... we'll take this step by step. <hicks> Will you help me gathering 30 bonelord eyes?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vescu",
+      "keywords": [
+        "no"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Then not <hicks>."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vescu",
+      "keywords": [
+        "no"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "H-hurry up! <hicks> I have to start working soon."
       ]
     },
     {

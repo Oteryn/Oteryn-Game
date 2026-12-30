@@ -3,10 +3,10 @@
 //!    bundle map) in the negotiated session.
 //! 2. QUERY page 0 of the rotatable furniture/decorations of the actor's current house: expect an
 //!    accepted catalogue with at least one authoritative target.
-//! 3. ROTATE the first target through the same request the panel sends: expect `Applied` with
+//! 3. Unwrap a seeded oven kit, then ROTATE the oven through the same request the panel sends: expect `Applied` with
 //!    `Committed`.
-//! 4. QUERY again: the rotated target must be listed with a newer revision (the state delta).
-//! 5. Log out, freshly admit, QUERY: the durable revision equals the one seen after the rotate.
+//! 4. QUERY again: the rotated target must be listed with a newer revision and the content-defined appearance on the map.
+//! 5. Log out, freshly admit, QUERY: the durable revision and appearance must match the committed rotation.
 //!
 //! The shared G01 fixture supplies settled ownership. Control assigns that House to the serving
 //! node before the live journey walks to its authored entrance and requests the handoff.
@@ -18,7 +18,8 @@ use sqlx::Connection;
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(75), verdict::observe(journey(clients))).await;
+        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "rotation-committed-and-durable".to_owned()),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -41,14 +42,13 @@ async fn exchange(
     let payload = request
         .encode()
         .ok_or("step=encode observed=request-refused")?;
-    let response = client
-        .session_mut()
-        .gated_command(
-            wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1,
-            wire::COMMAND,
-            &payload,
-        )
-        .await?;
+    let response = character_prep::command_unless_busy(
+        client,
+        wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1,
+        wire::COMMAND,
+        &payload,
+    )
+    .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("step=command observed=status:{:?}", response.status).into());
     }
@@ -67,14 +67,66 @@ fn identity(target: &wire::Target) -> (Vec<u8>, u64) {
     }
 }
 
-async fn first_entry(client: &mut DevClientSession) -> TestResult<Option<wire::Entry>> {
-    match exchange(client, &wire::Request::Query(0)).await? {
-        wire::Reply::Catalogue(catalogue) => Ok(catalogue.entries.into_iter().next()),
-        wire::Reply::Applied(disposition) => Err(format!(
-            "step=query observed=applied:{disposition:?};needed=owned-house;settlement-only:crates/gameplay/durability/src/durability/house_ownership/settlement.rs"
-        )
-        .into()),
-    }
+use oteryn_protocol_oteryn::world_map::MapDefinition;
+
+#[derive(serde::Deserialize)]
+struct Rotation {
+    item_id: u32,
+    target: u32,
+    kind: String,
+}
+
+/// The authored next orientation of the installed oven.
+fn rotated_oven() -> TestResult<MapDefinition> {
+    let actions: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../tools/content-schema/native-gameplay/house-decoration-actions.json"
+    ))?;
+    let rules: Vec<Rotation> = serde_json::from_value(actions["native_transforms"].clone())?;
+    let target = rules
+        .iter()
+        .find(|rule| rule.kind == "ROTATE" && rule.item_id == full_row_a10::OVEN)
+        .map(|rule| rule.target)
+        .filter(|target| *target != full_row_a10::OVEN)
+        .ok_or("the oven has no authored rotation")?;
+    Ok(MapDefinition::Item(provisioning::item_reference(
+        &provisioning::item_index()?,
+        target,
+    )?))
+}
+
+/// Install the carried oven beside the player and find it in the rotation catalogue.
+/// The authored houses hold no rotatable furniture of their own.
+async fn rotation_plan(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult<(wire::Target, MapDefinition, ActorPosition)> {
+    let world = full_e2ef7::qualification_world(clients)?;
+    let (installed, position, ..) = full_row_a10::install_oven(client, world).await?;
+    let wire::Reply::Catalogue(catalogue) = exchange(client, &wire::Request::Query(0)).await?
+    else {
+        return Err("rotation catalogue refused".into());
+    };
+    let offered = catalogue.entries.len();
+    let target = catalogue
+        .entries
+        .into_iter()
+        .map(|entry| entry.target)
+        .find(|target| matches!(target, wire::Target::Item { item, .. } if *item == installed))
+        .ok_or_else(|| {
+            format!("installed oven missing from the rotation catalogue: entries={offered}")
+        })?;
+    Ok((target, rotated_oven()?, position))
+}
+
+async fn require_orientation(
+    client: &mut DevClientSession,
+    position: ActorPosition,
+    expected: MapDefinition,
+) -> TestResult {
+    character_prep::await_state(client, "rotated house map item", |client, _| {
+        full_row_a10::furniture_at(client, position, expected).map(|_| ())
+    })
+    .await
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
@@ -94,7 +146,7 @@ async fn durable_logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn assign_fixture_scope(clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn assign_fixture_scope(clients: &SeamClients<'_>) -> TestResult {
     use crate::durability::house_scope_handoff::{
         HouseId, HouseScopeAssignmentCommand, HouseScopeAssignmentOutcome,
         HouseScopeAssignmentRequest,
@@ -146,7 +198,10 @@ async fn assign_fixture_scope(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
-async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn enter_house(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult {
     use full_row_g01::HOUSE;
     use oteryn_dev_client::client_runtime::house_transfer as transfer;
     let world = full_e2ef7::qualification_world(clients)?;
@@ -173,7 +228,7 @@ async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -
     .map_err(|error| format!("G07 house entry encoding: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             transfer::CAPABILITY_HOUSE_TRANSFER_V1,
             transfer::COMMAND_TYPE_HOUSE_TRANSFER,
             &request,
@@ -200,8 +255,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         characters: &characters,
         ..*clients
     };
+    character_prep::declare_seeded(
+        "G07.full",
+        "settled G01 house and one oven construction kit",
+        "the owner installs and rotates the oven",
+    );
     full_row_g01::prepare_owned_house(clients).await?;
     assign_fixture_scope(clients).await?;
+    let mut client = connect_character(clients, 0xcb, 0).await?;
+    character_prep::grant_item(&client, full_row_a10::KIT, 1).await?;
+    // A fixture item shows in the next admission, not in the open session.
+    harness_support::seed_logout(&mut client).await?;
+    drop(client);
     let mut client = connect_character(clients, 0xc9, 0).await?;
     if !client
         .selected_capabilities()
@@ -215,29 +280,27 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     enter_house(&mut client, clients).await?;
-    let query = first_entry(&mut client).await;
-    let entry = match query {
-        Ok(Some(entry)) => entry,
-        other => {
-            let observed = match other {
-                Ok(_) => "empty-catalogue;needed=owned-house-with-rotatable-furniture".to_owned(),
-                Err(error) => error.to_string(),
-            };
+    let (target, expected, position) = match rotation_plan(&mut client, clients).await {
+        Ok(plan) => plan,
+        Err(error) => {
             logout(&mut client).await?;
-            return Err(format!("step=query observed={observed}").into());
+            return Err(format!("step=query observed={error}").into());
         }
     };
-    let (key, before) = identity(&entry.target);
-    let applied = exchange(&mut client, &wire::Request::Rotate(entry.target.clone())).await?;
+    let (key, before) = identity(&target);
+    let applied = exchange(&mut client, &wire::Request::Rotate(target)).await?;
     if applied != wire::Reply::Applied(wire::UseDisposition::Committed) {
         return Err(format!("step=rotate observed={applied:?};needed=committed").into());
     }
     let after = first_entry_with(&mut client, &key).await?;
-    if after <= before {
-        return Err(
-            format!("step=rotate observed=revision:{before}->{after};needed=advance").into(),
-        );
+    let expected_revision = before.checked_add(1).ok_or("rotation revision overflow")?;
+    if after != expected_revision {
+        return Err(format!(
+            "step=rotate observed=revision:{before}->{after};needed={expected_revision}"
+        )
+        .into());
     }
+    require_orientation(&mut client, position, expected).await?;
     durable_logout(&mut client).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xca, 0).await?;
@@ -251,8 +314,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         enter_house(&mut fresh, clients).await?;
     }
     let durable = first_entry_with(&mut fresh, &key).await;
+    let orientation = require_orientation(&mut fresh, position, expected).await;
     logout(&mut fresh).await?;
-    if durable? != after {
+    orientation?;
+    if durable? != expected_revision {
         return Err("step=fresh observed=revision-not-durable".into());
     }
     Ok(())

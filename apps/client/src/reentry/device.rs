@@ -87,6 +87,21 @@ impl Reentry {
         self.attempt_cancellation = Some(CancellationToken::new());
     }
 
+    /// Ends the running attempt with this error at the next poll.
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn answer_attempt(
+        &mut self,
+        error: GameplayEntryError,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        assert!(self.is_entering());
+        let (sender, receiver) = mpsc::channel();
+        sender
+            .send(Err(error))
+            .map_err(|_| "admission receiver dropped")?;
+        self.pending = Some(receiver);
+        Ok(())
+    }
+
     #[cfg(all(test, bevy_shell))]
     pub(crate) fn wait_for_ready_admission(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let admitted = self

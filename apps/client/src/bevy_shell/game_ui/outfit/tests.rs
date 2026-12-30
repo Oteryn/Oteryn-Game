@@ -805,8 +805,18 @@ fn actor_motion_outfit_toggle_sends_mount_action_independently_of_selection()
     Ok(())
 }
 
+#[path = "batch19_preview.rs"]
+mod batch19_preview;
+#[path = "batch24_mount.rs"]
+mod batch24_mount;
+#[path = "batch33_familiar.rs"]
+mod batch33_familiar;
+#[path = "batch34_content_revision.rs"]
+mod batch34_content_revision;
 #[path = "gallery_tests.rs"]
 mod gallery_tests;
+#[path = "pointer_tests.rs"]
+mod pointer_tests;
 
 #[test]
 fn native_refusal_empty_appearance_receipt_reaches_outfit_ok()
@@ -874,3 +884,46 @@ fn native_refusal_empty_appearance_receipt_reaches_outfit_ok()
         })?
     })
 }
+
+#[test]
+fn outfit_window_matches_panel_dimensions_and_bars_are_local()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut app, _outbox) = editor_app()?;
+    let world = app.world_mut();
+    for (name, width, height) in [
+        ("Preview", 469., 220.),
+        ("Configure", 130., 263.),
+        ("Change Appearance", 335., 263.),
+        ("Filter", 230., 50.),
+        ("outfit.preview", 335., 189.),
+    ] {
+        let (_, node) = world
+            .query::<(&Name, &Node)>()
+            .iter(world)
+            .find(|(n, _)| n.as_str() == name)
+            .ok_or("missing outfit panel")?;
+        assert_eq!((node.width, node.height), (px(width), px(height)));
+    }
+    let entity = world
+        .query::<(Entity, &Action)>()
+        .iter(world)
+        .find_map(|(id, a)| matches!(a.kind, Kind::Bars).then_some(id))
+        .ok_or("bars checkbox")?;
+    world.trigger(Activate { entity });
+    app.update();
+    assert!(app.world().resource::<State>().show_bars);
+    assert_eq!(
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .appearance_panel()
+            .fields,
+        panel().fields
+    );
+    Ok(())
+}
+
+mod labels;

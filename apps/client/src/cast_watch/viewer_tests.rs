@@ -3,6 +3,9 @@ use crate::cast_watch::{Input, channel};
 use bevy::input::keyboard::KeyCode;
 use oteryn_session::cast::{DisplayTile, Message, PublicMedia, Scene};
 
+#[path = "batch27_gateway.rs"]
+mod batch27_gateway;
+
 fn key(logical_key: Key, text: Option<&str>) -> KeyboardInput {
     KeyboardInput {
         key_code: KeyCode::KeyA,
@@ -288,5 +291,10 @@ fn watch_chat_uses_the_bundled_font_when_the_external_font_is_absent()
         .query_filtered::<&TextFont, With<WatchText>>()
         .single(world)?;
     assert_eq!(font.font, Handle::<Font>::default().into());
+    let fonts = world.resource::<Assets<Font>>();
+    assert!(
+        fonts.get(&Handle::<Font>::default()).is_some(),
+        "the default font is the bundled one, with Polish letters"
+    );
     Ok(())
 }

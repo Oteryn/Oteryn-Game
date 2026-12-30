@@ -628,12 +628,16 @@
               "return_on_failure": false,
               "failure_message": null,
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Ape_City_Quest/Spoiler",
                 "oteryn-authored:chosen-recipe:the-ape-city",
                 "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/16/definition/oteryn_recipe/payload/recipe:sha256:5d10091a31f17316f608855990e52c7d588419b23533a5b870c19e1e94688781",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ape_city/actions_mission9_snake_destroyer.lua:7-41"
               ],
               "item_on_target": {
                 "item": "oteryn:item.tibia.i4835",
+                "alternatives": [
+                  "oteryn:item.tibia.i3304"
+                ],
                 "count": 1,
                 "selected_instance": true,
                 "reusable": true
@@ -701,12 +705,16 @@
               "return_on_failure": false,
               "failure_message": null,
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Ape_City_Quest/Spoiler",
                 "oteryn-authored:chosen-recipe:the-ape-city",
                 "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/16/definition/oteryn_recipe/payload/recipe:sha256:5d10091a31f17316f608855990e52c7d588419b23533a5b870c19e1e94688781",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ape_city/actions_mission9_snake_destroyer.lua:7-41"
               ],
               "item_on_target": {
                 "item": "oteryn:item.tibia.i4835",
+                "alternatives": [
+                  "oteryn:item.tibia.i3304"
+                ],
                 "count": 1,
                 "selected_instance": true,
                 "reusable": true
@@ -774,12 +782,16 @@
               "return_on_failure": false,
               "failure_message": null,
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Ape_City_Quest/Spoiler",
                 "oteryn-authored:chosen-recipe:the-ape-city",
                 "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/16/definition/oteryn_recipe/payload/recipe:sha256:5d10091a31f17316f608855990e52c7d588419b23533a5b870c19e1e94688781",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ape_city/actions_mission9_snake_destroyer.lua:7-41"
               ],
               "item_on_target": {
                 "item": "oteryn:item.tibia.i4835",
+                "alternatives": [
+                  "oteryn:item.tibia.i3304"
+                ],
                 "count": 1,
                 "selected_instance": true,
                 "reusable": true
@@ -847,12 +859,16 @@
               "return_on_failure": false,
               "failure_message": null,
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Ape_City_Quest/Spoiler",
                 "oteryn-authored:chosen-recipe:the-ape-city",
                 "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/16/definition/oteryn_recipe/payload/recipe:sha256:5d10091a31f17316f608855990e52c7d588419b23533a5b870c19e1e94688781",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ape_city/actions_mission9_snake_destroyer.lua:7-41"
               ],
               "item_on_target": {
                 "item": "oteryn:item.tibia.i4835",
+                "alternatives": [
+                  "oteryn:item.tibia.i3304"
+                ],
                 "count": 1,
                 "selected_instance": true,
                 "reusable": true

@@ -827,6 +827,13 @@ fn speech_colors_survive_message_projection() -> Result<(), Box<dyn std::error::
     let private = color(&mut app, "private-color")?;
     let room = color(&mut app, "room-color")?;
     assert_ne!(private, room);
+    assert!(
+        app.world_mut()
+            .query_filtered::<&EditableText, With<Transcript>>()
+            .iter(app.world())
+            .all(|text| !text.value().to_string().ends_with('\n')),
+        "a trailing entry separator must not reserve an empty display line"
+    );
     Ok(())
 }
 
@@ -915,11 +922,26 @@ fn private_channel_reentry_deduplicates_membership_and_replayed_message()
     Ok(())
 }
 
-#[path = "tests/ended_draft.rs"]
+mod batch10_console;
+mod batch12_channels;
+mod batch15_clipboard;
+mod batch18_log_and_tabs;
+mod batch20_message_menu;
+mod batch22_help;
+mod batch27_guild_message;
+mod batch30_links;
+mod batch31_typing;
+mod batch9_channels;
+mod batch9_server_log;
 mod ended_draft;
-#[path = "tests/export.rs"]
 mod export;
+mod live_private;
+mod motd_shown;
+mod npc_keyword;
+mod player_modes;
+mod player_rooms;
 mod review;
+mod typed_keys;
 
 #[test]
 fn native_refusal_empty_chat_reply_reaches_the_composer()

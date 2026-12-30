@@ -19,7 +19,7 @@ use crate::gameplay_transport::connection::{
 };
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::map::overlay::TilePos;
-use crate::map::view::MapFacts;
+use crate::map::view::{MapFacts, placement_key};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_quests::quest::{
@@ -139,7 +139,8 @@ async fn play_route(
         pin,
         activation.qualified_room().clone(),
         crate::spell::cast::v1_spell_book().map_err(debug)?,
-        4,
+        // The player, the placed resident and the four Parchment Room demons, with spares.
+        8,
     )?;
     if let Some((creature, position)) = route.spawn {
         let runtime = deps.runtime.get_mut();
@@ -430,6 +431,24 @@ pub(super) fn chest(
         placement: target,
         expected_revision: map.facts.object_revision(placement.bundle_placement_key),
     })
+}
+
+/// The lever inside the Edron Orc Cave entrance opens the stone west of it (Crystal uid 1017).
+pub(super) async fn open_edron_orc_cave(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    player: &mut AdmittedSession,
+) -> TestResult {
+    let at = |x, y| TilePos { x, y, floor: -8 };
+    walk_to(owner, player, at(33173, 31897)).await?;
+    let map = owner.bundle_map().ok_or("journey bundle")?;
+    let key = placement_key(at(33172, 31896), 3).ok_or("orc cave lever")?;
+    let mut placement = map.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    let lever = WorldObjectTarget {
+        placement,
+        expected_revision: map.facts.object_revision(key),
+    };
+    use_expect(owner, player, &lever, UseDisposition::Committed).await
 }
 
 pub(super) async fn use_expect(

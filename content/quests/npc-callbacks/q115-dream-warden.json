@@ -2,6 +2,28 @@
   "schema": 1,
   "tracks": [
     {
+      "key": "oteryn:quest-progress/roshamuul/dream-warden/blend",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Cup_of_Tea"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/roshamuul/dream-warden/stir",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Cup_of_Tea"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/roshamuul/dream-warden/waters-of-life",
       "quest": "oteryn:quest.roshamuul_quest",
       "initial": 0,
@@ -46,6 +68,17 @@
       ]
     },
     {
+      "key": "oteryn:quest-progress/roshamuul/dream-warden/ancient-dreams-reported",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Ancient_Dreams"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/roshamuul/dream-warden/base-outfit",
       "quest": "oteryn:quest.outfit_and_addon_quests",
       "initial": 0,
@@ -71,7 +104,7 @@
         {
           "track": "oteryn:quest-progress/roshamuul/dream-warden/ancient-dreams",
           "minimum": 0,
-          "maximum": 0,
+          "maximum": 1,
           "set": 1
         }
       ],
@@ -81,19 +114,82 @@
           "count": 3
         }
       ],
-      "give": null,
+      "give": {
+        "item": "oteryn:item.tibia.i20138",
+        "count": 1,
+        "contents": []
+      },
       "outfit": null,
       "achievement": null,
       "reply": [
         "These ancient dreams will help rebuild the city."
       ],
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+        "https://www.tibiawiki.com.br/index.php?oldid=428136",
+        "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Ancient_Dreams",
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Ancient_Dreams"
       ],
       "requires_premium": true,
       "failure_reply": [
         "I still need your help with that task."
+      ],
+      "per_occurrence_mint": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/ancient-dreams-reported",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 10800
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/q115-blend",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.morax",
+      "keywords": [
+        "blend"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/blend",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i20190",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i20094",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i20210",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You put the tea leaves in the cup."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Cup_of_Tea"
+      ],
+      "carried_item": "oteryn:item.tibia.i20190",
+      "carried_target": "oteryn:item.tibia.i20094",
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/q115-dream-warden-base",
@@ -163,7 +259,7 @@
       "quest": "oteryn:quest.roshamuul_quest",
       "npc": "oteryn:npc.dream_butterfly",
       "keywords": [
-        "free"
+        "mend"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -180,10 +276,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Three dreams set free. Thank you."
+        "Some brethren free, I thank thee! Nightmares, too, oh phoo, oh phoo. Oh well. Go to the southernmost here pond ...",
+        "Use it to look beyond... take from the chest the essence and be blest!"
       ],
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+        "https://www.tibiawiki.com.br/index.php?oldid=428136",
+        "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Mend_What%27s_Broken"
       ],
       "requires": [
         {
@@ -212,7 +310,7 @@
       "quest": "oteryn:quest.roshamuul_quest",
       "npc": "oteryn:npc.morax",
       "keywords": [
-        "tea"
+        "parched"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -226,30 +324,33 @@
       ],
       "take": [
         {
-          "item": "oteryn:item.tibia.i20094",
-          "count": 1
-        },
-        {
-          "item": "oteryn:item.tibia.i20190",
-          "count": 1
-        },
-        {
-          "item": "oteryn:item.tibia.i20189",
+          "item": "oteryn:item.tibia.i20210",
           "count": 1
         }
       ],
-      "give": null,
+      "give": {
+        "item": "oteryn:item.tibia.i20062",
+        "count": 1,
+        "contents": []
+      },
       "outfit": null,
       "achievement": null,
       "reply": [
         "That tea has finally woken me up."
       ],
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+        "https://www.tibiawiki.com.br/index.php?oldid=428136",
+        "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Cup_of_Tea",
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Cup_of_Tea"
       ],
       "requires": [
         {
-          "track": "oteryn:quest-progress/roshamuul/dream-warden/spring-water",
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/stir",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/pillow",
           "minimum": 1,
           "maximum": 1
         }
@@ -258,6 +359,62 @@
       "failure_reply": [
         "I still need your help with that task."
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/q115-stir",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.morax",
+      "keywords": [
+        "stir"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/stir",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i20189",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i20210",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i20210",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You stir the tea."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Cup_of_Tea"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/blend",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/spring-water",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "carried_item": "oteryn:item.tibia.i20189",
+      "carried_target": "oteryn:item.tibia.i20210",
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/q115-waters-of-life",

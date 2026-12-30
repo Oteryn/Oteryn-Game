@@ -786,10 +786,7 @@ where
                         reply.outcome == oteryn_protocol_oteryn::depot_search::Outcome::Retrieved
                     },
                 ))
-                || (command.command_type
-                    == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL)
-                    && payload.as_slice()
-                        == [oteryn_protocol_oteryn::mail::MailOutcome::TextWritten as u8])
+                || routing::mail::changes_inventory(command.command_type, &payload)
                 || ((committed_store_claim || committed_arena_entry)
                     && session.item_view.is_some()) =>
         {
@@ -845,6 +842,11 @@ where
                 && oteryn_protocol_oteryn::quick_loot::decode_quick_loot_result(&payload)
                     .is_ok_and(|result| result.items.iter().any(|item| item.accepted)) =>
         {
+            if let Some(view) = session.item_view.as_mut()
+                && view.continuity().open_corpse.is_some()
+            {
+                view.corpse_refresh_pending = true;
+            }
             session.inventory_capacity_refresh_at = None;
             forge::refresh(stream, authority, session).await?;
         }

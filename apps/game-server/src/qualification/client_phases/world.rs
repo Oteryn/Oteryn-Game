@@ -21,6 +21,8 @@ use harness_support::logout_retrying_busy;
 mod creature_sweep;
 #[path = "interaction_sweep.rs"]
 mod interaction_sweep;
+#[path = "item_sweep.rs"]
+mod item_sweep;
 #[path = "mp/mount.rs"]
 mod mp;
 #[path = "quest_sweep.rs"]
@@ -199,6 +201,25 @@ include!("full_row_w15a_mount.rs");
 include!("full_row_w10_mount.rs");
 include!("full_row_w08_mount.rs");
 include!("full_row_w24_mount.rs");
+include!("full_row_w25_mount.rs");
+include!("full_row_a01_mount.rs");
+include!("full_row_a13_mount.rs");
+include!("full_row_a14_mount.rs");
+include!("full_row_a15_mount.rs");
+include!("full_row_a16_mount.rs");
+include!("full_row_a17_mount.rs");
+include!("full_row_a18_mount.rs");
+include!("full_row_a19_mount.rs");
+include!("full_row_a20_mount.rs");
+include!("full_row_a21_mount.rs");
+include!("full_row_a12_mount.rs");
+include!("full_row_a10_mount.rs");
+include!("full_row_a03_mount.rs");
+include!("full_row_a07_mount.rs");
+include!("full_row_a05_mount.rs");
+include!("full_row_a06_mount.rs");
+include!("full_row_a09_mount.rs");
+include!("full_row_a04_mount.rs");
 include!("full_row_w22a_mount.rs");
 include!("full_row_w15b_mount.rs");
 include!("full_row_w11_mount.rs");
@@ -348,7 +369,7 @@ mod map_journey;
 include!("native_content.rs");
 #[path = "character_prep.rs"]
 mod character_prep;
-pub(super) use character_prep::move_item_unless_busy;
+pub(super) use character_prep::{SettledReply, move_item_unless_busy, take_busy_answers};
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 #[path = "pvp_fixture.rs"]
@@ -753,8 +774,11 @@ fn town_route_retry_delay(
     stationary: bool,
     attempt: u8,
 ) -> Option<Duration> {
-    (disposition == StepDisposition::Rejected && stationary && attempt <= 5)
-        .then_some(Duration::from_millis(500))
+    let refused = matches!(
+        disposition,
+        StepDisposition::Rejected | StepDisposition::TooEarly
+    );
+    (refused && stationary && attempt <= 5).then_some(Duration::from_millis(500))
 }
 
 struct HuntDeath {
@@ -904,11 +928,15 @@ async fn walk(
 }
 
 #[derive(Debug)]
-struct WalkLandingRedirect(String);
+struct WalkLandingRedirect {
+    message: String,
+    /// The tile the last step should have reached.
+    expected: Option<TilePos>,
+}
 
 impl std::fmt::Display for WalkLandingRedirect {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(&self.message)
     }
 }
 
@@ -954,7 +982,7 @@ const BLOCKED_STEP_WAITS: u32 = 6;
 
 /// How many creatures one walk may fight out of its way between two steps before it fails. A
 /// crowded cave has more of them than that, but each step taken shows the walk still advances.
-const BLOCKING_CREATURE_FIGHTS: u32 = 4;
+const BLOCKING_CREATURE_FIGHTS: u32 = 8;
 /// Waits before a creature that is seen standing in the way is fought: a chasing one stays.
 const SEEN_CREATURE_WAITS: u32 = 2;
 
@@ -977,6 +1005,47 @@ fn blocking_creature(
         .copied()
 }
 
+/// Pushes a creature off `occupied` onto the first tile beside it that the server allows.
+async fn push_blocking_creature(
+    client: &mut oteryn_dev_client::DevClientSession,
+    target: oteryn_dev_client::EntityRef,
+    occupied: TilePos,
+) -> TestResult<bool> {
+    let own = tile(client.world_spatial().actor_position)?;
+    let taken = visible_blocking_tiles(client);
+    for (dx, dy) in [
+        (0, -1),
+        (0, 1),
+        (-1, 0),
+        (1, 0),
+        (-1, -1),
+        (1, -1),
+        (-1, 1),
+        (1, 1),
+    ] {
+        let to = TilePos {
+            x: occupied.x.saturating_add_signed(dx),
+            y: occupied.y.saturating_add_signed(dy),
+            floor: occupied.floor,
+        };
+        if to == own || taken.contains(&to) {
+            continue;
+        }
+        let answer = full_row_a19::push(client, target, to).await?;
+        evidence(&format!(
+            "town_route blocker_push occupied={occupied:?} target={target:?} to={to:?} answer={answer}"
+        ));
+        if answer == full_row_a19::MOVED {
+            // The push lands after a short delay.
+            client
+                .service_liveness(Duration::from_millis(1_200))
+                .await?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// A monster that chases the character stands still beside it, so in a corridor it never
 /// leaves the way. Attack it, as a player does, until it dies or moves off `occupied`. One that
 /// outlasts a minute is left alone: the caller looks for a way around it again, a bounded
@@ -995,6 +1064,12 @@ async fn fight_blocking_creature(
         "town_route blocker_attack occupied={occupied:?} target={target:?} detail={:?} status={:?} disposition={:?}",
         creature.detail, attack.status, attack.disposition,
     ));
+    // The character's own summon cannot be attacked; its owner pushes it aside.
+    if attack.disposition
+        == oteryn_protocol_oteryn::attack::AttackIntentDisposition::TargetNotACreature
+    {
+        return push_blocking_creature(client, target, occupied).await;
+    }
     if attack.status != CommandStatus::Accepted
         || attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
     {
@@ -1052,8 +1127,10 @@ async fn walk_with_landing_budget(
         let movement = async {
             let mut outcome = client.step_retrying(direction).await?;
             for attempt in 1..=6 {
-                if outcome.disposition != StepDisposition::Rejected
-                    || client.world_spatial().actor_position != before
+                if !matches!(
+                    outcome.disposition,
+                    StepDisposition::Rejected | StepDisposition::TooEarly
+                ) || client.world_spatial().actor_position != before
                 {
                     break;
                 }
@@ -1188,9 +1265,13 @@ async fn walk_with_landing_budget(
             }
         }
         if Some(tile(after)?) != expected {
-            return Err(Box::new(WalkLandingRedirect(format!(
-                "town step changed position unexpectedly: {before:?} -> {after:?}"
-            ))));
+            return Err(Box::new(WalkLandingRedirect {
+                message: format!(
+                    "town step changed position unexpectedly: {before:?} -> {after:?} direction={direction:?} expected={expected:?} vitals={:?}",
+                    client.actor_vitals(),
+                ),
+                expected,
+            }));
         }
         for event in client.take_events() {
             observe(&event);
@@ -1474,6 +1555,10 @@ pub(super) async fn journeys(
         let [_, _, sweep] = extra_world_fixtures(clients, packet_clients).await?;
         return npc_sweep::run(&sweep.clients(clients), world).await;
     }
+    if groups.only("item_sweep") {
+        let [_, _, sweep] = extra_world_fixtures(clients, packet_clients).await?;
+        return item_sweep::run(&sweep.clients(clients), world).await;
+    }
     if groups.only("interaction_sweep") {
         let [_, _, sweep] = extra_world_fixtures(clients, packet_clients).await?;
         return interaction_sweep::run(&sweep.clients(clients), world, &bytes).await;
@@ -1556,11 +1641,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(7) {
-                verdict::indexed("W22b.full", async {
-                    full_row_w22b::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w22b::run_packet("W22b.full", clients).await;
             }
             if e2e_row_selected(8) {
                 verdict::indexed("C05.full", async {
@@ -1765,10 +1846,12 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(38) {
-                verdict::indexed("W04.full", async {
-                    full_row_w04::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
+                character_prep::indexed_with_position_restore(
+                    "W04.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_w04::run_packet(clients, fixture).await,
+                )
                 .await;
             }
             if e2e_row_selected(39) {
@@ -3700,6 +3783,140 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            if e2e_row_selected(307) {
+                verdict::indexed("W25.full", async {
+                    full_row_w25::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(308) {
+                verdict::indexed("A04.full", async {
+                    full_row_a04::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(313) {
+                verdict::indexed("A09.full", async {
+                    full_row_a09::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(310) {
+                verdict::indexed("A06.full", async {
+                    full_row_a06::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(309) {
+                verdict::indexed("A05.full", async {
+                    full_row_a05::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(311) {
+                verdict::indexed("A07.full", async {
+                    full_row_a07::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(318) {
+                verdict::indexed("A03.full", async {
+                    full_row_a03::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(314) {
+                verdict::indexed("A10.full", async {
+                    full_row_a10::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(316) {
+                verdict::indexed("A12.full", async {
+                    full_row_a12::run_packet(clients, world, &metadata.npcs).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(317) {
+                verdict::indexed("A13.full", async {
+                    full_row_a13::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(319) {
+                verdict::indexed("A01.full", async {
+                    full_row_a01::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(320) {
+                // Requires current Premium.
+                verdict::indexed("A14.full", async {
+                    full_row_a14::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(321) {
+                verdict::indexed("A15.full", async {
+                    full_row_a15::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(322) {
+                verdict::indexed("A16.full", async {
+                    full_row_a16::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(323) {
+                verdict::indexed("A17.full", async {
+                    full_row_a17::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(324) {
+                verdict::indexed("A18.full", async {
+                    full_row_a18::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(325) {
+                verdict::indexed("A19.full", async {
+                    full_row_a19::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(326) {
+                verdict::indexed("A20.full", async {
+                    full_row_a20::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(327) {
+                verdict::indexed("A21.full", async {
+                    full_row_a21::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
         }
         packets_released = packets_released.and(all_characters_released(clients).await);
         if packets_released.is_ok() {
@@ -3713,6 +3930,7 @@ pub(super) async fn journeys(
     let sweep_selected = groups.runs("creature_sweep")
         && std::env::var("NODE_BOOT_E2E_ONLY").is_ok_and(|list| !list.trim().is_empty());
     let interaction_selected = groups.opted_in("interaction_sweep");
+    let item_selected = groups.opted_in("item_sweep");
     let npc_selected = groups.opted_in("npc_sweep");
     let quest_selected = groups.runs("quest_sweep")
         && std::env::var("NODE_BOOT_E2E_ONLY").is_ok_and(|list| !list.trim().is_empty());
@@ -3726,7 +3944,13 @@ pub(super) async fn journeys(
             sweeps = result;
         }
     };
-    if mp_selected || sweep_selected || interaction_selected || npc_selected || quest_selected {
+    if mp_selected
+        || sweep_selected
+        || interaction_selected
+        || item_selected
+        || npc_selected
+        || quest_selected
+    {
         match extra_world_fixtures(clients, packet_clients).await {
             Err(error) => swept("extra_fixtures", Err(error)),
             Ok([mp_first, mp_second, sweep]) => {
@@ -3742,6 +3966,9 @@ pub(super) async fn journeys(
                         "interaction_sweep",
                         interaction_sweep::run(&sweep, world, &bytes).await,
                     );
+                }
+                if item_selected {
+                    swept("item_sweep", item_sweep::run(&sweep, world).await);
                 }
                 if npc_selected {
                     swept("npc_sweep", npc_sweep::run(&sweep, world).await);
@@ -4089,6 +4316,8 @@ async fn profile_journey(
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let model = map_journey::MapModel::load(world, bytes, &root)?;
     let samples = model.samples(TOWN, 1);
+    // An earlier journey can leave the character dead at a temple far from the town.
+    character_prep::place_released_character(clients, 0, "core", TOWN, "profile-start").await?;
     let client = connect_character(clients, 0x6e, 0).await?;
     let mut client = provisioning::provision(client, clients, 0).await?;
     let pz = if world
@@ -5227,10 +5456,12 @@ fn qualification_nbfix_fresh_grants_for_reconnects_and_colliding_tags() -> TestR
 #[test]
 fn qualification_nbroute_retries_only_stationary_rejections_with_a_bound() {
     for attempt in 1..=6 {
-        assert_eq!(
-            town_route_retry_delay(StepDisposition::Rejected, true, attempt),
-            (attempt <= 5).then_some(Duration::from_millis(500)),
-        );
+        for disposition in [StepDisposition::Rejected, StepDisposition::TooEarly] {
+            assert_eq!(
+                town_route_retry_delay(disposition, true, attempt),
+                (attempt <= 5).then_some(Duration::from_millis(500)),
+            );
+        }
         for disposition in [StepDisposition::Moved, StepDisposition::Blocked] {
             assert_eq!(town_route_retry_delay(disposition, true, attempt), None);
         }

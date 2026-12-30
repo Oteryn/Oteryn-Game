@@ -3,11 +3,11 @@
   "npcs": [
     {
       "npc": "oteryn:npc.eroth",
-      "greet": "Welcome to Ab'Dendriel. What brings you to our outpost?",
-      "farewell": "Farewell.",
-      "walkaway": "Farewell.",
+      "greet": "I greet thee, outsider.",
+      "farewell": "Asha Thrazi. Go, where you have to go.",
+      "walkaway": "Asha Thrazi.",
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eroth.lua:1-40"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eroth.lua:196-198"
       ]
     },
     {

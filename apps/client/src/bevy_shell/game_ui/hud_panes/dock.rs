@@ -279,7 +279,13 @@ impl SidebarWidgets {
 }
 
 fn read_revision(path: &Path) -> io::Result<Option<std::sync::Arc<[u8]>>> {
-    match std::fs::read(path) {
+    let mut buffer = Vec::new();
+    match crate::bevy_shell::diagnostics::timed("dock_read", || {
+        buffer = std::fs::read(path)?;
+        Ok(buffer.len())
+    })
+    .map(|_| buffer)
+    {
         Ok(bytes) => Ok(Some(bytes.into())),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
@@ -298,6 +304,7 @@ const SAVE_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(Resource, Default)]
 pub(super) struct Persistence {
+    user_layout: bool,
     path: Option<PathBuf>,
     dirty: Option<Duration>,
     writes: std::collections::BTreeMap<PathBuf, DockWrite>,
@@ -375,12 +382,49 @@ impl Persistence {
     }
 }
 
+fn wide_layout(mut snapshot: SidebarWidgets, width: f32) -> SidebarWidgets {
+    if width >= 1600. && snapshot.saved_revision.is_none() && snapshot == SidebarWidgets::default()
+    {
+        snapshot.extra = true;
+    }
+    snapshot
+}
+
+#[test]
+fn wide_dock_preserves_explicit_single_column() {
+    assert!(!wide_layout(SidebarWidgets::default(), 1280.).extra);
+    assert!(wide_layout(SidebarWidgets::default(), 1920.).extra);
+    let saved = SidebarWidgets {
+        saved_revision: Some(Vec::new().into()),
+        ..default()
+    };
+    assert!(!wide_layout(saved, 1920.).extra);
+}
+
 pub(super) fn persist(
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    scale: Option<Res<UiScale>>,
     owner: NonSend<HostOwner>,
     time: Res<Time<Real>>,
     mut widgets: ResMut<SidebarWidgets>,
     mut state: ResMut<Persistence>,
 ) {
+    // The launcher enters the character before resizing the game viewport.
+    // Re-evaluate only pristine layouts while the window settles.
+    if state.path.is_some()
+        && widgets.saved_revision.is_none()
+        && !widgets.extra
+        && windows
+            .single()
+            .is_ok_and(|w| w.width() / scale.as_deref().map_or(1., |s| s.0.max(0.01)) >= 1600.)
+        && !state.user_layout
+        && *widgets == SidebarWidgets::default()
+    {
+        widgets.extra = true;
+    }
+    if widgets.extra || widgets.left || widgets.saved_revision.is_some() {
+        state.user_layout = true;
+    }
     let now = time.elapsed();
     let path = owner.dock_layout_path();
     let closing = owner.phase == crate::bevy_shell::owner::Phase::Closed;
@@ -396,6 +440,7 @@ pub(super) fn persist(
         state.dirty = None;
     }
     if path != state.path {
+        state.user_layout = false;
         let next = path.as_ref().map_or_else(SidebarWidgets::default, |p| {
             if let Some(write) = state.writes.get(p) {
                 return write.snapshot.clone();
@@ -405,6 +450,15 @@ pub(super) fn persist(
                 SidebarWidgets::default()
             })
         });
+        let next = if path.is_some() {
+            wide_layout(
+                next,
+                windows.single().map_or(0., Window::width)
+                    / scale.as_deref().map_or(1., |s| s.0.max(0.01)),
+            )
+        } else {
+            next
+        };
         install_snapshot(&mut widgets, next);
         state.path.clone_from(&path);
         state.dirty = None;
@@ -456,12 +510,17 @@ pub(super) fn persist(
 
 pub(super) fn reset(
     _: On<LayoutReset>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    scale: Option<Res<UiScale>>,
     owner: NonSend<HostOwner>,
     mut widgets: ResMut<SidebarWidgets>,
     mut state: ResMut<Persistence>,
     time: Res<Time<Real>>,
 ) {
-    *widgets = SidebarWidgets::default();
+    *widgets = wide_layout(
+        SidebarWidgets::default(),
+        windows.single().map_or(0., Window::width) / scale.as_deref().map_or(1., |s| s.0.max(0.01)),
+    );
     if let Some(path) = owner.dock_layout_path() {
         state.queue(path, widgets.clone(), true, time.elapsed());
     }

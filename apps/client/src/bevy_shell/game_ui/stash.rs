@@ -86,6 +86,8 @@ struct State {
     row_menu: Option<[u8; 16]>,
     carried_menu: Option<(usize, bool)>,
     loot_available: bool,
+    /// The container whose contents wait for the player's confirmation without a server quote.
+    contents: Option<oteryn_client_runtime::stash::ItemHandle>,
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
@@ -137,6 +139,19 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                 .stash_container_request(panel, ContainerRequest::Confirm { preview: id }),
             Kind::CancelContainer | Kind::Close => play.link.stash_container_cancel(panel),
             _ => return,
+        }
+        return;
+    }
+    if let Some(handle) = state.contents {
+        if matches!(kind, Kind::ConfirmContainer | Kind::CancelContainer) {
+            state.contents = None;
+            state.dirty = true;
+            if kind == Kind::ConfirmContainer
+                && let Some(panel) = &state.panel
+            {
+                play.link
+                    .stash_request_bound(panel, Intent::StowContents(handle));
+            }
         }
         return;
     }
@@ -279,6 +294,26 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                     play.link
                         .stash_stow_bound(panel, Intent::StowMatching(handle), stackable);
                 }
+                // The prompt option needs the server's quote, so ask for it first.
+                Kind::StowContents
+                    if container
+                        && panel.container_selected
+                        && owner.settings.preferences.gameplay.confirm_stow_container =>
+                {
+                    play.link.stash_container_request(
+                        panel,
+                        ContainerRequest::Preview {
+                            source: handle,
+                            recursive: true,
+                        },
+                    );
+                }
+                // Without previews this window asks by itself.
+                Kind::StowContents
+                    if container && owner.settings.preferences.gameplay.confirm_stow_container =>
+                {
+                    state.contents = Some(handle);
+                }
                 Kind::StowContents if container => {
                     play.link
                         .stash_request_bound(panel, Intent::StowContents(handle));
@@ -297,12 +332,10 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                 && let Some(panel) = &state.panel
                 && let Some(item) = panel.carried.get(row)
             {
-                play.link.stash_container_request(
+                play.link.stash_container_preview(
                     panel,
-                    ContainerRequest::Preview {
-                        source: item.handle,
-                        recursive: true,
-                    },
+                    item.handle,
+                    owner.settings.preferences.gameplay.confirm_stow_container,
                 );
             }
             state.carried_menu = None;
@@ -494,7 +527,9 @@ fn keyboard(
                 }
             }
         } else if event.key_code == KeyCode::Escape && !event.repeat {
-            let menu_open = state.row_menu.take().is_some() | state.carried_menu.take().is_some();
+            let menu_open = state.row_menu.take().is_some()
+                | state.carried_menu.take().is_some()
+                | state.contents.take().is_some();
             if menu_open {
                 state.dirty = true;
             } else {
@@ -516,6 +551,28 @@ fn amount_key(state: &mut State, key: KeyCode) {
         KeyCode::PageDown => 1,
         _ => return,
     };
+}
+/// Confirms the quote of a preview asked for with the stow prompt off. Turning the prompt on
+/// before the quote arrives leaves the decision to the player.
+fn auto_confirm(owner: &HostOwner, panel: &mut Option<StashPanel>) {
+    let (Some(quoted), Some(play)) = (panel.as_ref(), &owner.play) else {
+        return;
+    };
+    let ContainerStow::Quoted { id, .. } = quoted.container_stow else {
+        return;
+    };
+    if !quoted.container_unprompted {
+        return;
+    }
+    if owner.settings.preferences.gameplay.confirm_stow_container {
+        play.link.stash_container_prompt(quoted);
+    } else if !owner.modal_active() && !play.view.gameplay_input_blocked(&play.link) {
+        play.link
+            .stash_container_request(quoted, ContainerRequest::Confirm { preview: id });
+    } else {
+        return;
+    }
+    *panel = Some(play.link.stash_panel());
 }
 /// Whether the amount dialog or a row menu still describes what it was opened on.
 fn steady(old: &StashPanel, new: &StashPanel) -> bool {
@@ -561,7 +618,7 @@ fn project(
     {
         play.link.stash_open_row_market();
     }
-    let panel = owner
+    let mut panel = owner
         .play
         .as_ref()
         .map(|play| play.link.stash_panel())
@@ -569,6 +626,7 @@ fn project(
     if let (Some(panel), Some(play)) = (&panel, &owner.play) {
         play.link.stash_container_refresh(panel);
     }
+    auto_confirm(&owner, &mut panel);
     let market_available = panel.is_some()
         && owner
             .play
@@ -611,6 +669,9 @@ fn project(
                     .get(*index)
                     .is_some_and(|item| new.carried.get(*index) == Some(item))
             })
+        });
+        state.contents = state.contents.filter(|handle| {
+            kept.is_some_and(|(old, new)| same_amount_item(old, new, AmountTarget::Stow(*handle)))
         });
         state.filter = None;
         // The amount dialog shows nothing else, so keep its editor and focus.

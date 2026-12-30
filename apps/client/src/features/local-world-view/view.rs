@@ -12,8 +12,9 @@ impl PlayView {
         now: std::time::Instant,
     ) -> Result<(), BatchError> {
         if let Some(world) = self.local.world().animated_at(now) {
-            self.local.set_world(Arc::new(world));
-            self.rebuild()?;
+            let world = Arc::new(world);
+            self.scene.set_animation_world(Arc::clone(&world));
+            self.local.set_world(world);
         }
         Ok(())
     }
@@ -132,6 +133,18 @@ impl PlayView {
         &mut self,
         map: &oteryn_session::world_map::WorldMapViewSnapshot,
     ) -> Result<(), BatchError> {
+        let mut next = self.with_live_window(map)?;
+        next.rebuild()?;
+        *self = next;
+        Ok(())
+    }
+
+    // Keep installation transactional, but let a combined server push apply
+    // position and appearances before the single final scene composition.
+    fn with_live_window(
+        &self,
+        map: &oteryn_session::world_map::WorldMapViewSnapshot,
+    ) -> Result<Self, BatchError> {
         let world = World::from_live_map(map)?;
         let mut next = self.clone();
         next.ground_items = super::super::feature_0004_item_view_move::state::map_targets(map);
@@ -146,9 +159,7 @@ impl PlayView {
         super::super::feature_local_minimap::state::lock(&next.minimap)
             .observe_colours(map, &next.local.world().minimap_colors);
         next.remember_minimap(map);
-        next.rebuild()?;
-        *self = next;
-        Ok(())
+        Ok(next)
     }
 
     pub(in crate::play) fn rebuild(&mut self) -> Result<(), BatchError> {
@@ -187,6 +198,17 @@ impl PlayView {
             &markers,
             &entities,
         )?;
+        // The individual setters normally paint immediately. Nothing reads
+        // their intermediate batches here. Compose once with the final atlas,
+        // target, light and minimap, restoring eager painting even on error.
+        self.scene.defer_sprites = true;
+        let configured = self.configure_recentered_scene(target);
+        self.scene.defer_sprites = false;
+        configured?;
+        self.project_presentation_at(tokio::time::Instant::now().into_std())
+    }
+
+    fn configure_recentered_scene(&mut self, target: Option<Targetable>) -> Result<(), BatchError> {
         self.apply_preference_scale()?;
         self.scene.scroll = self
             .camera_offset(std::time::Instant::now())
@@ -212,8 +234,7 @@ impl PlayView {
             self.live_map && self.preferences().panel_visible("minimap"),
             self.minimap.clone(),
             self.floor,
-        )?;
-        self.project_presentation_at(tokio::time::Instant::now().into_std())
+        )
     }
 
     /// Applies the latest live map window, own position, visible entities and overlay entries.
@@ -247,6 +268,7 @@ impl PlayView {
             self.appearances.clear();
             self.markers.clear();
             self.visuals.clear();
+            self.hit_marks.attackers.clear();
             self.sounds.clear();
             self.combat_line = None;
             self.movement = Default::default();
@@ -284,8 +306,21 @@ impl PlayView {
         self.world_weather = pushed.world_weather.or(self.world_weather);
         self.apply_server_messages(&pushed.server_messages);
         if let Some(map) = &pushed.map {
-            self.set_live_map(map)?;
+            let mut next = self.with_live_window(map)?;
+            next.finish_world_push(pushed, before, was_prewalk)?;
+            *self = next;
+            return Ok(());
         }
+        self.finish_world_push(pushed, before, was_prewalk)
+    }
+
+    fn finish_world_push(
+        &mut self,
+        pushed: &Pushed,
+        before: (TileCoord, i16),
+        was_prewalk: bool,
+    ) -> Result<(), BatchError> {
+        let previous = self.walk;
         if let Some(position) = pushed.own {
             if let Some((origin, predicted)) = self.prewalk {
                 if position != origin
@@ -322,12 +357,19 @@ impl PlayView {
                     && !pushed.scope_changed
                 {
                     self.face_confirmed_step(before.0);
+                    // A step that arrives before the last one is drawn out goes on from there.
+                    let now = std::time::Instant::now();
                     self.walk = oteryn_client_simulation::walk::Glide::new(
                         before.0,
                         self.own,
                         std::time::Duration::from_millis(u64::from(motion.step_duration_ms)),
                     )
-                    .map(|glide| (glide, std::time::Instant::now()))
+                    .map(|glide| {
+                        let glide = previous.map_or(glide, |(old, start)| {
+                            glide.continuing(old, now.saturating_duration_since(start))
+                        });
+                        (glide, now)
+                    })
                     .or(self.walk);
                 }
             }
@@ -345,7 +387,10 @@ impl PlayView {
         let presentation_now = tokio::time::Instant::now().into_std();
         self.receive_presentation(&pushed.visuals, presentation_now);
         if pushed.own_hit_flash {
-            self.hit_flash = Some(presentation_now);
+            self.hit_marks.flash = Some(presentation_now);
+        }
+        for attacker in &pushed.attackers {
+            self.hit_marks.attackers.insert(*attacker, presentation_now);
         }
         self.rebuild()
     }
@@ -363,6 +408,17 @@ impl PlayView {
 
 #[cfg(test)]
 thread_local! { static REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+#[cfg(test)]
+#[test]
+fn recenter_paints_only_initial_and_composed_batches() -> Result<(), BatchError> {
+    let mut view = PlayView::new(TileCoord::new(100, 200), 7, &[])?;
+    view.rebuild()?;
+    assert_eq!(view.scene.sprite_passes, 2);
+    assert!(!view.scene.defer_sprites);
+    assert!(!view.scene.sprites().instances().is_empty());
+    Ok(())
+}
 
 /// Scene rebuilds on this thread, for tests of how often one frame rebuilds.
 #[cfg(test)]

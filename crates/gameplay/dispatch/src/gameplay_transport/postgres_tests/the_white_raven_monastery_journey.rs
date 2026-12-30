@@ -159,7 +159,18 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
         ],
     )
     .await?;
-    assert_eq!(j.talk(costello, &["hi", "diary", "yes"]).await?, Rejected);
+    // Without the diary the abbot answers "Uhm, as you wish." and nothing changes.
+    assert_eq!(j.talk(costello, &["hi", "diary", "yes"]).await?, Accepted);
+    assert_eq!(j.inventory().await?, blank);
+    assert_journal(
+        j,
+        false,
+        &[
+            ("Access to the Isle of Kings", true),
+            ("The Investigation", false),
+        ],
+    )
+    .await?;
 
     j.seat(at(DOOR.x + 1, DOOR.y, DOOR.floor)).await?;
     j.use_at(DOOR, 1, UseDisposition::Committed).await?;

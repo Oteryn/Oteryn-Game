@@ -2,9 +2,14 @@ use super::*;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::ui_widgets::ScrollArea;
 mod help;
+mod hud;
+mod layout;
 #[cfg(test)]
 mod layout_tests;
+mod polish;
 mod rows;
+pub(super) use polish::caption as localized;
+mod symbols;
 
 pub(super) fn setup(
     mut commands: Commands,
@@ -42,7 +47,7 @@ pub(super) fn setup(
                 order: 1,
                 modal: true,
             },
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(685.),
                 height: px(550.),
@@ -62,7 +67,12 @@ pub(super) fn setup(
         ))
         .id();
     commands.entity(modal).add_child(panel);
-    source::dialog_caption(&mut commands, panel, "Options", skins.font.clone());
+    source::dialog_caption(
+        &mut commands,
+        panel,
+        localized("Options"),
+        skins.font.clone(),
+    );
     let body = commands
         .spawn(Node {
             width: percent(100.),
@@ -130,7 +140,7 @@ pub(super) fn setup(
                 flex_grow: 1.,
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
+                row_gap: px(3.),
                 ..default()
             },
         ))
@@ -146,7 +156,7 @@ pub(super) fn setup(
     let reset = button(
         &mut commands,
         &skins,
-        "Reset",
+        localized("Reset"),
         50.,
         Control::Reset,
         "options.reset",
@@ -158,9 +168,10 @@ pub(super) fn setup(
         .spawn((
             Feedback,
             source::text("", source::font(skins.font.clone(), true)),
+            // `project` opens the line for a text. A minimum height would be its measured height.
             Node {
                 width: percent(100.),
-                min_height: px(0.),
+                height: px(0.),
                 flex_shrink: 0.,
                 ..default()
             },
@@ -181,7 +192,7 @@ pub(super) fn setup(
         &mut commands,
         &skins,
         &check_skins,
-        ("Show Advanced Options", "options.advanced"),
+        (localized("Show Advanced Options"), "options.advanced"),
         Control::Advanced,
         false,
         state.advanced,
@@ -192,13 +203,94 @@ pub(super) fn setup(
         ("Apply", Control::Apply, "options.apply"),
         ("Cancel", Control::Cancel, "options.cancel"),
     ] {
-        let entity = button(&mut commands, &skins, caption, 50., control, id);
+        let entity = button(
+            &mut commands,
+            &skins,
+            localized(caption),
+            if localized(caption).len() > 7 {
+                66.
+            } else {
+                50.
+            },
+            control,
+            id,
+        );
         commands.entity(footer).add_child(entity);
     }
+    let line = commands
+        .spawn((
+            Name::new("options.footer.line"),
+            Node {
+                width: percent(100.),
+                height: px(2.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.13, 0.13, 0.13)),
+        ))
+        .id();
     commands
         .entity(panel)
-        .add_children(&[body, feedback, footer]);
+        .add_children(&[body, feedback, line, footer]);
     commands.insert_resource(check_skins);
+}
+/// One accordion category: its own button, and its other pages only while one of them is open.
+/// The open page has a right arrow, a closed category with more pages a down arrow.
+pub(super) fn category(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    pages: &[Page],
+    current: Page,
+    advanced: bool,
+) {
+    let expanded = pages.contains(&current);
+    let group = commands
+        .spawn(Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            ..default()
+        })
+        .id();
+    commands.entity(parent).add_child(group);
+    let shown = if expanded { pages.len() } else { 1 };
+    for &page in pages.iter().take(shown) {
+        let entity = button(
+            commands,
+            skins,
+            localized(page.label(advanced)),
+            115.,
+            Control::Page(page),
+            &format!("options.page.{page:?}"),
+        );
+        if pages.first() == Some(&page) {
+            symbols::icon(commands, entity, page);
+        }
+        let arrow = if page == current {
+            commands.entity(entity).try_insert(bevy::ui::Checked);
+            Some("►")
+        } else {
+            (!expanded && pages.len() > 1).then_some("▼")
+        };
+        if let Some(arrow) = arrow {
+            symbols::arrow(commands, entity, page == current);
+            let mark = commands
+                .spawn((
+                    Name::new("options.navigation.arrow"),
+                    source::text(arrow, source::font(skins.font.clone(), false)),
+                    Visibility::Hidden,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: px(4.),
+                        ..default()
+                    },
+                ))
+                .id();
+            commands.entity(entity).add_child(mark);
+        }
+        commands.entity(group).add_child(entity);
+    }
 }
 pub(super) fn button(
     commands: &mut Commands,
@@ -301,7 +393,6 @@ pub(super) fn page(
                 source::text("", source::font(skins.font.clone(), true)),
                 Node {
                     width: percent(100.),
-                    min_height: px(0.),
                     flex_shrink: 0.,
                     display: Display::None,
                     ..default()
@@ -311,63 +402,129 @@ pub(super) fn page(
             .id();
         commands.entity(parent).add_child(status);
     }
-    if page == Page::Misc {
-        super::minimap_transfer::build(commands, parent, skins);
-    }
     if page == Page::Sound {
         super::audio_device::build(commands, parent, skins, draft);
     }
-    if page == Page::Interface {
-        super::language::build(commands, parent, skins, draft);
-    }
     if page == Page::Hud {
-        super::conditions::build(commands, parent, skins, draft);
-        super::order::build(commands, parent, skins, draft);
+        return hud::build(commands, parent, skins, checks, draft);
     }
-    if page == Page::Misc {
-        super::transfer::build(commands, parent, skins);
+    if page == Page::Help {
         super::guide::build(commands, parent, skins, help);
+        super::transfer::build(commands, parent, skins);
+        super::minimap_transfer::build(commands, parent, skins);
     }
-    if page == Page::Screenshots {
-        super::screenshots::build(commands, parent, skins, draft);
+    if page == Page::Shortcuts {
+        super::shortcuts::build(commands, parent, skins, draft, binding);
     }
     if page == Page::Diagnostics {
         crate::bevy_shell::diagnostics::options_section(commands, parent, skins);
     }
-    if page == Page::GeneralHotkeys {
+    if page.edits_hotkey_set() {
         super::profiles::build(commands, parent, skins, draft);
-        super::keys::build(commands, parent, skins, draft, binding, search);
     }
-    if page == Page::Controls {
+    if page.lists_bindings() {
+        let action_bar = page == Page::ActionBarHotkeys;
+        super::keys::build(
+            commands,
+            parent,
+            skins,
+            draft,
+            (action_bar, binding),
+            search,
+        );
+    }
+    if page == Page::CustomHotkeys {
         super::super::hotkeys::build(commands, parent, skins);
     }
-    for row in metadata::rows(page) {
-        let entity = match row.editor {
-            Editor::Check { .. } => checkbox(
-                commands,
-                skins,
-                checks,
-                (oteryn_client_ui::localization::tr(row.label), row.id),
-                Control::Check(row.id),
-                true,
-                row.value(draft) == Value::Check(true),
-            ),
-            Editor::Number { read, min, max, .. } => {
-                rows::number(commands, skins, *row, min, max, read(draft))
-            }
-            Editor::Choice { read, values, .. } => {
-                rows::choice(commands, skins, *row, values, read(draft))
-            }
-        };
-        if !row.enabled(draft) {
-            commands
-                .entity(entity)
-                .try_insert(bevy::ui::InteractionDisabled);
-        }
-        let entity = help::wrap(commands, skins, *row, entity);
-        commands.entity(parent).add_child(entity);
+    if page == Page::Graphics {
+        commands.spawn((
+            GraphicsStatus,
+            Name::new("graphics.current"),
+            source::text("Bevy", source::font(skins.font.clone(), false)),
+            Node {
+                width: percent(100.),
+                min_height: px(20.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(parent),
+        ));
     }
-    if page == Page::ActionBars {
-        super::bar_clear::build(commands, parent, skins);
+    layout::build(commands, parent, skins, checks, draft, page);
+    match page {
+        Page::Interface => {
+            super::theme::choices(commands, parent, skins, draft.miscellaneous.interface_theme);
+            super::language::build(commands, parent, skins, draft);
+        }
+        Page::Screenshots => super::screenshots::build(commands, parent, skins, draft),
+        Page::ActionBars => super::bar_clear::build(commands, parent, skins),
+        _ => {}
+    }
+}
+
+fn spawn_row(
+    commands: &mut Commands,
+    skins: &Skins,
+    checks: &CheckSkins,
+    row: &metadata::Row,
+    draft: &crate::play::ReferencePreferences,
+) -> Entity {
+    let entity = match row.editor {
+        Editor::Check { .. } => checkbox(
+            commands,
+            skins,
+            checks,
+            (localized(row.label), row.id),
+            Control::Check(row.id),
+            true,
+            row.value(draft) == Value::Check(true),
+        ),
+        Editor::Number { read, min, max, .. } => {
+            rows::number(commands, skins, *row, min, max, read(draft))
+        }
+        Editor::Choice { read, values, .. } => {
+            rows::choice(commands, skins, *row, values, read(draft))
+        }
+    };
+    if !row.enabled(draft) {
+        commands
+            .entity(entity)
+            .try_insert(bevy::ui::InteractionDisabled);
+    }
+    help::wrap(commands, skins, *row, entity)
+}
+
+#[derive(Component)]
+pub(super) struct GraphicsStatus;
+
+/// Sample actual Bevy updates rather than displaying the configured cap as FPS.
+pub(super) fn graphics_status(
+    mut labels: Query<&mut Text, With<GraphicsStatus>>,
+    adapter: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
+    clock: Option<Res<Time<Real>>>,
+    mut sample: Local<(f64, u32)>,
+) {
+    let (Some(info), Some(clock)) = (adapter, clock) else {
+        return;
+    };
+    if labels.is_empty() {
+        *sample = (0., 0);
+        return;
+    }
+    sample.0 += clock.delta_secs_f64();
+    sample.1 += 1;
+    for mut label in &mut labels {
+        if sample.0 >= 0.5 {
+            label.0 = format!(
+                "Bevy / {:?}   ·   {:.1} FPS",
+                info.backend,
+                f64::from(sample.1) / sample.0
+            );
+        } else if label.0.is_empty() {
+            label.0 = format!("Bevy / {:?}", info.backend);
+        }
+    }
+    if sample.0 >= 0.5 {
+        *sample = (0., 0);
     }
 }

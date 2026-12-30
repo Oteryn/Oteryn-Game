@@ -1,7 +1,7 @@
 //! Entitlement history is immutable evidence; the live fence is independently re-proved on every action.
 use super::super::{
     character_inbox::*,
-    db::commit_semantic_transaction,
+    db::{commit_semantic_transaction, lock_session_writers},
     item_mint::{TypedDefinitionRef, uuid_text},
     item_transfer::{ItemDefinitionFacts, ItemStackClass},
 };
@@ -62,6 +62,45 @@ impl DurabilityRoot {
                 Ok(Ok(ReturnerOutcome::Announcement(Reply{state:1,id:Some(uuid_text(&id)?)})))
             }
         })).await?
+    }
+
+    pub async fn confirm_returner_reward_claim(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        offer: [u8; 16],
+    ) -> Result<bool, DailyRewardClaimError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DailyRewardClaimError::AuthorityRejected)?;
+        let node = node.clone();
+        let confirmed = self
+            .issue_ready_semantic_pass()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    // The uncertain COMMIT may still run: wait for this session's writers.
+                    lock_session_writers(&mut tx, command.game_session_id()).await?;
+                    if !current(&mut tx, &node, fence, command).await? {
+                        return Ok(false);
+                    }
+                    Ok(sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM game_returner_reward_claims WHERE offer_id=encode($1,'hex')::uuid
+                         AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric)",
+                    )
+                    .bind(offer.as_slice())
+                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(command.command_id().get().to_string())
+                    .fetch_one(&mut *tx)
+                    .await?)
+                })
+            })
+            .await?;
+        Ok(confirmed)
     }
 }
 async fn mint(

@@ -153,13 +153,9 @@ fn finish(
             .map(|action| action.kind)
     });
     let committed = widgets.fields.iter().all(|entity| {
-        fields.get(*entity).is_ok_and(|(_, editor)| {
-            editor.pending_paste.is_none()
-                && !editor
-                    .pending_edits
-                    .iter()
-                    .any(bevy::text::TextEdit::is_destructive)
-        })
+        fields
+            .get(*entity)
+            .is_ok_and(|(_, editor)| !super::super::pending_text::editing(editor))
     });
     let mut valid = committed;
     if committed {
@@ -249,7 +245,7 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
                 modal: true,
             },
             ScrollArea,
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(500.),
                 max_width: percent(96.),

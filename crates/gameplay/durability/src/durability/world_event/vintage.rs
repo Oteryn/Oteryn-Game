@@ -501,11 +501,15 @@ impl DurabilityRoot {
     }
 
     pub async fn vintage_potion_bonus(&self, world: WorldId) -> Result<bool, DurabilityError> {
+        Ok(self.vintage_potion_bonus_until_ms(world).await?.is_some())
+    }
+
+    pub async fn vintage_potion_bonus_until_ms(
+        &self,
+        world: WorldId,
+    ) -> Result<Option<i64>, DurabilityError> {
         self.run_unfenced_look(move |tx| {
-            Box::pin(async move {
-                let active = potion_bonus(tx, world).await?;
-                Ok(active)
-            })
+            Box::pin(async move { potion_bonus_until_ms(tx, world).await })
         })
         .await
     }
@@ -551,13 +555,20 @@ pub(super) async fn potion_bonus(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
 ) -> Result<bool, DurabilityError> {
+    Ok(potion_bonus_until_ms(tx, world).await?.is_some())
+}
+
+async fn potion_bonus_until_ms(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+) -> Result<Option<i64>, DurabilityError> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM (
+        "SELECT max((success_at + $3) * 1000) FROM (
            SELECT (state->>'success_at')::bigint AS success_at
            FROM game_world_production WHERE world_id=encode($1,'hex')::uuid AND event_key=$2
            ORDER BY cycle DESC LIMIT 2
          ) vintage WHERE success_at <= extract(epoch FROM statement_timestamp())
-           AND extract(epoch FROM statement_timestamp()) < success_at + $3)",
+           AND extract(epoch FROM statement_timestamp()) < success_at + $3",
     )
     .bind(world.as_bytes().as_slice())
     .bind(EVENT)

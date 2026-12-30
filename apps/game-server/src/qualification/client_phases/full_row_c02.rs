@@ -1,6 +1,6 @@
 //! C02 full-row journey, derived from the matrix, re-audit, and `attack/ranged.rs` owner.
 //!
-//! 1. Admit a dedicated level-100 Sorcerer holding seeded (declared) platinum, walk to compiled-world sellers, say `hi` and `trade`, and buy a bow, ten arrows, a Wand of
+//! 1. Admit a dedicated level-100 Sorcerer holding seeded (declared) platinum, walk to compiled-world sellers, say `hi` and `trade`, and buy a bow, twenty arrows, a Wand of
 //!    Vortex; require every accepted trade reply and exact inventory delta.
 //! 2. Equip the bow and arrows with ITEM_MOVE, send ATTACK against a live rat, and require an Ok
 //!    attack reply, an exact one-arrow inventory decrement, and a damage presentation attributed
@@ -38,6 +38,7 @@ pub(super) const PLATFORM_ADMISSION_GAP: &str =
 struct Row {
     started: std::time::Instant,
     step: usize,
+    bow_miss: bool,
 }
 fn durable_rewards_match(earned_xp: u64, admitted_xp: u64) -> bool {
     earned_xp == admitted_xp
@@ -50,11 +51,13 @@ impl Row {
     }
     fn finish(self, result: TestResult) {
         let result = result.and_then(|()| {
-            if self.step == 5 {
-                Ok(())
-            } else {
-                Err("missing-required-ranged-step".into())
+            if self.step != 5 {
+                return Err("missing-required-ranged-step".into());
             }
+            if !self.bow_miss {
+                return Err("bow-miss observed=no-isolated-paid-shot-without-damage".into());
+            }
+            Ok(())
         });
         if let Err(error) = &result {
             evidence(&format!(
@@ -83,6 +86,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row {
         started: std::time::Instant::now(),
         step: 0,
+        bow_miss: false,
     };
     let result = verdict::indexed_timeout(
         Duration::from_secs(420),
@@ -99,7 +103,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 fn reference(id: u32) -> TestResult<NonZeroU32> {
     provisioning::item_reference(&provisioning::item_index()?, id)
 }
-fn count(client: &DevClientSession, key: NonZeroU32) -> TestResult<u64> {
+pub(super) fn count(client: &DevClientSession, key: NonZeroU32) -> TestResult<u64> {
     Ok(inventory_count(
         client.inventory().ok_or("inventory-frame-absent")?,
         key,
@@ -314,7 +318,7 @@ async fn wait_moved_inventory(
     })?
 }
 
-async fn clear_bow_offhand(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn clear_bow_offhand(client: &mut DevClientSession) -> TestResult {
     let inventory = client.inventory().ok_or("bow-offhand-inventory-absent")?;
     let Some(offhand) = inventory
         .equipment
@@ -325,12 +329,14 @@ async fn clear_bow_offhand(client: &mut DevClientSession) -> TestResult {
     };
     let handle = offhand.item.handle;
     client.take_events();
-    let moved = client
-        .move_item(&items::ItemMoveIntent {
+    let (moved, _, _) = character_prep::move_item_unless_busy(
+        client,
+        &items::ItemMoveIntent {
             source: handle,
             destination: items::ItemMoveDestination::MainBackpack,
-        })
-        .await?;
+        },
+    )
+    .await?;
     wait_moved_inventory(client, moved, |view| {
         !view
             .equipment
@@ -348,12 +354,14 @@ pub(super) async fn equip(
 ) -> TestResult {
     let source = carried(client, key)?;
     client.take_events();
-    let reply = client
-        .move_item(&items::ItemMoveIntent {
+    let (reply, _, _) = character_prep::move_item_unless_busy(
+        client,
+        &items::ItemMoveIntent {
             source,
             destination: items::ItemMoveDestination::Equipment(slot),
-        })
-        .await?;
+        },
+    )
+    .await?;
     wait_moved_inventory(client, reply, |view| {
         view.equipment
             .iter()
@@ -577,14 +585,26 @@ async fn bow_shot(
     }
 }
 /// Attacks until the arrow count falls, then stops. `unseen` is the number of shots of the attack
-/// before this one that its inventory frames may not have shown yet; it returns the same for this
-/// attack.
+/// before this one that its inventory frames may not have shown yet. Return this attack's
+/// outstanding shot bound and whether it produced an isolated paid miss.
 async fn consume_arrows(
     client: &mut DevClientSession,
     arrows: NonZeroU32,
     unseen: u64,
-) -> TestResult<u64> {
+    watch_miss: bool,
+) -> TestResult<(u64, bool)> {
     let victim = target(client)?;
+    let attacker = own(client)?;
+    let before_health = target_health(client, victim);
+    let rat_position = |client: &DevClientSession| {
+        client
+            .world_entities()?
+            .get(&victim)
+            .filter(|entry| creature_sweep::creature_named(entry, "rat"))
+            .map(|entry| entry.position)
+    };
+    let before_position = rat_position(client);
+    let shooter_position = client.world_spatial().actor_position;
     let before = count(client, arrows)?;
     client.take_events();
     let opened = tokio::time::Instant::now();
@@ -595,8 +615,17 @@ async fn consume_arrows(
     let deadline = opened + Duration::from_secs(6);
     let mut remaining = before;
     let mut failure = None;
+    let mut dealt_damage = false;
+    let mut target_moved = false;
     while remaining == before && failure.is_none() {
         for event in client.take_events() {
+            dealt_damage |= shows_bow_damage(&event, attacker, victim);
+            if let SessionEvent::WorldSpatialEntities(delta) = &event {
+                target_moved |= delta.value.leave.contains(&victim)
+                    || delta.value.update.iter().any(|entry| {
+                        entry.entity == victim && Some(entry.position) != before_position
+                    });
+            }
             let SessionEvent::Inventory(delta) = event else {
                 continue;
             };
@@ -637,8 +666,60 @@ async fn consume_arrows(
         .into());
     }
     stop(client).await?;
-    Ok(most_shots(opened.elapsed())?.saturating_sub(before - remaining))
+    let late = most_shots(opened.elapsed())?.saturating_sub(before - remaining);
+    let mut missed = false;
+    if watch_miss
+        && before_position.is_some()
+        && unseen == 0
+        && late == 0
+        && before - remaining == 1
+        && before_health.is_some()
+        && !dealt_damage
+        && !target_moved
+    {
+        // C02's level-100 shooter has a positive damage floor and the ordinary rat
+        // cannot fully block it. One settled arrow, unchanged target HP and no attributed
+        // damage therefore identify a miss. Watch one cadence after the accepted stop
+        // so an inventory frame ahead of its impact cannot falsely qualify.
+        let cadence = oteryn_gameplay_combat_rules::attack::AttackConstants::checked_in()
+            .ok_or("attack-constants-absent")?
+            .attack_interval_micros();
+        let until = tokio::time::Instant::now() + Duration::from_micros(cadence);
+        loop {
+            dealt_damage = client
+                .take_events()
+                .iter()
+                .any(|event| shows_bow_damage(event, attacker, victim));
+            if dealt_damage
+                || count(client, arrows)? != remaining
+                || target_health(client, victim) != before_health
+                || rat_position(client) != before_position
+                || client.world_spatial().actor_position != shooter_position
+            {
+                break;
+            }
+            if tokio::time::Instant::now() >= until {
+                missed = true;
+                break;
+            }
+            client.service_liveness(Duration::from_millis(25)).await?;
+        }
+    }
+    Ok((late, missed))
 }
+
+fn shows_bow_damage(
+    event: &SessionEvent,
+    attacker: oteryn_dev_client::EntityRef,
+    victim: oteryn_dev_client::EntityRef,
+) -> bool {
+    matches!(event, SessionEvent::Presentation(delta) if delta.value.iter().any(|event| {
+        matches!(event.kind, PresentationEventKind::ValueText {
+            attacker: Some(by), target, primary, ..
+        } if by == attacker && target == victim && primary.value > 0)
+    }))
+}
+
 async fn stop(client: &mut DevClientSession) -> TestResult {
     let r = client.session_mut().attack_target(None).await?;
     if r.disposition != AttackIntentDisposition::Ok {
@@ -672,7 +753,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut client =
         character_prep::connect_world_with_items(clients, 0xc2, &[(3035, 10)]).await?;
     let mut purchase_sequences = Vec::new();
-    for (id, n) in [(BOW, 1), (ARROW, 10), (WAND, 1)] {
+    for (id, n) in [(BOW, 1), (ARROW, 20), (WAND, 1)] {
         purchase_sequences.push(
             buy(&mut client, world, &metadata.npcs, id, n)
                 .await
@@ -692,7 +773,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let (damage, mut unseen) = bow_shot(&mut client, arrow).await?;
     while count(&client, arrow)? > 0 {
         travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
-        unseen = consume_arrows(&mut client, arrow, unseen).await?;
+        let (late, missed) = consume_arrows(&mut client, arrow, unseen, !row.bow_miss).await?;
+        unseen = late;
+        if missed {
+            row.bow_miss = true;
+            evidence("C02_CHECK step=bow-miss PASS observed=one-arrow-spent-without-target-damage");
+        }
     }
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
     let bow_xp = experience(&mut client).await?;
@@ -814,7 +900,7 @@ async fn general_stats(
     let tab = wire::CharacterTab::GeneralStats as u8;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[tab, 0, 0, 50],

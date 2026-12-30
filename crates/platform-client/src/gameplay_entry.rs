@@ -31,6 +31,8 @@ pub enum GameplayEntryError {
     TopologyUnavailable,
     CharacterWorldMismatch,
     ChannelFull,
+    /// Terminal E1113. Neither an active character nor a transport failure is certain.
+    AccountCharacterConflict,
     PremiumRequired {
         feature: Option<PremiumAdmissionFeature>,
     },
@@ -62,6 +64,7 @@ impl Display for GameplayEntryError {
             Self::TopologyUnavailable => "The selected World or Channel is unavailable. Choose again when signing in.",
             Self::CharacterWorldMismatch => "This account has no available character in the selected World. Choose a different World when signing in.",
             Self::ChannelFull => "This channel is full.",
+            Self::AccountCharacterConflict => "Account or character conflict (E1113). Check the selected account and character. If another session is open, log out or wait for it to end, then try again.",
             Self::PremiumRequired {
                 feature: Some(PremiumAdmissionFeature::PremiumOnlyChannel),
             } => "Premium is required to enter this channel.",
@@ -104,6 +107,8 @@ impl GameplayEntryError {
             Self::TopologyUnavailable => "topology_unavailable",
             Self::CharacterWorldMismatch => "character_world_mismatch",
             Self::ChannelFull => "channel_full",
+            // Retain the protocol's public class for diagnostics and automation.
+            Self::AccountCharacterConflict => "rejected_session_unavailable",
             Self::PremiumRequired { .. } => "premium_required",
             Self::ClientUpdateRequired { .. } => "client_update_required",
             Self::Maintenance { .. } => "maintenance",

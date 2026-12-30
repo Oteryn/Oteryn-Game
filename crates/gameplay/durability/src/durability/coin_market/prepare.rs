@@ -63,7 +63,17 @@ pub(super) async fn execute(tx: &mut PgConnection, id: Identity, r: Request) -> 
             .ok_or_else(invalid)? as i64;
         let fee = coin_market_fee(total);
         let side = if r.action == 4 { 1_i16 } else { 2_i16 };
-        let count:i64=sqlx::query_scalar("SELECT count(*) FROM (SELECT 1 FROM game_coin_market_offers WHERE account_id=$1::uuid AND world_id=$2::uuid AND state IN(0,1,2) UNION ALL SELECT 1 FROM game_market_offers WHERE account_id=$1::uuid AND world_id=$2::uuid AND state IN(1,5) LIMIT 100) counted").bind(&account).bind(&id.world).fetch_one(&mut *tx).await?;
+        // The item book places under the same root lock, so both paths share one limit.
+        sqlx::query(
+            "SELECT 1 FROM game_character_roots WHERE character_id=$1::uuid FOR NO KEY UPDATE",
+        )
+        .bind(&actor)
+        .execute(&mut *tx)
+        .await?;
+        let count: i64 = sqlx::query_scalar("SELECT game_market_open_offers($1::uuid)")
+            .bind(&actor)
+            .fetch_one(&mut *tx)
+            .await?;
         if count >= 100 {
             return Ok(json!({"result":"offer_limit"}));
         }

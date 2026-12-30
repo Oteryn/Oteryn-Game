@@ -23,91 +23,157 @@
             },
             {
               "value": 2,
-              "text": "You accepted Mr Brandon's request to find his wedding ring."
+              "pieces": [
+                {
+                  "text": "Find the five piles of bones and lay the seamen's skulls to rest on the altars. Then return to the Guardian. Souls at rest "
+                },
+                {
+                  "track": "oteryn:quest-progress/qc/twenty_miles/skulls"
+                },
+                {
+                  "text": "/5."
+                }
+              ]
             },
             {
               "value": 3,
-              "text": "You accepted Mr Brandon's request to find his wedding ring."
+              "text": "Offer the cursed gold to the hoard in the south."
             },
             {
               "value": 4,
-              "text": "You accepted Mr Brandon's request to find his wedding ring."
+              "text": "Open the chest behind the hoard to find Brandon's wedding ring."
             },
             {
               "value": 5,
-              "text": "You accepted Mr Brandon's request to find his wedding ring."
+              "text": "Return the wedding ring to Mr Brandon."
             },
             {
               "value": 6,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "You returned Mr Brandon's wedding ring. You can now enter the western Seacrest Grounds. Ask him about another mission."
             },
             {
               "value": 7,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "Ask the Guardian of the Deep Seas about the missing nacre slabs."
             },
             {
               "value": 8,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "Search the shipwreck in the western grounds for the first nacre slab."
             },
             {
               "value": 9,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "Bring the blue slab to the Guardian."
             },
             {
               "value": 10,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "Search the Secret Shrine in the southwestern grounds for the second slab."
             },
             {
               "value": 11,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "Bring the yellow slab to the Guardian."
             },
             {
               "value": 12,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "Ask Mr Brandon who might have found the third slab."
             },
             {
               "value": 13,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "Speak to Yeo at Rathleton harbour about the nacre slab. He wants a Seacrest Pearl."
             },
             {
               "value": 14,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "Show the red slab to the Guardian."
             },
             {
               "value": 15,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "Collect the second slab from the Guardian."
             },
             {
               "value": 16,
-              "text": "You returned Mr Brandon's wedding ring."
+              "pieces": [
+                {
+                  "text": "Repair the broken altars with the blue slab on the left, yellow in the middle and red on the right. Report to the Guardian. Altars repaired "
+                },
+                {
+                  "track": "oteryn:quest-progress/qc/twenty_miles/slabs"
+                },
+                {
+                  "text": "/3."
+                }
+              ]
             },
             {
               "value": 17,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "The Guardian has granted you access to the Sunken City. Ask him about his quest."
             },
             {
               "value": 18,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "Ask Mr Brandon where he hid the Sea Ear."
             },
             {
               "value": 19,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "Find the Sea Ear in a large seashell in the maelstrom cave and show it to the Guardian."
             },
             {
               "value": 20,
-              "text": "You returned Mr Brandon's wedding ring."
+              "pieces": [
+                {
+                  "text": "Use the Sea Ear on the five statues in the Sunken City. Return later if a statue is silent. Report to the Guardian once you know all five verses. "
+                },
+                {
+                  "percentage": {
+                    "track": "oteryn:quest-progress/qc/twenty_miles/song1",
+                    "total": 1
+                  }
+                },
+                {
+                  "text": " / "
+                },
+                {
+                  "percentage": {
+                    "track": "oteryn:quest-progress/qc/twenty_miles/song2",
+                    "total": 1
+                  }
+                },
+                {
+                  "text": " / "
+                },
+                {
+                  "percentage": {
+                    "track": "oteryn:quest-progress/qc/twenty_miles/song3",
+                    "total": 1
+                  }
+                },
+                {
+                  "text": " / "
+                },
+                {
+                  "percentage": {
+                    "track": "oteryn:quest-progress/qc/twenty_miles/song4",
+                    "total": 1
+                  }
+                },
+                {
+                  "text": " / "
+                },
+                {
+                  "percentage": {
+                    "track": "oteryn:quest-progress/qc/twenty_miles/song5",
+                    "total": 1
+                  }
+                }
+              ]
             },
             {
               "value": 21,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "Use the Sea Ear on the ancient sundial at the Eternity Altar to find the time compass."
             },
             {
               "value": 22,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "Bring the time compass to the Guardian of the Deep Seas."
             },
             {
               "value": 23,
-              "text": "You returned Mr Brandon's wedding ring."
+              "text": "You returned the time compass and protected the Sunken City. You can now enter the Lost Mountains, the Sunken City and the Birthing Grounds."
             }
           ]
         }

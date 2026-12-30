@@ -743,7 +743,7 @@ mod tests {
             .ok_or("native binding")?
             .appearance = 0;
         assert!(parse(&wire(&invalid)).is_err());
-        for effect in [0, 256] {
+        for effect in [0, MAX_MAGIC_EFFECT + 1] {
             let mut invalid = callback.clone();
             invalid.effects.teleport_effect = Some(effect);
             assert!(parse(&wire(&invalid)).is_err());
@@ -854,7 +854,12 @@ mod tests {
 
     #[test]
     fn registry_accepts_only_disjoint_phases_of_one_quest() -> Result<(), String> {
-        let mut phase_zero = load()?.into_iter().next().ok_or("callback")?;
+        // The Adventurers Guild magic door now sorts first and uses a Use trigger.
+        let mut phase_zero = load()?
+            .into_iter()
+            .find(|row| row.key == "oteryn:quest-callback/alawars-vault-entrance")
+            .ok_or("Alawar step entrance")?;
+        assert_eq!(phase_zero.trigger, Trigger::StepIn);
         phase_zero.storage = vec![Storage {
             track: "oteryn:quest-progress/fixture/phase".into(),
             minimum: 0,
@@ -879,19 +884,24 @@ mod tests {
         assert!(
             validate_registry(&[phase_zero.clone(), phase_one.clone(), repeated_zero,]).is_err()
         );
-        for case in 0..5 {
+        for case in 0..4 {
             let mut invalid = phase_one.clone();
             match case {
                 0 => invalid.storage[0].minimum = 0,
                 1 => invalid.quest.push_str("-other"),
-                2 => invalid.storage[0].at_least = true,
-                3 => invalid.storage.clear(),
+                2 => invalid.storage.clear(),
                 _ => invalid.actor_kind = ActorKind::Monster,
             }
             assert!(validate_entry_ownership(&invalid, peers.iter()).is_err());
             assert!(validate_registry(&[phase_zero.clone(), invalid]).is_err());
         }
+        // The range alone admits a phase, so a phase that raises its stage stays disjoint
+        // (the Demon Oak entrance), and one whose range reaches into the other does not.
+        phase_one.storage[0].at_least = true;
+        validate_registry(&[phase_zero.clone(), phase_one.clone()])?;
         phase_zero.storage[0].at_least = true;
+        validate_registry(&[phase_zero.clone(), phase_one.clone()])?;
+        phase_zero.storage[0].maximum = 1;
         assert!(validate_registry(&[phase_zero, phase_one]).is_err());
         Ok(())
     }
@@ -1649,6 +1659,9 @@ mod tests {
                         } else if callback
                             .key
                             .starts_with("oteryn:quest-callback/authored-q115-face-")
+                            || callback
+                                .key
+                                .starts_with("oteryn:quest-callback/authored-q115-spring-water")
                         {
                             assert_eq!(callback.quest, "oteryn:quest.roshamuul_quest");
                             "oteryn:quest-progress/roshamuul/dream-warden/"
@@ -1811,8 +1824,17 @@ mod tests {
             ),
             (4, 5, true)
         );
-        // MISSING: the Annihilator lever (Crystal `annihilator.lua`, uid 30015).
-        assert!(callbacks.iter().all(|c| c.selector.unique != Some(30015)));
+        // uid 30015 is the third switch of the Queen of the Banshees (Crystal `lever.lua`),
+        // and nothing else uses it.
+        let third_switch: Vec<_> = callbacks
+            .iter()
+            .filter(|c| c.selector.unique == Some(30015))
+            .map(|c| c.key.as_str())
+            .collect();
+        assert_eq!(
+            third_switch,
+            ["oteryn:quest-callback/banshees-third-switch-30015"]
+        );
         Ok(())
     }
     #[test]
@@ -1822,6 +1844,19 @@ mod tests {
         for edit in 0..3 {
             let mut value: serde_json::Value =
                 serde_json::from_str(source).map_err(|e| e.to_string())?;
+            // Isolate the outfit-only Crystal citation. The second, general
+            // 201189f citation independently admits a message-only callback.
+            let sources = value["callbacks"][0]["sources"]
+                .as_array_mut()
+                .ok_or("sources")?;
+            assert_eq!(sources.len(), 2);
+            assert!(
+                sources[1]
+                    .as_str()
+                    .is_some_and(|source| source.starts_with("crystal:201189f"))
+            );
+            sources.truncate(1);
+            assert_eq!(parse(&value.to_string())?.len(), 2);
             match edit {
                 0 => value["callbacks"][0]["effects"]["outfit_reward"] = serde_json::Value::Null,
                 1 => value["callbacks"][0]["effects"]["outfit_reward"]["addons"] = 4.into(),
@@ -1848,6 +1883,19 @@ mod tests {
         for edit in 0..3 {
             let mut value: serde_json::Value =
                 serde_json::from_str(source).map_err(|e| e.to_string())?;
+            // Isolate the outfit-only Crystal citation. The second, general
+            // 201189f citation independently admits a message-only callback.
+            let sources = value["callbacks"][0]["sources"]
+                .as_array_mut()
+                .ok_or("sources")?;
+            assert_eq!(sources.len(), 2);
+            assert!(
+                sources[1]
+                    .as_str()
+                    .is_some_and(|source| source.starts_with("crystal:201189f"))
+            );
+            sources.truncate(1);
+            assert_eq!(parse(&value.to_string())?.len(), 2);
             match edit {
                 0 => value["callbacks"][0]["effects"]["outfit_reward"] = serde_json::Value::Null,
                 1 => value["callbacks"][0]["effects"]["outfit_reward"]["addons"] = 4.into(),
@@ -2361,7 +2409,7 @@ mod spike_daily_tests {
         for (task, appearance, targets, steps) in [
             ("upper-pacifier", 19208, 18, 2),
             ("middle-mushroom", 19215, 10, 2),
-            ("middle-charge", 19217, 6, 4),
+            ("middle-charge", 19217, 6, 5),
         ] {
             let selected: Vec<_> = callbacks
                 .iter()
@@ -2386,6 +2434,8 @@ mod spike_daily_tests {
                 assert_eq!(callback.selector.appearance, Some(appearance));
                 let transition = primary_transition(callback)?;
                 assert!(loaded.catalogue().transition(&transition.key).is_some());
+                let last_charge =
+                    callback.key.ends_with("-3") || callback.key.ends_with("-3-saved");
                 let report = match task {
                     "upper-pacifier" if callback.key.ends_with("-final") => {
                         Some("Report the task to Gnomilly.")
@@ -2393,6 +2443,9 @@ mod spike_daily_tests {
                     "middle-mushroom" if callback.key.ends_with("-final") => {
                         Some("Report the task to Gnombold.")
                     }
+                    "middle-charge" if last_charge => Some(
+                        "You have charged your body with geomantic energy and can report about it.",
+                    ),
                     _ => None,
                 };
                 assert_eq!(
@@ -2414,11 +2467,11 @@ mod spike_daily_tests {
                 }
                 if task == "middle-charge" && tool.item == "oteryn:item.tibia.i19207" {
                     let guard = &callback.storage[0];
-                    assert_eq!((guard.minimum, guard.maximum, guard.set), (-1, 2, 1));
+                    assert_eq!((guard.minimum, guard.maximum, guard.set), (0, 2, 1));
                 }
-                if task == "middle-charge"
-                    && tool.replacement.as_deref() == Some("oteryn:item.tibia.i19218")
-                {
+                if task == "middle-charge" && last_charge {
+                    // A charge that is spent leaves no magnet behind.
+                    assert!(!tool.reusable && tool.replacement.is_none());
                     assert!(callback.effects.magic.is_none());
                     assert!(callback.effects.random_relocation.is_none());
                 } else if task == "middle-charge" {
@@ -2720,6 +2773,29 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
         for (stage, eligible) in [(16, false), (17, true), (18, true)] {
             let tracks = BTreeMap::from([(strike.storage[0].track.clone(), stage)]);
             assert_eq!(catalogue.evaluate(transition, &tracks, 0).is_ok(), eligible);
+        }
+    }
+
+    // Crystal movement_tower.lua:2-7: Bone Brothers use three cells, Hyaenas three more.
+    for (uid, rank) in [
+        (3048, 1),
+        (3049, 1),
+        (3050, 1),
+        (3051, 2),
+        (3052, 2),
+        (3053, 2),
+    ] {
+        let portal = by_uid(uid)?;
+        let transition = catalogue
+            .transition(&portal.key)
+            .ok_or("tower transition")?;
+        for (stage, eligible) in [(rank - 1, false), (rank, true), (4, true)] {
+            let tracks = BTreeMap::from([(portal.storage[0].track.clone(), stage)]);
+            assert_eq!(
+                catalogue.evaluate(transition, &tracks, 0).is_ok(),
+                eligible,
+                "UID {uid} at rank {stage}"
+            );
         }
     }
 

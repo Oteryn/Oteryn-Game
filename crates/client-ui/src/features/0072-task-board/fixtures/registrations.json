@@ -20,7 +20,7 @@
     "id": "0072-task-board-open",
     "status": "supported",
     "context": "gameplay",
-    "chord": "CTRL+O",
+    "chord": "CTRL+SHIFT+T",
     "entry": "input.rs::open_key"
   },
   {

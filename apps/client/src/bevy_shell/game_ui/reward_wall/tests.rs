@@ -509,9 +509,40 @@ fn reward_store_send_refusal_keeps_the_wall_open() -> TestResult {
 
 #[path = "tests/access.rs"]
 mod access;
+mod batch17_claim;
+mod batch28_remote;
 
 #[test]
 fn cgap_0032_daily_reward() -> Result<(), Box<dyn std::error::Error>> {
     reward_wall_collect_guard().map_err(|error| format!("{error:?}"))?;
     crate::registration_tests::assert_handler("0032-daily-reward", "retired", &[32, 33])
+}
+
+#[test]
+fn reward_wall_previews_both_tiers_without_collecting() -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+    let (mut app, mut commands, outbox) = fixture()?;
+    outbox.bevy_reward_wall(panel());
+    with_language(Language::Pl, || -> TestResult {
+        app.update();
+        let previews = app
+            .world_mut()
+            .query::<&Control>()
+            .iter(app.world())
+            .filter(|control| matches!(control.kind, Kind::Preview(_)))
+            .count();
+        assert_eq!(previews, 14);
+        assert!(texts(&mut app).contains("bronią: 7%"));
+        assert!(texts(&mut app).contains("Dzień 1 - dziś"));
+        click(&mut app, Kind::Preview(2))?;
+        assert!(texts(&mut app).contains("Dzień 2 - podgląd"));
+        click(&mut app, Kind::Collect)?;
+        assert!(texts(&mut app).contains("Darmowe: Brak nagrody"));
+        Ok(())
+    })?;
+    with_language(Language::En, || app.update());
+    assert!(texts(&mut app).contains("Day 2 - preview"));
+    assert!(texts(&mut app).contains("proficiency XP chance: 7%"));
+    assert!(commands.try_recv().is_err());
+    Ok(())
 }

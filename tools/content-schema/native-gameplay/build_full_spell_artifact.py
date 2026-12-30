@@ -750,6 +750,14 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
         import loot_slice_one
         slice_creatures = loot_slice_one.creatures(source_root)
         loot_slice_one.project_tables(definitions, tables, facts)
+        # The Halloween boss's personal stacks are distinct from the knife reward.
+        _, pumpkin = read(loot_definitions / 'the-mutated-pumpkin.json')
+        for stack in pumpkin['entries']:
+            entry, = [row for row in tables[pumpkin['table']]['entries']
+                      if row['item']['key'] == stack['item']]
+            if entry['probability_ppm'] != 1_000_000 or stack['count'] <= 0:
+                raise ValueError(f"Invalid Mutated Pumpkin stack: {stack['item']}")
+            entry['min_count'] = entry['max_count'] = stack['count']
         # Crystal 201189f8 data-global/monster/humans/*_of_the_cult.lua
         # binds the four Hunter verses to the cultist ranks in order.
         for rank, source_id, ppm in (

@@ -1,6 +1,6 @@
 //! Durable non-rollback state for the authenticated native-admission source.
 
-use crate::durability::db::commit_semantic_read;
+use crate::durability::db::{commit_semantic_observation, commit_semantic_read};
 use super::admission_authority_guards::RowLock;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
@@ -720,7 +720,7 @@ impl DurabilityRoot {
                     }
                     require_custody(&mut tx, &custody, RowLock::Share).await?;
                     accept_locked(&mut tx, root, &observation).await?;
-                    commit_semantic_transaction(tx, deadline).await
+                    commit_semantic_observation(tx, deadline).await
                 })
             })
             .await

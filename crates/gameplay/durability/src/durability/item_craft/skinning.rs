@@ -138,9 +138,11 @@ impl DurabilityRoot {
                 } else {
                     UseDisposition::Rejected.into()
                 };
-                tx.commit(deadline).await?; return Ok(Some(result));
+                tx.commit_read(deadline).await?; return Ok(Some(result));
             }
-            if probe { tx.commit(deadline).await?; return Ok(None); }
+            // The probe runs before every item USE with a target. It ends as a read, so a later busy
+            // holder repeats the command instead of leaving its outcome open.
+            if probe { tx.commit_read(deadline).await?; return Ok(None); }
             let digest = context.1.loop_content_digest();
             let current = if fence.runtime_scope.instance_id().is_some() {
                 crate::durability::db::lock_admission_relations(&mut tx).await?;
@@ -371,13 +373,15 @@ pub(super) async fn record(
     Ok(())
 }
 
+/// Changes the corpse into the spent one that `record` wrote in this transaction.
 pub(super) async fn transform(
     tx: &mut super::super::item_mint_audit::Type2Transaction<'_>,
-    prepared: &Prepared,
     transaction: &str,
 ) -> Result<(), DurabilityError> {
-    sqlx::query("UPDATE game_item_instances SET definition_production_key=$2,definition_revision_ref=$3,state_revision=state_revision+1,last_transaction_id=$4::uuid WHERE item_instance_id=encode($1,'hex')::uuid")
-        .bind(prepared.corpse.as_slice()).bind(&prepared.spent.production_key).bind(&prepared.spent.revision_ref).bind(transaction).execute(&mut ***tx).await?;
+    sqlx::query("SELECT game_corpse_skinning_transform($1::uuid)")
+        .bind(transaction)
+        .execute(&mut ***tx)
+        .await?;
     Ok(())
 }
 

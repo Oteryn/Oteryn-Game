@@ -175,6 +175,22 @@ fn report_channel_limits(players: ChannelPlayerLimit, limits: ListenerLimits) {
     );
 }
 
+/// A pinned boss room that the running content cannot serve keeps its lever
+/// closed, so the boot names it.
+fn report_unqualified_source_room(room: &str, reason: &str) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    oteryn_error_codes::emit(
+        "oteryn-game-server",
+        &Line::new(
+            Level::Warn,
+            "gameplay_transport",
+            "activity_source_room_unavailable",
+        )
+        .field("room", FieldValue::Owned(room.to_owned()))
+        .field("reason", FieldValue::Owned(reason.to_owned())),
+    );
+}
+
 /// The production gameplay seam: TCP + TLS 1.3 (ALPN `oteryn-game/1`),
 /// bounded FND-02 framing and fresh admission through the composed owners,
 /// served on `listener` until `shutdown`.
@@ -232,20 +248,24 @@ pub async fn serve_gameplay(
             PinnedActivitySourceRoom::ALL
                 .into_iter()
                 .filter_map(move |source| {
-                    active
-                        .qualify_activity_source_room(room, source)
-                        .ok()
-                        .and_then(|room| {
-                            activity_runtime::source_bundle::qualify(
-                                &room,
-                                source,
-                                active,
-                                owners.world_id,
-                                owners.channel_id,
-                            )
-                            .ok()
-                        })
-                        .map(|room| (source, room))
+                    let view = match active.qualify_activity_source_room(room, source) {
+                        Ok(view) => view,
+                        Err(reason) => {
+                            report_unqualified_source_room(source.name(), &format!("{reason:?}"));
+                            return None;
+                        }
+                    };
+                    let qualified = activity_runtime::source_bundle::qualify(
+                        &view,
+                        source,
+                        active,
+                        owners.world_id,
+                        owners.channel_id,
+                    );
+                    if qualified.is_err() {
+                        report_unqualified_source_room(source.name(), "Bundle");
+                    }
+                    qualified.ok().map(|room| (source, room))
                 })
         })
         .collect();
@@ -511,11 +531,12 @@ pub async fn serve_gameplay(
         authority.run_world_respawns(shutdown),
     ));
     let mut respawns_done = false;
-    // With it, the look at the World's online record; neither delays a player.
+    // With it, the looks at the World's online record and its cake event; none delays a player.
     let mut lost_items = Box::pin(DurabilityRoot::with_background_holder(async {
         tokio::join!(
             authority.run_lost_items(shutdown),
             authority.run_online_record(shutdown),
+            authority.run_cake_news(shutdown),
         )
     }));
     let mut owner_failed = false;

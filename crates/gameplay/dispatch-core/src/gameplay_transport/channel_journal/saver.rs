@@ -42,9 +42,7 @@ pub enum SaveReport {
         took: Duration,
     },
     /// Not written yet, or the answer is missing. Sent again until it is known.
-    Again {
-        unsaved: usize,
-    },
+    Again { unsaved: usize },
     /// Nothing was sent, because another writer kept the revision slot of this Character for a
     /// whole attempt. One slow writer does this now and then. The same Character again and again
     /// is a caller that waits for this list while it holds the slot.
@@ -53,9 +51,7 @@ pub enum SaveReport {
         unsaved: usize,
     },
     /// Refused as a whole. Smaller saves follow until the refused entry stands alone.
-    Halved {
-        unsaved: usize,
-    },
+    Halved { unsaved: usize },
     /// Refused for good. These sessions end with [`super::Ended::Over`] and load again.
     Dropped {
         characters: Vec<CharacterId>,
@@ -63,12 +59,11 @@ pub enum SaveReport {
         kinds: Kinds,
         reason: SaveRefusalReason,
     },
-    LostRight,
+    /// `site` names the check of the store that found it, see [`ChannelStore::lost_at`].
+    LostRight { site: &'static str },
     /// A planned stop leaves so many bodies with loot unsaved, the oldest ones. Everything that
     /// players took or did is not among them.
-    BodiesLeft {
-        bodies: usize,
-    },
+    BodiesLeft { bodies: usize },
 }
 
 /// How the saver ended.
@@ -186,6 +181,7 @@ impl ChannelJournal {
             return RunEnd::Off;
         };
         let mut stop_by = None;
+        let mut looked = Instant::now();
         loop {
             let attempt = Instant::now() + self.timing.attempt;
             match store.open(scope, generation, attempt).await {
@@ -196,7 +192,9 @@ impl ChannelJournal {
                 Err(OpenFailure::LostRight) => {
                     self.with(List::lose);
                     self.moved.notify_waiters();
-                    owner.report(SaveReport::LostRight);
+                    owner.report(SaveReport::LostRight {
+                        site: store.lost_at(),
+                    });
                     return RunEnd::LostRight;
                 }
                 Err(OpenFailure::Later) => {}
@@ -207,6 +205,11 @@ impl ChannelJournal {
             }
             if self.stopping(owner, shutdown, &mut stop_by) {
                 return self.stopped();
+            }
+            // Players may walk meanwhile. Without a look nothing would tell how old that is.
+            if stop_by.is_none() && looked.elapsed() >= self.timing.save {
+                self.look(owner).await;
+                looked = Instant::now();
             }
             tokio::time::sleep(self.timing.retry).await;
         }
@@ -472,7 +475,9 @@ impl ChannelJournal {
                 kinds: *kinds,
                 reason: *reason,
             },
-            Settled::LostRight => SaveReport::LostRight,
+            Settled::LostRight => SaveReport::LostRight {
+                site: store.lost_at(),
+            },
         });
         Some(settled)
     }

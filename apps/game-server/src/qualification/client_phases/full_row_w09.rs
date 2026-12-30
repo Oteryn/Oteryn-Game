@@ -212,7 +212,7 @@ async fn toggle_castle_door(
 // https://www.tibiawiki.com.br/wiki/Capacidade
 const W09_CAPACITY: u64 = (600 + (300 - 1) * 10) * 100;
 // Global centi-oz weights of the fixed Sorcerer starter kit and W09 grants.
-// The Gold Coin correction is recorded in docs/reference/content-prep/item-cyclopedia-capture-1/weight-change-audit.md.
+// Tibia Global 15.12 reduced the Gold Coin to 0.01 oz.
 // https://www.tibiawiki.com.br/wiki/Drome_Cube
 // https://www.tibiawiki.com.br/wiki/Kooldown-Aid
 // https://www.tibiawiki.com.br/wiki/Crystal_Coin
@@ -220,7 +220,7 @@ const FUNDED_WEIGHT: u64 = 1800 + 2200 + 500           // Rope, Leather Helmet, 
     + 4 * 4500 + 2 * 210 + 2 * 10 // Drome Cubes, Kooldown Aids, Crystal Coins
     + 3500 + 2400 + 10 * 270    // Shovel, Jacket, Mana Potions
     + 1800 + 2 * 270 + 900      // Leather Legs, Health Potions, Leather Boots
-    + 1500 + 50 * 10 + 1400     // Scorcher, Gold Coins, Spellbook of the Novice
+    + 1500 + 50 + 1400          // Scorcher, Gold Coins, Spellbook of the Novice
     + 520 + 210 + 1800; // Fish, Light Stone Shower Rune, Backpack
 
 fn admission_route_capacity(
@@ -276,18 +276,40 @@ async fn checked_castle_step(
     check_route_events(client.take_events())
 }
 
+/// A passer-by can stand on the planned tile and be gone again before the reply is read.
+const PASSER_BY_TRIES: usize = 6;
+
 async fn walk_castle_floor(
     client: &mut DevClientSession,
     world: &BundleWorld,
     target: TilePos,
 ) -> TestResult {
-    let from = tile(client.world_spatial().actor_position)?;
-    let plan = castle_floor_route(world, from, target)?;
-    let mut at = from;
-    for direction in plan {
-        at = destination_with_teleports(world, at, direction, false)
+    let mut at = tile(client.world_spatial().actor_position)?;
+    let mut refused = 0;
+    let mut plan = std::collections::VecDeque::from(castle_floor_route(world, at, target)?);
+    while let Some(direction) = plan.pop_front() {
+        let landing = destination_with_teleports(world, at, direction, false)
             .ok_or("W09 planned walking hop lost its landing")?;
-        checked_castle_step(client, direction, at).await?;
+        match checked_castle_step(client, direction, landing).await {
+            Ok(()) => {
+                at = landing;
+                refused = 0;
+            }
+            // Refused in place: wait for the passer-by and take the same step again.
+            Err(error)
+                if refused < PASSER_BY_TRIES
+                    && tile(client.world_spatial().actor_position)? == at =>
+            {
+                refused += 1;
+                evidence(&format!(
+                    "ROUTE row=W09.full step={direction:?} refused at={at:?} try={refused}: {error}"
+                ));
+                client.service_liveness(Duration::from_secs(1)).await?;
+                check_route_events(client.take_events())?;
+                plan.push_front(direction);
+            }
+            Err(error) => return Err(error),
+        }
     }
     if tile(client.world_spatial().actor_position)? != target {
         return Err(format!("W09 did not reach the planned castle waypoint {target:?}").into());
@@ -342,17 +364,28 @@ async fn talk_once(
         text: text.into(),
     })
     .map_err(|error| format!("W09 NPC encode: {error:?}"))?;
-    let command_id = client.next_command_id();
-    let reply = client
-        .session_mut()
-        .gated_command(
-            npc_wire::CAPABILITY_NPC_SERVICE_V1,
-            npc_wire::COMMAND_TYPE_NPC_TALK_INTENT,
-            &payload,
-        )
-        .await?;
-    let disposition = npc_wire::decode_npc_intent_result(&reply.payload)
-        .map_err(|error| format!("W09 NPC result: {error:?} {reply:?}"))?;
+    let mut limited = 0;
+    let (reply, command_id, disposition) = loop {
+        let reply = client
+            .session_mut()
+            .settled_reply(
+                npc_wire::CAPABILITY_NPC_SERVICE_V1,
+                npc_wire::COMMAND_TYPE_NPC_TALK_INTENT,
+                &payload,
+            )
+            .await?;
+        let command_id = character_prep::last_command_id(client.session_mut());
+        let disposition = npc_wire::decode_npc_intent_result(&reply.payload)
+            .map_err(|error| format!("W09 NPC result: {error:?} {reply:?}"))?;
+        // The talk limit drops the phrase before the NPC hears it; a player says it again.
+        if disposition != npc_wire::NpcIntentDisposition::RateLimited || limited == 5 {
+            break (reply, command_id, disposition);
+        }
+        limited += 1;
+        client
+            .service_liveness(Duration::from_millis(1_100))
+            .await?;
+    };
     if reply.command_id != command_id
         || reply.status != CommandStatus::Accepted
         || disposition != npc_wire::NpcIntentDisposition::Ok
@@ -395,7 +428,7 @@ async fn gift_activation(client: &mut DevClientSession) -> TestResult<Option<[u8
     use oteryn_protocol_oteryn::wheel;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
             wheel::COMMAND_TYPE_WHEEL_GIFT_ACTIVATION,
             &[],
@@ -416,7 +449,7 @@ async fn gift_remaining_ms(
     use oteryn_protocol_oteryn::wheel_presentation as wheel;
 
     let (reply, capture) =
-        oteryn_dev_client::capture_qualification_exchange(client.session_mut().gated_command(
+        oteryn_dev_client::capture_qualification_exchange(client.session_mut().settled_reply(
             wheel::CAPABILITY_WHEEL_PRESENTATION_V1,
             wheel::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS,
             &[],
@@ -1094,11 +1127,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "Do you want to be promoted for 20000 gold coins?",
     )
     .await?;
-    let promotion_command = client.next_command_id();
+    // `talk_once` has compared the id with the command that it sent last.
     let promotion = talk_once(&mut client, king, "yes", "You are now promoted.").await?;
     let mut promotion_weight = Some(harness_support::CapacityChange::from_gated_command(
         &promotion,
-        promotion_command,
+        promotion.command_id,
         -20,
     )?);
     let after = carried_gold(&mut client).await?;
@@ -1173,7 +1206,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .map_err(|error| format!("W09 Wheel fixture encoding: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
             wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
             &payload,
@@ -1732,9 +1765,9 @@ mod tests {
                 },
             })
         };
-        assert!(admission_route_capacity(&[], vec![frame(1, 318_290)]).is_ok());
-        assert!(admission_route_capacity(&[], vec![frame(2, 318_290)]).is_err());
-        assert!(admission_route_capacity(&[], vec![frame(1, 318_291)]).is_err());
+        assert!(admission_route_capacity(&[], vec![frame(1, 318_740)]).is_ok());
+        assert!(admission_route_capacity(&[], vec![frame(2, 318_740)]).is_err());
+        assert!(admission_route_capacity(&[], vec![frame(1, 318_741)]).is_err());
         assert!(admission_route_capacity(&[], Vec::new()).is_err());
     }
 

@@ -24,6 +24,17 @@ pub struct TerrainExperience {
     pub request: ExperienceAwardRequest<
         { crate::content::character_progression_content::CHARACTER_EXPERIENCE_TABLE_LEVELS },
     >,
+    /// Filled by the transaction that applied the gobble; a replayed receipt leaves it empty.
+    pub progress: std::sync::Arc<std::sync::OnceLock<GobbleProgress>>,
+}
+
+/// What one applied gobble completed, for the lines that the player speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GobbleProgress {
+    /// The Character's twenty-fifth gobble of the current period.
+    pub qualified: bool,
+    /// The World's hundredth gobble of the current period, which starts the servant waves.
+    pub wave_called: bool,
 }
 
 pub fn voice_experience_occurrence(
@@ -152,10 +163,10 @@ impl DurabilityRoot {
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut **tx).await?;
             if let Some((prior_intent, character)) = previous {
                 let result = if prior_intent == intent && character == fence.character_id.as_bytes() { UseDisposition::Committed } else { UseDisposition::Rejected };
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(Some(result));
             }
-            let Some(mut mutation) = mutation else { tx.commit(deadline).await?; return Ok(None); };
+            let Some(mut mutation) = mutation else { tx.commit_read(deadline).await?; return Ok(None); };
             let voice = mutation.tool_key == TERRAIN_TOOLS.voice;
             if voice != experience.is_some() || experience.as_ref().is_some_and(|xp|
                 xp.fence.item_fence() != fence || xp.request.amount.get() != 20)
@@ -206,7 +217,7 @@ impl DurabilityRoot {
                 // results. Preserve Lua's inclusive integer-second exhaustion comparison.
                 let exhausted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_terrain_tool_receipts WHERE character_id=encode($1,'hex')::uuid AND transformed_item_id=12065 AND committed_at >= to_timestamp(floor(extract(epoch FROM clock_timestamp())) - 5) LIMIT 1)")
                     .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-                if exhausted { return Ok(Some(UseDisposition::Rejected)); }
+                if exhausted { return Ok(Some(UseDisposition::Exhausted)); }
                 use super::world_event::changes::counters::{self, CounterKind, Credit, CreditEvent, CreditOutcome};
                 let Some(current) = counters::authorize(&mut tx,&record,&node,fence.runtime_scope,
                     fence.scope_ownership_generation,epoch).await? else {
@@ -228,12 +239,11 @@ impl DurabilityRoot {
                 if !matches!(counters::credit(&mut tx,&current,&event).await?,CreditOutcome::Applied{..}) {
                     return Ok(Some(UseDisposition::Rejected));
                 }
-                let shared_deadline: i64 = sqlx::query_scalar("SELECT (state->>'deadline_ms')::bigint FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid AND change_key='their_masters_voice'")
-                    .bind(world.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+                let (shared_deadline, wave_called) = counters::voice_period(&mut tx, world).await?;
                 let remaining = shared_deadline.checked_sub(now).filter(|delay| *delay > 0)
                     .ok_or(DurabilityError::InvalidStoredState)?;
                 mutation.decay.push((mutation.before,remaining));
-                voice_period = Some(shared_deadline);
+                voice_period = Some((shared_deadline, wave_called));
             }
             let applied = apply_in_transaction(&mut tx, fence, command, &intent, &scope, &mutation).await?;
             if applied {
@@ -252,7 +262,7 @@ impl DurabilityRoot {
                         &mut tx, fence.character_id, rule.key, rule.total, "oteryn:terrain-tool", &event,
                     ).await?;
                 }
-                if let Some(shared_deadline) = voice_period {
+                if let Some((shared_deadline, wave_called)) = voice_period {
                     // Preserve the original ground in the existing terrain deadline chain,
                     // but all extractions share the FIRST use's absolute one-hour timer.
                     let revision = mutation.expected_revision.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?;
@@ -260,6 +270,13 @@ impl DurabilityRoot {
                         .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(&mutation.placement)
                         .bind(scope.reset_epoch).bind(revision).bind(shared_deadline).execute(&mut **tx).await?;
                     if stamped.rows_affected() != 1 { return Err(DurabilityError::InvalidStoredState); }
+                    // The Character root lock keeps this count still until the write below.
+                    let qualified: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_world_change_personal_counters WHERE world_id=encode($1,'hex')::uuid AND change_key='their_masters_voice' AND character_id=encode($2,'hex')::uuid AND period_deadline_ms=$3 AND counter=24)")
+                        .bind(world.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(shared_deadline).fetch_one(&mut **tx).await?;
+                    if let Some(xp) = experience.as_ref() {
+                        // One transaction fills the cell once; the caller reads it only after its commit.
+                        let _ = xp.progress.set(GobbleProgress { qualified, wave_called });
+                    }
                     // Twenty-five uses qualify; they do not cap extraction. An old period
                     // reads as zero without an unbounded reset over all World Characters.
                     sqlx::query("INSERT INTO game_world_change_personal_counters(world_id,change_key,character_id,counter,period_deadline_ms) VALUES(encode($1,'hex')::uuid,'their_masters_voice',encode($2,'hex')::uuid,1,$3) ON CONFLICT(world_id,change_key,character_id) DO UPDATE SET counter=CASE WHEN game_world_change_personal_counters.period_deadline_ms=EXCLUDED.period_deadline_ms THEN LEAST(game_world_change_personal_counters.counter+1,25) ELSE 1 END,period_deadline_ms=EXCLUDED.period_deadline_ms")
@@ -282,6 +299,52 @@ impl DurabilityRoot {
             }
             Ok(Some(if applied { UseDisposition::Committed } else { UseDisposition::StaleState }))
         })).await
+    }
+
+    /// The complete projection from a read connection, while no row is due to advance. `None`
+    /// sends the caller to [`Self::terrain_tool_snapshot`]. Terrain is written under `permit`'s
+    /// lane, so no older state can follow a newer one.
+    pub async fn terrain_tool_look(
+        &self,
+        permit: &SpellLanePermit,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CorpseDecayFence,
+        scope: TerrainScope,
+    ) -> Result<Option<Vec<TerrainState>>, DurabilityError> {
+        let crate::foundation::RuntimeScopeRefV1::Channel {
+            world_id,
+            channel_id,
+        } = fence.runtime_scope
+        else {
+            return Err(DurabilityError::Unavailable);
+        };
+        permit.check_scope(fence.runtime_scope)?;
+        let record = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.run_look_in_turn(record, move |tx| {
+            Box::pin(async move {
+                if !super::character_progression::observe_runtime_scope_fence(
+                    tx,
+                    fence.runtime_scope,
+                    fence.scope_ownership_generation,
+                    &node,
+                )
+                .await?
+                {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let due: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_terrain_tool_transforms WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND map_revision=$3 AND content_generation=$4 AND reset_epoch=$5 AND decay_at_unix_ms <= floor(extract(epoch FROM clock_timestamp())*1000)::bigint)")
+                    .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice()).bind(&scope.map_revision).bind(scope.content_generation.as_slice()).bind(scope.reset_epoch).fetch_one(&mut **tx).await?;
+                if due {
+                    return Ok(None);
+                }
+                terrain_rows(tx, world_id, channel_id, &scope).await.map(Some)
+            })
+        })
+        .await
     }
 
     /// Shared one-second item cadence: advance at most 32 due rows, then recover the bounded
@@ -314,21 +377,48 @@ impl DurabilityRoot {
             if !fence_is_live(&mut tx, &fence, &node).await? { return Err(DurabilityError::Unavailable); }
             sqlx::query("WITH due AS (SELECT world_id,channel_id,placement,reset_epoch FROM game_terrain_tool_transforms WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND map_revision=$3 AND content_generation=$4 AND reset_epoch=$5 AND decay_at_unix_ms <= floor(extract(epoch FROM clock_timestamp())*1000)::bigint ORDER BY decay_at_unix_ms,placement LIMIT 32 FOR UPDATE) UPDATE game_terrain_tool_transforms t SET state_item_id=t.decay_states[t.decay_step+1],object_revision=t.object_revision+1,decay_step=t.decay_step+1,decay_at_unix_ms=CASE WHEN t.decay_step+1 < cardinality(t.decay_states) THEN t.decay_at_unix_ms+t.decay_delays[t.decay_step+2] ELSE NULL END FROM due WHERE (t.world_id,t.channel_id,t.placement,t.reset_epoch)=(due.world_id,due.channel_id,due.placement,due.reset_epoch)")
                 .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice()).bind(&scope.map_revision).bind(scope.content_generation.as_slice()).bind(scope.reset_epoch).execute(&mut **tx).await?;
-            let rows = sqlx::query("SELECT placement,object_revision,state_item_id,cake_event_year FROM game_terrain_tool_transforms WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND map_revision=$3 AND content_generation=$4 AND reset_epoch=$5 ORDER BY placement LIMIT 9217")
-                .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice()).bind(scope.map_revision).bind(scope.content_generation.as_slice()).bind(scope.reset_epoch).fetch_all(&mut **tx).await?;
-            if rows.len()>9216 { return Err(DurabilityError::InvalidStoredState); }
-            let mut ordinary=0_usize;
-            let mut cake=0_usize;
-            for row in &rows {
-                if row.try_get::<Option<i32>,_>("cake_event_year")?.is_some(){cake+=1;}else{ordinary+=1;}
-            }
-            if ordinary>1024||cake>8192{return Err(DurabilityError::InvalidStoredState);}
-
-            let result = rows.into_iter().map(|row| Ok(TerrainState { placement: row.try_get("placement")?, revision: row.try_get("object_revision")?, item: u32::try_from(row.try_get::<i64,_>("state_item_id")?).map_err(|_| DurabilityError::InvalidStoredState)? })).collect::<Result<Vec<_>,DurabilityError>>()?;
+            let result = terrain_rows(&mut tx, world_id, channel_id, &scope).await?;
             tx.commit(deadline).await?;
             Ok(result)
         })).await
     }
+}
+
+/// The bounded complete projection of one Channel's changed terrain.
+async fn terrain_rows(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    world_id: crate::foundation::WorldId,
+    channel_id: crate::foundation::ChannelId,
+    scope: &TerrainScope,
+) -> Result<Vec<TerrainState>, DurabilityError> {
+    let rows = sqlx::query("SELECT placement,object_revision,state_item_id,cake_event_year FROM game_terrain_tool_transforms WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND map_revision=$3 AND content_generation=$4 AND reset_epoch=$5 ORDER BY placement LIMIT 9217")
+        .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice()).bind(&scope.map_revision).bind(scope.content_generation.as_slice()).bind(scope.reset_epoch).fetch_all(&mut **tx).await?;
+    if rows.len() > 9216 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    let mut ordinary = 0_usize;
+    let mut cake = 0_usize;
+    for row in &rows {
+        if row.try_get::<Option<i32>, _>("cake_event_year")?.is_some() {
+            cake += 1;
+        } else {
+            ordinary += 1;
+        }
+    }
+    if ordinary > 1024 || cake > 8192 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+
+    rows.into_iter()
+        .map(|row| {
+            Ok(TerrainState {
+                placement: row.try_get("placement")?,
+                revision: row.try_get("object_revision")?,
+                item: u32::try_from(row.try_get::<i64, _>("state_item_id")?)
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
+            })
+        })
+        .collect::<Result<Vec<_>, DurabilityError>>()
 }
 
 /// The item craft owner uses this CAS in its own inventory transaction.

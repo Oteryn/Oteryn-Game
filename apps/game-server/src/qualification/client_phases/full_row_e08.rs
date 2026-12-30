@@ -86,7 +86,7 @@ async fn command(client: &mut DevClientSession, request: wire::Request) -> TestR
     let payload = wire::encode_request(request).map_err(|error| format!("encode:{error:?}"))?;
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DEPOT_SEARCH_V1,
             wire::COMMAND_TYPE_DEPOT_SEARCH,
             &payload,

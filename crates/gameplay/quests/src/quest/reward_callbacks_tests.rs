@@ -130,6 +130,21 @@ mod tests {
     }
 
     #[test]
+    fn a_greeting_calls_at_most_nine_guards() -> Result<(), String> {
+        let mut greeting = super::embedded_callbacks()?
+            .iter()
+            .find(|row| !row.greeting_encounter.is_empty())
+            .cloned()
+            .ok_or("greeting with guards")?;
+        let guard = greeting.greeting_encounter[0].clone();
+        greeting.greeting_encounter = vec![guard.clone(); super::MAX_GREETING_ENCOUNTER];
+        super::validate_callbacks(std::slice::from_ref(&greeting))?;
+        greeting.greeting_encounter.push(guard);
+        assert!(super::validate_callbacks(&[greeting]).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn rookie_guard_confirmation_limits_only_new_questlines() -> Result<(), String> {
         let callbacks = super::embedded_callbacks()?;
         for (key, topic, maximum) in [
@@ -542,8 +557,8 @@ mod tests {
             .collect::<Vec<_>>();
         // q115 train 2 adds the three Within the Tides celestial chart readings
         // (within_the_tides_journey.json chart-smaller-rose, chart-turtle and
-        // chart-southern-crab); four before.
-        assert_eq!(readings.len(), 7);
+        // chart-southern-crab) and Graveborn its arrival reading; four before.
+        assert_eq!(readings.len(), 8);
         let thermometer = readings
             .iter()
             .find(|row| row.carried_item.as_deref() == Some("oteryn:item.tibia.i19206"))
@@ -962,6 +977,40 @@ mod tests {
                 "invalid carried tool {edit}"
             );
         }
+        Ok(())
+    }
+    #[test]
+    fn two_carried_items_may_break_each_other_for_progress_alone() -> Result<(), String> {
+        let recipe = load()?
+            .into_iter()
+            .find(|c| c.key == "oteryn:quest-reward/m20/cursed-crystal-final-oil")
+            .ok_or("carried recipe with progress")?;
+        let mut row = serde_json::to_value(&recipe).map_err(|e| e.to_string())?;
+        let admitted = |row: &serde_json::Value| {
+            parse(&serde_json::json!({"schema":1,"callbacks":[row]}).to_string())
+        };
+        assert!(admitted(&row).is_ok());
+        row["give"] = serde_json::Value::Null;
+        assert!(
+            admitted(&row).is_err(),
+            "a track that may stay in its range would break items again and again"
+        );
+        let state = row["storage"][0].as_object_mut().ok_or("storage")?;
+        state.remove("at_least");
+        for (field, value) in [("minimum", 2), ("maximum", 2), ("set", 3)] {
+            state.insert(field.into(), value.into());
+        }
+        let broken = admitted(&row)?.remove(0);
+        assert!(!broken.is_paid_exchange(), "it pays once, by its stage");
+        let plan = super::durable_plan(&broken)?;
+        assert!(plan["give"].is_null() && plan["recipe_source"].is_string());
+        for state in row["storage"].as_array_mut().ok_or("storage")? {
+            state["preserve"] = true.into();
+            state["set"] = state["minimum"].clone();
+        }
+        assert!(admitted(&row).is_err(), "nothing would come of it");
+        row["storage"] = serde_json::json!([]);
+        assert!(admitted(&row).is_err(), "nothing would come of it");
         Ok(())
     }
     #[test]
@@ -1734,8 +1783,11 @@ mod tests {
                 // The source Sven route binds the Barbarian Test and native mammoth;
                 // q115 train 2 adds the Waterskin of Mead memory-crystal route and
                 // keeps the mead success streak across Sven's refill
-                // (8795c038 stays an accepted predecessor pin).
-                "ecc550cc6a104ed087567a44323713533b933a7bddfe68369f50650736078fc9",
+                // (8795c038 stays an accepted predecessor pin). The quest audit
+                // adds the journey steps (ecc550cc stays an accepted predecessor), the
+                // Chakoya ambush of the ice cracks follows (07e89fcb stays accepted), then
+                // the quest repair batch (c7f13987 stays accepted).
+                "87ecb787b2d86f1c68376df2886365c1681924dc208df0b430a93fbefaa951f0",
             ),
             (
                 "oteryn:quest.the_spirit_will_get_you_quest",
@@ -1908,7 +1960,8 @@ mod tests {
             .chain(parse(OUTFIT_COMPLETIONS)?)
             .partition(|callback| callback.key.ends_with("-full-outfit"));
         assert_eq!(full_outfit.len(), 14);
-        assert_eq!(parse(OUTFIT_COMPLETIONS)?.len(), 18);
+        // Nobleman's first and second hat-first completion paths add two non-QB rows.
+        assert_eq!(parse(OUTFIT_COMPLETIONS)?.len(), 20);
         let (qb, legacy): (Vec<_>, Vec<_>) = shared.into_iter().partition(is_qb_outfit_extension);
         assert_eq!(qb.len(), 31);
         let callbacks = load()?;
@@ -2009,13 +2062,13 @@ mod tests {
         assert_eq!(added, BTreeSet::from(added_keys));
         // Q03 adds the Swamp Fever medicine donation to origin/staging 06e9e18eed's 226.
         // Dark Trails adds the Doubleday probe report.
-        assert_eq!(legacy.len(), 229);
+        assert_eq!(legacy.len(), 229 + 2);
         let original: Vec<_> = legacy
             .iter()
             .filter(|callback| !added_keys.contains(&callback.key.as_str()))
             .collect();
         // Dark Trails' Doubleday probe report is not one of the added keys.
-        assert_eq!(original.len(), 188);
+        assert_eq!(original.len(), 188 + 2);
         let programmes = parse(include_str!(
             "../../../../../content/quests/npc-callbacks/questpc7-programmes.json"
         ))?;
@@ -2069,7 +2122,9 @@ mod tests {
                 - actual_wayland_exchanges.len()
                 - actual_friends_exchanges.len()
                 - alternate_goldens,
-            184 + 24 // Twelve new souvenirs each have a first and a repeat exchange.
+            // Twelve new souvenirs each have a first and a repeat exchange; the Netherworld
+            // and Spectulus exchanges add one each.
+            184 + 24 + 2
         );
         let published = published_markers::keys()?;
         for callback in &programmes {
@@ -2968,7 +3023,9 @@ mod outfit_reward_predecessor_tests {
             // 114 retained rows, 31 QB rows, nine Hunter callbacks, 14
             // later full-outfit branches. Chondur's four commission callbacks and the
             // Dream Warden commission callback are held.
-            169
+            // The female Druid hat, replacement waterskin and Elane's full gloves
+            // join the catalogue after the retained definition.
+            169 + 3
         );
         document.callbacks.retain(|callback| {
             !later_outfit_reward(callback) && !callback.key.ends_with("-full-outfit")

@@ -5,6 +5,8 @@ mod i18b;
 
 #[path = "tests/clicks.rs"]
 mod clicks;
+#[path = "tests/equipment_sides.rs"]
+mod equipment_sides;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 pub(super) fn entry(handle: u64, count: u32) -> Result<ItemEntry, Box<dyn std::error::Error>> {
@@ -455,7 +457,7 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
                 Vec2::ZERO,
                 (false, false, false),
                 None,
-                false,
+                (false, Default::default()),
             )
         })
         .map_err(|error| format!("context menu fixture: {error:?}"))?;
@@ -487,6 +489,48 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
 
 #[path = "tests/amount.rs"]
 mod amount;
+#[path = "tests/batch10_slot_clicks.rs"]
+mod batch10_slot_clicks;
+#[path = "tests/batch11_stacks.rs"]
+mod batch11_stacks;
+#[path = "tests/batch11_windows.rs"]
+mod batch11_windows;
+#[path = "tests/batch12_contents.rs"]
+mod batch12_contents;
+#[path = "tests/batch12_expiry.rs"]
+mod batch12_expiry;
+#[path = "tests/batch12_purse.rs"]
+mod batch12_purse;
+#[path = "tests/batch13_letter.rs"]
+mod batch13_letter;
+#[path = "tests/batch14_soul_cap.rs"]
+mod batch14_soul_cap;
+#[path = "tests/batch19_minimised.rs"]
+mod batch19_minimised;
+#[path = "tests/batch20_expiry.rs"]
+mod batch20_expiry;
+#[path = "tests/batch25_parcel.rs"]
+mod batch25_parcel;
+#[path = "tests/batch27_house.rs"]
+mod batch27_house;
+#[path = "tests/batch29_inbox.rs"]
+mod batch29_inbox;
+#[path = "tests/batch29_repair.rs"]
+mod batch29_repair;
+#[path = "tests/batch29_store_inbox.rs"]
+mod batch29_store_inbox;
+#[path = "tests/batch31_manual_sort.rs"]
+mod batch31_manual_sort;
+#[path = "tests/batch32_letters.rs"]
+mod batch32_letters;
+#[path = "tests/extras.rs"]
+mod extras;
+#[path = "tests/item_commands.rs"]
+mod item_commands;
+#[path = "tests/pointer_bags.rs"]
+mod pointer_bags;
+#[path = "tests/pointer_moves.rs"]
+mod pointer_moves;
 
 #[test]
 fn fallback_backpack_contents_can_be_dragged() -> TestResult {
@@ -505,209 +549,6 @@ fn fallback_backpack_contents_can_be_dragged() -> TestResult {
             .ok_or("contents must be draggable")?
             .handle,
         item.handle
-    );
-    Ok(())
-}
-#[test]
-fn inventory_tooltip_obeys_delay_preferences_and_current_stack() -> TestResult {
-    use bevy::{asset::AssetPlugin, math::DVec2, picking::hover::Hovered, window::PrimaryWindow};
-    use std::time::Duration;
-    let (link, mut commands, outbox) = play_channel();
-    let item = entry(71, 12)?;
-    inventory(&outbox, vec![item]);
-    let mut owner = host(link)?;
-    let mut preferences = owner.settings.preferences.clone();
-    preferences.tooltips_enabled = true;
-    preferences.tooltip_delay_ms = 100;
-    owner.settings.apply(preferences);
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        AssetPlugin::default(),
-        oteryn_client_ui_bevy::GlobalUiPlugin,
-    ))
-    .init_asset::<Font>()
-    .init_asset::<Image>()
-    .init_resource::<ButtonInput<KeyCode>>()
-    .init_resource::<ButtonInput<MouseButton>>()
-    .insert_non_send(owner)
-    .add_systems(
-        Startup,
-        (crate::bevy_shell::ui::setup, super::super::setup).chain(),
-    );
-    let mut window = Window {
-        focused: true,
-        ..default()
-    };
-    window.set_physical_cursor_position(Some(DVec2::new(40., 40.)));
-    app.world_mut().spawn((window, PrimaryWindow));
-    install(&mut app);
-    app.add_systems(
-        Update,
-        super::super::projection::project.before(super::tooltips::hover),
-    );
-    app.update();
-    let cell = app
-        .world_mut()
-        .query::<(Entity, &Slot)>()
-        .iter(app.world())
-        .find(|(_, slot)| slot.item == Some(item))
-        .map(|(entity, _)| entity)
-        .ok_or("cell")?;
-    app.world_mut().entity_mut(cell).insert(Hovered(true));
-    app.update();
-    let visible = |app: &mut App| {
-        app.world_mut()
-            .query_filtered::<&Node, With<super::tooltips::Tooltip>>()
-            .iter(app.world())
-            .any(|node| node.display == Display::Flex)
-    };
-    assert!(!visible(&mut app));
-    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-        Duration::from_millis(101),
-    ));
-    app.update();
-    assert!(visible(&mut app));
-    assert!(commands.try_recv().is_err(), "hover must not send commands");
-    assert!(
-        app.world_mut()
-            .query_filtered::<Option<&ChildOf>, With<super::tooltips::Tooltip>>()
-            .iter(app.world())
-            .all(|parent| parent.is_none()),
-        "tooltip must escape sidebar clipping"
-    );
-    let modal = app
-        .world_mut()
-        .spawn((super::super::GameModal, Node::default(), GlobalZIndex(200)))
-        .id();
-    app.update();
-    assert!(!visible(&mut app));
-    app.world_mut().entity_mut(modal).despawn();
-    app.update();
-    app.update();
-    assert!(visible(&mut app));
-
-    {
-        use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
-        use oteryn_client_ui::inspection::{InspectedItem, Reply, Request};
-        let owner = app.world().non_send::<HostOwner>();
-        let link = &owner.play.as_ref().ok_or("play")?.link;
-        link.bevy_item_details_selected(true);
-        assert!(link.inspect(Request::Catalogue(42)));
-        let _ = commands.try_recv()?;
-        let reply = Reply {
-            status: 1,
-            requests: vec![],
-            catalogue: None,
-            items: vec![InspectedItem {
-                slot: 0,
-                definition_ref: 42,
-                count: 1,
-                tier: 0,
-                name: "Silver sword".into(),
-                attributes: vec![("Attack".into(), "25".into())],
-            }],
-        };
-        link.bevy_item_details_response(&ServerMechanicResponse {
-            command_id: 1,
-            server_sequence: 1,
-            status: CommandStatus::Accepted,
-            payload: oteryn_client_ui::inspection::encode_reply(&reply).map_err(|_| "reply")?,
-        });
-    }
-    app.update();
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0
-                == "Silver sword\nAttack: 25\nCount: 12\nRight-click for Look and item actions")
-    );
-    let mut preferences = app
-        .world()
-        .non_send::<HostOwner>()
-        .settings
-        .preferences
-        .clone();
-    preferences.tooltips_enabled = false;
-    app.world_mut()
-        .non_send_mut::<HostOwner>()
-        .settings
-        .apply(preferences);
-    app.update();
-    assert!(!visible(&mut app));
-    inventory(&outbox, vec![entry(71, 4)?]);
-    app.update();
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0 == "Count: 4\nRight-click for Look and item actions")
-    );
-    inventory(&outbox, vec![]);
-    app.update();
-    assert!(!visible(&mut app));
-    Ok(())
-}
-
-#[test]
-fn equipment_and_open_container_cells_receive_tooltips() -> TestResult {
-    use bevy::asset::AssetPlugin;
-    use oteryn_session::container_tree::{ContainerView, ContainerViews};
-    let (link, _commands, outbox) = play_channel();
-    PlayLink::bevy_items_fixture(
-        &outbox,
-        Some(CharacterInventory {
-            main_backpack: None,
-            entries: vec![],
-            equipment: vec![oteryn_session::item_movement::EquippedItem {
-                slot: EquipmentSlot::Head,
-                item: entry(91, 2)?,
-            }],
-        }),
-        Some(ContainerViews {
-            views: vec![ContainerView {
-                view_id: 0,
-                container_handle: 90.try_into()?,
-                parent_handle: None,
-                capacity: 20,
-                entries: vec![entry(92, 3)?],
-                browse: None,
-            }],
-        }),
-        true,
-        true,
-    );
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        AssetPlugin::default(),
-        oteryn_client_ui_bevy::GlobalUiPlugin,
-    ))
-    .init_asset::<Font>()
-    .init_asset::<Image>()
-    .init_resource::<ButtonInput<KeyCode>>()
-    .init_resource::<ButtonInput<MouseButton>>()
-    .insert_non_send(host(link)?)
-    .add_systems(
-        Startup,
-        (crate::bevy_shell::ui::setup, super::super::setup).chain(),
-    );
-    install(&mut app);
-    app.update();
-    let mut texts = app
-        .world_mut()
-        .query_filtered::<&Text, With<super::tooltips::Tooltip>>()
-        .iter(app.world())
-        .map(|text| text.0.clone())
-        .collect::<Vec<_>>();
-    texts.sort();
-    assert_eq!(
-        texts,
-        vec![
-            "Count: 2\nRight-click for Look and item actions",
-            "Count: 3\nRight-click for Look and item actions",
-        ]
     );
     Ok(())
 }
@@ -756,7 +597,26 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
             .map(|node| (node.width, node.height))
     };
     let equipment = *named(&mut app, "Equipment").first().ok_or("equipment")?;
-    assert_eq!(size(&app, equipment), Some((px(108.), px(142.))));
+    assert_eq!(size(&app, equipment), Some((px(106.), px(142.))));
+    let row = *named(&mut app, "equipment.row").first().ok_or("row")?;
+    assert_eq!(
+        app.world()
+            .get::<Node>(row)
+            .ok_or("missing node")?
+            .column_gap,
+        px(2.)
+    );
+    let columns = named(&mut app, "equipment.column");
+    assert_eq!(columns.len(), 3);
+    for column in columns {
+        assert_eq!(
+            app.world()
+                .get::<Node>(column)
+                .ok_or("missing node")?
+                .row_gap,
+            px(2.)
+        );
+    }
     for caption in ["Soul", "Cap"] {
         let stat = *named(&mut app, caption).first().ok_or("stat box")?;
         assert_eq!(size(&app, stat), Some((px(34.), px(20.))));
@@ -795,6 +655,21 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
             .map(|(entity, _)| entity)
             .ok_or("widget button")
     };
+    // Minimise and Blessings sit in the top left corner, the store inbox in the top right.
+    for (wanted, left, right) in [
+        (super::view::WidgetButton::Minimise, px(0.), Val::Auto),
+        (super::view::WidgetButton::Blessings, px(14.), Val::Auto),
+        (super::view::WidgetButton::Purse, Val::Auto, px(0.)),
+    ] {
+        let entity = button(&mut app, wanted)?;
+        let holder = app.world().get::<ChildOf>(entity).ok_or("holder")?.parent();
+        let node = app.world().get::<Node>(holder).ok_or("holder node")?;
+        assert_eq!(
+            (node.position_type, node.left, node.right, node.top),
+            (PositionType::Absolute, left, right, px(0.)),
+            "{wanted:?}"
+        );
+    }
     let blessings = button(&mut app, super::view::WidgetButton::Blessings)?;
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: blessings });
@@ -804,11 +679,49 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
             .blessings
     );
     let minimise = button(&mut app, super::view::WidgetButton::Minimise)?;
+    // The slot row is drawn over the button; it and its columns must let the click through.
+    let equipment = *named(&mut app, "Equipment").first().ok_or("equipment")?;
+    let world = app.world();
+    let row = world
+        .get::<Children>(equipment)
+        .ok_or("equipment children")?
+        .iter()
+        .find(|child| {
+            world
+                .get::<Node>(*child)
+                .is_some_and(|node| node.position_type == PositionType::Relative)
+        })
+        .ok_or("slot row")?;
+    let columns = world.get::<Children>(row).ok_or("slot columns")?.iter();
+    for over in columns.chain([row]) {
+        assert_eq!(world.get::<Pickable>(over), Some(&Pickable::IGNORE));
+    }
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: minimise });
     app.update();
     let equipment = *named(&mut app, "Equipment").first().ok_or("equipment")?;
-    assert_eq!(size(&app, equipment), Some((px(46.), px(42.))));
+    assert_eq!(size(&app, equipment), Some((px(46.), px(44.))));
+    let stats = *named(&mut app, "soulAndCapacity")
+        .first()
+        .ok_or("compact stats")?;
+    assert_eq!(size(&app, stats), Some((px(30.), px(44.))));
+    assert_eq!(
+        app.world()
+            .get::<Children>(stats)
+            .ok_or("stat labels")?
+            .len(),
+        4
+    );
+    let blessings = button(&mut app, super::view::WidgetButton::Blessings)?;
+    let holder = app
+        .world()
+        .get::<ChildOf>(blessings)
+        .ok_or("compact blessings")?
+        .parent();
+    assert_eq!(
+        app.world().get::<Node>(holder).ok_or("holder")?.top,
+        px(45.)
+    );
     Ok(())
 }
 
@@ -990,3 +903,5 @@ fn reconnect_container_snapshot_replaces_stale_tree_without_duplicate_items() ->
     );
     Ok(())
 }
+
+mod tooltip_cases;

@@ -8,8 +8,6 @@ use crate::map::overlay::AddedItem;
 #[cfg(test)]
 use crate::map::overlay::ChannelOverlay;
 #[cfg(test)]
-use crate::map::overlay::quest_ground::snapshot;
-#[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::ground_stack::{
     advisory_requirements_match, matches,
 };

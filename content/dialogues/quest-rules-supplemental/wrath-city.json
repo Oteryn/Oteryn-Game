@@ -4,6 +4,16 @@
   "quest": "oteryn:quest.wrath_of_the_emperor_quest",
   "tracks": [
     {
+      "key": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/boss_status",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:65-98"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission05",
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
       "initial": 0,
@@ -11,6 +21,16 @@
       "max": 3,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gate_guardian.lua:56-69"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission11",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:65-98"
       ]
     },
     {
@@ -25,6 +45,109 @@
     }
   ],
   "rules": [
+    {
+      "key": "oteryn:quest-npc/wrath-city/awareness-confirm",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.awareness_of_the_emperor",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "msg_contains",
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "op": "eq",
+          "value": 30
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/boss_status",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "So be it!"
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "value": 31
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission11",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        },
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 33360,
+            "y": 31397,
+            "floor": -9
+          }
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:65-76",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:88-98"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/wrath-city/awareness-offer",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.awareness_of_the_emperor",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "msg_contains",
+      "topics": [
+        0,
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "op": "eq",
+          "value": 30
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/boss_status",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "The amplified force of the snake god is tearing the land apart. It is using my crystals in a reverse way to drain the vital force from the land and its inhabitants to fuel its power. ...",
+        "I will withstand its influence as good as possible and slow this process. You will have to fight its worldly incarnation though. ...",
+        "It is still weak and disoriented. You might stand a chance - this is our only chance. I will send you to the point to where the vital force is channelled. I have no idea where that might be though. ...",
+        "You will probably have to fight some sort of vessel the snake god uses. Even if you defeat it, it is likely that it only weakens the snake. ...",
+        "You might have to fight several incarnations until the snake god is worn out enough. Then use the power of the snake's own sceptre against it. Use it on its corpse to claim your victory. ...",
+        "Be prepared for the fight of your life! Are you ready?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:65-76"
+      ]
+    },
     {
       "key": "oteryn:quest-npc/wrath-city/gate-offer",
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
@@ -133,6 +256,11 @@
     }
   ],
   "source_files": [
+    {
+      "path": "data-global/npc/awareness_of_the_emperor.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "6b7f72f767517c8effd137ed23ee26237daf5773a85e27d1c535efe15b6f422b"
+    },
     {
       "path": "data-global/npc/gate_guardian.lua",
       "revision": "201189f871d23597b82caf88fd611454a2ddefb8",

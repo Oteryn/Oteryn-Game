@@ -121,6 +121,7 @@ impl World {
             |sprite, x, y| {
                 sheets
                     .cell_rgba(sprite, x, y)
+                    .map(crate::map::terrain::terrain_pixels)
                     .map_err(|error| error.to_string())
             },
         )?;
@@ -218,3 +219,5 @@ mod tutorial_notice_tests;
 
 #[path = "features/local-world-view/world.rs"]
 mod live_map;
+pub(crate) use live_map::in_trailing_window;
+mod terrain;

@@ -11,6 +11,9 @@ use crate::foundation::{
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
 use crate::gameplay_transport::{
     ComposedFreshAdmission, newhaven_travel::Departure, npc_talk::NpcTalkBook,
 };
@@ -112,7 +115,25 @@ fn scenario(ghostship: bool) -> TestResult {
             2,
         )?;
         deps.combat_room = Some(room);
+        // Fearless sails to Darashia with Premium only.
+        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        h.root
+            .latch_premium_activation(
+                &activation.activation_id,
+                activation.switch_over_us,
+                activation.switch_over_us + 60_000_000,
+            )
+            .await
+            .map_err(debug)?;
+        let premium = SpellPremiumCoordinator::new(
+            consumer,
+            Some(clock),
+            Some(activation),
+            Some(h.root.clone()),
+        );
         let mut owner = deps.owner(&h, &authority);
+        owner.premium_coordinator = Some(&premium);
+        owner.admit_premium(id(40), deps.admitted.game_session_id);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
         deps.initialize(&owner).await;

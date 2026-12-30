@@ -98,7 +98,7 @@ fn own(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
 
 async fn progress(client: &mut DevClientSession) -> TestResult<(u64, u32)> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
-    let reply = client.session_mut().gated_command(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+    let reply = client.session_mut().settled_reply(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
         wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, &[1, 0, 0, 1]).await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step=xp-query observed={reply:?} need=GeneralStats-frame").into());
@@ -455,7 +455,8 @@ async fn mode_attack(
             armor_block.seen = blocked;
         }
         if target_damage && (attributed.is_some() || armor_block.seen) && targeted { break; }
-        if target_damage && target_died(client, creature) { return Ok(None); }
+        // Dead or gone from the view: neither can still give a damage delta.
+        if target_died(client, creature) { return Ok(None); }
         if !targeted && attacking.is_some_and(|until| tokio::time::Instant::now() >= until) {
             return Err("step=attack observed=no-target-delta need=accepted-target-delta".into());
         }
@@ -550,6 +551,12 @@ async fn chase_or_stand(
             verdict::record_error(verdict::IndexedError::as_error(&error));
             verdict::context(format!("step=chase observed=step-away:{error}"), error)
         })?;
+        // The walk fights a creature that stands in the way and then drops its target, so the
+        // compared creature is selected again before CHASE or STAND is watched.
+        let selected = client.session_mut().attack_target(Some(&creature)).await?;
+        if selected.disposition != AttackIntentDisposition::Ok {
+            return Err(format!("step=chase observed=reselect:{selected:?}").into());
+        }
         let left = tile(client.world_spatial().actor_position)?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
         let mut moved = false;
@@ -767,6 +774,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if fresh.join_snapshot().game_session_id == old_session || durable_xp != after_xp || durable_loot != after_loot {
         return Err(format!("step=relog observed=session/xp/loot-mismatch xp={after_xp:?}->{durable_xp:?} need=durable-state").into());
     }
+    let modes = fresh.session_mut().combat_state().map(|state| state.modes);
+    if modes != Some(oteryn_protocol_oteryn::attack::FightModes::DEFAULT) {
+        return Err(format!("step=relog observed=fight-modes-{modes:?} need=default-modes").into());
+    }
     row.pass("relog-xp-loot", "fresh-session-identical-xp-and-loot");
     super::full_row_p05::logout_after_combat(&mut fresh).await?;
     if let Some(gap) = row.armor_gap {
@@ -796,7 +807,7 @@ mod tests {
             tests::{floor_bundle, floor_items, floor_pins},
         };
         use oteryn_protocol_oteryn::{
-            self as wire, world_spatial as movement, world_spatial_entities as spatial,
+            self as wire, attack, world_spatial as movement, world_spatial_entities as spatial,
             zones_nologout::{STATE_DOMAIN_SERVER_MESSAGES, encode_server_message},
         };
 
@@ -912,6 +923,28 @@ mod tests {
                         )
                         .await?;
                     }
+                    // Away from the creature, the client selects it again before it watches CHASE.
+                    let command_id = FIRST_COMMAND_ID + 2;
+                    expect_command(
+                        &mut stream,
+                        command_id,
+                        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                        &attack::encode_attack_target_intent(Some(&attacker))
+                            .map_err(|error| format!("{error:?}"))?,
+                    )
+                    .await?;
+                    sequence += 1;
+                    send(
+                        &mut stream,
+                        &wire::encode_command_result(
+                            1,
+                            sequence,
+                            command_id,
+                            CommandStatus::Accepted,
+                            &attack::encode_attack_intent_result(AttackIntentDisposition::Ok),
+                        )?,
+                    )
+                    .await?;
                     sequence += 1;
                     send(
                         &mut stream,

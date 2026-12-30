@@ -58,7 +58,8 @@ pub(super) async fn reconcile(
         }
         runtime.content_pin().server_artifact_digest()
     };
-    let Some(removal) = projection_read(
+    let Some(removal) = foreground_projection_read(
+        admission.root,
         || {
             admission.root.read_parchment_wave(
                 admission.holder,

@@ -1,6 +1,8 @@
 //! A reviewed local build is applied one fenced perk command at a time.
 use super::*;
-use oteryn_client_runtime::weapon_proficiency::ProficiencyCatalogueEntry;
+use oteryn_client_runtime::weapon_proficiency::{
+    COMMAND_TYPE_PROFICIENCY_BROWSE, ProficiencyCatalogueEntry,
+};
 use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct Draft {
@@ -13,6 +15,8 @@ pub(super) struct Draft {
     close: Option<Option<RecoveryPresentation>>,
     ask_close: bool,
     feedback: String,
+    /// The click made during the periodic progress read and the choices the player saw then.
+    queued: Option<(Kind, WeaponProficiencyPanel)>,
 }
 impl Draft {
     pub(super) fn controls(&self) -> (bool, bool, String) {
@@ -21,6 +25,69 @@ impl Draft {
             self.ask_close,
             self.feedback.clone(),
         )
+    }
+    pub(super) fn queued(&self) -> bool {
+        self.queued.is_some()
+    }
+}
+/// Whether the last read is the periodic progress read, which no player asked for.
+fn polled(panel: &WeaponProficiencyPanel) -> bool {
+    panel.command_kind == COMMAND_TYPE_PROFICIENCY_BROWSE
+}
+/// Whether the player has to wait for an answer; the periodic progress read is not one.
+pub(super) fn busy(panel: &WeaponProficiencyPanel) -> bool {
+    panel.pending && !polled(panel)
+}
+/// The panel without what the periodic progress read changes.
+fn choices(panel: &WeaponProficiencyPanel) -> WeaponProficiencyPanel {
+    let mut choices = WeaponProficiencyPanel {
+        pending: false,
+        command_kind: 0,
+        page: None,
+        requested_offset: 0,
+        progress_next: None,
+        next_poll: None,
+        advancements: Vec::new(),
+        progress_weapon: 0,
+        feedback: None,
+        ..panel.clone()
+    };
+    for entry in choices.catalogue.iter_mut().flat_map(|p| &mut p.entries) {
+        entry.experience = 0;
+    }
+    choices
+}
+/// Whether only the periodic progress read keeps a click on `shown` from acting at once.
+fn only_polled(shown: &WeaponProficiencyPanel, current: &WeaponProficiencyPanel) -> bool {
+    (shown.pending || shown != current)
+        && (polled(shown) || polled(current))
+        && !busy(shown)
+        && !busy(current)
+        && choices(shown) == choices(current)
+}
+/// Acts on the queued click once the progress read is in, unless what it was about has changed.
+pub(super) fn resume(
+    owner: &mut HostOwner,
+    state: &mut State,
+    panel: Option<&WeaponProficiencyPanel>,
+) {
+    let blocked = owner.phase != Phase::Playing
+        || owner.modal_active()
+        || owner
+            .play
+            .as_ref()
+            .is_none_or(|play| play.view.gameplay_input_blocked(&play.link));
+    let Some(panel) = panel.filter(|panel| !blocked && !busy(panel)) else {
+        state.draft.queued = None;
+        return;
+    };
+    if panel.pending {
+        return;
+    }
+    if let Some((kind, seen)) = state.draft.queued.take()
+        && seen == choices(panel)
+    {
+        perform(owner, state, panel, kind);
     }
 }
 pub(super) fn projection(panel: &WeaponProficiencyPanel, draft: &Draft) -> WeaponProficiencyPanel {
@@ -68,15 +135,20 @@ pub(super) fn perform(
     // Save and close records the intent against the displayed draft; advance rechecks
     // the catalogue before sending, even if the refresh reply has already arrived.
     let save_after_refresh = panel.pending && matches!(kind, Kind::SaveClose);
-    if !recovery_control
-        && ((!save_after_refresh && link.weapon_proficiency_panel() != *panel)
+    // A filter only chooses the rows shown here, so a refresh in flight must not lose its click.
+    if !recovery_control && !matches!(kind, Kind::Filter(_)) {
+        let current = link.weapon_proficiency_panel();
+        let refused = (!save_after_refresh && current != *panel)
             || (panel.pending
                 && !matches!(
                     kind,
                     Kind::Close | Kind::SaveClose | Kind::DiscardClose | Kind::CancelClose
-                )))
-    {
-        return;
+                ));
+        // The last click counts.
+        d.queued = (refused && only_polled(panel, &current)).then(|| (kind, choices(panel)));
+        if refused {
+            return;
+        }
     }
     state.dirty = true;
     match kind {
@@ -148,7 +220,12 @@ pub(super) fn perform(
             d.feedback = "Apply to clear the selected weapon’s committed perks.".into();
         }
         Kind::Apply | Kind::SaveClose => {
-            if d.base.as_ref() != panel.weapon_entry() {
+            // New experience, as the progress read brings it, does not change the reviewed build.
+            if d.base
+                .as_ref()
+                .zip(panel.weapon_entry())
+                .is_none_or(|(base, current)| !same_catalogue(base, current, false))
+            {
                 d.feedback = "Server state changed; reset and review the draft again.".into();
                 return;
             }

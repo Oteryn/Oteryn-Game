@@ -138,7 +138,8 @@ fn soulseal_dialog_refreshes_confirmed_balance_without_inventing_fight_offers() 
     outbox.task_board_initialize(true);
     link.open_soulseals();
     assert!(link.task_board_panel().soulseals_open);
-    assert!(!link.task_board_panel().open);
+    // The soulseals are a page of the Task Board window.
+    assert!(link.task_board_panel().open);
     let Ok(PlayCommand::Feature(command)) = incoming.try_recv() else {
         return Err("balance refresh command".into());
     };

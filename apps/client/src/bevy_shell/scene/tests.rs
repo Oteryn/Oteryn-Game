@@ -1,8 +1,14 @@
 use super::*;
 use oteryn_renderer::{SpriteBatch, TileCoord, TileView};
 
+#[path = "tests/batch19_options.rs"]
+mod batch19_options;
+#[path = "tests/batch21_weather.rs"]
+mod batch21_weather;
 #[path = "tests/palette.rs"]
 mod palette;
+#[path = "tests/roof.rs"]
+mod roof;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -404,7 +410,69 @@ fn floor_fade_reaches_bevy_sprite_alpha() -> TestResult {
         app.world().resource::<SceneCache>().floor_alpha.get(&6),
         Some(&0.5)
     );
+    // A new position on the same floor does not come from set_live_map;
+    // install a view at the teleport destination while keeping the scene cache.
+    map.header.origin.x += 3;
+    map.header.first_visible_floor = 7;
+    for tile in &mut map.tiles {
+        tile.position.x += 3;
+    }
+    let mut teleported = PlayView::new(TileCoord::new(103, 200), 7, &[])?;
+    teleported.set_live_map(&map)?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .view = teleported;
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(std::time::Duration::from_millis(10));
+    app.update();
+    assert_eq!(
+        app.world().resource::<SceneCache>().floor_alpha.get(&6),
+        Some(&0.0)
+    );
+
+    // The previously hidden roof becomes the player's floor immediately.
+    map.header.origin.floor = 6;
+    map.header.first_visible_floor = 6;
+    map.tiles = vec![tile(map.header.origin)];
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .view
+        .set_live_map(&map)?;
+    app.update();
+    assert_eq!(
+        app.world().resource::<SceneCache>().floor_alpha.get(&6),
+        Some(&1.0)
+    );
     Ok(())
+}
+
+#[test]
+fn floor_fade_keeps_short_steps_but_resets_discontinuous_camera_moves() {
+    let mut cache = SceneCache::default();
+    cache.update_fade_center((100, 200, 7));
+    cache.floor_alpha.insert(6, 0.5);
+    for center in [(101, 200, 7), (103, 202, 7), (105, 204, 7)] {
+        cache.update_fade_center(center);
+        assert_eq!(cache.floor_alpha.get(&6), Some(&0.5));
+    }
+    for center in [
+        (105, 201, 7),
+        (108, 201, 7),
+        (108, 201, 6),
+        (i32::MIN, 201, 6),
+        (i32::MAX, 201, 6),
+    ] {
+        cache.floor_alpha.insert(6, 0.5);
+        cache.update_fade_center(center);
+        assert!(cache.floor_alpha.is_empty());
+    }
 }
 
 /// A confirmed own step from (100, 100) that takes `duration_ms` (0: the default duration).
@@ -719,5 +787,52 @@ fn constant_uv_preserves_texel_tint_clipping_and_dpi() -> TestResult {
     );
     assert_eq!(sprite.custom_size, Some(Vec2::new(8., 4.)));
     assert_eq!(transform.translation, Vec3::new(-12., 14., 0.003));
+    Ok(())
+}
+
+#[test]
+fn shared_map_has_a_single_complete_black_backdrop() -> TestResult {
+    use crate::play::{PlayView, play_channel};
+    let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    view.use_shared_frontend();
+    let (width, height) = view.scene().view().viewport_px();
+    let (link, _commands, _events) = play_channel();
+    link.use_shared_frontend();
+    let mut host = HostOwner::new(None)?;
+    host.play = Some(super::super::owner::ActivePlay { view, link });
+    let mut app = App::new();
+    app.insert_non_send(host)
+        .init_resource::<SceneCache>()
+        .init_resource::<Time>()
+        .init_resource::<Assets<Image>>()
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<ColorMaterial>>()
+        .init_resource::<WorldViewport>()
+        .add_systems(Update, project);
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    for padding in [0, 1, 25, 100] {
+        let map = WorldViewport {
+            origin: UVec2::new(228, 269),
+            size: UVec2::new(width + padding, height + padding),
+        };
+        app.insert_resource(map);
+        app.update();
+        let quads = app
+            .world_mut()
+            .query_filtered::<(&Sprite, &Transform), With<WorldQuad>>()
+            .iter(app.world())
+            .filter(|(_, t)| t.translation.z < 0.)
+            .collect::<Vec<_>>();
+        let [(sprite, transform)] = quads.as_slice() else {
+            return Err("expected one solid map background".into());
+        };
+        let rect = bounds(sprite, transform, map, 1.);
+        assert_eq!(
+            rect.min,
+            map.origin.as_vec2() + Vec2::splat((padding / 2) as f32)
+        );
+        assert_eq!(rect.size(), Vec2::new(width as f32, height as f32));
+        assert_eq!(sprite.color, Color::BLACK);
+    }
     Ok(())
 }

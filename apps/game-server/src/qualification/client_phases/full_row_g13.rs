@@ -55,7 +55,7 @@ async fn send(
     gate(client, capability)?;
     let reply = client
         .session_mut()
-        .gated_command(capability, command, payload)
+        .settled_reply(capability, command, payload)
         .await?;
     client.service_liveness(Duration::from_millis(50)).await?;
     Ok((reply.status, reply.payload))
@@ -145,6 +145,40 @@ async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> Test
             catalogue.len()
         )
         .into());
+    }
+    // The full book includes other vocations and excludes inactive aliases.
+    let book = native_spell_book()?;
+    let expected: Vec<_> = (1..=u32::try_from(book.source_len())?)
+        .filter_map(std::num::NonZeroU32::new)
+        .filter_map(|index| {
+            let (spell, active) = book.source_indexed(index)?;
+            active.then(|| {
+                let (words, rune) = match &spell.carrier {
+                    crate::spell::Carrier::Instant { words, .. } => (words.as_str(), None),
+                    crate::spell::Carrier::Rune { item, .. } => ("", Some(*item)),
+                };
+                (index.get(), words, rune)
+            })
+        })
+        .collect();
+    let mut actual: Vec<_> = catalogue
+        .iter()
+        .map(|entry| {
+            (
+                entry.spell.cast_index,
+                entry.spell.words.as_str(),
+                entry.spell.rune_item,
+            )
+        })
+        .collect();
+    actual.sort_unstable();
+    if actual != expected {
+        let missing = expected.iter().find(|entry| !actual.contains(entry));
+        let unexpected = actual.iter().find(|entry| !expected.contains(entry));
+        return Err(format!(
+            "step=spellbook-content expected={} observed={} missing={missing:?} unexpected={unexpected:?}",
+            expected.len(), actual.len()
+        ).into());
     }
     for filter in [query(0, 1, 0, 0), query(0, 0, 1, 0), query(0, 2, 0, 8)] {
         let expected = catalogue

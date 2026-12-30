@@ -205,7 +205,7 @@ class QuestRewards(unittest.TestCase):
             ("temperature", 1),
             ("tracking", 3),
             ("release", 1),
-            ("nests", 5),
+            ("nests", 8),
         ]:
             with self.subTest(word=word):
                 rows = [
@@ -590,7 +590,8 @@ class QuestRewards(unittest.TestCase):
         for row in choices:
             debit = row["participants"][0]["state_ops"][0]
             self.assertEqual(debit["from"]["minimum"], 100)
-            self.assertEqual(debit["effect"]["value"], -100)
+            # Fame is a requirement of the outfit; only the gold is spent.
+            self.assertEqual(debit["effect"]["value"], 0)
         for tier, level, experience in [
             ("upper", 25, 1000),
             ("middle", 50, 2000),
@@ -1354,7 +1355,7 @@ class QuestRewards(unittest.TestCase):
     def test_declared_parent_track_is_readonly_used_and_has_valid_initial(self):
         for mutation in ("duplicate", "inverted", "unused", "written"):
             bad = copy.deepcopy(self.callbacks)
-            track = bad["tracks"][0]
+            track = next(t for t in bad["tracks"] if not t.get("writable"))
             if mutation == "duplicate":
                 bad["tracks"].append(copy.deepcopy(track))
             elif mutation == "inverted":
@@ -1656,7 +1657,8 @@ class QuestRewards(unittest.TestCase):
         )
         full_outfit = [c for c in merged if c["key"].endswith("-full-outfit")]
         self.assertEqual(len(full_outfit), 14)
-        self.assertEqual(len(self.outfit_completions), 18)
+        # The two Nobleman hat hand-ins that complete the first addon are included.
+        self.assertEqual(len(self.outfit_completions), 20)
         battle_mage = json.loads(
             self.outputs["content/quests/npc-callbacks/battle-mage-completions.json"]
         )
@@ -1715,6 +1717,11 @@ class QuestRewards(unittest.TestCase):
                 "sven-mammoth-report",
                 # q115 train 2: Ottokar's repeatable Swamp Fever medicine donation.
                 "swamp-fever-donation",
+                # The Issavi Wanted hunts: accept, both dialogue steps and the report.
+                "kilmaresh-wanted-accept",
+                "kilmaresh-wanted-petaris",
+                "kilmaresh-wanted-ritual",
+                "kilmaresh-wanted-report",
             },
         )
         completion_variants = {
@@ -1727,10 +1734,10 @@ class QuestRewards(unittest.TestCase):
             c["key"].rsplit("/", 1)[-1] for c in callbacks if c["outfit"] is not None
         }
         self.assertLessEqual(completion_variants, outfit_keys)
-        self.assertEqual(sum(c["outfit"] is not None for c in callbacks), 109)
+        self.assertEqual(sum(c["outfit"] is not None for c in callbacks), 115)
         # Gnomadness adds one reconciliation callback without an outfit grant.
         # The Nightmare pledge after the authored report has no outfit grant.
-        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 207)
+        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 211)
         self.assertIn(
             "oteryn:quest-reward/l10-nightmare-join-after-report",
             {callback["key"] for callback in self.classic["callbacks"]},
@@ -1782,6 +1789,13 @@ class QuestRewards(unittest.TestCase):
             "l2-battle-mage-epaulettes",
             "l2-battle-mage-epaulettes-complete",
         }
+        # Repaired from the current Crystal scripts of Ezebeth and Gnomally.
+        repinned_rows = {
+            "l3-glooth-engineer-base",
+            "l9-crystal-warlord-base",
+            "l9-crystal-warlord-first",
+            "l9-gnomish-supply",
+        }
         for callback in callbacks:
             if callback["key"] in additional_sources:
                 self.assertEqual(
@@ -1791,6 +1805,12 @@ class QuestRewards(unittest.TestCase):
             key = callback["key"].rsplit("/", 1)[-1]
             if key.startswith("l12-spike-") and key[10:] in spike_references:
                 self.assertEqual(callback["sources"][0], spike_references[key[10:]])
+                continue
+            if key.startswith("kilmaresh-wanted-"):
+                self.assertEqual(
+                    callback["sources"][0],
+                    "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+                )
                 continue
             if key in {
                 "l12-cave-explorer-legacy-report",
@@ -1802,7 +1822,11 @@ class QuestRewards(unittest.TestCase):
                     "owner:chosen-trial:cave_explorer:fixed-native-creature-deaths:questpc3-engine-5e72a3f0b",
                 )
                 continue
-            new_source = key.startswith(source_routes) or key in library_handins
+            new_source = (
+                key.startswith(source_routes)
+                or key in library_handins
+                or key in repinned_rows
+            )
             revision = (
                 "201189f871d23597b82caf88fd611454a2ddefb8" if new_source else q.PIN
             )

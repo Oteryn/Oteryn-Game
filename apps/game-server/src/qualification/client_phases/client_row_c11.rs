@@ -16,7 +16,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xcd).await?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
             wire::COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY,
             &[],

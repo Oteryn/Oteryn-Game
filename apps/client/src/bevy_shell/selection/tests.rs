@@ -1,5 +1,7 @@
 use super::*;
 
+mod pins;
+mod route;
 mod training;
 use bevy::asset::AssetPlugin;
 use oteryn_foundation::CancellationToken;
@@ -8,6 +10,39 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+fn press_picker(app: &mut App, id: &str) -> Result<(), String> {
+    let entity = app
+        .world_mut()
+        .query::<(Entity, &PickerControl)>()
+        .iter(app.world())
+        .find_map(|(entity, c)| (c.id == id).then_some(entity))
+        .ok_or_else(|| format!("{id} absent"))?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    Ok(())
+}
+
+fn choose_route(app: &mut App) -> Result<(), String> {
+    let explicit = app
+        .world_mut()
+        .query::<&PickerControl>()
+        .iter(app.world())
+        .any(|c| c.id == "selection.channel.1");
+    press_picker(
+        app,
+        if explicit {
+            "selection.channel.1"
+        } else {
+            "selection.channel.0"
+        },
+    )?;
+    press_picker(app, "selection.next")?;
+    assert!(!app.world().resource::<PickerState>().extra_actions);
+    press_picker(app, "selection.more")?;
+    assert!(app.world().resource::<PickerState>().extra_actions);
+    Ok(())
+}
+
 #[test]
 fn picker_buttons_return_server_channel_through_existing_callback()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -53,6 +88,8 @@ fn picker_buttons_return_server_channel_through_existing_callback()
     let worker = thread::spawn(move || {
         let row = crate::character_selection::CharacterRow {
             character: OwnerCharacter {
+                level: None,
+                vocation: None,
                 character_id: "server-character".into(),
                 world_id: "server-world".into(),
                 name: "Server character".into(),
@@ -60,6 +97,7 @@ fn picker_buttons_return_server_channel_through_existing_callback()
             },
             world_name: "Server world".into(),
             channels: vec![crate::character_selection::ChannelChoice {
+                ping: Default::default(),
                 id: "server-channel".into(),
                 name: "Server channel".into(),
                 pvp_type: oteryn_platform_contracts::DirectoryPvpType::OptionalPvp,
@@ -86,6 +124,14 @@ fn picker_buttons_return_server_channel_through_existing_callback()
         thread::yield_now();
     }
     app.update();
+    assert!(
+        app.world_mut()
+            .query::<&PickerControl>()
+            .iter(app.world())
+            .any(|control| control.id == "selection.world.0"),
+        "choose world before character selection"
+    );
+    choose_route(&mut app)?;
     let find = |app: &mut App, channel: bool| -> Result<Entity, &'static str> {
         app.world_mut()
             .query::<(Entity, &Target)>()
@@ -244,15 +290,11 @@ fn picker_buttons_return_server_channel_through_existing_callback()
     assert_eq!(app.world().resource::<PickerState>().selected, Some(19));
     assert_eq!(scroll(&mut app)?, offset);
     let channel = find(&mut app, true)?;
-    app.world_mut().trigger(Activate { entity: channel });
-    app.update();
-    let channel = find(&mut app, true)?;
     assert!(
         app.world_mut()
             .query::<(&Text, &ChildOf)>()
             .iter(app.world())
-            .any(|(text, parent)| parent.parent() == channel
-                && text.0 == "Server channel · Optional PvP · EU")
+            .any(|(text, parent)| parent.parent() == channel && text.0 == "Zmień kanał")
     );
     assert_eq!(scroll(&mut app)?, offset);
     let toggle = app
@@ -293,6 +335,7 @@ fn picker_buttons_return_server_channel_through_existing_callback()
     let channel = find(&mut app, true)?;
     app.world_mut().trigger(Activate { entity: channel });
     app.update();
+    press_picker(&mut app, "selection.next")?;
     let play = find(&mut app, false)?;
     assert_eq!(app.world().resource::<InputFocus>().get(), Some(play));
     app.world_mut().trigger(Activate { entity: play });
@@ -441,6 +484,8 @@ fn scaled_picker_keeps_footer_inside_frame_and_selected_row_on_resize()
         let rows = (0..8)
             .map(|index| crate::character_selection::CharacterRow {
                 character: OwnerCharacter {
+                    level: None,
+                    vocation: None,
                     character_id: format!("server-{index}"),
                     world_id: "world".into(),
                     name: format!("Character {index}"),
@@ -448,6 +493,7 @@ fn scaled_picker_keeps_footer_inside_frame_and_selected_row_on_resize()
                 },
                 world_name: "World".into(),
                 channels: vec![crate::character_selection::ChannelChoice {
+                    ping: Default::default(),
                     id: "channel".into(),
                     name: "Channel".into(),
                     pvp_type: oteryn_platform_contracts::DirectoryPvpType::OptionalPvp,
@@ -470,12 +516,8 @@ fn scaled_picker_keeps_footer_inside_frame_and_selected_row_on_resize()
         app.world_mut().non_send_mut::<HostOwner>().selection.poll();
         thread::yield_now();
     }
-    for (width, height, scale) in [
-        (1024, 720, 2.),
-        (800, 400, 2.),
-        (1024, 720, 1.),
-        (1024, 720, 2.),
-    ] {
+    app.update();
+    let resize = |app: &mut App, width, height, scale| {
         app.world_mut().resource_mut::<UiScale>().0 = scale;
         for mut camera in app
             .world_mut()
@@ -500,13 +542,43 @@ fn scaled_picker_keeps_footer_inside_frame_and_selected_row_on_resize()
         for _ in 0..3 {
             app.update();
         }
+    };
+    for width in [1024, 390] {
+        resize(&mut app, width, 720, 1.);
+        let mut query = app
+            .world_mut()
+            .query::<(&Name, &ComputedNode, &UiGlobalTransform)>();
+        let mut pane = |name: &str| {
+            query.iter(app.world()).find_map(|(id, node, t)| {
+                (id.as_str() == name).then_some((
+                    t.translation - node.size() / 2.,
+                    t.translation + node.size() / 2.,
+                ))
+            })
+        };
+        let (w0, w1) = pane("selection.worlds").ok_or("world list")?;
+        let (c0, c1) = pane("selection.channels").ok_or("channel list")?;
+        assert!(w1.x > w0.x && w1.y > w0.y && c1.x > c0.x && c1.y > c0.y);
+        assert!(
+            w1.y <= c0.y + 1.,
+            "the channels sit under the worlds at {width}"
+        );
+    }
+    resize(&mut app, 1024, 720, 1.);
+    choose_route(&mut app)?;
+    for (width, height, scale) in [
+        (1024, 720, 2.),
+        (800, 400, 2.),
+        (1024, 720, 1.),
+        (1024, 720, 2.),
+    ] {
+        resize(&mut app, width, height, scale);
         let panel = app
             .world_mut()
-            .query_filtered::<&ChildOf, With<source::DialogCaption>>()
+            .query::<(Entity, &Name)>()
             .iter(app.world())
-            .next()
-            .ok_or("caption")?
-            .parent();
+            .find_map(|(e, n)| (n.as_str() == "selection.window").then_some(e))
+            .ok_or("selection window")?;
         let panel_node = app
             .world()
             .get::<ComputedNode>(panel)

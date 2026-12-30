@@ -120,7 +120,7 @@ pub(super) async fn run(
     Ok(client)
 }
 
-pub(super) fn position(at: TilePos) -> ActorPosition {
+pub(in crate::qualification) fn position(at: TilePos) -> ActorPosition {
     ActorPosition {
         x: i32::from(at.x),
         y: i32::from(at.y),
@@ -146,7 +146,7 @@ async fn approach(
     walk(client, world, &path).await
 }
 
-pub(super) async fn visible_item(
+pub(in crate::qualification) async fn visible_item(
     client: &mut DevClientSession,
     at: TilePos,
     appearance: u16,
@@ -240,7 +240,20 @@ async fn furniture(
     })
     .map_err(|error| format!("chair USE encoding {error:?}"))?;
     client.take_events();
-    let reply = client.session_mut().world_context_use(&payload).await?;
+    // A door used on the way still holds the world action interval; only that answer is awaited.
+    let settle = tokio::time::Instant::now() + Duration::from_secs(3);
+    let (reply, sequence_before_use) = loop {
+        // The session applies pushed map frames while reading the command result.
+        let sequence = client.last_server_sequence();
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        let exhausted = reply.status == CommandStatus::Accepted
+            && crate::qualification::decode_use_reply(&reply.payload)
+                == Ok(UseDisposition::Exhausted);
+        if !exhausted || tokio::time::Instant::now() >= settle {
+            break (reply, sequence);
+        }
+        client.service_liveness(Duration::from_millis(200)).await?;
+    };
     if reply.status != CommandStatus::Accepted
         || crate::qualification::decode_use_reply(&reply.payload) != Ok(UseDisposition::Committed)
     {
@@ -252,7 +265,7 @@ async fn furniture(
     loop {
         for event in client.take_events() {
             if let oteryn_dev_client::SessionEvent::WorldMap(delta) = event
-                && delta.server_sequence > reply.server_sequence
+                && delta.server_sequence > sequence_before_use
                 && let Some(cell) = delta
                     .value
                     .tiles
@@ -380,7 +393,7 @@ async fn write(
     .map_err(|error| format!("MAIL encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             u32::from(mail::CAPABILITY_MAIL_V1),
             u32::from(mail::COMMAND_TYPE_MAIL),
             &payload,
@@ -405,7 +418,7 @@ async fn read(
     .ok_or("inscription encode")?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
             inscription::COMMAND_TYPE_ITEM_INSCRIPTION_READ,
             &payload,

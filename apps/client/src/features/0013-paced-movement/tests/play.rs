@@ -1,5 +1,16 @@
 use super::*;
 
+#[path = "floor_change.rs"]
+mod floor_change;
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    /// The server moved the actor: the answer to the step in flight.
+    pub(crate) fn bevy_step_moved(&self, x: i32, y: i32, floor: i16) {
+        self.stepped(moved_to(x, y, floor));
+    }
+}
+
 #[test]
 fn arrow_key_steps_without_a_goal() -> Result<(), BatchError> {
     let mut view = view()?;

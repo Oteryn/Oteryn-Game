@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/oramond/pollen-report",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.barnabas_dee",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 6,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_powder_of_the_stars/mission",
+          "minimum": 1,
+          "maximum": 1,
+          "set": -1
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "from": {
+            "kind": "between",
+            "minimum": -1,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": 1,
+            "minimum": 1
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.dark_trails_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/dark_trails/blue_pollen",
+              "from": {
+                "kind": "between",
+                "minimum": 15,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -15
+              }
+            }
+          ]
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah! Well done! These 15 doses will suffice for now. Here, take this vote for your effort."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/barnabas_dee.lua:57-98"
+      ]
+    }
+  ]
+}

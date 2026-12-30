@@ -1,11 +1,13 @@
 //! Core part of `gameplay_transport::loop_training::exercise`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use super::*;
+use crate::domain::CharacterRevision;
 use crate::durability::exercise_training::ExerciseCheckpoint;
 use crate::durability::exercise_training::ExerciseCommitted;
 use crate::durability::exercise_training::ExerciseDummyKey;
 use crate::durability::exercise_training::TrainingWeapon;
 use crate::durability::item_timed_state::TimedDefinitionFacts;
+use crate::gameplay_transport::flag_checkout;
 
 pub struct Run {
     pub trace: Option<[u8; 16]>,
@@ -26,6 +28,8 @@ pub struct Run {
     pub next_tick: u64,
     pub checkpoint_due: u64,
     pub pending: Option<Checkpoint>,
+    /// The Character revision of the last checkpoint installed in this run.
+    pub saved_revision: Option<CharacterRevision>,
 }
 
 /// One retained occurrence: a known receipt replaces its write request, so a
@@ -55,6 +59,14 @@ impl Run {
         match self.pending.as_ref() {
             Some(Checkpoint::Committed { result, .. }) => &result.weapon,
             _ => &self.durable,
+        }
+    }
+
+    /// The Character revision that belongs to [`Self::latest_weapon`], once one was saved.
+    pub fn latest_revision(&self) -> Option<CharacterRevision> {
+        match self.pending.as_ref() {
+            Some(Checkpoint::Committed { result, .. }) => Some(result.revision),
+            _ => self.saved_revision,
         }
     }
 }
@@ -118,12 +130,16 @@ impl Advance {
         error: &crate::durability::DurabilityError,
         stop: bool,
     ) -> Option<Self> {
-        let progress = if stop {
+        defer_exercise_commit(error).then_some(Self::deferred(stop))
+    }
+
+    /// The run is unchanged and its next pass repeats the work.
+    pub fn deferred(stop: bool) -> Self {
+        if stop {
             Self::StopDeferred
         } else {
             Self::Running
-        };
-        defer_exercise_commit(error).then_some(progress)
+        }
     }
 }
 
@@ -223,6 +239,7 @@ impl AdmissionOwners<'_, '_, '_> {
         let state = states.get_mut(&runtime, run.actor, session)?;
         state.rebase_after_death(&result.build);
         run.durable = result.weapon.clone();
+        run.saved_revision = Some(result.revision);
         run.spent = 0;
         run.checkpoint_due = *checkpoint_due;
         run.pending = None;
@@ -232,10 +249,23 @@ impl AdmissionOwners<'_, '_, '_> {
     }
 }
 
+/// Parks the command after a read that a busy or slow holder ended. Such a read says
+/// nothing about the training, so the command is repeated instead of refused.
+pub fn flag_exercise_read(error: crate::durability::DurabilityError) {
+    flag_checkout(if defer_exercise_commit(&error) {
+        crate::durability::DurabilityError::RootNotReady
+    } else {
+        error
+    });
+}
+
 pub fn defer_exercise_commit(error: &crate::durability::DurabilityError) -> bool {
     error.is_holder_unavailable()
         || matches!(
             error,
             crate::durability::DurabilityError::RootPassDeadlineExceeded
+                | crate::durability::DurabilityError::Database(
+                    crate::durability::SqlxFailureClass::RetryableStatement
+                )
         )
 }

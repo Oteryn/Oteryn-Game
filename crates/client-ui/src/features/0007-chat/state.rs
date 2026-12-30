@@ -188,6 +188,16 @@ impl Console {
     pub fn tab_unread(&self, channel: Option<&ChannelTab>) -> bool {
         channel.map_or(self.unread_local, |tab| self.unread_channels.contains(tab))
     }
+    /// OTClient's `onTalk` drops the line of an ignored player when it arrives, so allowing the
+    /// player later does not bring it back.
+    pub fn judge_arrivals(&mut self, own_name: &str) {
+        let lists = &self.communication;
+        self.metadata.judge(|line| {
+            !lists.visible(line)
+                && !super::display::speaker(line)
+                    .is_some_and(|name| name.eq_ignore_ascii_case(own_name))
+        });
+    }
     /// Record an incoming line at receipt time, while the current selection is known.
     pub fn receive_line(&mut self, line: &oteryn_client_runtime::chat::ChatLine, own_name: &str) {
         use oteryn_client_runtime::chat::ChatLine;
@@ -595,6 +605,30 @@ pub enum CommunicationList {
     Whitelist,
     Blacklist,
 }
+/// Player names as the player typed them, found in any case as OTClient's `isIgnored` does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NameList(std::collections::BTreeMap<String, String>);
+impl NameList {
+    pub fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(&name.to_lowercase())
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub fn iter(&self) -> impl Iterator<Item = &str> {
+        self.0.values().map(String::as_str)
+    }
+    /// Keeps the first spelling of a name that is already listed.
+    pub fn insert(&mut self, name: String) {
+        self.0.entry(name.to_lowercase()).or_insert(name);
+    }
+    fn remove(&mut self, name: &str) {
+        self.0.remove(&name.to_lowercase());
+    }
+}
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommunicationLists {
     pub ignore_suspended: bool,
@@ -603,9 +637,9 @@ pub struct CommunicationLists {
     pub block_yells: bool,
     pub allow_vips: bool,
     pub vip_names: std::collections::BTreeSet<String>,
-    pub ignored: std::collections::BTreeSet<String>,
-    pub whitelist: std::collections::BTreeSet<String>,
-    pub blacklist: std::collections::BTreeSet<String>,
+    pub ignored: NameList,
+    pub whitelist: NameList,
+    pub blacklist: NameList,
 }
 impl CommunicationLists {
     pub fn edit(&mut self, list: CommunicationList, name: &str, add: bool) -> bool {
@@ -613,19 +647,18 @@ impl CommunicationLists {
         if name.is_empty() || name.len() > 120 || name.contains('\0') {
             return false;
         }
-        let name = name.to_lowercase();
         let set = match list {
             CommunicationList::Ignore => &mut self.ignored,
             CommunicationList::Whitelist => &mut self.whitelist,
             CommunicationList::Blacklist => &mut self.blacklist,
         };
         if add {
-            if set.len() >= 200 && !set.contains(&name) {
+            if set.len() >= 200 && !set.contains(name) {
                 return false;
             }
-            set.insert(name);
+            set.insert(name.to_owned());
         } else {
-            set.remove(&name);
+            set.remove(name);
         }
         true
     }

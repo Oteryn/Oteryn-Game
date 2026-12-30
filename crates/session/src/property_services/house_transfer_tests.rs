@@ -3,11 +3,12 @@ use property_services::house_transfer as wire;
 
 #[test]
 fn pc04_house_transfer_handoff_restarts_the_command_namespace() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::stash;
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
             block_on(async {
-                let selection = &[6, 59, 86];
+                let selection = &[6, 59, 62, 86];
                 let (client, mut server) = tokio::io::duplex(256 * 1024);
                 let peer = tokio::spawn(async move {
                     join_peer_with(
@@ -53,11 +54,33 @@ fn pc04_house_transfer_handoff_restarts_the_command_namespace() -> Result<(), Bo
                         };
                         let payload =
                             wire::encode_house_transfer_ack(&ack).map_err(|e| format!("{e:?}"))?;
+                        let stash_reply = stash::encode_stash_reply(&stash::StashReply {
+                            outcome: stash::StashOutcome::Opened,
+                            stowed_quantity: 0,
+                            transaction: None,
+                            page: 0,
+                            has_more: false,
+                            rows: Vec::new(),
+                        })
+                        .map_err(|e| format!("{e:?}"))?;
+                        write_frame(
+                            &mut server,
+                            &encode_state_delta(
+                                1,
+                                sequence,
+                                stash::DOMAIN_STASH,
+                                0,
+                                1,
+                                1,
+                                &stash_reply,
+                            )?,
+                        )
+                        .await?;
                         write_frame(
                             &mut server,
                             &encode_command_result(
                                 1,
-                                sequence,
+                                sequence + 1,
                                 command_id,
                                 CommandStatus::Accepted,
                                 &payload,
@@ -141,6 +164,14 @@ fn pc04_house_transfer_handoff_restarts_the_command_namespace() -> Result<(), Bo
                         );
                         assert!(scope.is_some());
                     }
+                    assert!(
+                        session
+                            .gated_revisions
+                            .iter()
+                            .all(|(domain, _)| *domain != stash::DOMAIN_STASH),
+                        "stash deltas start at zero after each House handoff"
+                    );
+                    assert!(session.gated_snapshot(stash::DOMAIN_STASH).is_none());
                     assert_eq!(session.next_command_id, 1);
                     assert_eq!(session.last_server_sequence, if exit { 0 } else { 1 });
                 }

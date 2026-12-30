@@ -150,6 +150,20 @@ fn resting_scenario(premium: bool, zero_streak: bool) -> TestResult {
                 "PG_MARKER daily-resting-real-tick-soul premium={premium} zero_streak={zero_streak} inside={inside} soul={}",
                 vitals.soul
             );
+            drop((states, runtime));
+            // The refresh of a connection changes nobody while the Channel stands still.
+            owner.states.input_gate.stand_still();
+            for _ in 0..12 {
+                owner.clock_origin -= Duration::from_secs(1);
+                Box::pin(owner.tick_actor_vitals(actor, session, &deps.admitted.continuity)).await;
+            }
+            let runtime = deps.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let still = states
+                .get(&runtime, actor, session)
+                .ok_or("actor")?
+                .vitals();
+            assert_eq!((still.health, still.mana), (vitals.health, vitals.mana));
         }
         drop(authority);
         drop(seal);

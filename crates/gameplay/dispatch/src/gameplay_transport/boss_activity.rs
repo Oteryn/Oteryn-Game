@@ -27,12 +27,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use crate::durability::DurabilityError;
-    use crate::durability::activity_handoff::ActivityRefusal;
     use crate::foundation::CommandStatus;
     use crate::gameplay_transport::native_activity::NativeActivityError;
-    use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_activity::{
-        activity_refusal, boss_room_read_error,
-    };
+    use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_activity::boss_room_read_error;
     use oteryn_protocol_oteryn::boss_encounter as wire;
 
     #[test]

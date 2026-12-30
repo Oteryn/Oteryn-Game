@@ -216,6 +216,10 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             798,
             // Guild actions by character name add 801.
             801,
+            // Hidden creature health and Monster shields add 803 (requires 6).
+            803,
+            // The content revision for appearance changes adds 804 (requires 25).
+            804,
         ]
     );
 }

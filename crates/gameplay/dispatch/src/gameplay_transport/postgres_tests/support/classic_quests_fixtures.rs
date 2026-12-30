@@ -286,6 +286,25 @@ fn place_npcs(
     Ok(found)
 }
 
+/// PostgreSQL checks a stored time against its own transaction clock, so waiting time passes by
+/// aging the stored time instead of installing a fixture clock. Refresh the quest session after it.
+pub(super) async fn age_quest_track(h: &Harness, key: &str, seconds: i64) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let aged = sqlx::query(
+        "UPDATE game_character_quest_tracks SET value=value-$2 WHERE track_key=$1 AND value>0",
+    )
+    .bind(key)
+    .bind(seconds)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(aged.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
+}
+
 pub(super) async fn talk(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
@@ -335,7 +354,12 @@ pub(super) async fn talk_expecting(
             },
         )
         .await;
-    assert_eq!(result.disposition, expected, "{command_id}: {text}");
+    assert_eq!(
+        result.disposition,
+        expected,
+        "{command_id}: {text}; answered {:?}",
+        result.conversation.as_ref().map(|c| &c.lines)
+    );
     assert!(!result.unknown);
     Ok(result.conversation.map(|c| c.lines).unwrap_or_default())
 }
@@ -411,7 +435,11 @@ pub(super) async fn exercise_explorer_enrollment(
     }
     assert_eq!(progress(owner, admitted, authority, &door).await?, 0);
     let confirmation = talk(owner, admitted, uzgod, 1209, "yes").await?;
-    assert!(confirmation.iter().any(|line| line.contains("family brooch")));
+    assert!(
+        confirmation
+            .iter()
+            .any(|line| line.contains("family brooch"))
+    );
     assert_eq!(progress(owner, admitted, authority, &stage).await?, 2);
     assert_eq!(progress(owner, admitted, authority, &door).await?, 1);
     assert_eq!(
@@ -542,7 +570,15 @@ pub(super) async fn exercise(
 
     talk(owner, admitted, queen, 1229, "hi").await?;
     talk(owner, admitted, queen, 1230, "seventh seal").await?;
-    let refused = talk(owner, admitted, queen, 1231, "yes").await?;
+    let refused = talk_expecting(
+        owner,
+        admitted,
+        queen,
+        1231,
+        "yes",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
     assert!(
         refused
             .iter()
@@ -578,9 +614,13 @@ pub(super) async fn exercise_rottin(
         h,
         owner,
         admitted,
-        &[(format!("{TRACK}questline"), 2), (format!("{TRACK}mission01"), 2)],
+        &[
+            (format!("{TRACK}questline"), 2),
+            (format!("{TRACK}mission01"), 2),
+        ],
         167,
-    ).await?;
+    )
+    .await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;

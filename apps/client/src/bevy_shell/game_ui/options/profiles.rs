@@ -1,4 +1,4 @@
-//! Row 149: General Hotkeys hotkey sets (select, add, rename, remove) and Chat On / Chat Off.
+//! Row 149: the hotkey pages' hotkey sets (select, add, rename, remove) and Chat On / Chat Off.
 use super::*;
 use bevy::{text::EditableText, ui_widgets::Activate};
 
@@ -11,6 +11,7 @@ pub(super) enum Action {
     Rename,
     Remove,
     Chat(bool),
+    AutoSwitch(bool),
 }
 
 pub(super) fn build(
@@ -20,8 +21,20 @@ pub(super) fn build(
     draft: &crate::play::ReferencePreferences,
 ) {
     let sets = &draft.hotkey_contexts;
-    section::label(commands, parent, skins, "Hotkey Set");
+
     let bar = section::bar(commands, parent);
+    commands.spawn((
+        source::text(
+            keys::localized("Preset", "Zestaw"),
+            source::font(skins.font.clone(), false),
+        ),
+        Node {
+            width: px(73.),
+            align_self: AlignSelf::Center,
+            ..default()
+        },
+        ChildOf(bar),
+    ));
     for name in sets.presets.keys() {
         let button = section::action(
             commands,
@@ -37,31 +50,52 @@ pub(super) fn build(
             .try_insert(Action::Select(name.clone()))
             .observe(activate);
     }
-    section::label(
+    let (bar, field) = keys::labeled_field(
         commands,
         parent,
         skins,
-        "Set name (up to 32 characters; at most 8 sets)",
+        keys::localized("Name", "Nazwa"),
+        "hotkeys.set.name",
+        &sets.selected,
     );
-    let field = section::field(commands, parent, skins, "hotkeys.set.name", &sets.selected);
     commands.entity(field).try_insert(NameField);
-    let bar = section::bar(commands, parent);
     for (caption, action, id) in [
-        ("Add", Action::Add, "hotkeys.set.add"),
-        ("Rename", Action::Rename, "hotkeys.set.rename"),
-        ("Remove", Action::Remove, "hotkeys.set.remove"),
+        (
+            keys::localized("Copy Preset", "Kopiuj zestaw"),
+            Action::Add,
+            "hotkeys.set.add",
+        ),
+        (
+            keys::localized("Rename", "Zmień nazwę"),
+            Action::Rename,
+            "hotkeys.set.rename",
+        ),
+        (
+            keys::localized("Remove", "Usuń"),
+            Action::Remove,
+            "hotkeys.set.remove",
+        ),
     ] {
-        let button = section::action(commands, bar, skins, caption, 90., id, false);
+        let button = section::action(commands, bar, skins, caption, 73., id, false);
         commands.entity(button).try_insert(action).observe(activate);
     }
-    section::label(
-        commands,
-        parent,
-        skins,
-        "Chat On and Chat Off keep separate key bindings in every set; edit the mode selected here.",
-    );
     let bar = section::bar(commands, parent);
-    for (caption, chat_on) in [("Chat On", true), ("Chat Off", false)] {
+    commands.spawn((
+        source::text(
+            keys::localized("Edit keys", "Edytuj skróty"),
+            source::font(skins.font.clone(), false),
+        ),
+        Node {
+            width: px(73.),
+            align_self: AlignSelf::Center,
+            ..default()
+        },
+        ChildOf(bar),
+    ));
+    for (caption, chat_on) in [
+        (keys::localized("Chat On", "Czat włączony"), true),
+        (keys::localized("Chat Off", "Czat wyłączony"), false),
+    ] {
         let button = section::action(
             commands,
             bar,
@@ -76,6 +110,24 @@ pub(super) fn build(
             .try_insert(Action::Chat(chat_on))
             .observe(activate);
     }
+    let auto = !draft.manual_hotkey_profile && !draft.chat_context_hotkeys;
+    let button = section::action(
+        commands,
+        bar,
+        skins,
+        if auto {
+            keys::localized("Auto-switch with chat: On", "Automatyczna zmiana: tak")
+        } else {
+            keys::localized("Auto-switch with chat: Off", "Automatyczna zmiana: nie")
+        },
+        160.,
+        "hotkeys.chat.auto",
+        auto,
+    );
+    commands
+        .entity(button)
+        .try_insert(Action::AutoSwitch(!auto))
+        .observe(activate);
 }
 
 pub(super) fn activate(
@@ -86,7 +138,9 @@ pub(super) fn activate(
     mut state: ResMut<OptionsState>,
     guard: ModalGuard,
 ) {
-    if !section::editable(&owner, &state, &guard, event.entity, Page::GeneralHotkeys) {
+    if !state.page.edits_hotkey_set()
+        || !section::editable(&owner, &state, &guard, event.entity, state.page)
+    {
         return;
     }
     let Ok(action) = actions.get(event.entity) else {
@@ -103,16 +157,31 @@ pub(super) fn activate(
         &mut state,
         |p| {
             let selected = p.hotkey_contexts.selected.clone();
+            let manual = p.manual_hotkey_profile;
+            let switching = matches!(&action, Action::Select(_) | Action::Chat(_));
             let result = match action {
                 Action::Select(name) => p.select_hotkey_profile(&name),
                 Action::Add => p.add_hotkey_profile(&name),
                 Action::Rename => p.rename_hotkey_profile(&selected, &name),
                 Action::Remove => p.remove_hotkey_profile(&selected),
                 Action::Chat(chat_on) => p.select_hotkey_context(chat_on),
+                Action::AutoSwitch(enabled) => {
+                    p.manual_hotkey_profile = !enabled;
+                    p.chat_context_hotkeys = false;
+                    Ok(())
+                }
             };
+            // The context selectors enable automatic routing by default.
+            // Keep an explicit manual choice while browsing sets or chat modes.
+            if switching && manual {
+                p.manual_hotkey_profile = true;
+            }
             result.map_err(|error| error.to_string())
         },
-        "Hotkey set changed; Apply or OK to keep it",
+        keys::localized(
+            "Hotkey set changed; Apply or OK to keep it",
+            "Zmieniono zestaw. Wybierz Zastosuj lub OK, aby go zachować.",
+        ),
     );
 }
 
@@ -124,6 +193,23 @@ mod tests {
     fn press(app: &mut App, action: Action) {
         let button = app.world_mut().spawn(action).observe(activate).id();
         app.world_mut().trigger(Activate { entity: button });
+    }
+
+    #[test]
+    fn manual_mode_survives_chat_selection_until_auto_switch_is_enabled() -> TestResult {
+        let mut app = super::super::tests::app(Page::GeneralHotkeys, None)?;
+        press(&mut app, Action::AutoSwitch(false));
+        press(&mut app, Action::Chat(true));
+        let manual = |app: &App| {
+            app.world()
+                .non_send::<HostOwner>()
+                .preferences_draft()
+                .map(|p| p.manual_hotkey_profile)
+        };
+        assert_eq!(manual(&app), Some(true));
+        press(&mut app, Action::AutoSwitch(true));
+        assert_eq!(manual(&app), Some(false));
+        Ok(())
     }
 
     #[test]

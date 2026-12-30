@@ -2,6 +2,54 @@
   "schema": 1,
   "tracks": [
     {
+      "key": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s1",
+      "quest": "oteryn:quest.demon_outfits_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s2",
+      "quest": "oteryn:quest.demon_outfits_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s3",
+      "quest": "oteryn:quest.demon_outfits_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s4",
+      "quest": "oteryn:quest.demon_outfits_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s5",
       "quest": "oteryn:quest.the_first_dragon_quest",
       "initial": 0,
@@ -244,13 +292,15 @@
       ]
     },
     {
-      "key": "oteryn:quest-progress/chosen-source/kilmaresh_quest/s21",
-      "quest": "oteryn:quest.kilmaresh_quest",
+      "key": "oteryn:quest-progress/quest/u12_00/the_dream_courts/nightmare_reported",
+      "quest": "oteryn:quest.the_dream_courts_quest",
       "initial": 0,
       "min": 0,
       "max": 1,
+      "writable": true,
       "sources": [
-        "owner:chosen-Kilmaresh-s21:report-three-Wanted-outlaws:read-only"
+        "https://tibia.fandom.com/wiki/Dream_Catcher_(Achievement)",
+        "https://tibia.fandom.com/wiki/Powerful_Vibrancy"
       ]
     },
     {
@@ -422,7 +472,15 @@
         "Ah! Well done! Now we shall proceed with the seance, yes?"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/barnabas_dee.lua:74-82:sha256:bd1c28a5c34f121a36236902e4d7d3e5c985bfd14f2595b57ab0bd92040253ae"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/barnabas_dee.lua:74-82:sha256:bd1c28a5c34f121a36236902e4d7d3e5c985bfd14f2595b57ab0bd92040253ae",
+        "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/blue_pollen",
+          "minimum": 15,
+          "maximum": 2147483647
+        }
       ],
       "participants": [
         {
@@ -813,7 +871,12 @@
           "set": 4
         }
       ],
-      "take": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i14019",
+          "count": 1
+        }
+      ],
       "give": null,
       "outfit": {
         "outfit": "oteryn:outfit.deepling",
@@ -824,7 +887,9 @@
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/navigator.lua:sha256:cc98cf86f238fd1da617e0f77184e63900d5bee6495ba593934974d538b3aca8"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/navigator.lua:sha256:cc98cf86f238fd1da617e0f77184e63900d5bee6495ba593934974d538b3aca8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_golden_anchor.lua:1-19",
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Anchor_(for_addon_2)"
       ]
     },
     {
@@ -864,7 +929,8 @@
       "quest": "oteryn:quest.outfit_and_addon_quests",
       "npc": "oteryn:npc.morgan",
       "keywords": [
-        "knight's sword"
+        "knight's sword",
+        "knights sword"
       ],
       "topic": 1,
       "next_topic": 0,
@@ -893,10 +959,14 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Alright! As a matter of fact, I have one in store. Here you go!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/morgan.lua:sha256:fbef2b0d61842368915e506ff5d2e1e96f00a3f55bb3cad4ee97178824832610"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/morgan.lua:sha256:fbef2b0d61842368915e506ff5d2e1e96f00a3f55bb3cad4ee97178824832610",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
+      ],
+      "failure_reply": [
+        "You do not have all the required items."
       ],
       "forbids_addons": [
         {
@@ -949,11 +1019,23 @@
       },
       "achievement": "oteryn:achievement/master_of_war",
       "reply": [
-        "Thank you for your help."
+        "Thank you! Let me reward you with something I stumbled across recently and which might fit your warmaster outfit perfectly."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Warmaster_Outfits_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Warmaster_Outfits",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/cael.lua:341-375"
       ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You don't have a crest or already have this Outfitaddon."
+      ],
+      "failure_topic": 0,
       "addon_only": true,
       "requires_outfits": [
         "oteryn:outfit.warmaster"
@@ -1010,11 +1092,23 @@
       },
       "achievement": "oteryn:achievement/master_of_war",
       "reply": [
-        "Thank you for your help."
+        "Thank you! Let me reward you with something I stumbled across recently and which might fit your warmaster outfit perfectly."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Warmaster_Outfits_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Warmaster_Outfits",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/cael.lua:341-375"
       ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You don't have a crest or already have this Outfitaddon."
+      ],
+      "failure_topic": 0,
       "addon_only": true,
       "requires_outfits": [
         "oteryn:outfit.warmaster"
@@ -1064,10 +1158,20 @@
       },
       "achievement": "oteryn:achievement/peazzekeeper",
       "reply": [
-        "Thank you for your help."
+        "Hm, alright zen. Give me a minute. ...",
+        "Zo, zere you go. Now finally leave me be."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cranky_lizard_crone.lua:sha256:8ac41cc1e41785f8b3bf0d2d4b965673e73428511b5290fc327a2b2ea1ddaa3f"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cranky_lizard_crone.lua:sha256:8ac41cc1e41785f8b3bf0d2d4b965673e73428511b5290fc327a2b2ea1ddaa3f",
+        "https://tibia.fandom.com/wiki/Wayfarer_Outfits_Quest/Spoiler#Transcripts"
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You do not have all the required items."
       ],
       "requires_completed_quests": [
         "oteryn:quest.the_spirit_will_get_you_quest"
@@ -1119,10 +1223,20 @@
       },
       "achievement": "oteryn:achievement/peazzekeeper",
       "reply": [
-        "Thank you for your help."
+        "Alright let me zee. ...",
+        "Here you are. Now begone."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cranky_lizard_crone.lua:sha256:8ac41cc1e41785f8b3bf0d2d4b965673e73428511b5290fc327a2b2ea1ddaa3f"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cranky_lizard_crone.lua:sha256:8ac41cc1e41785f8b3bf0d2d4b965673e73428511b5290fc327a2b2ea1ddaa3f",
+        "https://tibia.fandom.com/wiki/Wayfarer_Outfits_Quest/Spoiler#Transcripts"
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You do not have all the required items."
       ],
       "requires_completed_quests": [
         "oteryn:quest.the_spirit_will_get_you_quest"
@@ -1184,8 +1298,11 @@
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/palimuth.lua:244-259:sha256:643768cf31b4ec0a26cfeadfa1c5f6bd3dd2ad7de0c32aa249bc7326020fb8db"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/palimuth.lua:244-259:sha256:643768cf31b4ec0a26cfeadfa1c5f6bd3dd2ad7de0c32aa249bc7326020fb8db",
+        "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest"
+      ],
+      "minimum_level": 80,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l1-yalaharian-base-yalahari",
@@ -1234,8 +1351,11 @@
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/yalahari.lua:246-252:sha256:4a1c2569d797d7a8dac838f7070140c14aaf9103c088f7c663778ffcad02cf5a"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/yalahari.lua:246-252:sha256:4a1c2569d797d7a8dac838f7070140c14aaf9103c088f7c663778ffcad02cf5a",
+        "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest"
+      ],
+      "minimum_level": 80,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l1-yalaharian-sage",
@@ -1279,7 +1399,14 @@
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/palimuth.lua:sha256:643768cf31b4ec0a26cfeadfa1c5f6bd3dd2ad7de0c32aa249bc7326020fb8db",
         "https://tibia.fandom.com/index.php?curid=62819&oldid=753357",
-        "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333"
+        "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333",
+        "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest/Spoiler"
+      ],
+      "minimum_level": 80,
+      "requires_premium": true,
+      "requires_completed_quests": [
+        "oteryn:quest.blood_brothers_quest"
       ]
     },
     {
@@ -1324,7 +1451,14 @@
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/palimuth.lua:sha256:643768cf31b4ec0a26cfeadfa1c5f6bd3dd2ad7de0c32aa249bc7326020fb8db",
         "https://tibia.fandom.com/index.php?curid=62818&oldid=753121",
-        "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333"
+        "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333",
+        "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest/Spoiler"
+      ],
+      "minimum_level": 80,
+      "requires_premium": true,
+      "requires_completed_quests": [
+        "oteryn:quest.blood_brothers_quest"
       ]
     },
     {
@@ -1360,7 +1494,7 @@
       "outfit": null,
       "achievement": "oteryn:achievement/dread_lord",
       "reply": [
-        "You advanced to Dread Lord rank."
+        "You advanced to Dread Lord rank!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_bone_master.lua:78-80,123-128:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
@@ -1377,7 +1511,15 @@
           "maximum": 0
         }
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "failure_reply": [
+        "Come back when you gather all essences."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l10-brotherhood-join",
@@ -1405,7 +1547,9 @@
       "outfit": null,
       "achievement": "oteryn:achievement/bone_brother",
       "reply": [
-        "Thank you for your help."
+        "Welcome to the Brotherhood! From now on you will walk the path of Bones. A life full of promises and power has just been offered to you ...",
+        "Take it, if you are up to that challenge ... or perish in agony if you deserve this fate ...",
+        "You can always ask me about your current rank and about the privileges the ranks grant to those who hold them."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
@@ -1477,12 +1621,13 @@
         ]
       },
       "outfit": null,
-      "achievement": "oteryn:achievement/skull_and_bones",
+      "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You advanced to Death Dealer rank!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -1496,7 +1641,15 @@
           "maximum": 0
         }
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "failure_reply": [
+        "Come back when you gather all essences."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l10-brotherhood-officer",
@@ -1529,7 +1682,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You advanced to Hyaena rank!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
@@ -1546,7 +1699,15 @@
           "maximum": 0
         }
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "failure_reply": [
+        "Come back when you gather all essences."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l10-brotherhood-use-follower",
@@ -1585,7 +1746,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You have received the brotherhood outfit!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
@@ -1631,6 +1792,13 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "take": [
@@ -1644,13 +1812,14 @@
         "outfit": "oteryn:outfit.brotherhood",
         "addons": 2
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/skull_and_bones",
       "reply": [
-        "Thank you for your help."
+        "You have received the second brotherhood addon!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+        "https://tibia.fandom.com/wiki/Skull_and_Bones"
       ],
       "requires": [
         {
@@ -1674,7 +1843,9 @@
           "outfit": "oteryn:outfit.brotherhood",
           "addons": 2
         }
-      ]
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l10-brotherhood-use-officer",
@@ -1698,6 +1869,13 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_2",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "take": [
@@ -1711,13 +1889,14 @@
         "outfit": "oteryn:outfit.brotherhood",
         "addons": 1
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/skull_and_bones",
       "reply": [
-        "Thank you for your help."
+        "You have received the first brotherhood addon!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+        "https://tibia.fandom.com/wiki/Skull_and_Bones"
       ],
       "requires": [
         {
@@ -1741,7 +1920,9 @@
           "outfit": "oteryn:outfit.brotherhood",
           "addons": 1
         }
-      ]
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l10-golden-base",
@@ -1768,11 +1949,12 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Take this armor as a token of great gratitude. Let us forever remember this day, my friend."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "fee": {
         "gold": 500000000,
@@ -1780,6 +1962,15 @@
       },
       "forbids_outfits": [
         "oteryn:outfit.golden"
+      ],
+      "failure_reply": [
+        "You do not have enough money to donate that amount."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_EARLY_THUNDER",
+          "target": "player"
+        }
       ]
     },
     {
@@ -1808,7 +1999,8 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "requires_outfits": [
         "oteryn:outfit.golden"
@@ -1839,11 +2031,12 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Take these boots as a token of great gratitude. Let us forever remember this day, my friend."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "fee": {
         "gold": 250000000,
@@ -1853,6 +2046,15 @@
         {
           "outfit": "oteryn:outfit.golden",
           "addons": 1
+        }
+      ],
+      "failure_reply": [
+        "You do not have enough money to donate that amount."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_EARLY_THUNDER",
+          "target": "player"
         }
       ]
     },
@@ -1882,7 +2084,8 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "requires_addons": [
         {
@@ -1917,7 +2120,8 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "completes": true,
       "requires_addons": [
@@ -1952,11 +2156,12 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Take this helmet as a token of great gratitude. Let us forever remember this day, my friend."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "fee": {
         "gold": 250000000,
@@ -1968,7 +2173,16 @@
           "addons": 2
         }
       ],
-      "completes": true
+      "completes": true,
+      "failure_reply": [
+        "You do not have enough money to donate that amount."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_EARLY_THUNDER",
+          "target": "player"
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l10-golden-helmet-owned",
@@ -1996,7 +2210,8 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "completes": true,
       "requires_addons": [
@@ -2032,7 +2247,8 @@
       "outfit": null,
       "achievement": "oteryn:achievement/nightmare_knight",
       "reply": [
-        "Thank you for your help."
+        "So I welcome you as the latest member of the order of the Nightmare Knights. You entered this place as a stranger, butyou will leave this place as a friend ...",
+        "You can always ask me about your current rank and about the privileges the ranks grant to those who hold them."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7"
@@ -2104,12 +2320,13 @@
         ]
       },
       "outfit": null,
-      "achievement": "oteryn:achievement/nightmare_walker",
+      "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You advanced to {Dreamer} rank!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7",
+        "https://tibia.fandom.com/wiki/Nightmare_Walker"
       ],
       "requires": [
         {
@@ -2209,7 +2426,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You advanced to {Initiate} rank! You are now able to use teleports of second floor of Knightwatch Tower."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7"
@@ -2324,13 +2541,14 @@
         "outfit": "oteryn:outfit.nightmare",
         "addons": 2
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/nightmare_walker",
       "reply": [
         "Thank you for your help."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+        "https://tibia.fandom.com/wiki/Nightmare_Walker"
       ],
       "requires": [
         {
@@ -2354,7 +2572,9 @@
           "outfit": "oteryn:outfit.nightmare",
           "addons": 2
         }
-      ]
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l10-nightmare-use-officer",
@@ -2391,13 +2611,14 @@
         "outfit": "oteryn:outfit.nightmare",
         "addons": 1
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/nightmare_walker",
       "reply": [
         "Thank you for your help."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+        "https://tibia.fandom.com/wiki/Nightmare_Walker"
       ],
       "requires": [
         {
@@ -2421,7 +2642,9 @@
           "outfit": "oteryn:outfit.nightmare",
           "addons": 1
         }
-      ]
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l11-dream-warrior-base",
@@ -2439,12 +2662,14 @@
         "outfit": "oteryn:outfit.dream_warrior",
         "addons": 0
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/dream_catcher",
       "reply": [
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vanys.lua:sha256:fbc0bb272ed67594e0d385ae0baf41271c81aca511b28455bd896c51f083e59a"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vanys.lua:sha256:fbc0bb272ed67594e0d385ae0baf41271c81aca511b28455bd896c51f083e59a",
+        "https://tibia.fandom.com/wiki/Dream_Catcher_(Achievement)",
+        "https://tibia.fandom.com/wiki/Powerful_Vibrancy"
       ],
       "requires": [
         {
@@ -2462,6 +2687,26 @@
       "requires_premium": true,
       "forbids_outfits": [
         "oteryn:outfit.dream_warrior"
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.the_dream_courts_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/nightmare_reported",
+              "from": {
+                "kind": "between",
+                "minimum": 0,
+                "maximum": 0
+              },
+              "effect": {
+                "kind": "add",
+                "value": 1
+              }
+            }
+          ]
+        }
       ]
     },
     {
@@ -2574,12 +2819,14 @@
         "outfit": "oteryn:outfit.dream_warrior",
         "addons": 0
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/dream_catcher",
       "reply": [
         "You defeated the Nightmare Beast. Accept this Dream Warrior outfit from the Court."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vanys.lua:sha256:fbc0bb272ed67594e0d385ae0baf41271c81aca511b28455bd896c51f083e59a"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vanys.lua:sha256:fbc0bb272ed67594e0d385ae0baf41271c81aca511b28455bd896c51f083e59a",
+        "https://tibia.fandom.com/wiki/Dream_Catcher_(Achievement)",
+        "https://tibia.fandom.com/wiki/Powerful_Vibrancy"
       ],
       "requires": [
         {
@@ -2597,6 +2844,26 @@
       "requires_premium": true,
       "forbids_outfits": [
         "oteryn:outfit.dream_warrior"
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.the_dream_courts_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/nightmare_reported",
+              "from": {
+                "kind": "between",
+                "minimum": 0,
+                "maximum": 0
+              },
+              "effect": {
+                "kind": "add",
+                "value": 1
+              }
+            }
+          ]
+        }
       ]
     },
     {
@@ -2615,12 +2882,14 @@
         "outfit": "oteryn:outfit.dream_warrior",
         "addons": 0
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/dream_catcher",
       "reply": [
         "You defeated the Nightmare Beast. Accept this Dream Warrior outfit from the Court."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/undal.lua:sha256:48ff00f79ac6a7e89a4be2ae03e863a86a6349162634a68f940dfe9f0dfe18cc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/undal.lua:sha256:48ff00f79ac6a7e89a4be2ae03e863a86a6349162634a68f940dfe9f0dfe18cc",
+        "https://tibia.fandom.com/wiki/Dream_Catcher_(Achievement)",
+        "https://tibia.fandom.com/wiki/Powerful_Vibrancy"
       ],
       "requires": [
         {
@@ -2638,6 +2907,26 @@
       "requires_premium": true,
       "forbids_outfits": [
         "oteryn:outfit.dream_warrior"
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.the_dream_courts_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/nightmare_reported",
+              "from": {
+                "kind": "between",
+                "minimum": 0,
+                "maximum": 0
+              },
+              "effect": {
+                "kind": "add",
+                "value": 1
+              }
+            }
+          ]
+        }
       ]
     },
     {
@@ -3131,7 +3420,8 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Please. Wait. I. Can. Not. Han-Han-Han*chhhhhrrrchrk*Handle. *chhhhrchrk* This. Is. Enough. Material. *chrrrchhrk* ...",
+        "I. Have-ve-ve-veee*chrrrck*. Also. Cleaned. Your. Clothes. Master. It. Is. No-No-No*chhrrrrk*Now. Free. Of. Sample. Stains."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
@@ -3175,7 +3465,8 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Yo-Yo-Your*chhhrk*. Cap. Is. Slimed. I. Can. Clean. It. *chhhhrrrkchrk* ...",
+        "Here. You. Are. chhhrrrrkchrk"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
@@ -3226,7 +3517,8 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Yo-Yo-Your*chhhrk*. Cap. Is. Slimed. I. Can. Clean. It. *chhhhrrrkchrk* ...",
+        "Here. You. Are. *chhhrrrrkchrk*"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
@@ -3267,11 +3559,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Thank. I. Will. Start. Analysing. No-No-No-No*chhrrrk*Now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796",
+        "https://tibia.fandom.com/wiki/Elementalist_Outfits_Quest"
+      ],
+      "requires_premium": true,
+      "minimum_level": 8
     },
     {
       "key": "oteryn:quest-reward/l2-festive-base",
@@ -3373,10 +3668,11 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Very good! You gained the second addon to the festive outfit."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc",
+        "https://tibia.fandom.com/wiki/Festive_Outfits_Quest"
       ],
       "requires": [
         {
@@ -3393,7 +3689,9 @@
           "key": "oteryn:achievement/reason_to_celebrate",
           "target": 2
         }
-      ]
+      ],
+      "minimum_level": 40,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l2-festive-feather-start",
@@ -3467,10 +3765,11 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Very good! You gained the first addon to the festive outfit."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc",
+        "https://tibia.fandom.com/wiki/Festive_Outfits_Quest"
       ],
       "requires": [
         {
@@ -3487,7 +3786,9 @@
           "key": "oteryn:achievement/reason_to_celebrate",
           "target": 2
         }
-      ]
+      ],
+      "minimum_level": 40,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l2-festive-mask-start",
@@ -3852,10 +4153,35 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Receive the base outfit, |PLAYERNAME|."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
+      ],
+      "failure_reply": [
+        "You need to complete annihilator quest first, |PLAYERNAME|."
+      ],
+      "failure_topic": 2,
+      "participants": [
+        {
+          "quest": "oteryn:quest.demon_outfits_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s1",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s2",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ]
+        }
       ]
     },
     {
@@ -3886,7 +4212,9 @@
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -3898,6 +4226,19 @@
           "track": "oteryn:quest-progress/quest/u6_4/demon_helmet/rewards/demon_helmet",
           "minimum": -1,
           "maximum": 1
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.demon_outfits_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s4",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ]
         }
       ]
     },
@@ -3926,10 +4267,15 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Receive the shield, |PLAYERNAME|."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/avar_tar.lua:57-75:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/avar_tar.lua:110-119:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -3942,7 +4288,24 @@
           "minimum": -1,
           "maximum": 3
         }
-      ]
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.demon_outfits_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s3",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ]
+        }
+      ],
+      "failure_reply": [
+        "The shield will only be granted to those adventurers who have finished the demon helmet quest, |PLAYERNAME|."
+      ],
+      "failure_topic": 2
     },
     {
       "key": "oteryn:quest-reward/l3-glooth-engineer-base",
@@ -3969,10 +4332,10 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Nice work, take your outfit."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ezebeth.lua:80-86:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
       ],
       "requires": [
         {
@@ -4060,7 +4423,7 @@
       },
       "achievement": "oteryn:achievement/glooth_engineer",
       "reply": [
-        "Thank you for your help."
+        "Receive the first addon."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
@@ -4118,7 +4481,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Receive the first addon."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
@@ -4164,7 +4527,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Receive the second addon."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
@@ -4221,7 +4584,7 @@
       },
       "achievement": "oteryn:achievement/glooth_engineer",
       "reply": [
-        "Thank you for your help."
+        "Receive the second addon."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
@@ -4269,6 +4632,12 @@
           "minimum": 1,
           "maximum": 1,
           "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/first_purchase",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
         }
       ],
       "take": [],
@@ -4279,22 +4648,35 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Congratulations! Here is your brand-new accessory, I hope you like it. Please visit us again!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:50-199"
       ],
       "fee": {
         "gold": 150000,
         "include_bank": false
-      }
+      },
+      "requires_premium": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You do not have enough money."
+      ]
     },
     {
       "key": "oteryn:quest-reward/l4-nobleman-first-start",
       "quest": "oteryn:quest.nobleman_outfits_quest",
       "npc": "oteryn:npc.irmana",
       "keywords": [
-        "150000"
+        "150000",
+        "paying 150000 at once"
       ],
       "topic": 23,
       "next_topic": 0,
@@ -4311,11 +4693,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good, I have noted down your order. Once you have the money, please come back to pick up your accessory."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:50-199"
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l4-nobleman-second",
@@ -4349,33 +4735,39 @@
       },
       "achievement": "oteryn:achievement/aristocrat",
       "reply": [
-        "Thank you for your help."
+        "Congratulations! Here is your brand-new accessory, I hope you like it. Please visit us again!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:50-199"
       ],
       "fee": {
         "gold": 150000,
         "include_bank": false
-      }
+      },
+      "requires_premium": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You do not have enough money."
+      ]
     },
     {
       "key": "oteryn:quest-reward/l4-nobleman-second-start",
       "quest": "oteryn:quest.nobleman_outfits_quest",
       "npc": "oteryn:npc.irmana",
       "keywords": [
-        "150000"
+        "150000",
+        "paying 150000 at once"
       ],
       "topic": 29,
       "next_topic": 0,
       "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
         {
           "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
           "minimum": -1,
@@ -4388,11 +4780,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good, I have noted down your order. Once you have the money, please come back to pick up your accessory."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:50-199"
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l4-pirate-base",
@@ -4700,10 +5096,20 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Please accept this armor with my gratitude. Let us remember this day, my friend!"
+      ],
+      "failure_reply": [
+        "You do not have enough tokens for this donation."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_EARLY_THUNDER",
+          "target": "player"
+        }
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:170:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
       ]
     },
     {
@@ -4740,10 +5146,20 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Please accept this crown with my gratitude. Let us remember this day, my friend!"
+      ],
+      "failure_reply": [
+        "You do not have enough tokens for this donation."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_EARLY_THUNDER",
+          "target": "player"
+        }
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:205:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
       ],
       "completes": true
     },
@@ -4781,10 +5197,20 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Please accept this shield with my gratitude. Let us remember this day, my friend!"
+      ],
+      "failure_reply": [
+        "You do not have enough tokens for this donation."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_EARLY_THUNDER",
+          "target": "player"
+        }
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:186:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
       ]
     },
     {
@@ -4829,10 +5255,14 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Yes, I can feel it! The spirits are in touch with the obelisks. We will begin to channel a spell of ice on the caves. That will prevent the melting of the ice there ...",
+        "If you would like to help us, you can turn in frostheart shards from now on. We use them to fuel our spell with the power of ice. ...",
+        "Oh, and before I forget it - since you have done a lot to help us and spent such a long time in this everlasting winter, I have a special present for you. ...",
+        "Take this outfit to keep your warm during your travels in this frozen realm!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hjaern.lua:sha256:4e9e42e8daf616fe8c5ef71cfd0a4ac0ae0ae5d7bd786c80ccb2c26286d40466"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hjaern.lua:sha256:4e9e42e8daf616fe8c5ef71cfd0a4ac0ae0ae5d7bd786c80ccb2c26286d40466",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hjaern.lua:107-122"
       ],
       "requires": [
         {
@@ -5058,7 +5488,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ahhh, this softness! I'm impressed. You're on the best way to earn that turban. Now, please retrieve 100 fish fins."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5095,7 +5525,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ah! Congratulations - I hope this veil will turn out as beautiful as you are. Here, I'll do it for you."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5235,7 +5665,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "I never thought you'd make it. Now we only need two enchanted chicken wings to start our waterwalking test!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5270,7 +5700,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Excellent! Come back to me once you have collected 100 pieces of ape fur."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5304,7 +5734,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great, thank you very much. Just bring me 100 pieces of blue cloth now and I will happily show you how to make a turban."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5338,7 +5768,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ahhh, this softness! I'm impressed. You're on the best way to earn that turban. Now, please retrieve 100 fish fins."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5375,7 +5805,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ah! Congratulations - even if you are not a true weaponmaster, you surely deserve to wear this turban. Here, I'll tie it for you."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5515,7 +5945,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "I never thought you'd make it. Now we only need two enchanted chicken wings to start our waterwalking test!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5550,7 +5980,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Excellent! Come back to me once you have collected 100 pieces of ape fur."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5584,7 +6014,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great, thank you very much. Just bring me 100 pieces of blue cloth now and I will happily show you how to make a turban."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5616,7 +6046,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here you go. Maybe you enjoy if after all."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -5668,7 +6098,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Aha! I can see it! Now that you've waited patiently without shaving, your beard is perfect! All thanks to my, err, potion. Yes. Goodbye!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5710,7 +6140,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Hmm, I'm not done yet with your potion. But here, let me sprinkle a few drops of my own potion on your face... there you go. Now you just have to wait."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5755,7 +6185,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "This is it! I will immediately start to work on this outfit. Come back in a day or something... then my new creation will be born!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -5799,7 +6229,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Yes, yes, that's it! Very well, now I need 50 pieces of minotaur leather to continue."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -5836,7 +6266,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Oh, I'm sorry... I almost forgot! Okay, okay... here is your promised dress. I'm sure it will look so much better on you than on me- I mean, my, err, sister."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5877,7 +6307,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ahh! Very good. I will start mixing the potion immediately. Come back later. Bye bye."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5921,7 +6351,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great! Come back to me once you have the 100 pieces of ape fur and I'll do my part of the deal."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5957,7 +6387,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great! This leather will suffice. Now, please, the 10 bat wings."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -6000,7 +6430,7 @@
       },
       "achievement": "oteryn:achievement/life_on_the_streets",
       "reply": [
-        "Thank you for your help."
+        "Yes!! That's it! I'm so glad! Here, you can have my other one. Thanks!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74",
@@ -6036,7 +6466,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good! Come back to me once you have retrieved my staff. Good luck."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -6070,7 +6500,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Terrific! What are you waiting for?! Start right away gathering 20 pieces of brown cloth and come back once you have them!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -6104,7 +6534,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Hooray! These bat wings are ugly enough. Now the last thing: Please bring me 30 heaven blossoms to neutralise the ghoulish stench."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -6143,10 +6573,11 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Just in time! Your backpack is finished. Here you go, I hope you like it."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9",
+        "https://tibia.fandom.com/wiki/Exemplary_Citizen"
       ],
       "state_ops": [
         {
@@ -6177,7 +6608,13 @@
       "account_reservation": {
         "action": "finish",
         "key": "oteryn:quest-reservation/citizen-backpack"
-      }
+      },
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/exemplary_citizen",
+          "target": 2
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l6-citizen-rook-backpack-materials",
@@ -6212,7 +6649,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great! Alright, I need a while to finish this backpack for you. Come ask me later, okay?"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9"
@@ -6269,10 +6706,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Alright then, if you bring me 100 pieces of fine minotaur leather I will see what I can do for you. You probably have to kill really many minotaurs though... so good luck!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9",
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/amber.lua:98",
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook/Spoiler"
       ],
       "participants": [
         {
@@ -6293,7 +6733,8 @@
             }
           ]
         }
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l6-citizen-rook-hat",
@@ -6339,15 +6780,22 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great job! That must have taken a lot of work. Okay, you put it like this... then glue like this... here!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105",
+        "https://tibia.fandom.com/wiki/Exemplary_Citizen"
       ],
       "forbids_addons": [
         {
           "outfit": "oteryn:outfit.citizen",
           "addons": 2
+        }
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/exemplary_citizen",
+          "target": 2
         }
       ]
     },
@@ -6379,11 +6827,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Okay, here we go, listen closely! I need a few things... a basic hat of course, maybe a legion helmet would do. Then about 100 chicken feathers... and 50 honeycombs as glue.That's it, come back to me once you gathered it!!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105",
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook"
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l6-druid-rook-body",
@@ -6419,7 +6869,16 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Excellent! Like promised, here are your bear paws."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_topic": 0,
+      "failure_reply": [
+        "You don't have all items."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/tom.lua:sha256:5079fd40c677dcee45941eac3eb4961c1260c5889635585d9d3441829de800b4"
@@ -6447,7 +6906,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Would you like to wear bear paws like I do? No problem, just bring me 50 bear paws and 50 wolf paws and I'll fit them on."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/tom.lua:sha256:5079fd40c677dcee45941eac3eb4961c1260c5889635585d9d3441829de800b4"
@@ -6478,10 +6937,20 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Right. <hicks> Since you helped me to b-brew that potion and thus ensured the high quality of my work <hicks>, I'll give you my old assassin costume. It lacks the head part, but it's almost like new. Don't pretend to be me though, 'kay? <hicks>"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_GREEN",
+          "target": "player"
+        }
       ]
     },
     {
@@ -6512,14 +6981,18 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "G-good. Go get them, I'll have a beer in the meantime."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
       ],
       "requires_actor_conditions": [
         "drunk"
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-blue",
@@ -6548,11 +7021,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Get me 50 pieces of green cloth now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-brown",
@@ -6581,11 +7062,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Get me 50 pieces of yellow cloth now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-demon",
@@ -6614,11 +7103,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "G-great. You're a reeeal k-killer like me, eh? I think I'll g-give you something fun when the potion is complete. But first, b-bring me warrior's sweat."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-eyes",
@@ -6647,11 +7144,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Aw-awsome! <hicks> Squishy! Now, please bring me 10 red dragon scales."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-fins",
@@ -6680,11 +7185,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Alrrrrrrright! Thanks for the f-fish. Get me the 20 ounces of vampire dust now. I'll have another b-beer."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-first-start",
@@ -6714,10 +7227,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Start with the blue cloth. I'll wait."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -6728,7 +7244,8 @@
       ],
       "requires_outfits": [
         "oteryn:outfit.assassin"
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-green",
@@ -6757,11 +7274,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Get me 50 pieces of red cloth now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-lizard",
@@ -6790,11 +7315,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "This potion will become p-pretty scaly. I'm not sure yet if I want to d-drink that. I think the 20 fish fins which come next won't really improve it. <hicks>"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-red",
@@ -6823,11 +7356,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Get me 50 pieces of brown cloth now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-scales",
@@ -6856,11 +7397,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "G-good work, ... wha-what's your name again? <hicks> Anyway... come back with 30 lizard scales."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-second",
@@ -6903,14 +7452,28 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "I see you brought my stuff. Good. I'll keep my promise: Here's a katana in return.."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/atrad.lua:60-105:sha256:ffdc0e1b8d0d5455be4be4c6875b3f832dca3a488440ed08020bfa20bd7bde01"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/atrad.lua:60-105:sha256:ffdc0e1b8d0d5455be4be4c6875b3f832dca3a488440ed08020bfa20bd7bde01",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/atrad.lua:53-105",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
       ],
       "requires_actor_conditions": [
         "fire"
       ],
+      "requires_addons": [
+        {
+          "outfit": "oteryn:outfit.assassin",
+          "addons": 1
+        }
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have it..."
+      ],
+      "failure_topic": 0,
       "requires": [
         {
           "track": "oteryn:quest-progress/quest/u7_8/assassin_outfits/assassin_first_addon",
@@ -6947,14 +7510,25 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Come back when you have BOTH. Should be clear where to get a behemoth claw from. There's a horned fox who wears a nose ring. Good luck."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/atrad.lua:60-105:sha256:ffdc0e1b8d0d5455be4be4c6875b3f832dca3a488440ed08020bfa20bd7bde01"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/atrad.lua:60-105:sha256:ffdc0e1b8d0d5455be4be4c6875b3f832dca3a488440ed08020bfa20bd7bde01",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/atrad.lua:53-105",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
       ],
       "requires_actor_conditions": [
         "fire"
-      ]
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/assassin_outfits/assassin_first_addon",
+          "minimum": 8,
+          "maximum": 8
+        }
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-sweat",
@@ -6983,11 +7557,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Yahaha! Here we g-go. I'll just take a small sip - <gulp>. Okay, this is disgusting, but it seems to work. I'll teach you something fun, remind me to tell you a secret sometime."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-vampire",
@@ -7016,11 +7598,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Tha-thank you. Trolls are good for something a-after all. Bring me the 10 ounces of demon dust now. <hicks>"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-white",
@@ -7049,11 +7639,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Get me 10 spools of yarn now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-yarn",
@@ -7085,10 +7683,24 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Thanks. That's it, you're done. Good job, |PLAYERNAME|. I keep my promise. Here's my old assassin head piece."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE",
+          "target": "player"
+        }
       ],
       "requires": [
         {
@@ -7125,11 +7737,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Get me 50 pieces of white cloth now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-druid-body",
@@ -7163,13 +7783,25 @@
         "outfit": "oteryn:outfit.druid",
         "addons": 1
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/of_wolves_and_bears",
       "reply": [
-        "Thank you for your help."
+        "Excellent! Like promised, here are your bear paws."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ustan.lua:63-85:sha256:441ed6570ee072e3e75ffa98af95aa653b3d6ec8836327f6a5927833c5faed89"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ustan.lua:63-85:sha256:441ed6570ee072e3e75ffa98af95aa653b3d6ec8836327f6a5927833c5faed89",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990",
+        "https://tibia.fandom.com/index.php?curid=62870&oldid=753005"
+      ],
+      "requires_premium": true,
+      "forbids_addons": [
+        {
+          "outfit": "oteryn:outfit.druid",
+          "addons": 1
+        }
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l7-druid-body-start",
@@ -7193,11 +7825,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Would you like to wear bear paws like I do? No problem, just bring me 50 bear paws and 50 wolf paws and I'll fit them on."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ustan.lua:63-85:sha256:441ed6570ee072e3e75ffa98af95aa653b3d6ec8836327f6a5927833c5faed89"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ustan.lua:63-85:sha256:441ed6570ee072e3e75ffa98af95aa653b3d6ec8836327f6a5927833c5faed89",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l7-druid-chain",
@@ -7226,10 +7861,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Crunor be praised! You found my beloved chain! |PLAYERNAME|, you really earned my respect and I consider you as a friend from now on. Remind me to tell you about Faolan sometime."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
     },
     {
@@ -7260,10 +7897,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Thank you so much. I can't wait to wear it around my neck again, it was a special present from Faolan."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
     },
     {
@@ -7293,10 +7932,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "I'm very impressed, |PLAYERNAME|. With this task you have proven that you are not only on the right side, but also quite powerful. If you are ready to help me again, just ask me for a task."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
     },
     {
@@ -7321,10 +7962,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good! I will eagerly await your return."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
     },
     {
@@ -7354,10 +7997,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Crunor be praised! The Griffinclaw really exists! Now, I will make sure that it will not become extinct. If you are ready to help me again, just ask me for a task."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
     },
     {
@@ -7383,13 +8028,26 @@
         "outfit": "oteryn:outfit.druid",
         "addons": 2
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/of_wolves_and_bears",
       "reply": [
-        "Thank you for your help."
+        "From now on, you shall be known as |PLAYERNAME|, the bear warrior. You shall be strong and proud as Angros, the great dark bear. He shall guide your path."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_majestic_warwolf.lua:64-75:sha256:9fa8cee3622cacee85aec7770960d7d1bf46d25569f3a6ef857d0605bc842572"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_majestic_warwolf.lua:48-75:sha256:9fa8cee3622cacee85aec7770960d7d1bf46d25569f3a6ef857d0605bc842572",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990",
+        "https://tibia.fandom.com/index.php?curid=62870&oldid=753005"
+      ],
+      "requires_premium": true,
+      "forbids_addons": [
+        {
+          "outfit": "oteryn:outfit.druid",
+          "addons": 2
+        }
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true,
+      "creation_sex": "male"
     },
     {
       "key": "oteryn:quest-reward/l7-druid-hat-start",
@@ -7423,11 +8081,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Alright then. Take this botanist's container and return to me once you were able to retrieve a sample. Don't lose patience!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l7-druid-language",
@@ -7451,10 +8112,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Right, I will keep my promise. Faolan roams Tibia freely, but her favourite sleeping cave is on Cormaya. I will cast a spell on you that enables you to speak the wolf language for a while."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
     },
     {
@@ -7484,10 +8147,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good work, |PLAYERNAME|! This water looks indeed extremely clear. I will examine it right away. If you are ready to help me again, just ask me for a task."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
     },
     {
@@ -7516,10 +8181,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great! Here, take my waterskin and try to fill it with water from this special trickle. Don't lose my waterskin, I will not accept some random dirty waterskin."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
     },
     {
@@ -7561,10 +8228,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "I'm deeply impressed, brave Knight |PLAYERNAME|. I expected nothing less from you. Now, please retrieve Ramsay's helmet."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -7572,6 +8240,9 @@
           "minimum": 16,
           "maximum": 18
         }
+      ],
+      "failure_reply": [
+        "Lying is not exactly honourable, |PLAYERNAME|. Shame on you."
       ]
     },
     {
@@ -7607,10 +8278,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good work, brave Knight |PLAYERNAME|! Even though it is damaged, it has a lot of sentimental value. Now, please bring me warrior's sweat."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -7618,6 +8290,9 @@
           "minimum": 16,
           "maximum": 18
         }
+      ],
+      "failure_reply": [
+        "Lying is not exactly honourable, |PLAYERNAME|. Shame on you."
       ]
     },
     {
@@ -7627,7 +8302,8 @@
       "keywords": [
         "adorn",
         "outfit",
-        "addon"
+        "addon",
+        "adorned helmet"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -7659,10 +8335,14 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Just in time, |PLAYERNAME|. Your helmet is finished, I hope you like it."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/sam.lua:67-88:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/sam.lua:67-88:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
+      ],
+      "failure_reply": [
+        "Please have some patience, |PLAYERNAME|. Forging is hard work!"
       ],
       "state_ops": [
         {
@@ -7713,10 +8393,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Alright then. Come back to me once you have collected 100 perfect behemoth fangs."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -7739,6 +8420,9 @@
             "value": 1
           }
         }
+      ],
+      "failure_reply": [
+        "Sorry, but our tasks are only for premium warriors."
       ]
     },
     {
@@ -7748,7 +8432,8 @@
       "keywords": [
         "adorn",
         "outfit",
-        "addon"
+        "addon",
+        "adorned helmet"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -7771,10 +8456,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Oh, Gregor sent you? I see. It will be my pleasure to adorn your helmet. Please give me some time to finish it."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/sam.lua:67-88:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/sam.lua:67-88:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "state_ops": [
         {
@@ -7821,10 +8507,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You truly deserve to wear an adorned helmet, brave Knight |PLAYERNAME|. Please talk to Sam and tell him I sent you. I'm sure he will be glad to refine your helmet."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -7832,6 +8519,9 @@
           "minimum": 16,
           "maximum": 18
         }
+      ],
+      "failure_reply": [
+        "Lying is not exactly honourable, |PLAYERNAME|. Shame on you."
       ]
     },
     {
@@ -7867,10 +8557,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Now that is a pleasant surprise, brave Knight |PLAYERNAME|! There is only one task left now: Obtain royal steel to have your helmet refined."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -7878,6 +8569,9 @@
           "minimum": 16,
           "maximum": 18
         }
+      ],
+      "failure_reply": [
+        "Lying is not exactly honourable, |PLAYERNAME|. Shame on you."
       ]
     },
     {
@@ -7885,7 +8579,8 @@
       "quest": "oteryn:quest.outfit_and_addon_quests",
       "npc": "oteryn:npc.morgan",
       "keywords": [
-        "knight's sword"
+        "knight's sword",
+        "knights sword"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -7902,10 +8597,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great! Simply bring me 100 Iron Ore and one Crude Iron and I will happily {forge} it for you."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/morgan.lua:115-148:sha256:fbef2b0d61842368915e506ff5d2e1e96f00a3f55bb3cad4ee97178824832610"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/morgan.lua:115-148:sha256:fbef2b0d61842368915e506ff5d2e1e96f00a3f55bb3cad4ee97178824832610",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "forbids_addons": [
         {
@@ -7947,15 +8643,22 @@
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/eruaran.lua:sha256:6da2bd991078e0b7ac9cf96f855f4e931800e5609ba82280ea19bd749ae49936"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/eruaran.lua:sha256:6da2bd991078e0b7ac9cf96f855f4e931800e5609ba82280ea19bd749ae49936",
+        "https://tibia.fandom.com/wiki/Dream_Warden_Outfits_Quest/Spoiler#Requirements"
       ],
       "requires_premium": true,
       "addon_only": true,
       "requires_outfits": [
         "oteryn:outfit.dream_warden"
       ],
+      "requires_addons": [
+        {
+          "outfit": "oteryn:outfit.dream_warden",
+          "addons": 1
+        }
+      ],
       "failure_reply": [
-        "Earn your base outfit first, then bring me the requested item."
+        "Earn the mask addon first, then bring me the Dream Warden Claw."
       ],
       "achievement_progress": [
         {
@@ -8041,10 +8744,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Yeah! I could kiss you right here and there! Besides, you're a handsome one. <giggles> Please bring me 100 pieces of lizard leather and 100 pieces of red dragon leather now!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef",
+        "https://tibia.fandom.com/wiki/Hunter_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have it..."
       ]
     },
     {
@@ -8074,7 +8782,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great! I hereby grant you the right to wear the sniper gloves as an accessory. Congratulations!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef"
@@ -8159,7 +8867,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great! I hereby grant you the right to wear the sniper gloves as an accessory. Congratulations!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/legola.lua:sha256:26084a8748e9d3a01d59745bb30e67fb3610924430ce86034828c893c9b8dfc2"
@@ -8212,7 +8920,7 @@
       "outfit": null,
       "achievement": "oteryn:achievement/hunting_with_style",
       "reply": [
-        "Thank you for your help."
+        "Great! I hereby grant you the right to wear the sniper gloves as an accessory. Congratulations!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/legola.lua:sha256:26084a8748e9d3a01d59745bb30e67fb3610924430ce86034828c893c9b8dfc2",
@@ -8313,10 +9021,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Wow, I'm impressed, |PLAYERNAME|. Your really are a valuable member of our paladin guild. I shall grant you your reward now. Wear it proudly!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef",
+        "https://tibia.fandom.com/wiki/Hunter_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have it..."
       ],
       "outfits": [
         {
@@ -8373,11 +9086,16 @@
       "outfit": null,
       "achievement": "oteryn:achievement/hunting_with_style",
       "reply": [
-        "Thank you for your help."
+        "Wow, I'm impressed, |PLAYERNAME|. Your really are a valuable member of our paladin guild. I shall grant you your reward now. Wear it proudly!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef",
+        "https://tibia.fandom.com/wiki/Hunter_Outfits_Quest/Spoiler",
         "https://tibia.fandom.com/index.php?curid=62855&oldid=753202"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have it..."
       ],
       "outfits": [
         {
@@ -8430,10 +9148,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good work, |PLAYERNAME|! That is enough leather for a lot of sturdy quivers. Now, please bring me 5 enchanted chicken wings."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef",
+        "https://tibia.fandom.com/wiki/Hunter_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have it..."
       ]
     },
     {
@@ -8464,10 +9187,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "That's the spirit! I hope you will find my crossbow, |PLAYERNAME|!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef",
+        "https://tibia.fandom.com/wiki/Hunter_Outfits_Quest/Spoiler"
       ]
     },
     {
@@ -8497,10 +9221,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great! Now we can create a few more Tiaras. If only they weren't that expensive... Well anyway, please obtain one piece of royal steel, draconian steel and hell steel each."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef",
+        "https://tibia.fandom.com/wiki/Hunter_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have it..."
       ]
     },
     {
@@ -9379,7 +10108,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here you are"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ottokar.lua:61-78:sha256:fe8c4a6740a75448c3af035f27c3b2783b9fe91ecad7ba4d255544003370a951"
@@ -9389,6 +10118,9 @@
           "key": "oteryn:achievement/doctor_doctor",
           "target": 100
         }
+      ],
+      "failure_reply": [
+        "You do not have the required items."
       ]
     },
     {
@@ -9415,10 +10147,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here have one of our gnomish voucher type CBs."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:35033:sha256:8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true,
@@ -9450,10 +10183,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here have one of our gnomish voucher type CA1s."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:35037:sha256:8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true,
@@ -9485,10 +10219,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here have one of our gnomish supply packages."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:33637:sha256:8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true,
@@ -9520,7 +10255,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here have one of our gnomish voucher type MBs."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
@@ -9555,7 +10290,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here have one of our gnomish voucher type MA1s."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
@@ -9624,7 +10359,11 @@
         "Great! Let me see. Amazing! I will take this, thank you!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rock_steady.lua:56-98:sha256:2111b23a930e50619fde1541883e443e434d347b0b2d2116d52cab9bd0bc47d1"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rock_steady.lua:56-98:sha256:2111b23a930e50619fde1541883e443e434d347b0b2d2116d52cab9bd0bc47d1",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rock_steady.lua#L92-L102"
+      ],
+      "failure_reply": [
+        "You dont have the required items!"
       ]
     },
     {
@@ -9657,7 +10396,11 @@
         "Great! Let me see. Amazing! I will take this, thank you!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rock_steady.lua:56-98:sha256:2111b23a930e50619fde1541883e443e434d347b0b2d2116d52cab9bd0bc47d1"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rock_steady.lua:56-98:sha256:2111b23a930e50619fde1541883e443e434d347b0b2d2116d52cab9bd0bc47d1",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rock_steady.lua#L92-L102"
+      ],
+      "failure_reply": [
+        "You dont have the required items!"
       ]
     },
     {
@@ -9765,10 +10508,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "As I was just saying to the others, 'this brave fellow will bring me my mining helmet back' and here you are with it!! Here take my spare helmet, I don't need it anymore!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/budrik.lua:sha256:0bad10f01b039dfb0a8f0460b36a0429c1eb498cb504b378ef4aaba005056aa5"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/budrik.lua:sha256:0bad10f01b039dfb0a8f0460b36a0429c1eb498cb504b378ef4aaba005056aa5",
+        "https://tibia.fandom.com/wiki/To_Outfox_a_Fox_Quest/Spoiler#Transcripts",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/budrik.lua:67-74"
+      ],
+      "failure_reply": [
+        "We presume the hideout of The Horned Fox is somewhere in the south-west near the coast, good luck finding my mining helmet!"
       ]
     },
     {

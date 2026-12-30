@@ -36,11 +36,15 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::{
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::{DrinkEffect, Effect};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
+use oteryn_gameplay_dispatch_core::gameplay_transport::{COMMAND_HOLDER_WINDOW, flag_busy};
 use oteryn_gameplay_items::concoctions::Concoction;
 use oteryn_protocol_oteryn::world_object::{PotionUtterance, UseDisposition};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use tokio::time::Instant;
+
+/// How often a use looks again whether the player's last cast is saved.
+const CAST_RECHECK: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// A USE of something carried, as the route resolved it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +70,8 @@ pub enum Turn {
     Again,
     /// A commit-first action has the Character.
     Frozen,
+    /// The player's last cast is still being saved. Nothing was counted or changed.
+    Casting,
 }
 
 pub const fn refused(disposition: UseDisposition) -> Turn {
@@ -157,11 +163,15 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         let (journal, saved) = self.journal_of(&fence)?;
         let deadline = Instant::now() + SAVED_WITHIN;
         let mut admitted = false;
-        let mut answer = (UseDisposition::Rejected, None);
-        for _ in 0..PLANS {
+        // `None` until this use is answered: then the server was busy, and the command is repeated.
+        let mut answer = None;
+        let cast_saved = Instant::now() + COMMAND_HOLDER_WINDOW;
+        let mut plans = 0;
+        while plans < PLANS {
+            plans += 1;
             // A repeated command is answered without the copy: its item may be used up.
             if let Some(known) = self.repeated_use(actor, command).await {
-                answer = known;
+                answer = Some(known);
                 break;
             }
             if source == CarriedUse::Gone {
@@ -184,7 +194,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             };
             match turn {
                 Turn::Answered(known) => {
-                    answer = known;
+                    answer = Some(known);
                     break;
                 }
                 // The rate limit counted this attempt already, so it is not handed on.
@@ -197,9 +207,19 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                         break;
                     }
                 }
+                // Waiting for the cast is no new plan. A save that takes longer is the server's
+                // delay, not a refusal of this use: the command is repeated.
+                Turn::Casting if Instant::now() < cast_saved => {
+                    plans -= 1;
+                    tokio::time::sleep(CAST_RECHECK).await;
+                }
+                Turn::Casting => break,
             }
         }
-        let (disposition, potion_utterance) = answer;
+        let (disposition, potion_utterance) = answer.unwrap_or_else(|| {
+            flag_busy(crate::durability::HolderBusy::deadline());
+            (UseDisposition::Rejected, None)
+        });
         if disposition == UseDisposition::Committed {
             self.complete_consumable(command, disposition);
         }
@@ -232,18 +252,20 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         };
         let (Ok(vintage), Ok(colours)) = (
             self.root
-                .with_background_operation(self.root.vintage_potion_bonus(self.world_id))
+                .with_background_operation(self.root.vintage_potion_bonus_until_ms(self.world_id))
                 .await,
             self.root
-                .with_background_operation(self.root.colours_potion_bonus(self.world_id, at))
+                .with_background_operation(
+                    self.root.colours_potion_bonus_until_ms(self.world_id, at),
+                )
                 .await,
         ) else {
             return;
         };
         self.states.potion_bonuses.keep(Bonus {
             read,
-            vintage,
-            colours,
+            vintage_until_ms: vintage,
+            colours_until_ms: colours,
         });
     }
 }

@@ -297,7 +297,38 @@ fn scenario() -> TestResult {
         )
         .await?;
         ready(&equipped).await?;
-        let paid = exchange(&owner, &mut admitted, BossSlotRequest::Remove { slot: 1 }).await?;
+        let removal = BossSlotRequest::Remove { slot: 1 };
+        let payload = removal.encode().ok_or("slot removal")?;
+        let ordinal = admitted.continuity.next_command_id;
+        let command = crate::foundation::CommandRef::new(
+            admitted.game_session_id,
+            crate::foundation::CommandId::new(ordinal).map_err(debug)?,
+        );
+        let (unknown, reached) = crate::durability::with_store_commit_ack_loss(
+            crate::durability::observe_store_command_commit(
+                command,
+                |_| {},
+                owner.boss_cooldowns_wire(
+                    admitted,
+                    ordinal,
+                    COMMAND_TYPE_BOSSTIARY_SLOTS,
+                    &payload,
+                ),
+            ),
+        )
+        .await;
+        assert!(reached, "lost the paid slot removal COMMIT acknowledgment");
+        let receipt: Vec<u8> = sqlx::query_scalar(
+            "SELECT reply FROM game_character_boss_slot_operations WHERE fee_gold > 0",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(
+            matches!(unknown, crate::gameplay_transport::guild_intent::GuildReply::Payload(reply) if reply == receipt),
+            "paid slot removal must return its committed receipt"
+        );
+        let paid = exchange(&owner, &mut admitted, removal).await?;
+        assert_eq!(paid.encode(), Some(receipt));
         assert_eq!(paid.status, 0);
         assert_eq!(paid.remove_fee, 400000);
         let fees:(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(fee_gold_units),0)::bigint FROM game_item_fee_burns WHERE cause_kind=16").fetch_one(&h.pool).await?;

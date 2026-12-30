@@ -10,7 +10,7 @@ pub const ITEM_MARKET_TRUE_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261003-item-market-true-promotion-v2.json"
 );
 pub const ITEM_MARKET_TRUE_PACKET_SHA256: &str =
-    "9a964ab1f168b88d31dc4f2cb6de09f3b5b70dffdee6c7d560b6e67ce6507fd3";
+    "e977c07f143e770230f3ccd8e9e5bd2b8bcf8016e3ecf5e5a8ef40f1e2533234";
 #[derive(Deserialize)]
 struct Packet {
     schema: String,
@@ -46,7 +46,7 @@ pub fn apply_item_market_true_promotion_v1(
         } => Some((identity.key.as_str(), semantics)),
         _ => None,
     });
-    apply_rows(items, ITEM_MARKET_TRUE_PACKET, 4891)
+    apply_rows(items, ITEM_MARKET_TRUE_PACKET, 4899)
 }
 fn current(semantics: &ReferenceItemSemantics) -> Result<Option<bool>, String> {
     use ReferenceItemField::{Known, Unknown};

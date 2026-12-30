@@ -80,7 +80,12 @@ pub async fn execute<H: HouseHost>(
             }
             Ok(Some(_)) => return refuse(UseDisposition::Committed),
             Ok(None) => {}
-            Err(_) => return refuse(UseDisposition::Rejected),
+            Err(error) => {
+                super::house_query::host::flag_checkout(
+                    oteryn_gameplay_dispatch_core::gameplay_transport::command_write::repeat_cancelled_read(error),
+                );
+                return refuse(UseDisposition::Rejected);
+            }
         }
     }
     if fence.game_session_id != admitted.game_session_id

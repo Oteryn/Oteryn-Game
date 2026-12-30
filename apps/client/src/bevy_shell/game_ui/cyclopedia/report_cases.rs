@@ -482,7 +482,7 @@ fn cyclopedia_gap_0595_renders_occurrence_and_pages_kill_credits() -> TestResult
                     window: Entity::PLACEHOLDER,
                 });
             app.update();
-            activate_label(app, "Player kill credits")?;
+            activate_label(app, "Kill credits")?;
             rendered(app, "Victim").await?;
             assert!(
                 texts(app)
@@ -529,5 +529,7 @@ fn cyclopedia_gap_0584_preserves_legacy_blessings_and_death_bytes() -> TestResul
     )
 }
 
+#[path = "batch9_death_window_cases.rs"]
+mod batch9_death_window_cases;
 #[path = "death_hud_cases.rs"]
 mod death_hud_cases;

@@ -45,9 +45,23 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         worn_keys(&self.states.owner_copies, session)
     }
 
-    /// Reads the bags before the Channel guards are taken, and only for a script that asks. A
-    /// read that fails leaves the check unanswered, so its condition fails.
-    pub async fn with_carried(&self, mut turn: Turn, scripts: &[&'static Script]) -> Turn {
+    /// Reads the Premium time before the Channel guards are taken, and only for a script that
+    /// asks. A Premium that cannot be proved now counts as none.
+    pub async fn with_premium(&self, mut turn: Turn, scripts: &[&'static Script]) -> Turn {
+        if let Some(session) = turn.session
+            && scripts.iter().any(|script| script.asks_premium())
+        {
+            let gate = self.host.session_premium_gate(session).await;
+            turn.premium = Some(gate.premium_current());
+        }
+        turn
+    }
+
+    /// Reads the bags, and the Premium time, before the Channel guards are taken, and only for a
+    /// script that asks. A read of the bags that fails leaves the check unanswered, so its
+    /// condition fails.
+    pub async fn with_carried(&self, turn: Turn, scripts: &[&'static Script]) -> Turn {
+        let mut turn = self.with_premium(turn, scripts).await;
         if !scripts.iter().any(|script| script.asks_carried()) {
             return turn;
         }
@@ -217,19 +231,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .is_ok()
     }
 
-    /// The scripts that start when a player got the credit of this row. Their conditions see the
-    /// values after the credit.
-    pub async fn run_credited_scripts(
-        &self,
-        (actor, session): (ExactActorRef, GameSessionId),
-        command: CommandRef,
-        callback: &str,
-    ) {
-        let scripts = quest_scripts::after_credit(callback);
-        self.run_own_scripts((actor, session), command, scripts)
-            .await;
-    }
-
     /// One line for each callback or reward row that a script names and that nothing provides,
     /// once for each Channel. The rows may still be on their way, so the Channel starts.
     pub fn report_missing_rows(&self) {
@@ -280,7 +281,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .active_generation
             .and_then(crate::content::ActiveGeneration::native_gameplay)
             .and_then(|native| native.item_index());
-        let script = held(inventory)
+        let (item, script) = held(inventory)
             .filter(|item| {
                 let definition = index.and_then(|index| {
                     index.definition_ref(
@@ -294,27 +295,57 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .find_map(|item| {
                 rows.iter()
                     .find(|(on, _)| on.items.contains(&item.definition.production_key))
-            })
-            .map(|(_, script)| *script)?;
+                    .map(|(_, script)| (item, *script))
+            })?;
         let map = self.bundle_map()?;
         let session = command.game_session_id;
         let command = CommandRef::new(session, CommandId::new(command.command_id).ok()?);
         let at = place_of(&*self.runtime.lock().await, actor)?;
         let mut turn = Turn::of_player(actor, command, at);
         turn.carried = script.asks_carried().then(|| carried_keys(inventory));
+        let turn = self.with_premium(turn, &[script]).await;
         let waits = self.boss_waits(&turn, &[script]).await;
+        let restore_boots = item.definition.production_key
+            == crate::durability::worn_item_exchange::HOMECOMING_SPENT
+            && inventory
+                .equipment
+                .iter()
+                .any(|worn| worn.item_instance_id == item.item_instance_id);
         let (mut runtime, mut states) = self.lock_callback_guards().await;
         if states.is_dead(actor)
             || !states.spell_idle(&runtime, actor, session)
-            || !self.admits(map, (&mut runtime, &mut states), &turn, script, &waits)
+            || (!restore_boots
+                && !self.admits(map, (&mut runtime, &mut states), &turn, script, &waits))
         {
             return Some(UseOutcome::rejected());
         }
-        self.start_script((&mut runtime, &mut states), map, script, turn);
+        if restore_boots {
+            self.owe_items(
+                &turn,
+                (actor, session),
+                oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::Debt::RestoreHomecoming(item.item_instance_id),
+                (0, 0),
+            );
+            states.owner_wake.notify_one();
+        } else {
+            self.start_script((&mut runtime, &mut states), map, script, turn);
+        }
         Some(UseOutcome {
             disposition: UseDisposition::Committed,
             ..UseOutcome::rejected()
         })
+    }
+
+    /// The scripts that follow a visit to this banker, once the bank has committed.
+    pub async fn run_bank_scripts(
+        &self,
+        (npc, balance): (&str, quest_scripts::BalanceMove),
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) {
+        let scripts = quest_scripts::after_bank(npc, balance);
+        self.run_own_scripts((actor, command.game_session_id()), command, &scripts)
+            .await;
     }
 
     /// The scripts that follow a write for this player, under the player's own command.
@@ -328,6 +359,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return;
         };
         self.refresh_quest_session(session, false).await;
+        self.run_own_scripts_with_copy(map, (actor, session), command, scripts)
+            .await;
+    }
+
+    pub(super) async fn run_own_scripts_with_copy(
+        &self,
+        map: &BundleMap,
+        (actor, session): (ExactActorRef, GameSessionId),
+        command: CommandRef,
+        scripts: &[&'static Script],
+    ) {
         let (mut runtime, mut states) = self.lock_callback_guards().await;
         let own = CommandRef::new(session, command.command_id());
         for script in scripts {

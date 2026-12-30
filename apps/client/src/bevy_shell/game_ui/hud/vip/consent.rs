@@ -114,21 +114,21 @@ pub(super) fn project(
         caption(
             &mut commands,
             if shown {
-                "VIP presence is visible"
+                oteryn_client_ui::tr!("VIP presence is visible")
             } else {
-                "VIP presence is hidden"
+                oteryn_client_ui::tr!("VIP presence is hidden")
             },
         );
         control(
             &mut commands,
             Action::Presence(true),
-            "Appear online",
+            oteryn_client_ui::tr!("Appear online"),
             "vip.presence.online",
         );
         control(
             &mut commands,
             Action::Presence(false),
-            "Appear offline",
+            oteryn_client_ui::tr!("Appear offline"),
             "vip.presence.offline",
         );
     }
@@ -138,29 +138,29 @@ pub(super) fn project(
         .filter(|row| row.handle != 0 && !row.name.is_empty())
     {
         let status = if row.accepted {
-            "Access granted"
+            oteryn_client_ui::tr!("Access granted")
         } else {
-            "Incoming request"
+            oteryn_client_ui::tr!("Incoming request")
         };
         caption(&mut commands, &format!("{status} — {}", row.name));
         if row.accepted {
             control(
                 &mut commands,
                 Action::Revoke(row.handle),
-                "Revoke",
+                oteryn_client_ui::tr!("Revoke"),
                 "vip.consent.revoke",
             );
         } else {
             control(
                 &mut commands,
                 Action::Accept(row.handle),
-                "Accept",
+                oteryn_client_ui::tr!("Accept"),
                 "vip.consent.accept",
             );
             control(
                 &mut commands,
                 Action::Reject(row.handle),
-                "Reject",
+                oteryn_client_ui::tr!("Reject"),
                 "vip.consent.reject",
             );
         }

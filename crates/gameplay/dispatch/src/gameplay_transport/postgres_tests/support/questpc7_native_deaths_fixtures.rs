@@ -293,10 +293,16 @@ async fn publish_creature_death_with_settlement(
         }
     }
     let queued = queue.has_session(admitted.game_session_id);
-    assert_eq!(
-        owner.drain_kill_rewards(admitted.game_session_id).await,
-        DrainOutcome::Drained
-    );
+    // The node asks again on its next turn when due steps of other creatures came first.
+    const TURNS: usize = 8;
+    let mut drained = DrainOutcome::Deferred;
+    for _ in 0..TURNS {
+        drained = owner.drain_kill_rewards(admitted.game_session_id).await;
+        if drained != DrainOutcome::Deferred {
+            break;
+        }
+    }
+    assert_eq!(drained, DrainOutcome::Drained);
     Ok(queued)
 }
 

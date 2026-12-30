@@ -153,6 +153,22 @@ pub(super) async fn prepare_owned_house(clients: &SeamClients<'_>) -> TestResult
             return Err("house fixture did not establish settled ownership".into());
         }
     }
+    // The opening of the auction writes the tiles of the house; furniture needs them.
+    let tiles: Vec<[i32; 3]> = serde_json::from_value(house["tiles"].clone())?;
+    let tiles: Vec<Vec<u8>> = tiles
+        .iter()
+        .map(|tile| tile.map(i32::to_be_bytes).concat())
+        .collect();
+    sqlx::query(
+        "INSERT INTO game_house_tiles(world_id,house_key,spatial_position)
+         SELECT encode($1,'hex')::uuid,$2,tile FROM unnest($3::bytea[]) f(tile)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(clients.world.as_slice())
+    .bind(HOUSE)
+    .bind(&tiles)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
 }

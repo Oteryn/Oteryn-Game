@@ -81,6 +81,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|map| {
                 super::quest_callbacks::startup_transforms::Cycle::new(map, self.callback_content())
             });
+        let mut lures = startup_transforms.as_ref().map(|_| {
+            super::quest_callbacks::Lures::new(self.callback_content(), self.owner_now().get())
+        });
         let mut toggles = startup_transforms.as_ref().map(|_| {
             super::paced_movement::tile_mechanics::Toggles::new(
                 oteryn_gameplay_quests::quest::creature_steps::toggles(),
@@ -124,6 +127,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         toggles
                             .as_ref()
                             .and_then(super::paced_movement::tile_mechanics::Toggles::next_due),
+                    )
+                    .chain(
+                        lures
+                            .as_ref()
+                            .and_then(super::quest_callbacks::Lures::next_due),
                     )
                     .chain(self.states.quest_callbacks.next_encounter_due_us())
                     .chain(self.states.quest_callbacks.next_endurance_due_us())
@@ -352,6 +360,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(cycle) = npc_voices.as_mut() {
                 self.emit_npc_voices(cycle, self.owner_now().get()).await;
             }
+            if let Some(lures) = lures.as_mut() {
+                self.quests().call_from_empty_rooms(lures).await;
+            }
             if let Some(tick_started) = tick_started {
                 super::node_metrics::record_channel_tick(tick_started.elapsed());
             }
@@ -528,6 +539,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // reads still inspect current custody; this never restores moved items.
         states.source_map_initialized = Some(binding);
         true
+    }
+
+    /// The Channel's sweep ends items. A player's refresh does it only when the sweep, which is
+    /// background work, did not get its turn for a second.
+    pub(super) async fn drain_overdue_item_deadlines(&self) {
+        let due = self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_item_deadline_pass_us;
+        if deadline_clock_us(self.clock_origin) >= due.saturating_add(1_000_000) {
+            self.drain_source_item_deadlines().await;
+        }
     }
 
     pub(super) async fn drain_source_item_deadlines(&self) {

@@ -126,7 +126,9 @@ impl PlayLink {
 
     pub fn battle_request(&self, action: Action) {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.properties.pvp_expert.pending {
+        // Stop does not change modes. Keep the PvP update in flight and let
+        // battle::request enforce its own pending-command and shutdown guards.
+        if mailbox.properties.pvp_expert.pending && !matches!(action, Action::Stop) {
             mailbox.battle.feedback = Some(tr!("Waiting for the server"));
             return;
         }
@@ -215,6 +217,32 @@ mod review_regressions {
             "the wait ends with the request it waited for"
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn stop_is_available_during_pvp_mode_confirmation() {
+    let (link, mut commands, _outbox) = crate::play::play_channel();
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.properties.pvp_expert.pending = true;
+        mailbox.battle.combat = Some(oteryn_session::ActorCombatState {
+            target: Some(oteryn_session::EntityRef {
+                identity: [7; 16],
+                generation: 1,
+            }),
+            modes: oteryn_session::FightModes::DEFAULT,
+            in_fight: true,
+        });
+    }
+    link.battle_request(Action::Stop);
+    assert!(matches!(
+        commands.try_recv(),
+        Ok(PlayCommand::Battle(CombatCommand::Stop))
+    ));
+    assert!(lock(&link.mailbox).properties.pvp_expert.pending);
+    link.battle_request(Action::Stop);
+    assert!(commands.try_recv().is_err());
 }
 
 #[cfg(test)]

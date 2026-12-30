@@ -151,16 +151,16 @@ fn weekly_experience_uses_current_level_and_exact_rounding() -> Result<(), TaskB
 }
 
 #[test]
-fn completion_multiplier_uses_executable_thirteen_task_rule() -> Result<(), TaskBoardRefusal> {
+fn completion_multiplier_uses_current_weekly_thresholds() -> Result<(), TaskBoardRefusal> {
     for (count, multiplier) in [
         (0, 1),
-        (4, 1),
+        (4, 2),
         (5, 2),
-        (8, 2),
+        (8, 3),
         (9, 3),
-        (12, 3),
+        (12, 5),
         (13, 5),
-        (16, 5),
+        (16, 8),
         (17, 8),
         (18, 8),
     ] {
@@ -189,6 +189,14 @@ fn completion_multiplier_uses_executable_thirteen_task_rule() -> Result<(), Task
         finished: false,
     };
     assert_eq!(board.rewards()?, (13_320, 18));
+    let four_deliveries = WeeklyBoard {
+        difficulty: 0,
+        any_kills: 0,
+        kills: Vec::new(),
+        deliveries: board.deliveries.into_iter().take(4).collect(),
+        ..board
+    };
+    assert_eq!(four_deliveries.rewards()?, (600, 4));
     Ok(())
 }
 

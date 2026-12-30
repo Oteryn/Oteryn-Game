@@ -7,26 +7,44 @@ use oteryn_session::{Admission, Session, read_frame, test_support::wire, write_f
 use std::time::Duration;
 use tokio::io::DuplexStream;
 use wire::{
-    actor_motion, appearance, refusal_detail, world_object, world_spatial,
-    world_spatial_entities as entities,
+    actor_motion, analyser, appearance, attack, entity_names, item_view, refusal_detail, world_map,
+    world_object, world_spatial, world_spatial_entities as entities,
 };
 
-const DEADLINE: Duration = Duration::from_secs(5);
-const CAPS: &[u32] = &[
+pub(super) const DEADLINE: Duration = Duration::from_secs(5);
+pub(super) const CAPS: &[u32] = &[
     entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
     world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
     appearance::CAPABILITY_APPEARANCE_V1,
     actor_motion::CAPABILITY_ACTOR_MOTION_V1,
 ];
 
-fn id(marker: u8) -> [u8; 16] {
+pub(super) fn id(marker: u8) -> [u8; 16] {
     let mut id = [marker; 16];
     id[6] = 0x70;
     id[8] = 0x80;
     id
 }
 
-async fn send_join(peer: &mut DuplexStream, caps: &[u32]) -> TestResult {
+/// Admits the player with the `others` around it, each with its look type. The others carry
+/// appearance references 2, 3 and on, and identities above the player's, in order.
+pub(super) async fn send_join(
+    peer: &mut DuplexStream,
+    caps: &[u32],
+    others: &[(entities::WorldSpatialEntity, u32)],
+) -> TestResult {
+    send_join_with(peer, caps, others, &[[0; 3]], None).await
+}
+
+/// The same join with the outfit `palette`, the `map` window that replaces the overlay, and the
+/// further state that `caps` select: own name, items and combat.
+pub(super) async fn send_join_with(
+    peer: &mut DuplexStream,
+    caps: &[u32],
+    others: &[(entities::WorldSpatialEntity, u32)],
+    palette: &[[u8; 3]],
+    map: Option<&world_map::WorldMapViewSnapshot>,
+) -> TestResult {
     read_frame(peer).await?;
     write_frame(
         peer,
@@ -55,7 +73,28 @@ async fn send_join(peer: &mut DuplexStream, caps: &[u32]) -> TestResult {
         content_generation: [1; 32],
         cosmetics_digest: [2; 32],
     };
-    let snapshot = entities::WorldSpatialEntitiesSnapshot {
+    let binding = |entity, appearance_ref, look_type| appearance::Binding {
+        context,
+        appearance_ref,
+        entity,
+        root_revision: 1,
+        condition_revision: 1,
+        owner_time_us: 1,
+        look: appearance::Look::Outfit {
+            look_type,
+            colours: [0; 4],
+            addons: 0,
+        },
+        selection_revision: None,
+        forge_stacks: None,
+    };
+    let mut bindings = vec![binding(own, 1, 128)];
+    bindings.extend(
+        (2..)
+            .zip(others)
+            .map(|(reference, (other, look_type))| binding(other.entity, reference, *look_type)),
+    );
+    let mut snapshot = entities::WorldSpatialEntitiesSnapshot {
         content_generation: context.content_generation,
         actor_position: position,
         own_identity: own.identity,
@@ -68,10 +107,17 @@ async fn send_join(peer: &mut DuplexStream, caps: &[u32]) -> TestResult {
                 appearance_ref: 1,
                 health_percent: 100,
             },
-            display_name: None,
+            display_name: caps
+                .contains(&entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2)
+                .then(|| entity_names::EntityDisplayName::new("Player"))
+                .transpose()
+                .map_err(|error| format!("name: {error:?}"))?,
             motion: Some(actor_motion::ActorMotion::default()),
         }],
     };
+    snapshot
+        .entities
+        .extend(others.iter().map(|(other, _)| *other));
     let visibility = entities::encode_world_spatial_entities_snapshot_with_fields(
         &snapshot,
         entities::EntityFields::selected(caps),
@@ -85,7 +131,7 @@ async fn send_join(peer: &mut DuplexStream, caps: &[u32]) -> TestResult {
             context,
             root_revision: 1,
             selected: None,
-            palette: vec![[0; 3]],
+            palette: palette.to_vec(),
             outfits: vec![appearance::OutfitOption {
                 key: "citizen".into(),
                 look_type: 128,
@@ -93,50 +139,101 @@ async fn send_join(peer: &mut DuplexStream, caps: &[u32]) -> TestResult {
             }],
             mounts: Vec::new(),
         },
-        bindings: vec![appearance::Binding {
-            context,
-            appearance_ref: 1,
-            entity: own,
-            root_revision: 1,
-            condition_revision: 1,
-            owner_time_us: 1,
-            look: appearance::Look::Outfit {
-                look_type: 128,
-                colours: [0; 4],
-                addons: 0,
-            },
-            selection_revision: None,
-            forge_stacks: None,
-        }],
-        high_water: 1,
+        high_water: u32::try_from(bindings.len())?,
+        bindings,
     }
     .encode()
     .map_err(|error| format!("appearance: {error:?}"))?;
-    for frame in wire::encode_single_chunk_snapshot(
-        1,
-        1,
-        0,
-        &[
-            wire::DomainSnapshot {
-                domain_id: world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-                revision: 1,
-                snapshot_type: entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-                payload: &visibility,
+    let inventory = item_view::encode_character_inventory_with_appearances(
+        &item_view::CharacterInventory::default(),
+        false,
+        false,
+    )
+    .map_err(|error| format!("inventory: {error:?}"))?;
+    let container = item_view::encode_open_container(&item_view::OpenContainer::default())
+        .map_err(|error| format!("container: {error:?}"))?;
+    let combat = attack::encode_actor_combat_state(&attack::ActorCombatState {
+        target: None,
+        modes: attack::FightModes::DEFAULT,
+        in_fight: false,
+    })
+    .map_err(|error| format!("combat: {error:?}"))?;
+    let map = map
+        .map(world_map::encode_world_map_snapshot)
+        .transpose()
+        .map_err(|error| format!("map: {error:?}"))?;
+    let domain = |domain_id, revision, snapshot_type, payload| wire::DomainSnapshot {
+        domain_id,
+        revision,
+        snapshot_type,
+        payload,
+    };
+    let mut domains = vec![
+        domain(
+            world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+            1,
+            entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+            visibility.as_slice(),
+        ),
+        domain(
+            appearance::STATE_DOMAIN_APPEARANCE,
+            1,
+            appearance::SNAPSHOT_TYPE_APPEARANCE,
+            &appearance,
+        ),
+        map.as_deref().map_or_else(
+            || {
+                domain(
+                    world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                    1,
+                    world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                    &overlay,
+                )
             },
-            wire::DomainSnapshot {
-                domain_id: world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
-                revision: 1,
-                snapshot_type: world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
-                payload: &overlay,
+            |map| {
+                domain(
+                    world_map::STATE_DOMAIN_WORLD_MAP_VIEW,
+                    1,
+                    world_map::SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
+                    map,
+                )
             },
-            wire::DomainSnapshot {
-                domain_id: appearance::STATE_DOMAIN_APPEARANCE,
-                revision: 1,
-                snapshot_type: appearance::SNAPSHOT_TYPE_APPEARANCE,
-                payload: &appearance,
-            },
-        ],
-    )? {
+        ),
+    ];
+    if caps.contains(&item_view::CAPABILITY_ITEM_VIEW_MOVE_V1) {
+        domains.extend([
+            domain(
+                item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+                0,
+                item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
+                inventory.as_slice(),
+            ),
+            domain(
+                item_view::STATE_DOMAIN_OPEN_CONTAINER,
+                0,
+                item_view::SNAPSHOT_TYPE_OPEN_CONTAINER_V1,
+                &container,
+            ),
+        ]);
+    }
+    if caps.contains(&attack::CAPABILITY_ATTACK_V1) {
+        domains.push(domain(
+            attack::STATE_DOMAIN_ACTOR_COMBAT_STATE,
+            1,
+            attack::SNAPSHOT_TYPE_ACTOR_COMBAT_STATE_V1,
+            &combat,
+        ));
+    }
+    if caps.contains(&analyser::CAPABILITY_ANALYSER_V1) {
+        domains.push(domain(
+            analyser::STATE_DOMAIN_ACTOR_ANALYSER,
+            1,
+            analyser::SNAPSHOT_TYPE_ANALYSER_V1,
+            &[],
+        ));
+    }
+    domains.sort_unstable_by_key(|domain| domain.domain_id);
+    for frame in wire::encode_single_chunk_snapshot(1, 1, 0, &domains)? {
         write_frame(peer, &frame).await?;
     }
     Ok(())
@@ -187,7 +284,7 @@ async fn refusal(world_info: Option<&str>, detailed: bool) -> TestResult {
                 deadline: DEADLINE,
             },
         ),
-        send_join(&mut peer, &caps),
+        send_join(&mut peer, &caps, &[]),
     );
     joined?;
     let (link, commands, outbox) = play_channel();
@@ -293,7 +390,7 @@ fn resume_cannot_enable_mount_refusal_detail_after_legacy_admission() -> TestRes
                                 deadline: DEADLINE,
                             }
                         ),
-                        send_join(&mut peer, &legacy),
+                        send_join(&mut peer, &legacy, &[]),
                     );
                     join?;
                     let previous = session?.disconnect();

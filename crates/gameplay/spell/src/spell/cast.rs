@@ -112,6 +112,8 @@ pub struct PlayerSpellState {
     pub(super) premium_valid_until_micros: Option<u64>,
     pub health: u32,
     pub(super) field_attack_history: super::field_history::FieldAttackHistory,
+    /// All damage taken in the last five minutes; runtime-only.
+    pub(super) recent_damage: recent_damage::RecentDamage,
     pub(super) mana: u32,
     /// FOOD-REGEN-1: milliseconds of fed time accumulated toward the next health and mana credit.
     /// Runtime-only; a fresh actor starts at zero.
@@ -291,6 +293,7 @@ impl PlayerSpellState {
                 training_payment: None,
                 training_listed: false,
                 field_attack_history: super::field_history::FieldAttackHistory::default(),
+                recent_damage: recent_damage::RecentDamage::default(),
                 training_checkpoint: None,
             })
     }
@@ -303,9 +306,11 @@ mod equipped_invisibility;
 pub use equipped_invisibility::EquippedWear;
 mod equipped_regeneration;
 mod gate;
+mod held_time;
 mod level_up_vitals;
 mod live_skill;
 mod prepare;
+mod recent_damage;
 mod state;
 mod vocationless_vitals;
 mod wheel;

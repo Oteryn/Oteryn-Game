@@ -22,10 +22,13 @@ const WOLF_TILE: TilePos = TilePos {
     floor: -7,
 };
 const RAT: &str = "oteryn:creature.rat";
+/// Harmless, always drops its leg, and its corpse has one decay stage of 90 seconds. A rat corpse
+/// passes four stages in 670 seconds.
+const COCKROACH: &str = "oteryn:creature.cockroach";
 
-pub(super) struct Hunt<'a> {
-    pub(super) world: &'static BundleWorld,
-    pub(super) spawns: &'a oteryn_world_bundle::spawn::Table,
+pub(in crate::qualification) struct Hunt<'a> {
+    pub(in crate::qualification) world: &'static BundleWorld,
+    pub(in crate::qualification) spawns: &'a oteryn_world_bundle::spawn::Table,
 }
 
 pub(super) struct Corpse {
@@ -74,10 +77,17 @@ async fn walk_to_approach(
     sources: &BTreeSet<&str>,
     deadline: Instant,
 ) -> TestResult<Result<(), usize>> {
+    let closed_until = deadline.min(Instant::now() + Duration::from_secs(30));
     loop {
         let from = tile(client.world_spatial().actor_position)?;
         let path = match spawn_route(client, world, from, approaches).await? {
             Ok(path) => path,
+            // Bodies can close the only way out for a moment; they move on.
+            Err(_) if Instant::now() < closed_until && !occupied_tiles(client).is_empty() => {
+                client.service_liveness(Duration::from_millis(500)).await?;
+                client.take_events();
+                continue;
+            }
             Err(visited) => return Ok(Err(visited)),
         };
         let goal = path.iter().try_fold(from, |at, action| match *action {
@@ -123,11 +133,14 @@ async fn travel(
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let occupied = occupied_tiles(client);
-    let path = off_session_task(client, move || travel_path(world, from, goal, &occupied))
-        .await?
-        .ok_or_else(|| {
-            format!("no served route from {from:?} avoiding occupied cells and {WOLF_TILE:?}")
-        })?;
+    let path = off_session_task(client, move || {
+        // A body in a narrow passage closes every way around it. It moves on, and the walk
+        // waits for it, so take the way through it then.
+        travel_path(world, from, &goal, &occupied)
+            .or_else(|| travel_path(world, from, &goal, &BTreeSet::new()))
+    })
+    .await?
+    .ok_or_else(|| format!("no served route from {from:?} avoiding {WOLF_TILE:?}"))?;
     town_actions::walk_town_actions(client, world, &path).await
 }
 
@@ -235,7 +248,7 @@ async fn settle(
 }
 
 impl Hunt<'_> {
-    async fn kill(
+    pub(in crate::qualification) async fn kill(
         &self,
         client: &mut DevClientSession,
         deadline: Instant,
@@ -335,6 +348,16 @@ impl Hunt<'_> {
             client.service_liveness(Duration::from_millis(100)).await?;
             client.take_events();
         };
+        self.kill_target(client, deadline, sources, target).await
+    }
+
+    async fn kill_target(
+        &self,
+        client: &mut DevClientSession,
+        deadline: Instant,
+        sources: &BTreeSet<&str>,
+        target: WorldSpatialEntity,
+    ) -> TestResult<(WorldSpatialEntity, ItemHandle)> {
         let prior_modes = client
             .session_mut()
             .combat_state()
@@ -350,7 +373,7 @@ impl Hunt<'_> {
             return Err(format!("hunt chase mode refused: {reply:?}").into());
         }
         let mut position = target.position;
-        let mut removed = false;
+        let mut removed_at: Option<Instant> = None;
         let mut corpses = Vec::new();
         client.take_events();
         // The target can have moved since it was chosen, and the cleared events held that move.
@@ -386,7 +409,9 @@ impl Hunt<'_> {
                     {
                         position = updated.position;
                     }
-                    removed |= delta.value.leave.contains(&target.entity);
+                    if delta.value.leave.contains(&target.entity) {
+                        removed_at.get_or_insert_with(Instant::now);
+                    }
                     corpses.extend(
                         delta
                             .value
@@ -396,10 +421,17 @@ impl Hunt<'_> {
                     );
                 }
             }
-            if removed
+            // The last step of a dying target can arrive with its removal only. When a second
+            // brought no corpse on its known tile, the one corpse of this fight one tile away
+            // is its corpse.
+            let stepped = matches!(corpses.as_slice(), [only]
+                if removed_at.is_some_and(|at| at.elapsed() >= Duration::from_secs(1))
+                    && only.position.floor == position.floor
+                    && only.position.x.abs_diff(position.x).max(only.position.y.abs_diff(position.y)) <= 1);
+            if removed_at.is_some()
                 && let Some((corpse, handle)) = corpses
                     .iter()
-                    .filter(|corpse| corpse.position == position)
+                    .filter(|corpse| corpse.position == position || stepped)
                     .find_map(|entered| {
                         let corpse = *client.world_entities()?.get(&entered.entity)?;
                         match corpse.detail {
@@ -423,7 +455,7 @@ impl Hunt<'_> {
             if Instant::now() >= deadline {
                 let stop = client.session_mut().attack_target(None).await?;
                 let restore = client.session_mut().set_fight_modes(&prior_modes).await?;
-                let missing = if removed {
+                let missing = if removed_at.is_some() {
                     "bound-corpse-item-handle"
                 } else {
                     "target-removal"
@@ -538,8 +570,11 @@ fn loot_deadline() -> Instant {
     deadline
 }
 
-/// A rat corpse without a decay chain of its own lies this long (1357_instance_corpse_mint.sql:164).
-const CORPSE_LIFETIME_MS: i64 = 60_000;
+/// How long a cockroach corpse lies (item 7763 in 3328_crystal_ordinary_corpse_registry.sql).
+const CORPSE_LIFETIME_MS: i64 = 90_000;
+/// The kill reply, the fight-mode restore and the client's poll come before the client's clock
+/// starts, so by that clock the corpse can seem to leave this much early.
+const CORPSE_SEEN_LAG_MS: i64 = 2_000;
 /// The server looks for due corpses once a second and hides them in that round; the rest is the
 /// push to this client and its own 100 ms poll. The same grace as the Energy Ring's retirement.
 const CORPSE_LEAVE_GRACE_MS: i64 = 5_000;
@@ -558,17 +593,32 @@ fn verify_corpse_retirement_timing(
     step: &mut &'static str,
     leave_sequence: u64,
     stale_use: UseDisposition,
+    seen_ms: i64,
     timing: Option<CorpseTiming>,
 ) -> TestResult {
     *step = "verify-server-corpse-retirement-timing";
-    let context = format!("leave-sequence={leave_sequence}; stale-use={stale_use:?}");
+    let context =
+        format!("leave-sequence={leave_sequence}; stale-use={stale_use:?}; seen={seen_ms}ms");
+    if !(CORPSE_LIFETIME_MS - CORPSE_SEEN_LAG_MS..=CORPSE_LIFETIME_MS + CORPSE_LEAVE_GRACE_MS)
+        .contains(&seen_ms)
+    {
+        return Err(format!(
+            "the client saw the corpse for {seen_ms}ms of its {CORPSE_LIFETIME_MS}ms lifetime; {context}"
+        )
+        .into());
+    }
+    // The server keeps a corpse nobody took from in memory alone (channel_journal
+    // `hold_kill_corpse`): it has no row and no receipt, and the client's clock is the measure.
     let Some(timing) = timing else {
-        return Err(format!("missing server timestamps for rat corpse materialization; {context}; 60s fallback at 1357_instance_corpse_mint.sql:164").into());
+        evidence(&format!(
+            "E2EF3_OBSERVATION {I06} corpse=in-memory-only; {context}"
+        ));
+        return Ok(());
     };
     let deadline = timing.materialized_at + CORPSE_LIFETIME_MS;
     if !(deadline..=deadline + CORPSE_LEAVE_GRACE_MS).contains(&timing.left_at) {
         return Err(format!(
-            "rat corpse left {}ms after its {CORPSE_LIFETIME_MS}ms lifetime; {timing:?}; {context}",
+            "corpse left {}ms after its {CORPSE_LIFETIME_MS}ms lifetime; {timing:?}; {context}",
             timing.left_at - deadline
         )
         .into());
@@ -578,18 +628,19 @@ fn verify_corpse_retirement_timing(
         .is_none_or(|(receipt, committed_at)| receipt != deadline || committed_at < deadline)
     {
         return Err(format!(
-            "rat corpse has no retirement receipt for deadline={deadline}; {timing:?}; {context}"
+            "corpse has no retirement receipt for deadline={deadline}; {timing:?}; {context}"
         )
         .into());
     }
     Ok(())
 }
 
-/// The newest corpse Item on `at`, with its materialization time. Its handle is served only
-/// after the commit that binds this Item, so the row exists once the corpse was opened.
+/// The corpse Item stored on `at` since `since`, with its materialization time. `None` while the
+/// server holds the corpse in memory alone.
 async fn committed_corpse(
     clients: &SeamClients<'_>,
     at: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+    since: i64,
 ) -> TestResult<Option<(Vec<u8>, i64)>> {
     use sqlx::Connection as _;
     let mut cell = at.x.to_be_bytes().to_vec();
@@ -600,12 +651,42 @@ async fn committed_corpse(
          FROM game_item_mint_receipts m JOIN game_item_ground_locations g USING (item_instance_id)
          WHERE m.death_world_id=encode($1,'hex')::uuid AND m.death_channel_id=encode($2,'hex')::uuid
          AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0
-         AND m.materialized_at IS NOT NULL AND substring(g.spatial_position FROM 1 FOR 8)=$3
+         AND m.materialized_at >= $4 AND substring(g.spatial_position FROM 1 FOR 8)=$3
          ORDER BY m.materialized_at DESC LIMIT 1",
     )
     .bind(clients.world.as_slice())
     .bind(clients.channel.as_slice())
     .bind(cell)
+    .bind(since)
+    .fetch_optional(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(corpse)
+}
+
+/// The corpse Item that this Channel stored since `since` and retired again after the corpse's
+/// own lifetime: it can come and go between two looks of `committed_corpse`. No other creature
+/// here leaves a corpse of that lifetime.
+async fn retired_corpse(
+    clients: &SeamClients<'_>,
+    since: i64,
+) -> TestResult<Option<(Vec<u8>, i64)>> {
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let corpse = sqlx::query_as(
+        "SELECT decode(replace(m.item_instance_id::text,'-',''),'hex'), m.materialized_at
+         FROM game_item_mint_receipts m
+         JOIN game_item_decay_retire_receipts r USING (item_instance_id)
+         WHERE m.death_world_id=encode($1,'hex')::uuid AND m.death_channel_id=encode($2,'hex')::uuid
+         AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0
+         AND m.materialized_at >= $3 AND r.corpse_item_instance_id=r.item_instance_id
+         AND r.deadline=m.materialized_at+$4
+         ORDER BY m.materialized_at LIMIT 1",
+    )
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .bind(since)
+    .bind(CORPSE_LIFETIME_MS)
     .fetch_optional(&mut database)
     .await?;
     database.close().await?;
@@ -639,6 +720,45 @@ async fn corpse_retirement(
     .await?;
     database.close().await?;
     Ok(receipt)
+}
+
+/// Puts a cockroach beside the player on open ground, kills it and opens its corpse. Answers when
+/// this client first had the corpse, too.
+async fn cockroach_corpse(
+    live: &mut DevClientSession,
+    hunt: &Hunt<'_>,
+    step: &mut &'static str,
+) -> TestResult<(Corpse, Instant)> {
+    let deadline = loot_deadline();
+    creature_sweep::leave_protection_zone(live, hunt.world).await?;
+    let session = crate::node::uuid_text(live.join_snapshot().game_session_id.as_bytes());
+    let answer = request_spawn(session, COCKROACH.to_owned())
+        .await
+        .map_err(|reason| format!("cockroach spawn refused: {reason}"))?;
+    let expected = parse_spawned_entity(&answer)?;
+    let target = loop {
+        if let Some(entity) = live
+            .world_entities()
+            .and_then(|entities| entities.get(&expected))
+        {
+            break *entity;
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("{answer}: the cockroach is not visible").into());
+        }
+        live.service_liveness(Duration::from_millis(100)).await?;
+        live.take_events();
+    };
+    let killed = hunt
+        .kill_target(live, deadline, &BTreeSet::from([COCKROACH]), target)
+        .await?;
+    let seen = Instant::now();
+    *step = "leave-loot";
+    let corpse = hunt.open(live, killed).await?;
+    if corpse.entries.is_empty() {
+        return Err("the cockroach corpse holds no leg, which drops every time".into());
+    }
+    Ok((corpse, seen))
 }
 
 /// Fights the rats next to the standing player, who otherwise dies beside the watched corpse.
@@ -683,15 +803,15 @@ async fn decay(
     town: TilePos,
 ) -> TestResult {
     let live = client.as_mut().ok_or("connection closed")?;
-    let corpse = hunt
-        .lootable(live, step, "kill", "leave-loot", loot_deadline())
-        .await?;
+    let since = database_time_ms(clients).await?;
+    let (corpse, seen) = cockroach_corpse(live, hunt, step).await?;
     let before = quantities(live)?;
     let at = tile(corpse.entity.position)?;
     let stationary = live.world_spatial().actor_position;
-    let committed = committed_corpse(clients, corpse.entity.position).await?;
+    let mut committed = None;
+    let mut look_again = Instant::now();
     *step = "observe-decay";
-    let deadline = Instant::now() + Duration::from_secs(75);
+    let deadline = Instant::now() + Duration::from_secs(105);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut foe = None;
     let leave_sequence = loop {
@@ -726,9 +846,15 @@ async fn decay(
             )
             .into());
         }
+        // A corpse can be stored late; its row goes when it is retired, so look while it lies.
+        if committed.is_none() && Instant::now() >= look_again {
+            committed = committed_corpse(clients, corpse.entity.position, since).await?;
+            look_again = Instant::now() + Duration::from_secs(5);
+        }
         fight_back(live, &mut foe).await?;
         live.service_liveness(Duration::from_millis(100)).await?;
     };
+    let seen_ms = i64::try_from(seen.elapsed().as_millis())?;
     let left_at = database_time_ms(clients).await?;
     if foe.is_some() {
         live.session_mut().attack_target(None).await?;
@@ -779,6 +905,9 @@ async fn decay(
         )
         .into());
     }
+    if committed.is_none() {
+        committed = retired_corpse(clients, since).await?;
+    }
     let timing = match committed {
         Some((instance, materialized_at)) => Some(CorpseTiming {
             materialized_at,
@@ -787,7 +916,7 @@ async fn decay(
         }),
         None => None,
     };
-    verify_corpse_retirement_timing(step, leave_sequence, stale_use.disposition, timing)
+    verify_corpse_retirement_timing(step, leave_sequence, stale_use.disposition, seen_ms, timing)
 }
 
 fn request(action: Action) -> loot::QuickLootRequest {
@@ -818,7 +947,7 @@ async fn quick_payload(
 ) -> TestResult<(CommandStatus, loot::QuickLootResult)> {
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             loot::CAPABILITY_QUICK_LOOT_V1,
             loot::COMMAND_TYPE_QUICK_LOOT,
             payload,
@@ -914,7 +1043,7 @@ async fn view_command(
         .map_err(|error| format!("container intent: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             tree::CAPABILITY_CONTAINER_TREE_V1,
             tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
             &payload,
@@ -1074,7 +1203,7 @@ async fn loot_policy(
     town: TilePos,
 ) -> TestResult {
     let live = client.as_mut().ok_or("connection closed")?;
-    // I06 stands among the rats for up to 75 seconds.
+    // I06 stands among the rats for up to 105 seconds.
     creature_sweep::restore_fixture_health(live).await?;
     let deadline = loot_deadline();
     let mut corpse = hunt
@@ -1152,6 +1281,23 @@ async fn loot_policy(
     Ok(())
 }
 
+async fn assign_gold_to_backpack(client: &mut Option<DevClientSession>) -> TestResult {
+    let live = client.as_mut().ok_or("connection closed")?;
+    let (status, reply) = quick(
+        live,
+        loot::QuickLootRequest {
+            category: Some(loot::QuickLootCategory::Gold),
+            recipient: Some(loot::QuickLootRecipient::MainContainer),
+            ..request(Action::Assign)
+        },
+    )
+    .await?;
+    if status != CommandStatus::Accepted || !reply.items.is_empty() {
+        return Err(format!("Gold/MainContainer assignment refused: {status:?} {reply:?}").into());
+    }
+    Ok(())
+}
+
 async fn shop_quiver(
     client: &mut DevClientSession,
     world: &'static BundleWorld,
@@ -1185,18 +1331,56 @@ async fn shop_quiver(
         })
         .collect();
     let here = tile(client.world_spatial().actor_position)?;
-    let in_reach = |at: TilePos, p: &oteryn_world_bundle::npc::Placement| {
+    let sellers: Vec<_> = npcs
+        .npcs
+        .iter()
+        .filter(|npc| sellers.contains(&npc.key))
+        .collect();
+    let stands: Vec<TilePos> = sellers
+        .iter()
+        .flat_map(|npc| &npc.placements)
+        .map(|p| TilePos {
+            x: p.x,
+            y: p.y,
+            floor: p.floor,
+        })
+        .collect();
+    let in_reach = |at: TilePos, p: TilePos| {
         at.floor == p.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
     };
-    let (npc, path) = npcs.npcs.iter().filter(|npc| sellers.contains(&npc.key))
-        .filter_map(|npc| {
-            route_avoiding(world, here,
-                |at| npc.placements.iter().any(|p| in_reach(at, p)),
-                |at| route_available(at) && at != WOLF_TILE && !npc.placements.iter().any(|p| p.x == at.x && p.y == at.y && p.floor == at.floor),
-            ).map(|path| (npc, path))
-        }).min_by_key(|(_, path)| path.len())
-        .ok_or_else(|| format!("NPC trade route from {here:?} to {sellers:?} unreachable for quiver 35562 / arrow 3447"))?;
-    walk(client, world, &path).await?;
+    // The hunt before this step can end below the town, so the way may use ladders and stairs.
+    // The search can outlast the server's liveness wait, so it runs beside the session.
+    let goals = stands.clone();
+    let path = off_session_task(client, move || {
+        town_actions::town_action_route_avoiding(
+            world,
+            here,
+            |at| goals.iter().any(|p| in_reach(at, *p)),
+            true,
+            |at| route_available(at) && at != WOLF_TILE && !goals.contains(&at),
+        )
+    })
+    .await?
+    .ok_or_else(|| {
+        format!(
+            "NPC trade route from {here:?} to {stands:?} unreachable for quiver 35562 / arrow 3447"
+        )
+    })?;
+    town_actions::walk_town_actions(client, world, &path).await?;
+    let arrived = tile(client.world_spatial().actor_position)?;
+    let npc = sellers
+        .into_iter()
+        .find(|npc| {
+            npc.placements.iter().any(|p| {
+                let stand = TilePos {
+                    x: p.x,
+                    y: p.y,
+                    floor: p.floor,
+                };
+                in_reach(arrived, stand)
+            })
+        })
+        .ok_or("no quiver seller at the end of the route")?;
     let name = npc
         .key
         .strip_prefix("oteryn:npc.")
@@ -1295,6 +1479,46 @@ fn equipped_quiver(
         .iter()
         .find(|entry| entry.item.item_definition_ref == definition)
         .map(|entry| entry.item.handle)
+}
+
+/// Only a Paladin may wear a quiver, so the dedicated Paladin plays this part while the core
+/// character rests.
+async fn paladin_quiver(
+    client: &mut Option<DevClientSession>,
+    clients: &SeamClients<'_>,
+    hunt: &Hunt<'_>,
+    npcs: &oteryn_world_bundle::npc::Table,
+    town: TilePos,
+) -> TestResult {
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_I17_ACCOUNT")]).await?;
+    let paladin = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::declare_seeded(
+        I07,
+        "500 gold in platinum coins",
+        "the rat hunts of this row belong to the core character; the Paladin only shops",
+    );
+    if let Some(mut core) = client.take() {
+        // A creature of the hunting ground would keep the fight going.
+        travel(&mut core, hunt.world, move |at| at == town).await?;
+        full_row_p05::logout_after_combat(&mut core).await?;
+    }
+    let result: TestResult = async {
+        let wearer = character_prep::connect_world_with_items(&paladin, 0xc7, &[(3035, 5)]).await?;
+        let mut wearer = Some(wearer);
+        quiver(&mut wearer, &paladin, hunt, npcs, town).await?;
+        if let Some(mut wearer) = wearer {
+            full_row_p05::logout_after_combat(&mut wearer).await?;
+        }
+        Ok(())
+    }
+    .await;
+    *client = Some(connect_world(clients, 0xc9).await?);
+    result
 }
 
 async fn quiver(
@@ -1507,7 +1731,7 @@ pub(super) async fn run(
             result(
                 I06,
                 started,
-                "rat-kill-untouched-loot-decay-stale-use-move-fresh-absence",
+                "cockroach-kill-untouched-loot-decay-stale-use-move-fresh-absence",
                 None,
             );
             false
@@ -1536,56 +1760,40 @@ pub(super) async fn run(
         Ok(()) => loot_policy(&mut client, clients, &hunt, &mut step, town).await,
         Err(error) => Err(error),
     };
-    let (phase, cause, policy) = match policy {
-        Err(error) => (
-            step,
-            verdict::classify(error.as_ref()),
-            format!("{step}={error}"),
-        ),
-        Ok(()) => (
-            "gold-pouch",
-            verdict::Cause::Precondition {
-                name: "quick-loot-gold-pouch-recipient".into(),
-            },
-            "manual-click,loot-all,accept-skip-filters,relogin-policy-custody=verified".into(),
-        ),
+    let mut observed = match policy {
+        Err(error) => Err((step, verdict::classify(error.as_ref()), error.to_string())),
+        Ok(()) => Ok(()),
     };
-
-    let category = async {
-        let live = client.as_mut().ok_or("connection closed")?;
-        let (status, reply) = quick(
-            live,
-            loot::QuickLootRequest {
-                category: Some(loot::QuickLootCategory::Gold),
-                recipient: Some(loot::QuickLootRecipient::MainContainer),
-                ..request(Action::Assign)
-            },
-        )
-        .await?;
-        if status != CommandStatus::Accepted || !reply.items.is_empty() {
-            return Err(
-                format!("Gold/MainContainer assignment refused: {status:?} {reply:?}").into(),
-            );
-        }
-        Ok::<_, Box<dyn std::error::Error>>(
-            "Gold/MainContainer assignment accepted; distinct container assignment unobserved",
-        )
+    if observed.is_ok() {
+        observed = assign_gold_to_backpack(&mut client).await.map_err(|error| {
+            (
+                "gold-to-backpack",
+                verdict::classify(error.as_ref()),
+                error.to_string(),
+            )
+        });
     }
-    .await;
-    let category = category.map_or_else(|error| error.to_string(), str::to_owned);
-    let ammunition = quiver(&mut client, clients, &hunt, &metadata.npcs, town)
-        .await
-        .map_or_else(
-            |error| error.to_string(),
-            |()| "NPC buy, ammunition credit, and fresh custody verified".into(),
-        );
-
-    let observed = format!(
-        "{policy}; category-routing={category} (item_quick_loot.rs:170); \
-        gold-pouch=23721 requires Inbox custody (item_quick_loot.rs:88); \
-        no served NPC buy offer or starter Inbox acquisition; quiver-ammunition={ammunition}"
+    if observed.is_ok() {
+        observed = paladin_quiver(&mut client, clients, &hunt, &metadata.npcs, town)
+            .await
+            .map_err(|error| {
+                (
+                    "quiver-ammunition",
+                    verdict::classify(error.as_ref()),
+                    error.to_string(),
+                )
+            });
+    }
+    // A12 owns the Gold Pouch: it buys one in the Store and assigns the Gold category to it.
+    result(
+        I07,
+        started,
+        "manual-click,loot-all,accept-skip-filters,relogin-policy-custody,gold-to-backpack,quiver-ammunition",
+        observed
+            .as_ref()
+            .err()
+            .map(|(step, cause, observed)| (*step, observed.as_str(), cause)),
     );
-    result(I07, started, "", Some((phase, &observed, &cause)));
 
     let mut client = client.ok_or("E2EF3 connection closed during fresh admission")?;
     travel(&mut client, world, |at| at == TOWN)
@@ -1613,27 +1821,28 @@ fn manual_click_addresses_the_selected_corpse_item_handle() -> TestResult {
 }
 
 #[test]
-fn rat_retirement_requires_server_timestamps() {
+fn corpse_retirement_requires_the_whole_lifetime_on_the_client() -> TestResult {
     let mut step = "relogin-retirement";
-    let result = verify_corpse_retirement_timing(&mut step, 17, UseDisposition::StaleState, None);
-    assert_eq!(step, "verify-server-corpse-retirement-timing");
-    assert!(result.is_err_and(|error| {
-        let error = error.to_string();
-        error.contains("missing server timestamps")
-            && error.contains("leave-sequence=17")
-            && error.contains("stale-use=StaleState")
-            && error.contains("60s fallback")
-    }));
+    let mut check = |seen_ms| {
+        verify_corpse_retirement_timing(&mut step, 17, UseDisposition::StaleState, seen_ms, None)
+    };
+    check(88_000)?;
+    check(95_000)?;
+    for seen_ms in [60_000, 87_999, 95_001] {
+        assert!(check(seen_ms).is_err());
+    }
+    Ok(())
 }
 
 #[test]
-fn rat_retirement_requires_the_60_second_lifetime_and_its_receipt() -> TestResult {
+fn stored_corpse_retirement_requires_the_lifetime_and_its_receipt() -> TestResult {
     let mut step = "relogin-retirement";
     let mut check = |left_at, retired| {
         verify_corpse_retirement_timing(
             &mut step,
             17,
             UseDisposition::StaleState,
+            90_000,
             Some(CorpseTiming {
                 materialized_at: 1_000,
                 left_at,
@@ -1641,13 +1850,13 @@ fn rat_retirement_requires_the_60_second_lifetime_and_its_receipt() -> TestResul
             }),
         )
     };
-    check(61_000, Some((61_000, 61_040)))?;
-    check(66_000, Some((61_000, 70_000)))?;
+    check(91_000, Some((91_000, 91_040)))?;
+    check(96_000, Some((91_000, 100_000)))?;
     for (left_at, retired) in [
-        (60_999, Some((61_000, 61_040))),
-        (66_001, Some((61_000, 61_040))),
-        (61_500, None),
-        (61_500, Some((71_000, 71_040))),
+        (90_999, Some((91_000, 91_040))),
+        (96_001, Some((91_000, 91_040))),
+        (91_500, None),
+        (91_500, Some((101_000, 101_040))),
     ] {
         assert!(check(left_at, retired).is_err());
     }

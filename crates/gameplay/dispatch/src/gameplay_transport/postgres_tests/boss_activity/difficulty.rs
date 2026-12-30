@@ -90,18 +90,41 @@ pub(super) async fn exercise(
         }
     );
     let before = *admitted;
-    assert_eq!(
-        action(
-            owner,
-            admitted,
-            Request::Start {
-                context,
-                difficulty: 1
-            }
-        )
-        .await?,
-        Reply::Closed { context }
+    let command = crate::foundation::CommandRef::new(
+        before.game_session_id,
+        crate::foundation::CommandId::new(before.continuity.next_command_id).map_err(debug)?,
     );
+    let (started, reached) = crate::durability::with_store_commit_ack_loss_at(
+        "durability/boss_difficulty.rs",
+        crate::durability::observe_store_command_commit(
+            command,
+            |_| {},
+            action(
+                owner,
+                admitted,
+                Request::Start {
+                    context,
+                    difficulty: 1,
+                },
+            ),
+        ),
+    )
+    .await;
+    assert!(reached, "lost the selection COMMIT acknowledgment");
+    let selection: Vec<u8> = sqlx::query_scalar("SELECT reply FROM game_boss_difficulty_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
+        .bind(before.game_session_id.as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_one(&h.pool).await?;
+    assert!(matches!(
+        difficulty::decode_reply(&selection).map_err(debug)?,
+        Reply::Window {
+            selected_difficulty: 1,
+            ..
+        }
+    ));
+    assert!(
+        started.is_ok(),
+        "admission must continue from the committed selection: {started:?}"
+    );
+    assert_eq!(started?, Reply::Closed { context });
     assert_ne!(before.game_session_id, admitted.game_session_id);
     assert!(matches!(
         admitted

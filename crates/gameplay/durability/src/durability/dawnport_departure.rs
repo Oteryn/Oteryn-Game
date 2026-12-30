@@ -188,9 +188,9 @@ impl DurabilityRoot {
                     _ => return Err(DurabilityError::InvalidStoredState),
                 };
                 sqlx::query(query).bind(id).execute(&mut *tx).await?;
-                sqlx::query("UPDATE game_item_instances SET quantity=0,lifecycle=2,state_revision=state_revision+1,last_transaction_id=encode($2,'hex')::uuid WHERE item_instance_id=$1::text::uuid")
-                    .bind(id).bind(transaction.as_slice()).execute(&mut *tx).await?;
             }
+            sqlx::query("SELECT game_dawnport_items_retire(encode($1,'hex')::uuid)")
+                .bind(transaction.as_slice()).execute(&mut *tx).await?;
             if equipment_revision.is_some() {
                 sqlx::query("UPDATE game_character_equipment_state SET revision=revision+1,last_transaction_id=encode($2,'hex')::uuid WHERE character_id=encode($1,'hex')::uuid")
                     .bind(character.as_bytes().as_slice()).bind(transaction.as_slice()).execute(&mut *tx).await?;

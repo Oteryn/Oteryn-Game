@@ -35,7 +35,7 @@ struct Action {
     key: Key,
     kind: Kind,
 }
-use actions::Kind;
+use actions::{Kind, activate};
 use drafts::{Draft, DraftRole, Drafts};
 #[derive(Component)]
 struct Overlay;
@@ -55,6 +55,7 @@ struct State {
     offer: Option<usize>,
     sell: Option<bool>,
     dirty: bool,
+    details_tab: bool,
     bootstrap_catalogue: bool,
     root: Option<Entity>,
     body: Option<Entity>,
@@ -127,7 +128,9 @@ fn project(
         panel.open.then_some(panel)
     });
     let Some(mut panel) = panel else {
-        node.display = Display::None;
+        if node.display != Display::None {
+            node.display = Display::None;
+        }
         if let Some(root) = state.root.take() {
             commands.entity(root).despawn();
         }
@@ -137,7 +140,9 @@ fn project(
         *state = State::default();
         return;
     };
-    node.display = Display::Flex;
+    if node.display != Display::Flex {
+        node.display = Display::Flex;
+    }
     actions::finish_character_filter(&owner, &mut state);
     let same_session = state.key.is_some_and(|key| key.generation == generation);
     if !same_session {
@@ -176,6 +181,7 @@ fn project(
         }
         state.body = None;
         state.selected = None;
+        state.details_tab = false;
     }
     if !matches!(panel.details.pending, Some(MarketQuery::Book { .. })) {
         let definition = panel.book_definition();
@@ -216,6 +222,7 @@ fn project(
         &panel,
         state.selected.as_ref(),
         state.offer,
+        state.details_tab,
         state.sell.unwrap_or(panel.sell),
         &mut drafts,
     ));
@@ -232,20 +239,6 @@ fn project(
         });
     }
     state.seen = Some(panel);
-}
-fn activate(
-    event: On<Activate>,
-    actions: Query<&Action>,
-    fields: Query<(Entity, &EditableText), With<Search>>,
-    owner: NonSend<HostOwner>,
-    mut state: ResMut<State>,
-    guard: ModalGuard,
-) {
-    if guard.allows(event.entity)
-        && let Ok(action) = actions.get(event.entity)
-    {
-        actions::submit(&owner, &mut state, *action, event.entity, &fields);
-    }
 }
 fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
@@ -271,6 +264,17 @@ fn keyboard(
             continue;
         };
         let kind = match event.key_code {
+            KeyCode::Escape
+                if state.details_tab
+                    && state
+                        .seen
+                        .as_ref()
+                        .is_some_and(|p| p.view == MarketView::Browse) =>
+            {
+                state.details_tab = false;
+                state.dirty = true;
+                continue;
+            }
             KeyCode::Escape => Kind::Close,
             KeyCode::Enter | KeyCode::NumpadEnter
                 if focus.get().is_some_and(|id| fields.contains(id)) =>

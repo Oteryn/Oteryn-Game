@@ -5,7 +5,7 @@ use oteryn_client_runtime::{
     raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
 };
 mod review;
-pub use review::{Review, confirm, expire, stage};
+pub use review::{Review, confirm, expire, reshape_after_refresh, resume_reshape, stage};
 pub mod atlas;
 pub mod view;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -18,6 +18,7 @@ pub struct Presentation {
     pub pending: Option<wire::Request>,
     pub reply: Option<wire::Reply>,
     pub review: Option<Review>,
+    waiting_reshape: Option<review::WaitingReshape>,
     pub feedback: Option<String>,
 }
 impl Presentation {
@@ -28,6 +29,7 @@ impl Presentation {
         self.last_revision = None;
         self.reply = None;
         self.review = None;
+        self.waiting_reshape = None;
         self.open = false;
     }
 }

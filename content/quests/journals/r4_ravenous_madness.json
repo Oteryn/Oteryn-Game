@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.ravenous_madness_quest",
+      "title": "Ravenous Madness Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/ravenous-madness/mission",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "The cause of the disease",
+          "track": "oteryn:quest-progress/ravenous-madness/mission",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "pieces": [
+                {
+                  "text": "Rabid wolves slain in the Thais Wolf Den: "
+                },
+                {
+                  "track": "oteryn:quest-progress/ravenous-madness/wolves"
+                },
+                {
+                  "text": "/20. Report to Hector the Mentor after the hunt."
+                }
+              ]
+            },
+            {
+              "value": 2,
+              "text": "Return to the Thais Wolf Den. Step fully through the quest door before defeating Trollwut. Beyond the northern gate, search the corpse for a Maddening Mushroom."
+            },
+            {
+              "value": 3,
+              "blank": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

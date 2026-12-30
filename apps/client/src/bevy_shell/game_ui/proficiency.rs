@@ -76,7 +76,7 @@ pub(super) fn install(app: &mut App) {
 }
 fn project(
     mut commands: Commands,
-    owner: NonSend<HostOwner>,
+    mut owner: NonSendMut<HostOwner>,
     time: Res<Time<Real>>,
     skins: Res<Skins>,
     mut state: ResMut<State>,
@@ -90,7 +90,7 @@ fn project(
             if !play.link.weapon_proficiency_is_open() {
                 return None;
             }
-            if !state.draft.applying {
+            if !state.draft.applying && !state.draft.queued() {
                 play.link.weapon_proficiency_tick(std::time::Instant::now());
             }
             play.link.weapon_proficiency_presentation()
@@ -113,6 +113,9 @@ fn project(
         state.dirty = true;
     }
     draft::advance(&owner, &mut state, panel.as_ref());
+    if state.draft.queued() {
+        draft::resume(&mut owner, &mut state, panel.as_ref());
+    }
     if !state.dirty
         && state.recovery_notice == recovery_notice
         && state.recovery_guidance == recovery_guidance
@@ -191,17 +194,24 @@ fn keyboard(
     mut state: ResMut<State>,
     guard: ModalGuard,
 ) {
-    for event in events.read() {
-        if event.state == bevy::input::ButtonState::Pressed
-            && !event.repeat
-            && event.key_code == KeyCode::Escape
-            && overlays.iter().any(|entity| guard.allows(entity))
-        {
-            let control = Control {
-                key: state.key,
-                kind: Kind::Close,
-            };
-            perform(&mut owner, &mut state, control);
-        }
+    let escaped = events
+        .read()
+        .filter(|event| {
+            event.state == bevy::input::ButtonState::Pressed
+                && !event.repeat
+                && event.key_code == KeyCode::Escape
+                && overlays.iter().any(|entity| guard.allows(entity))
+        })
+        .count();
+    // The toolbar button asks for the same close as Escape.
+    let asked = usize::from(owner.take_window_request(
+        crate::bevy_shell::controls::WindowRequest::Close("proficiency"),
+    ));
+    for _ in 0..escaped + asked {
+        let control = Control {
+            key: state.key,
+            kind: Kind::Close,
+        };
+        perform(&mut owner, &mut state, control);
     }
 }

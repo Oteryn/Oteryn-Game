@@ -70,7 +70,7 @@ impl DurabilityRoot {
             if let Some((transaction,before,consumed))=prior {
                 if before!=intent { return Ok(None); }
                 let result=Receipt { transaction_id:crate::durability::item_mint::uuid_text(&transaction)?,consumed,replayed:true };
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(Some(result));
             }
             assert_current_equipment_in_transaction(&mut tx,&record,&node,&fence.item_fence(),Some(command),native.source_digest())

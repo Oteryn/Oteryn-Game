@@ -2,6 +2,7 @@
 mod device_sign_out;
 mod local_saves;
 mod play_end;
+mod reconnect;
 #[cfg(test)]
 pub(crate) use play_end::offline_training_logout_status;
 mod options_draft;
@@ -56,10 +57,17 @@ pub(super) struct ActivePlay {
     pub link: PlayLink,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub(in crate::bevy_shell) enum BossTab {
+    #[default]
+    Catalogue,
+    Encounter,
+    Slots,
+}
+
 /// Inserted with `insert_non_send_resource`: Reentry is intentionally not Sync.
 /// Dropping this owner first drops active play, then consumes its one runtime exactly once.
 pub(super) struct HostOwner {
-    #[cfg(feature = "e2e-automation")]
     pub(super) automation_trace: Option<crate::automation::trace::Trace>,
     entry: Option<Reentry>,
     pub(super) controls: super::controls::Controls,
@@ -77,8 +85,10 @@ pub(super) struct HostOwner {
     device_sign_out: Option<tokio::sync::watch::Receiver<Option<bool>>>,
     /// The toolbar asked for the boss slots while another boss request was pending.
     pub(in crate::bevy_shell) boss_slots_due: bool,
+    pub(in crate::bevy_shell) boss_tab: BossTab,
     scope: Scope,
     pub phase: Phase,
+    reconnect: reconnect::Schedule,
     pub status: String,
     bulletin: crate::bulletin::Browser,
     pub(super) login: super::login::LoginState,
@@ -115,7 +125,6 @@ impl HostOwner {
         let client = ClientBootstrap::new()?.with_shared_frontend();
         let (selection, selector) = super::selection::SelectionBridge::new();
         Ok(Self {
-            #[cfg(feature = "e2e-automation")]
             automation_trace: None,
             entry: Some(Reentry::new(client)),
             controls: super::controls::Controls::new()?,
@@ -129,11 +138,13 @@ impl HostOwner {
             forget_intent: None,
             device_sign_out: None,
             boss_slots_due: false,
+            boss_tab: BossTab::Catalogue,
             scope: Scope {
                 character: None,
                 generation: 0,
             },
             phase: Phase::Offline,
+            reconnect: Default::default(),
             status: offline_message().into(),
             bulletin: Default::default(),
             login: Default::default(),
@@ -161,6 +172,7 @@ impl HostOwner {
         self.services.cancel();
         self.dialogs.clear();
         self.boss_slots_due = false;
+        self.boss_tab = BossTab::Catalogue;
         self.scope = Scope {
             character,
             generation: self.scope.generation.saturating_add(1),
@@ -170,8 +182,43 @@ impl HostOwner {
             self.selection.clear_known_worlds();
         }
     }
+    #[cfg(feature = "live-ui")]
+    pub(super) fn preview_hud(&mut self, link: PlayLink) -> Result<(), Box<dyn std::error::Error>> {
+        if self.phase != Phase::Offline || self.preferences_path.is_some() {
+            return Err("HUD preview needs a fresh, profile-free owner".into());
+        }
+        if let Some(entry) = self.entry.take() {
+            entry.shutdown();
+        }
+        let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+        view.use_shared_frontend();
+        link.use_shared_frontend();
+        self.settings.preferences.graphics.fullscreen = false;
+        self.settings.preferences.graphics.vsync = true;
+        self.settings.preferences.classic_status_bars = true;
+        self.settings.preferences.toolbar_order =
+            Some(super::hud_preview::COMPACT.map(str::to_owned).to_vec());
+        // The reference window has 215 physical pixels per 176px sidebar.
+        self.settings.preferences.interface_scale = std::env::var("OTERYN_PREVIEW_SCALE")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|v| (90..=130).contains(v))
+            .unwrap_or(122);
+        if !self.settings.preferences.panel_visible("vip") {
+            self.settings.preferences.visible_panels.push("vip".into());
+        }
+        self.settings.preferences.miscellaneous.interface_theme =
+            crate::play::InterfaceTheme::Classic;
+        self.settings.preferences.miscellaneous.confirm_exit = false;
+        self.play = Some(ActivePlay { view, link });
+        self.phase = Phase::Playing;
+        self.login.visible = false;
+        self.status = "HUD offline".into();
+        Ok(())
+    }
     fn install_play(&mut self, mut view: PlayView, link: PlayLink) -> bool {
         let Some(character) = view.preference_character() else {
+            bevy::log::warn!(target: "oteryn_client::entry", "stage=install class=missing_character");
             // Never substitute a login hint, display name or invented identity.
             drop((view, link));
             let mut message = "Admission did not provide a character identity.".to_owned();
@@ -191,7 +238,6 @@ impl HostOwner {
         view.announce_channel_switch_advice(&std::mem::take(&mut self.arrival_advice));
         self.play = Some(ActivePlay { view, link });
         self.phase = Phase::Playing;
-        #[cfg(feature = "e2e-automation")]
         self.automation_mark(crate::automation::trace::Milestone::SnapshotCommitted);
         self.status = "Connected to Oteryn.".into();
         true
@@ -248,7 +294,11 @@ impl HostOwner {
         &mut self,
         lookup: impl FnOnce() -> Option<std::ffi::OsString>,
     ) {
-        if self.phase != Phase::Offline || !self.login.visible || self.forget_intent.is_some() {
+        if self.phase != Phase::Offline
+            || !self.login.visible
+            || self.forget_intent.is_some()
+            || self.selection.preview_active()
+        {
             return;
         }
         if self.login.save_pending() {
@@ -278,11 +328,12 @@ impl HostOwner {
         config.select_character = self.selector.clone();
         config.select_topology = Some(self.selection.topology_selector());
         let explicit_character = !config.character_id.is_empty();
-        #[cfg(feature = "e2e-automation")]
         let explicit_character = if let Some(trace) = &self.automation_trace {
             // Qualification exercises OAuth and the ordinary Play button on each run.
             config.automation_trace = Some(trace.clone());
-            config.device_sessions = Default::default();
+            if !super::automation::keeps_sign_in() {
+                config.device_sessions = Default::default();
+            }
             false
         } else {
             explicit_character
@@ -301,7 +352,6 @@ impl HostOwner {
             self.cancel();
             self.phase = Phase::Entering;
             self.status = "Signing in — waiting for native admission.".into();
-            #[cfg(feature = "e2e-automation")]
             self.automation_mark(crate::automation::trace::Milestone::LoginStarted);
         } else {
             self.login
@@ -362,6 +412,7 @@ impl HostOwner {
                 }
             }
         }
+        self.poll_reconnect(std::time::Instant::now());
         if self.entry.as_ref().is_some_and(Reentry::is_entering) {
             self.phase = Phase::Entering;
         }
@@ -379,24 +430,9 @@ impl HostOwner {
         self.login
             .form
             .refresh_gate_message(std::time::Instant::now());
-        if self.forget_intent.is_none()
-            && let Some(result) = self.entry.as_mut().and_then(Reentry::poll)
-        {
-            let bulletin = self.entry.as_mut().and_then(Reentry::take_bulletin);
-            let world_info = self.entry.as_mut().and_then(Reentry::take_world_info);
-            self.finish_admission(result, bulletin);
-            if let Some(info) = world_info {
-                if let Some(play) = &self.play {
-                    play.link.world_login_notice(info);
-                } else if self.phase == Phase::Offline {
-                    self.login
-                        .form
-                        .feedback(format!("{}\n{}", self.status, info));
-                }
-            }
-            if self.phase == Phase::Closed {
-                return;
-            }
+        self.poll_admission(std::time::Instant::now());
+        if self.phase == Phase::Closed {
+            return;
         }
         #[cfg(target_os = "linux")]
         if let Some(entry) = &self.entry
@@ -481,7 +517,36 @@ impl HostOwner {
             return;
         }
         if let Some(end) = end {
+            if let PlayEnd::Ended(class) = end {
+                crate::native_entry::report_stage(
+                    "play",
+                    &crate::GameplayEntryError::Rejected(class),
+                );
+            }
             self.finish_play(end);
+        }
+    }
+    fn poll_admission(&mut self, now: std::time::Instant) {
+        if self.forget_intent.is_none()
+            && let Some(result) = self.entry.as_mut().and_then(Reentry::poll)
+        {
+            let bulletin = self.entry.as_mut().and_then(Reentry::take_bulletin);
+            let world_info = self.entry.as_mut().and_then(Reentry::take_world_info);
+            if let Err(error) = &result
+                && self.retry_reconnect(error, now)
+            {
+                return;
+            }
+            self.finish_admission(result, bulletin);
+            if let Some(info) = world_info {
+                if let Some(play) = &self.play {
+                    play.link.world_login_notice(info);
+                } else if self.phase == Phase::Offline {
+                    self.login
+                        .form
+                        .feedback(format!("{}\n{}", self.status, info));
+                }
+            }
         }
     }
     fn finish_admission(
@@ -489,10 +554,10 @@ impl HostOwner {
         result: Result<(PlayView, PlayLink), crate::GameplayEntryError>,
         bulletin: Option<String>,
     ) {
+        self.reconnect.stop();
         if let Err(error) = &result {
             // The player sees only the localized message; the log names the class.
-            bevy::log::warn!("gameplay entry failed: class={}", error.class());
-            #[cfg(feature = "e2e-automation")]
+            crate::native_entry::report_stage("finish", error);
             if let Some(trace) = &self.automation_trace {
                 trace.fail_admission(error.class());
             }
@@ -587,7 +652,6 @@ impl HostOwner {
         }
     }
 
-    #[cfg(feature = "e2e-automation")]
     pub(super) fn automation_mark(&self, milestone: crate::automation::trace::Milestone) {
         if let Some(trace) = &self.automation_trace {
             trace.mark(milestone);
@@ -624,6 +688,14 @@ mod options_revoke_tests;
 #[cfg(test)]
 #[path = "owner/admission_tests.rs"]
 mod admission_tests;
+
+#[cfg(test)]
+mod batch26_channels;
+#[cfg(test)]
+mod reconnect_tests;
+
+#[cfg(test)]
+mod session_end_click_tests;
 
 #[cfg(test)]
 mod reentry_tests;

@@ -102,10 +102,7 @@ pub fn health(row: &WorldSpatialEntity) -> u8 {
 }
 
 pub fn name(row: &WorldSpatialEntity) -> &str {
-    row.display_name
-        .as_ref()
-        .and_then(|n| n.as_str().ok())
-        .unwrap_or("")
+    oteryn_client_ui::creature_health_hidden::name(row).unwrap_or("")
 }
 
 impl BattleListPreferences {
@@ -124,9 +121,19 @@ impl BattleListPreferences {
                     + u64::from(row.position.y.abs_diff(p.y).saturating_sub(1))
             })
         };
+        // The server retains actors beyond the edges of the camera. Re-evaluate
+        // on every projection, even when only the local player moved.
         let search = self.search.to_lowercase();
         let mut rows: Vec<_> = entities
             .iter()
+            .filter(|row| {
+                own.is_none_or(|center| {
+                    let p = row.position;
+                    p.floor == center.floor
+                        && p.x.abs_diff(center.x) <= crate::scene::SCENE_COLUMNS / 2
+                        && p.y.abs_diff(center.y) <= crate::scene::SCENE_ROWS / 2
+                })
+            })
             .filter(|row| {
                 ((row.kind == EntityKind::Player && self.players)
                     || (row.kind == EntityKind::Creature && self.creatures)

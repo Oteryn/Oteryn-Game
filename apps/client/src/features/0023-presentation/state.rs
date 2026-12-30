@@ -6,6 +6,24 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
 
+/// The creature under attack, or the one followed.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct CombatTarget {
+    pub(crate) current: Option<oteryn_session::EntityRef>,
+    pub(crate) follow: Option<oteryn_session::EntityRef>,
+    /// A kill can clear the selection one network update before its damage arrives.
+    pub(crate) cleared: Option<(oteryn_session::EntityRef, std::time::Instant)>,
+}
+
+/// The marks a hit leaves on the screen for a moment.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HitMarks {
+    /// When the own character last took a hit from an attacker while attacking (N006).
+    pub(crate) flash: Option<std::time::Instant>,
+    /// When each attacker last wounded the own character; it wears a square until this is old.
+    pub(crate) attackers: BTreeMap<oteryn_session::EntityRef, std::time::Instant>,
+}
+
 pub const MAX_PENDING_SOUNDS: usize = 128;
 pub const MAX_SOUND_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -273,8 +291,51 @@ pub const VISUAL_LIFETIME: std::time::Duration = std::time::Duration::from_milli
 
 #[derive(Debug, Clone)]
 pub struct VisualCue {
+    /// Confirmed local impact, separate from the merged damage number's clock.
+    pub(crate) strike: Option<(std::time::Instant, [f32; 2])>,
     pub kind: oteryn_session::PresentationEventKind,
     pub received: std::time::Instant,
+}
+
+/// The light and the projectile use one trajectory. A zero-length shot
+/// disappears immediately. Two 75 ms ticks cover a one-tile flight.
+pub(crate) fn missile_origin(
+    start: [f32; 2],
+    end: [f32; 2],
+    tile_px: f32,
+    elapsed: f32,
+) -> Option<[f32; 2]> {
+    let dx = end[0] - start[0];
+    let dy = end[1] - start[1];
+    let duration = 0.150 * (dx.hypot(dy) / tile_px).sqrt();
+    if duration <= 0. || elapsed >= duration {
+        return None;
+    }
+    let fraction = (elapsed / duration).max(0.);
+    Some([start[0] + dx * fraction, start[1] + dy * fraction])
+}
+
+impl VisualCue {
+    /// Sprites on all floors and their emitted light share the same visibility rule.
+    pub(crate) fn effect_alpha(
+        &self,
+        opacity: [u8; 3],
+        boss_opacity: u8,
+        effects: &oteryn_client_assets::EffectCatalog,
+    ) -> u8 {
+        use oteryn_session::PresentationEventKind::{MagicEffect, Missile};
+        let source = match self.kind {
+            MagicEffect { effect_id, .. } if effects.is_boss_area(effect_id) => return boss_opacity,
+            MagicEffect { source, .. } | Missile { source, .. } => source,
+            _ => return 0,
+        };
+        match source {
+            PresentationSource::Own => opacity[0],
+            PresentationSource::Others => opacity[1],
+            PresentationSource::Creatures => opacity[2],
+            PresentationSource::Global => 100,
+        }
+    }
 }
 
 #[path = "ui_sound.rs"]

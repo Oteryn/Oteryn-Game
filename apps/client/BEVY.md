@@ -65,8 +65,12 @@ $env:OTERYN_ASSET_DIR = 'C:\explicit\world-asset-root'
 .\target\debug\oteryn-client.exe --ui-assets 'C:\explicit\ui-art-root'
 ```
 
-The paths above are placeholders, not defaults. Obtain the actual roots and the
-approved connection-environment handoff from the test-server coordinator. The
+The paths above are placeholders, not defaults. Without saved or supplied
+connection settings the client signs in to the hosted test server
+(`https://test-login.oteryn.com`), which also offers remembered sign-in; a build for the
+`stable` channel has no such default.
+For any other server obtain the approved connection-environment handoff from the
+test-server coordinator. The
 executable does not load a file merely because it is named `client.env`; use the
 existing environment-loading procedure for that handoff. Keep its contents out
 of logs and the repository.
@@ -172,7 +176,7 @@ With no text field focused, the existing gameplay shortcuts open:
 - **Ctrl+Shift+P:** Weapon proficiency. Requests the existing server catalogue,
   shows weapon levels and XP progress, and offers perks only at reached levels.
   This protocol has no server event that opens this window.
-- **Ctrl+Shift+H:** Houses. Query the town catalogue and select a numbered row.
+- **Houses** (toolbar button; Ctrl+Shift+H opens the banker hireling). Query the town catalogue and select a numbered row.
   Enter a maximum gold bid and CONFIRM, then Bid to submit an auction bid.
   Owned / incoming loads the separate ownership catalogue; its Previous/Next
   buttons page through owned houses and incoming offers. Use its numbered row
@@ -234,7 +238,8 @@ then Send. The window uses the protocol-supported Name, Statement and Bot report
 types; legacy OTClient moderation penalties are not report actions in this protocol.
 
 **Ctrl+Alt+Z:** explored-world overview (satellite map), exact modifiers; arrows pan,
-Escape or Close dismisses it. F10 stays audio mute and Ctrl+Alt+Shift+F10 notice banners.
+Escape or Close dismisses it. F10 stays audio mute and Ctrl+Alt+Shift+F10 notice banners
+(F11 popups, F8 dismisses the current notices).
 Like every shortcut it is ignored while a modal window or text field has focus.
 
 The gameplay toolbar opens the retained window owners or reveals their HUD panels;
@@ -247,6 +252,8 @@ Outfit, Prey, reports, Stash, Store, Tasks, Proficiency and Wheel) have toolbar 
 NPC Trade uses the selected NPC, exactly like Ctrl+Shift+X.
 Also on the toolbar: Bestiary, Bosstiary, Compendium, Cyclopedia Map, Depot, Social, Store Inbox and
 Unjustified Points.
+A second click on a button closes its window, as the reference `toggle()` does; behind a dimmed
+dialog only the dialog's own button answers (`src/bevy_shell/ui/toolbar/closing.rs`).
 The label/action registry is `TOOLBAR` in `src/bevy_shell/ui/toolbar.rs`.
 
 Achievement notices appear in arrival order, one banner at a time. Each fades in
@@ -258,6 +265,28 @@ Ctrl+V has no gameplay chord, as in Global; in a focused text field it is the na
 action. Click an exposed
 world area to leave a text field before using a gameplay shortcut. Map/item drag
 currently supports the desktop primary mouse pointer; touch qualification is later.
+
+## Entry screen style file
+
+`resources/ui-theme.json` holds the colours of the login and character selection screens
+and of the shared interface roles, once for each interface theme (`oteryn`, `soft`,
+`classic`). It is embedded in the client. Every theme needs every role listed in
+`src/bevy_shell/game_ui/options/theme/sheet.rs`; the client tests reject a missing one.
+
+A role has the parts that its element draws: `fill`, `gradient` (`to` is `top`, `right` or
+`bottom`; each stop has `at` in percent and `color`), `border`, `border_low` (the bottom and
+right edges of a bevel), `text` (also an icon tint) and `shadow` (a list). A colour is
+`[red, green, blue]` or `[red, green, blue, alpha]`, each from 0 to 255.
+
+The roles `header`, `panel`, `inset`, `button`, `selected`, `primary`, `text`, `muted`,
+`accent` and `on_primary` are shared. In the `soft` theme they cover the matching elements
+of the selection screen and the login masthead text; in `classic` only the login masthead
+text. Edit the shared role there.
+
+To try colours without a build, set `OTERYN_UI_THEME` to the absolute path of a complete
+copy of the file (at most 64 KiB). The running client reads it again when it changes,
+usually within half a second. An invalid file logs one warning and the last valid theme
+stays.
 
 ## Qualification boundary
 

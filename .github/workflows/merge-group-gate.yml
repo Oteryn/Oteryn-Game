@@ -354,7 +354,7 @@ jobs:
           checker=tools/repository/check_dispatch_pg_shards.py
           if grep -qFx 'DEFAULT_FAMILY_SHARDS = 6' "$checker" 2>/dev/null; then
             shards=7
-            current_planner_sha=94c5e142fb56d4c267235f9004f74c9d7fa532d2c48819701924e601ee6dd26c
+            current_planner_sha=1a251d1620f4ae9d5f80470dbd600f20c765c330cebf0540dd7a2276dccad841
             current_affinity_sha=0e1b7f8eb43046f1b2bb2fcb08372b7945494a6bedf9e70686d1d517cf37a813
             planner_sha="$current_planner_sha"
             affinity_sha="$current_affinity_sha"
@@ -423,12 +423,12 @@ jobs:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
 
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}-merge-queue
 
@@ -726,6 +726,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libudev-dev
           cargo +1.100.1 nextest run --locked -p oteryn-client --features bevy-shell --lib --no-fail-fast
+
+      # Draws the real game window and fails when the map or the player is not visible. The
+      # library run above skips it, because it has no display and no asset path.
+      - name: Render the native client game window
+        if: matrix.shard == 'client-ui'
+        env:
+          WGPU_BACKEND: vulkan
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y libxkbcommon-x11-0 mesa-vulkan-drivers xvfb xauth
+          export OTERYN_BEVY_NATIVE_FIXTURE_ASSETS="$PWD/apps/client/installer/ui-assets"
+          export OTERYN_BEVY_NATIVE_FIXTURE_OUTPUT=client-window.png
+          xvfb-run -a -s "-screen 0 1600x1000x24" \
+            cargo +1.100.1 nextest run --locked -p oteryn-client --features bevy-shell --lib \
+            native_game_shell_renders_retained_owners < /dev/null
 
       - name: Compile heavy integration targets while the release compiler builds
         if: matrix.shard == 'integration-heavy'
@@ -1058,9 +1073,20 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pg-archives"
           # Same watchdog as the PR archive build: a lost runner otherwise hangs the queue.
           status=0
+          # The scenario package links the opened dispatch library, so no rustc compiles the
+          # library and its tests together. Older heads have only the library harness.
+          if [[ -f crates/gameplay/dispatch-scenarios/Cargo.toml ]]; then
+            timeout --kill-after=60s 32m cargo +1.100.1 nextest archive --locked \
+              --config profile.dev.package.oteryn-gameplay-dispatch-open.debug=0 \
+              --config profile.dev.package.oteryn-gameplay-dispatch-scenarios.debug=0 \
+              -p oteryn-gameplay-dispatch-scenarios --features scenarios \
+              --test oteryn-gameplay-dispatch-scenarios \
+              --archive-file "$RUNNER_TEMP/pg-archives/pg-$ARCHIVE.tar.zst" || status=$?
+          else
           timeout --kill-after=60s 32m cargo +1.100.1 nextest archive --locked \
             --config 'profile.dev.package.oteryn-gameplay-dispatch.debug=0' -p oteryn-gameplay-dispatch --features test-support --lib \
             --archive-file "$RUNNER_TEMP/pg-archives/pg-$ARCHIVE.tar.zst" || status=$?
+          fi
           if [[ "$status" == 124 || "$status" == 137 ]]; then
             echo "::error title=Dispatch archive stalled::$ARCHIVE local build exceeded 32 min; rerun this job once"
             free -m || true

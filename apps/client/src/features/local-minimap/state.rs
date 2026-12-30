@@ -90,7 +90,7 @@ type CellPosition = (i16, i32, i32);
 
 #[derive(Debug)]
 enum CacheAccess {
-    Owner { _lock: Arc<std::fs::File> },
+    Owner { _lock: Arc<transfer::CacheLock> },
     ReadOnly(io::Error),
 }
 

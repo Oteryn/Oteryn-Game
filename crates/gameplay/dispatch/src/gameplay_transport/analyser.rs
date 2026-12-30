@@ -23,8 +23,6 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::Deat
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::HitSource;
 #[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::element;
-#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::race;
 #[cfg(test)]
 #[allow(unused_imports)]

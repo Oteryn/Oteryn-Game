@@ -1,4 +1,10 @@
 //! Task Board presentation over the retained session owner.
+#[cfg(test)]
+mod batch23_preferences;
+#[cfg(test)]
+mod batch28_daily_token;
+#[cfg(test)]
+mod batch34_results;
 mod delivery_market;
 mod extras;
 #[cfg(test)]
@@ -193,6 +199,10 @@ fn project(
     if state.seen.is_none() && panel.as_ref().is_some_and(|p| p.open_weekly) {
         state.tab = Tab::Weekly;
     }
+    let sealed = |panel: &Option<TaskBoardPanel>| panel.as_ref().is_some_and(|p| p.soulseals_open);
+    if sealed(&panel) && !sealed(&state.seen) {
+        state.tab = Tab::Soulseals;
+    }
     if state.seen != panel {
         state.shop_selection = None;
         state.delivery = None;
@@ -233,9 +243,9 @@ fn project(
                 order: 3,
                 modal: true,
             },
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
-                width: px(650.),
+                width: px(1000.),
                 max_width: percent(96.),
                 max_height: percent(92.),
                 padding: UiRect {

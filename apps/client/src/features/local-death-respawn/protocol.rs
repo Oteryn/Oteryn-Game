@@ -376,6 +376,13 @@ impl Outbox {
         };
         if matches_death {
             mailbox.death.accept_protection(report.protection);
+            // Capture only a matching receipt for an observed death, never a retained login report.
+            if !matches!(mailbox.death.observed, ObservedDeath::Unobserved)
+                && matches!(report.death_type, DeathType::Pve | DeathType::Pvp)
+            {
+                mailbox.capture_observations.confirmed_death =
+                    Some((mailbox.death.deaths, report.death_type == DeathType::Pvp));
+            }
             mailbox.death.report = Some((report.death_type, report.experience_lost));
             mailbox.death.losses = outcome.map(|outcome| {
                 let available = &mailbox.cyclopedia_character.items.names;

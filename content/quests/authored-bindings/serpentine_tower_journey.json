@@ -73,8 +73,13 @@
               "sources": [
                 "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/0/definition/oteryn_recipe/payload/recipe:sha256:bd4f995f9de9279530a7ac3395deaef1aed9cdc69f665acd231ce7cb2db88a2a",
                 "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/startup/tables/teleport.lua#L44-L48",
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/white_pearl/movements_white_pearl.lua#L26-L35"
-              ]
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/white_pearl/movements_white_pearl.lua#L2-L6",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/white_pearl/movements_white_pearl.lua#L26-L36",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/src/utils/utils_definitions.hpp#L70"
+              ],
+              "effects": {
+                "teleport_effect": 15
+              }
             }
           }
         },
@@ -127,8 +132,13 @@
               "sources": [
                 "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/0/definition/oteryn_recipe/payload/recipe:sha256:bd4f995f9de9279530a7ac3395deaef1aed9cdc69f665acd231ce7cb2db88a2a",
                 "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/startup/tables/teleport.lua#L49-L53",
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/white_pearl/movements_white_pearl.lua#L7-L10"
-              ]
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/white_pearl/movements_white_pearl.lua#L7-L10",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/white_pearl/movements_white_pearl.lua#L26-L36",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/src/utils/utils_definitions.hpp#L70"
+              ],
+              "effects": {
+                "teleport_effect": 15
+              }
             }
           }
         },

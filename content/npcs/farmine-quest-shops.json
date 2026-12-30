@@ -374,14 +374,16 @@
       "npc": "oteryn:npc.esrik",
       "service": "oteryn:service.quest_shop.esrik",
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/esrik.lua:sha256:34f8ee5895c33de0d991fdfbd695041dc1e3175486a8219d268d3eabba6cdc17"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/esrik.lua:sha256:34f8ee5895c33de0d991fdfbd695041dc1e3175486a8219d268d3eabba6cdc17",
+        "https://tibia.fandom.com/wiki/Lizard_Weapon_Rack_Kit",
+        "content/houses/furniture.json:1586 (portable kit 10209, placed rack 10210)"
       ],
       "offers": [
         {
           "direction": "SellToPlayer",
           "item": {
             "family": "Item",
-            "key": "oteryn:item.tibia.i10210",
+            "key": "oteryn:item.tibia.i10209",
             "revision": "definition-r1"
           },
           "unit_price": 500,

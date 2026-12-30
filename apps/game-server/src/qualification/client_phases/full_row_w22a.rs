@@ -136,6 +136,17 @@ fn shows_damage(detail: EntityDetail) -> bool {
     )
 }
 
+pub(super) fn observes_kill(event: &SessionEvent) -> bool {
+    let kill = |fact: &AnalyserFact| matches!(fact, AnalyserFact::Kill { .. });
+    match event {
+        SessionEvent::AnalyserFacts(delta) => delta.value.iter().any(kill),
+        SessionEvent::AnalyserAttributedFacts(delta) => {
+            delta.value.iter().any(|entry| kill(&entry.fact))
+        }
+        _ => false,
+    }
+}
+
 fn observes_attack_damage(event: &SessionEvent, target: EntityRef) -> bool {
     let outgoing =
         |fact: &AnalyserFact| matches!(fact, AnalyserFact::Impact(AnalyserImpact::Damage { .. }));
@@ -158,6 +169,45 @@ pub(super) async fn kill_and_open(
     clients: &SeamClients<'_>,
     key: &str,
     name: &str,
+) -> TestResult<Vec<ItemEntry>> {
+    kill_and_open_reported(client, clients, key, name, &mut String::new()).await
+}
+
+/// Adds the served "Loot of ..." line of the creature `name`, which can span several messages.
+fn note_loot_report(event: &SessionEvent, name: &str, report: &mut String) {
+    use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+    if let SessionEvent::ServerMessage(delta) = event
+        && let ServerMessage::StatusText(text) = &delta.value
+        && (names_loot_of(text, name) || (!report.is_empty() && !report.ends_with('.')))
+    {
+        if !report.is_empty() {
+            report.push(' ');
+        }
+        report.push_str(text);
+    }
+}
+
+/// Whether `text` starts the loot line of `name`, with or without an article: "Loot of a rat: ".
+pub(super) fn names_loot_of(text: &str, name: &str) -> bool {
+    text.strip_prefix("Loot of ")
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(creature, _)| {
+            let creature = creature.to_ascii_lowercase();
+            let name = name.to_ascii_lowercase();
+            creature == name
+                || ["a ", "an ", "the "]
+                    .iter()
+                    .any(|article| creature.strip_prefix(article) == Some(name.as_str()))
+        })
+}
+
+/// As `kill_and_open`; `report` receives the loot line that the server sent for the kill.
+pub(super) async fn kill_and_open_reported(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    key: &str,
+    name: &str,
+    report: &mut String,
 ) -> TestResult<Vec<ItemEntry>> {
     let position = client.world_spatial().actor_position;
     let target = client
@@ -190,18 +240,29 @@ pub(super) async fn kill_and_open(
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut damaged = false;
     let mut removed = false;
-    while !damaged || !removed {
+    // A creature that leaves the view is not dead yet: only the credited kill says so.
+    let mut killed = false;
+    while !damaged || !removed || !killed {
         client.service_liveness(Duration::from_millis(100)).await?;
+        let mut returned = false;
         for event in client.take_events() {
+            note_loot_report(&event, name, report);
             // A lethal hit can skip the intermediate health update.
             damaged |= observes_attack_damage(&event, target.entity);
+            killed |= observes_kill(&event);
             if let SessionEvent::WorldSpatialEntities(delta) = event {
                 removed |= delta.value.leave.contains(&target.entity);
+                let back = delta.value.enter.iter().any(|entry| entry.entity == target.entity);
+                returned |= back;
+                removed &= !back;
             }
         }
-        if (!damaged || !removed) && tokio::time::Instant::now() >= deadline {
+        if returned {
+            client.session_mut().attack_target(Some(&target.entity)).await?;
+        }
+        if (!damaged || !removed || !killed) && tokio::time::Instant::now() >= deadline {
             return Err(
-                format!("step-2-kill-deltas-timed-out damage={damaged} removal={removed}").into(),
+                format!("step-2-kill-deltas-timed-out damage={damaged} removal={removed} kill={killed}").into(),
             );
         }
     }
@@ -232,7 +293,9 @@ pub(super) async fn kill_and_open(
             return Err("step-2-death-timeout-observed=no-matching-corpse-frame".into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
+        for event in client.take_events() {
+            note_loot_report(&event, name, report);
+        }
     };
     let (EntityDetail::Object { item_handle: Some(handle), .. } | EntityDetail::ObjectWithAppearance { item_handle: Some(handle), .. }) = corpse.detail else {
         return Err("step-2-observed-corpse-without-item-handle".into());
@@ -256,7 +319,9 @@ pub(super) async fn kill_and_open(
             return Err("step-3-open-timeout-observed=no-container-delta".into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
+        for event in client.take_events() {
+            note_loot_report(&event, name, report);
+        }
     }
 }
 
@@ -271,7 +336,11 @@ pub(super) async fn travel_to_named_spawn(
     let path = authored_spawn_path(world, from, spawns, creature)
         .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
     walk_town_actions(client, world, &path).await?;
-    for _ in 0..32 {
+    // An earlier hunt may have killed the only one in view: its point fills again after the
+    // authored minute.
+    let respawned = tokio::time::Instant::now() + Duration::from_secs(70);
+    let mut steps = 0;
+    while steps < 32 {
         let here = client.world_spatial().actor_position;
         let target = client
             .world_entities()
@@ -291,8 +360,16 @@ pub(super) async fn travel_to_named_spawn(
                             .max(entry.position.y.abs_diff(here.y))
                     })
             })
-            .copied()
-            .ok_or_else(|| format!("spawn route has no visible {name}"))?;
+            .copied();
+        let Some(target) = target else {
+            if tokio::time::Instant::now() >= respawned {
+                return Err(format!("spawn route has no visible {name}").into());
+            }
+            verdict::Harness::global().bounded_wait(respawned, "spawn-respawn");
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        };
+        steps += 1;
         let target = tile(target.position)?;
         let path = route(world, tile(here)?, |at| {
             at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 1
@@ -310,12 +387,12 @@ pub(super) async fn move_loot(client: &mut DevClientSession, entries: &[oteryn_p
     for entry in entries {
         let definition = entry.item_definition_ref.get();
         let expected = quantity(client, definition)? + u64::from(entry.count.get());
-        let moved = client.move_item(&oteryn_dev_client::ItemMoveIntent {
+        let (moved, payload, _) = character_prep::move_item_unless_busy(client, &oteryn_dev_client::ItemMoveIntent {
             source: entry.handle,
             destination: ItemMoveDestination::MainBackpack,
         }).await?;
         if moved.outcome != ItemMoveOutcome::Moved {
-            return Err(format!("corpse-to-backpack move refused: {moved:?}").into());
+            return Err(format!("corpse-to-backpack move refused: {moved:?}; payload={payload:?}").into());
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while quantity(client, definition)? != expected {
@@ -426,6 +503,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step-5-expected-stale-with-no-duplication-observed={refused:?}").into());
     }
     row.pass("stale-move-refusal", format!("outcome={:?}", refused.outcome));
+    // Another sewer rat renews the combat lock for as long as it can reach the character.
+    full_row_s15b::retreat_to_protection_zone(&mut client, world).await?;
     let saved_position = client.world_spatial().actor_position;
     let old_session = client.join_snapshot().game_session_id;
     let saved_quantity = quantity(&client, definition)?;
@@ -454,6 +533,14 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_loot_line_belongs_to_the_creature_that_it_names() {
+        assert!(names_loot_of("Loot of a rat: a cheese.", "Rat"));
+        assert!(names_loot_of("Loot of Rat: nothing.", "Rat"));
+        assert!(!names_loot_of("Loot of a cave rat: a cheese.", "Rat"));
+        assert!(!names_loot_of("a rat: a cheese.", "Rat"));
+    }
 
     #[test]
     fn named_rat_approach_uses_the_authored_sewer_entrance() -> TestResult {

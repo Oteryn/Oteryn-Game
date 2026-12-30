@@ -226,6 +226,8 @@ fn scenario() -> TestResult {
                 (ORAMOND, oramond("probing/mission"), 2),
                 (quest::QUEST, dark("mission11"), 1),
                 (quest::QUEST, dark("mission18"), 1),
+                // Barnabas counts the player's own harvests besides the carried pollen.
+                (quest::QUEST, dark("blue_pollen"), 15),
             ],
         )
         .await?;

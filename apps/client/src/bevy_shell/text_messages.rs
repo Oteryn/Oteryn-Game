@@ -93,7 +93,13 @@ impl ScreenMessages {
             use std::borrow::Cow;
             let (area, text, colour) = match &message.value {
                 ServerMessage::StatusText(text) => {
-                    (Area::Bottom, Cow::Borrowed(text.as_str()), [255; 3])
+                    if let Some(report) =
+                        crate::play::feature_local_text_messages::view::localized_loot(text)
+                    {
+                        (Area::Loot, Cow::Owned(report), [255; 3])
+                    } else {
+                        (Area::Bottom, Cow::Borrowed(text.as_str()), [255; 3])
+                    }
                 }
                 ServerMessage::Warning(text) => {
                     (Area::Center, Cow::Borrowed(text.as_str()), [245, 94, 94])
@@ -172,8 +178,9 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions>) {
     };
     let areas = Area::ALL.map(|area| {
         let top = match area {
-            Area::Loot => percent(50.),
-            Area::Top => percent(15.),
+            // The reference shows both in its middle centre line, between the look text and a warning.
+            Area::Top => percent(50.),
+            Area::Loot => percent(55.),
             Area::WorldInfo => percent(6.),
             Area::Private => percent(27.),
             Area::Look => percent(40.),

@@ -146,6 +146,7 @@ impl DurabilityRoot {
                 if matches!(
                     calendar.cadence,
                     CalendarRaidCadence::Interval { interval_ms: 0, .. }
+                        | CalendarRaidCadence::SaveInterval { interval_ms: 0 }
                 ) {
                     return Err(DurabilityError::InvalidStoredState);
                 }
@@ -166,7 +167,8 @@ impl DurabilityRoot {
         // runner's passes take the World lock, so this pass locks its own Channel only.
         let scope = PassKey::scope(RuntimeScopeRefV1::channel(request.world, request.channel));
         let pass = self
-            .try_issue_background_semantic_pass()?
+            .issue_overdue_background_semantic_pass()
+            .await?
             .of_owners(PassKeys::new([scope]));
         let outcome = pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -249,10 +251,12 @@ impl DurabilityRoot {
                     || (!legacy && !candidate.eligible)
                 { continue; }
                 let save_slot = if let Some(CalendarRaidScheduleCandidate {
-                    window, cadence: CalendarRaidCadence::PostSave,
+                    window, cadence: cadence @ (CalendarRaidCadence::PostSave
+                        | CalendarRaidCadence::SaveInterval { .. }),
                 }) = &candidate.calendar_window {
                     let clock = pass.clock(&mut tx).await?;
-                    let Some(save_slot) = clock.activated_save_start_ms else { continue; };
+                    let Some(save_slot) = clock.activated_save_start_ms
+                        .and_then(|save| cadence.save_slot(save, request.now_ms)) else { continue; };
                     if !window.contains(clock.save_month, clock.save_month_day)
                         .map_err(|_| DurabilityError::InvalidStoredState)? { continue; }
                     Some(save_slot)
@@ -378,7 +382,7 @@ impl DurabilityRoot {
                         }
                     } else if let Some(save_slot) = save_slot {
                         // The last firing survives reset and restart. Even a second activation
-                        // on the same source date cannot admit another raid for this save.
+                        // on the same source date cannot admit another raid for this slot.
                         RaidAction::ResolvedCheck {
                             now_ms: request.now_ms,
                             selected: before.last_fired_at_ms.is_none_or(|last| last < save_slot),

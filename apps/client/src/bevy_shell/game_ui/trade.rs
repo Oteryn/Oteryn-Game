@@ -1,5 +1,7 @@
 //! Source-shaped, nonmodal player trade sidebar over the canonical trade owner.
 #[cfg(test)]
+mod player_click_tests;
+#[cfg(test)]
 mod tests;
 mod widgets;
 use super::{

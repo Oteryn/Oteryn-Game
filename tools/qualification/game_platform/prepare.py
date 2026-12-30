@@ -135,6 +135,12 @@ def main():
                 "accountId": account["accountId"],
                 "operationId": f"019a0000-0000-7000-8000-000000c01{index:03x}", "amount": 1000,
             }})
+        # The second reference wallet also buys furniture, a mount, an outfit and a hireling.
+        for index, account in enumerate(accounts[3:] * 2):
+            steps.append({"name": f"storeWalletTopUp{index + 1}", "entity": "coin-credit", "args": {
+                "accountId": account["accountId"],
+                "operationId": f"019a0000-0000-7000-8000-000000c02{index:03x}", "amount": 1000,
+            }})
     if character_services:
         steps.append({"name": "characterServiceCredit", "entity": "coin-credit", "args": {
             "accountId": account_a,
@@ -163,6 +169,7 @@ def main():
                         '  export OTERYN_ACCOUNT_LOGIN=true\n'
                         f'  export PRODUCTS_ENTITLEMENTS_STORE_PURCHASE_ENABLED={"true" if store == "1" else "false"}\n'
                         '  export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS=\'["ITEM","COSMETIC","SERVICE"]\'\n'
+                        '  export PORTAL_COIN_MARKET_ENABLED=true PORTAL_COIN_TRANSFERS_ENABLED=true\n'
                         f"  {shlex.quote(str(binary))} seed signing-custody {custody_args} > {shlex.quote(str(work / 'custody-result.json'))}\n"
                         f"  export PORTAL_NATIVE_ADMISSION_KEY_CUSTODY_FILE={shlex.quote(str(custody / 'admission-custody.bin'))}\n"
                         f"  export PORTAL_NATIVE_ADMISSION_KEY_WRAPPING_KEY_FILE={shlex.quote(str(custody / 'admission-wrapping.key'))}\n"

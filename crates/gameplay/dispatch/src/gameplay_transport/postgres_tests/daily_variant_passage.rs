@@ -14,7 +14,7 @@ fn warpath_occupied_landing_leaves_no_admission_or_cooldown() -> TestResult {
         return Ok(());
     };
     drop(admin);
-    run("warpath")
+    run("warpath", false)
 }
 
 #[test]
@@ -23,10 +23,18 @@ fn spider_nest_occupied_landing_leaves_no_admission_or_visit() -> TestResult {
         return Ok(());
     };
     drop(admin);
-    run("spider_nest")
+    run("spider_nest", false)
 }
 
-fn run(key: &'static str) -> TestResult {
+#[test]
+fn warpath_portal_exit_and_cooldown() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run("warpath", true)
+}
+
+fn run(key: &'static str, revisit: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "blocked_daily_passage", true, false).await?;
         prepare_current_session(&h).await?;
@@ -41,13 +49,7 @@ fn run(key: &'static str) -> TestResult {
         }).ok_or("active entrance")?;
         let (epoch, selected, definition, portal) = selection;
         let metadata = [7_u8; 32];
-        let mut tx = h.pool.begin().await?;
-        sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,'map-1',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,'1970-01-01T09:00:00Z','1970-01')")
-            .bind(deps.admitted.world_id.as_bytes().as_slice()).bind(epoch.to_string()).bind(metadata.as_slice()).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,$2::text::numeric)")
-            .bind(deps.admitted.world_id.as_bytes().as_slice()).bind(epoch.to_string()).execute(&mut *tx).await?;
-        crate::durability::world_event::changes::finalize_reset_for_test(&mut tx, deps.admitted.world_id, epoch).await?;
-        tx.commit().await?;
+        super::world_journey_day::publish(&h, deps.admitted.world_id, epoch).await?;
 
         let (controller, activation) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
             deps.admitted.world_id, "content-1",
@@ -123,6 +125,36 @@ fn run(key: &'static str) -> TestResult {
         ).fetch_one(&h.pool).await?;
         assert_eq!(recorded, (0, 0, 0));
         drop(permit);
+        if revisit {
+            // variant-recipes.json:5 places the exit north of the landing and
+            // returns the player one southward step from the guarded entrance.
+            use oteryn_protocol_oteryn::world_spatial::StepDirection::{East, North, South};
+            use super::engworldchg_journals_fixtures::step;
+            let exit = definition.variants.iter().flat_map(|v| &v.portals)
+                .find(|p| p.exit).ok_or("Warpath exit")?;
+            owner.runtime.lock().await.remove_test_actor(blocker).map_err(debug)?;
+            let mut player = deps.admitted;
+            player.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+            player.item_fence = Some(fence.item_fence());
+            for (command, direction, destination, refused) in [
+                (1, East, portal.destination, 0),
+                (2, North, exit.destination, 0),
+                (3, South, exit.destination, 1),
+            ] {
+                step(&owner, &mut player, command, direction).await?;
+                let at = owner.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?;
+                assert_eq!(at.position(), local(destination), "portal step {command}");
+                let attempts: (i64, i64) = sqlx::query_as(
+                    "SELECT count(*) FILTER (WHERE admitted), count(*) FILTER (WHERE NOT admitted)
+                     FROM game_daily_variant_entries"
+                ).fetch_one(&h.pool).await?;
+                assert_eq!(attempts, (1, refused));
+            }
+            let clocks:i64 = sqlx::query_scalar("SELECT count(*) FROM game_daily_variant_warpath WHERE last_entry_attempt_ms>0")
+                .fetch_one(&h.pool).await?;
+            assert_eq!(clocks, 1);
+            eprintln!("POSTGRES_CASE_COMPLETED warpath_portal_exit_and_cooldown");
+        }
         drop(owner);
         drop(authority);
         drop(seal);
@@ -144,6 +176,13 @@ fn passage_bundle(definition: &variants::Definition, origin: Position) -> TestRe
     ground.key = "oteryn:terrain.tibia.i432".into();
     ground.id = 1;
     data.manifest.palette.push(ground);
+    // The open Spider Nest lays the first three grounds on its landing, and the Warpath the others.
+    for (id, item) in [(2, 4517), (3, 4524), (4, 355), (5, 9524), (6, 9529), (7, 9531)] {
+        let mut ground = data.manifest.palette[1].clone();
+        ground.key = format!("oteryn:terrain.tibia.i{item}");
+        ground.id = id;
+        data.manifest.palette.push(ground);
+    }
     let positions: BTreeSet<_> = definition.inactive_tiles.iter().map(|t| t.position)
         .chain(definition.variants.iter().flat_map(|v| {
             v.tiles.iter().map(|t| t.position).chain(v.spawns.iter().map(|s| s.position))

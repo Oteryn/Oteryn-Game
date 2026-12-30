@@ -3,6 +3,21 @@
 //! the same way as the shared skin files; until that image has loaded (or when the file is
 //! absent) the slot shows its short text fallback instead.
 use bevy::prelude::*;
+#[path = "condition_art.rs"]
+mod condition_art;
+#[path = "cyclo_glyphs.rs"]
+mod cyclo_glyphs;
+#[path = "local_icons.rs"]
+mod local_icons;
+pub(in crate::bevy_shell) use local_icons::{Icons as LocalIcons, MapStrips};
+pub(in crate::bevy_shell) fn skill_icon(icons: &LocalIcons, family: u8) -> Option<&Handle<Image>> {
+    let name = oteryn_client_ui::skill_progress::SKILL_LABELS.get(usize::from(family))?;
+    icons.get(name).map(|(handle, _)| handle)
+}
+#[path = "pixel_controls.rs"]
+pub(super) mod pixel_controls;
+#[path = "sidebar_glyphs.rs"]
+mod sidebar_glyphs;
 use oteryn_client_ui_bevy as source;
 
 /// The directory, relative to the UI asset root, that holds every sidebar art slot.
@@ -13,6 +28,7 @@ pub(in crate::bevy_shell) const DIRECTORY: &str = "images/game/sidebar/";
 pub(in crate::bevy_shell) struct ArtSlot {
     pub key: String,
     handle: Option<Handle<Image>>,
+    fallback_only: bool,
 }
 impl ArtSlot {
     /// The image this slot loads, relative to the UI asset root.
@@ -25,7 +41,7 @@ impl ArtSlot {
 pub(in crate::bevy_shell) struct ArtFallback;
 
 /// The fixed slots of the sidebar chrome; condition and control-button slots add their own
-/// keys (`condition-*`, `control-*`).
+/// keys (`condition-*`, `player-state-flags-*`, `control-*`).
 pub(in crate::bevy_shell) const SLOTS: &[(&str, &str)] = &[
     ("battle-filter-monsters", "M"),
     ("battle-filter-players", "P"),
@@ -95,7 +111,11 @@ pub(in crate::bevy_shell) fn spawn(
     let slot = commands
         .spawn((
             Name::new(key.clone()),
-            ArtSlot { key, handle: None },
+            ArtSlot {
+                key: key.clone(),
+                handle: None,
+                fallback_only: false,
+            },
             ImageNode {
                 color: Color::NONE,
                 ..default()
@@ -111,6 +131,18 @@ pub(in crate::bevy_shell) fn spawn(
             },
         ))
         .id();
+    if key.starts_with("control-")
+        || key.starts_with("combat-")
+        || key.starts_with("battle-filter-")
+        || key.starts_with("inventory-")
+        || key == "battle-sort"
+    {
+        let color = match key.as_str() {
+            "control-store" => Color::srgb_u8(40, 74, 91),
+            _ => Color::srgb_u8(73, 73, 72),
+        };
+        commands.entity(slot).try_insert(BackgroundColor(color));
+    }
     let caption = commands
         .spawn((
             ArtFallback,
@@ -131,19 +163,103 @@ pub(in crate::bevy_shell) fn fixed(
 }
 
 pub(in crate::bevy_shell) fn install(app: &mut App) {
+    app.add_systems(Startup, local_icons::setup);
     app.add_systems(PostUpdate, project.before(bevy::ui::UiSystems::Prepare));
 }
+/// Artwork slots with the state that picks their image clip.
+type ArtSlots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut ArtSlot,
+        &'static mut ImageNode,
+        Option<&'static Children>,
+        Has<bevy::ui::Pressed>,
+        Has<bevy::ui::Checked>,
+    ),
+>;
+
 /// Loads every slot's image once and swaps the fallback text for it as soon as it is loaded.
 fn project(
     assets: Option<Res<AssetServer>>,
-    mut slots: Query<(&mut ArtSlot, &mut ImageNode, Option<&Children>)>,
+    catalog: Option<Res<crate::bevy_shell::ui::OptionalArt>>,
+    mut images: Option<ResMut<Assets<Image>>>,
+    mut icons: Local<std::collections::HashMap<String, Handle<Image>>>,
+    local: Option<Res<local_icons::Icons>>,
+    mut slots: ArtSlots,
     mut captions: Query<&mut Node, With<ArtFallback>>,
 ) {
-    for (mut slot, mut image, children) in &mut slots {
+    for (mut slot, mut image, children, pressed, checked) in &mut slots {
+        if let Some((handle, mode)) = local.as_ref().and_then(|icons| icons.get(&slot.key)) {
+            let rect = local_icons::clip(*mode, pressed || checked);
+            if image.image != *handle {
+                image.image = handle.clone();
+                image.image_mode = bevy::ui::widget::NodeImageMode::Stretch;
+                image.color = Color::WHITE;
+                for child in children.into_iter().flatten() {
+                    if let Ok(mut caption) = captions.get_mut(*child) {
+                        caption.display = Display::None;
+                    }
+                }
+            }
+            if image.rect != rect {
+                image.rect = rect;
+            }
+            continue;
+        }
+        if slot.fallback_only {
+            continue;
+        }
+        if condition_art::owns(&slot.key) {
+            if let Some(images) = images.as_deref_mut() {
+                condition_art::project(
+                    &mut slot,
+                    &mut image,
+                    images,
+                    &mut icons,
+                    assets.as_deref(),
+                    catalog.as_deref(),
+                );
+                for child in children.into_iter().flatten() {
+                    if let Ok(mut caption) = captions.get_mut(*child) {
+                        caption.display = Display::None;
+                    }
+                }
+            }
+            continue;
+        }
         if slot.handle.is_none()
             && let Some(assets) = &assets
         {
             let path = slot.path();
+            if catalog.as_ref().is_some_and(|c| !c.contains(&path)) {
+                if let Some(images) = images.as_deref_mut()
+                    && (cyclo_glyphs::has(&slot.key)
+                        || sidebar_glyphs::has(&slot.key)
+                        || pixel_controls::symbol(&slot.key).is_some())
+                {
+                    let handle = icons.entry(slot.key.clone()).or_insert_with(|| {
+                        images.add(
+                            cyclo_glyphs::build(&slot.key)
+                                .or_else(|| sidebar_glyphs::build(&slot.key))
+                                .unwrap_or_else(|| {
+                                    pixel_controls::icon(
+                                        pixel_controls::symbol(&slot.key).unwrap_or_default(),
+                                    )
+                                }),
+                        )
+                    });
+                    image.image = handle.clone();
+                    image.color = Color::WHITE;
+                    for child in children.into_iter().flatten() {
+                        if let Ok(mut node) = captions.get_mut(*child) {
+                            node.display = Display::None;
+                        }
+                    }
+                }
+                slot.fallback_only = true;
+                continue;
+            }
             slot.handle = Some(assets.load(path));
         }
         let loaded = match (&slot.handle, &assets) {

@@ -5,6 +5,8 @@ use crate::{
 };
 use bevy::{asset::AssetPlugin, input_focus::InputFocus};
 use oteryn_client_ui::depot::{DepotAction, DepotOutcome, DepotReply, Intent};
+#[path = "tests/player_withdrawal.rs"]
+mod player_withdrawal;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn reply() -> DepotReply {
     DepotReply {

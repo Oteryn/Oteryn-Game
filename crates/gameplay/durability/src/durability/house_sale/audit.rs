@@ -71,7 +71,7 @@ pub(in crate::durability) async fn write(
         .ok_or_else(bad)?;
     let state = number("state")?;
     let before = number("before_state")?;
-    if !(3..=7).contains(&action) || !(1..=5).contains(&state) {
+    if !(3..=8).contains(&action) || !(1..=5).contains(&state) {
         return Err(bad());
     }
     let payload = encode_bounded(

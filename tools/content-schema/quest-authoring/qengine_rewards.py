@@ -51,12 +51,16 @@ REWARD_GREETING_OWNERS = {
     "oteryn:npc.henricus": "content/dialogues/quests/qnpcfx-m10-greetings.json",
     "oteryn:npc.lubo": "content/dialogues/quests/l6-story-greetings.json",
     "oteryn:npc.rafzan": "content/dialogues/quests/m13-goblin-greetings.json",
+    "oteryn:npc.spectulus": "content/dialogues/quests/chosen-reward-greetings.json",
 }
 
 
-# Sven opens through the native Dialogue fallback, which also admits its
-# conditional greeting handling. Do not assign him a shared reward greeting.
-NATIVE_DIALOGUE_GREETING_NPCS = frozenset({"oteryn:npc.sven"})
+# Preserve native dialogue keywords for Elathriel and conditional greetings for Sven.
+NATIVE_DIALOGUE_GREETING_NPCS = frozenset({"oteryn:npc.elathriel", "oteryn:npc.sven"})
+
+
+def assassin_dialogue():
+    return json.loads(Path(__file__).with_name("assassin-outfit-dialogue.json").read_bytes())
 
 
 def reward_greetings(callbacks, inputs, *, root=None):
@@ -137,9 +141,22 @@ def reward_greetings(callbacks, inputs, *, root=None):
             citations.append(
                 f"crystal:{PIN}:{origin}:{line}:sha256:{sha(inputs[origin])}"
             )
+        if npc == "oteryn:npc.dedoras":
+            messages["greet"] = "Greetings, seeker of knowledge. You seem to be just the person I'm looking for."
+            citations[0] = "https://tibia.fandom.com/wiki/The_Secret_Library_Quest/Spoiler?oldid=1194739"
         if npc == "oteryn:npc.king_tibianus":
             messages["greet"] = "I greet thee, my loyal subject."
             citations[0] = "https://tibia.fandom.com/wiki/King_Tibianus/Transcripts"
+        if npc in {"oteryn:npc.vescu", "oteryn:npc.atrad"}:
+            dialogue = assassin_dialogue()
+            messages["greet"] = dialogue["greetings"][npc.split(".")[-1]]
+            citations[0] = dialogue["sources"][1]
+        if npc == "oteryn:npc.queen_eloise":
+            messages["greet"] = "I greet thee, my loyal subject."
+            citations[0] = "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
+        if npc == "oteryn:npc.elane":
+            messages["greet"] = "Hi, |PLAYERNAME|! What can I do for you?"
+            citations.append(HUNTER_SPOILER)
         greetings.append({"npc": npc, **messages, "sources": citations})
     return greetings
 
@@ -288,6 +305,7 @@ def donor_inputs():
         "data-global/scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua",
     ]
     paths += [f"data-global/npc/{npc}.lua" for npc in GOLDEN_ALTERNATE_NPCS]
+    paths.append("data-global/npc/kallimae.lua")
     paths += qmech_m39.source_paths()
     paths = sorted(set(paths))
     result = {}
@@ -335,6 +353,10 @@ def golden_source_prices(source):
     return [armour, boots, helmet]
 
 
+HUNTER_SPOILER = "https://tibia.fandom.com/wiki/Hunter_Outfits_Quest/Spoiler"
+HUNTER_HAT = "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_hat_addon"
+
+
 def elane_gloves(inputs):
     path = "data-global/npc/elane.lua"
     raw = inputs[path]
@@ -361,7 +383,19 @@ def elane_gloves(inputs):
     callbacks = json.loads((ROOT / callback_path).read_bytes())
     key = "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves"
     addon = next(row for row in callbacks["callbacks"] if row["key"] == key)
+    # As at Legola, only the second addon awards Hunting with Style.
     addon["addon_only"] = True
+    addon["reply"] = [
+        "Great! I hereby grant you the right to wear the sniper gloves as accessory. Congratulations!"
+    ]
+    addon["sources"] = [addon["sources"][0], HUNTER_SPOILER]
+    addon["requires"] = [{"track": HUNTER_HAT, "minimum": -1, "maximum": 4}]
+    full = {
+        **addon,
+        "key": key + "-full-outfit",
+        "requires": [{"track": HUNTER_HAT, "minimum": 5, "maximum": 5}],
+        "achievement": "oteryn:achievement/hunting_with_style",
+    }
     sale_topic = 9
     sale = {
         "key": key + "-sale",
@@ -385,41 +419,19 @@ def elane_gloves(inputs):
         "sources": [f"crystal:{PIN}:{path}:172-194:sha256:{sha(raw)}"],
     }
     callbacks["callbacks"] = [
-        row for row in callbacks["callbacks"] if row["key"] != sale["key"]
+        row for row in callbacks["callbacks"]
+        if row["key"] not in (sale["key"], full["key"])
     ]
-    callbacks["callbacks"].insert(callbacks["callbacks"].index(addon) + 1, sale)
-    validate_callbacks({"schema": 1, "callbacks": [sale]})
+    index = callbacks["callbacks"].index(addon) + 1
+    callbacks["callbacks"][index:index] = [full, sale]
+    validate_callbacks({"schema": 1, "callbacks": [addon, full, sale]})
 
     def matches(row):
         return row["npc"] == addon["npc"] and row["keywords"] == ["sniper gloves"]
 
-    offer = next(
-        row
-        for row in offers["offers"]
-        if matches(row) and row["next_topic"] == addon["topic"]
-    )
+    # The shared and free-account offers already check carried quantity,
+    # Premium and ownership. Do not offer a second quote without inventory.
     offers["offers"] = [row for row in offers["offers"] if not matches(row)]
-    offers["offers"].extend(
-        [
-            {
-                **offer,
-                "requires_premium": False,
-                "next_topic": sale_topic,
-                "storage": [],
-                "reply": [free[0]],
-            },
-            {
-                **offer,
-                "requires_premium": True,
-                "next_topic": sale_topic,
-                "reply": [owned[0]],
-                "storage": [
-                    {**offer["storage"][0], "minimum": 1, "maximum": 1, "set": 1}
-                ],
-            },
-            {**offer, "requires_premium": True},
-        ]
-    )
     from chosen_campaign_rewards import colours_greetings, refresh_colours
 
     greetings = "content/dialogues/quests/chosen-reward-greetings.json"
@@ -560,6 +572,101 @@ def cover_legacy_addon_slots(outfits, legacy_outfits, mappings):
                 )
 
 
+def correction_key(row):
+    """Offers carry no key: their speaker, keywords, topic and guards identify them."""
+    if "key" in row:
+        return row["key"]
+    fields = ("npc", "keywords", "topic", "next_topic", "storage", "requires")
+    return json.dumps([row.get(field) for field in fields])
+
+
+def apply_corrections(generated):
+    """Apply the authored rows of reward-corrections.json, replacing rows by key."""
+    corrections = json.loads(
+        (ROOT / "content/quests/authoring/reward-corrections.json").read_text("utf-8")
+    )
+    for path, lists in corrections["documents"].items():
+        document = json.loads(generated[path])
+        for name, rows in lists.items():
+            target = document[name]
+            positions = {correction_key(row): i for i, row in enumerate(target)}
+            for row in rows:
+                if name == "offers":
+                    # The closed runtime Offer schema keeps provenance in the authoring input.
+                    row.pop("sources", None)
+                position = positions.get(correction_key(row))
+                if position is None:
+                    target.append(row)
+                else:
+                    target[position] = row
+        generated[path] = encoded(document)
+    return generated
+
+
+def reward_bag_profiles(inputs):
+    path = "data-global/scripts/actions/valuables/random_items.lua"
+    parser = load_module(
+        "qengine_literal_item_tables", "tools/content-migration/event_item_actions.py"
+    )
+    raw = inputs[path]
+    config, _ = parser.table(raw.decode(), "config")
+    digest = sha(raw)
+    bags = []
+    for item, lines in (
+        (15698, "49-80"),
+        (21333, "106-114"),
+        (21334, "115-123"),
+        (22763, "124-146"),
+        (23509, "147-174"),
+        (26186, "175-181"),
+        (27654, "182-191"),
+    ):
+        chances = config[item]["chances"]
+        if item == 15698 and list(chances) != list(range(1, 26)):
+            raise ValueError("GNOMISH_SOURCE_OUTCOME_COUNT")
+        rewards = []
+        last = 0
+        for row in chances.values():
+            # onUse (202-219) rolls 1..10001 and breaks on the first match.
+            # Zero never rolls and the first range covering 6668 owns it.
+            if row["from"] > last + 1 or row["to"] <= last:
+                raise ValueError("REWARD_BAG_SOURCE_RANGE")
+            if item == 15698 and row["from"] != last + 1:
+                raise ValueError("GNOMISH_SOURCE_RANGE_GAP")
+            count = row.get("count", 1)
+            rewards.append(
+                {
+                    "item": f"oteryn:item.tibia.i{row['itemId']}",
+                    "name": "",
+                    "weight": row["to"] - last,
+                    "minimum": count,
+                    "maximum": count,
+                }
+            )
+            last = row["to"]
+        if last != 10001:
+            raise ValueError("REWARD_BAG_SOURCE_ROLL_BOUND")
+        bags.append(
+            {
+                "constant": "QENGINE_GNOMISH_SUPPLY" if item == 15698 else f"RANDOM_{item}",
+                "bag": f"oteryn:item.tibia.i{item}",
+                "playable": True,
+                "selection": "weighted",
+                "picks": 1,
+                "roll_max": last,
+                "donor": f"crystal:{PIN}:{path}:{lines}:sha256:{digest}",
+                "rewards": rewards,
+            }
+        )
+    return encoded(
+        {
+            "schema": "OTERYN_QENGINE_REWARD_BAG_PROFILES/v1",
+            "sources": [{"path": path, "revision": PIN, "sha256": digest}],
+            "bags": bags,
+        }
+    )
+
+
 def build():
     rottin = ROOT / "content/quests/npc-callbacks/rottin-wood.json"
     validate_callbacks(json.loads(rottin.read_bytes()))
@@ -618,17 +725,42 @@ def build():
     evidence_path = earned_outfit_catalogue.OUTFIT_EVIDENCE
     evidence = (ROOT / evidence_path).read_bytes()
     unlocks = {}
+    feral_access = None
+    rootwalker_premium = None
     for index, record in enumerate(json.loads(evidence)["records"]):
         facts = record["facts"]
         name = facts["name"]["value"]
+        if name == "Feral Trapper":
+            # Fandom Outfits, revision 1143807: both the outfit and addons are free.
+            premium = facts["premium"]
+            if premium["classification"] != "PROVEN" or premium["value"] is not False:
+                raise ValueError("Feral Trapper account requirement changed")
+            feral_access = {
+                "reference": f"{evidence_path}#/records/{index}/facts/premium",
+                "revision": premium["sources"][0]["source"],
+                "sha256": sha(evidence),
+            }
+        if name == "Rootwalker":
+            premium = facts["premium"]
+            if premium["classification"] != "PROVEN" or premium["value"] is not True:
+                raise ValueError("unproven Rootwalker Premium requirement")
+            rootwalker_premium = {
+                "reference": f"{evidence_path}#/records/{index}/facts/premium",
+                "revision": premium["sources"][0]["source"],
+                "sha256": sha(evidence),
+            }
         if name in ("Dragon Slayer", "Lion of War"):
             unlocks[name] = {
                 "reference": f"{evidence_path}#/records/{index}/facts/base_acquisition",
                 "revision": facts["base_acquisition"]["sources"][0]["source"],
                 "sha256": sha(evidence),
             }
+    if rootwalker_premium is None:
+        raise ValueError("missing Rootwalker Premium evidence")
     if len(unlocks) != 2:
         raise ValueError("missing Dragon Slayer or Lion of War acquisition evidence")
+    if feral_access is None:
+        raise ValueError("missing Feral Trapper account evidence")
     outfits, mappings = [], []
     for name, sexes in sorted(groups.items()):
         if set(sexes) != {"0", "1"}:
@@ -668,7 +800,7 @@ def build():
                 "starter_male": male["unlocked"] == "yes",
                 "starter_addons_female": 0,
                 "starter_addons_male": 0,
-                "premium": female["premium"] == "yes",
+                "premium": False if name == "Feral Trapper" else name == "Rootwalker" or female["premium"] == "yes",
                 "unlock_sources": [unlocks.get(name, source)],
                 "source": source,
             }
@@ -1036,6 +1168,10 @@ def build():
         if path.startswith("/outfits/"):
             row = outfits[int(path.split("/")[2])]
             citation = row["source"]
+            if row["key"] == "oteryn:outfit.feral_trapper" and parts[3] == "premium":
+                citation = feral_access
+            if row["key"] == "oteryn:outfit.rootwalker" and parts[3] == "premium":
+                citation = rootwalker_premium
             if (
                 parts[3] == "unlock_sources"
                 and row["unlock_sources"][0] in unlocks.values()
@@ -1144,25 +1280,47 @@ def build():
         [storage(prefix + "u7_8/pirate_outfits/pirate_sabre_addon", 4, 5)],
         outfit=("pirate", 1),
     )
+    # The three NPC files in the pinned corpus are byte-identical to Crystal
+    # 201189f8. Fandom supplies the spoken aliases and order of the exchanges.
+    knight_spoiler = "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
+
+    def knight_lines(npc, *numbers):
+        lines = inputs[f"data-global/npc/{npc}.lua"].decode().splitlines()
+        return [lines[n - 1].split('"')[1] for n in numbers]
+
+    def knight_reply(npc, number, failure=None):
+        row = callbacks[-1]
+        row["reply"] = knight_lines(npc, number)
+        if failure:
+            row["failure_reply"] = knight_lines(npc, failure)
+
+    sword_words = ["knight's sword", "knights sword"]
     add(
         "knight-sword",
         "outfit_and_addon_quests",
         "morgan",
-        ["knight's sword"],
+        sword_words,
         [storage(prefix + "u7_8/knight_outfits/addon_sword", 1, 2)],
         take=[(5892, 1), (5880, 100)],
         outfit=("knight", 1),
         topic=1,
     )
+    knight_reply("morgan", 133, 135)
+    callbacks[-1]["sources"].append(knight_spoiler)
     add(
         "deepling-helmet",
         "outfit_and_addon_quests",
         "navigator",
         ["yes"],
         [storage("oteryn:quest-progress/navigator", -1, 4, 0)],
+        take=[(14019, 1)],
         outfit=("deepling", 2),
         topic=8,
     )
+    callbacks[-1]["sources"].extend([
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_golden_anchor.lua:1-19",
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Anchor_(for_addon_2)",
+    ])
     add(
         "hallowed-holy-water",
         "tibia_tales",
@@ -1198,6 +1356,16 @@ def build():
         take=[(139, 1)],
         give=(875, 1),
     )
+    callbacks[-1]["reply"] = [
+        "As I was just saying to the others, 'this brave fellow will bring me my mining helmet back' and here you are with it!! Here take my spare helmet, I don't need it anymore!"
+    ]
+    callbacks[-1]["failure_reply"] = [
+        "We presume the hideout of The Horned Fox is somewhere in the south-west near the coast, good luck finding my mining helmet!"
+    ]
+    callbacks[-1]["sources"].extend([
+        "https://tibia.fandom.com/wiki/To_Outfox_a_Fox_Quest/Spoiler#Transcripts",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/budrik.lua:67-74",
+    ])
     add(
         "sam-backpack",
         "sam_s_old_backpack_quest",
@@ -1216,16 +1384,6 @@ def build():
     )
     # Offers bind confirmation to this NPC and the common conversation topic.
     offers = [
-        {
-            "npc": "oteryn:npc.morgan",
-            "keywords": ["forge"],
-            "topic": 0,
-            "next_topic": 1,
-            "reply": ["What would you like me to forge?"],
-            "storage": [
-                storage(prefix + "u7_8/knight_outfits/addon_sword", 1, 1, preserve=True)
-            ],
-        },
         {
             "npc": offer["npc"],
             "keywords": offer["keywords"],
@@ -1302,9 +1460,9 @@ def build():
         trade["achievement"] = "oteryn:achievement/" + achievement
         trade["achievement_requires_full_outfit"] = True
 
-    for name, bit, item, word in [
-        ("crest", 1, 10199, "crest"),
-        ("tribal", 2, 10198, "tribal crest"),
+    for name, bit, item, kind in [
+        ("crest", 1, 10199, "serpent"),
+        ("tribal", 2, 10198, "tribal"),
     ]:
         add(
             "l1-warmaster-" + name,
@@ -1322,21 +1480,36 @@ def build():
             topic=60 + bit - 1,
         )
         callbacks[-1].update(
+            magic_effects=[{"effect": "CONST_ME_MAGIC_BLUE"}],
+            reply=[
+                "Thank you! Let me reward you with something I stumbled across recently "
+                "and which might fit your warmaster outfit perfectly."
+            ],
+            failure_reply=["You don't have a crest or already have this Outfitaddon."],
+            failure_topic=0,
             addon_only=True,
             requires_outfits=["oteryn:outfit.warmaster"],
             forbids_addons=[callbacks[-1]["outfit"]],
         )
+        callbacks[-1]["sources"].extend([
+            "https://tibia.fandom.com/wiki/Warmaster_Outfits_Quest/Spoiler",
+            "https://tibia.fandom.com/wiki/Warmaster_Outfits",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/cael.lua:341-375",
+        ])
+        # Cael asks for the serpent crest first when both are carried.
+        inventory = [{"item": f"oteryn:item.tibia.i{item}", "minimum": 1, "maximum": 2**32 - 1}]
+        if bit == 2:
+            inventory.append({"item": "oteryn:item.tibia.i10199", "minimum": 0, "maximum": 0})
         offers.append(
             {
                 "npc": "oteryn:npc.cael",
-                "keywords": [word],
+                "keywords": ["crest", kind + " crest"],
                 "topic": 0,
                 "next_topic": 60 + bit - 1,
                 "storage": callbacks[-1]["storage"],
+                "inventory": inventory,
                 "reply": [
-                    "Can I have that "
-                    + ("serpent" if bit == 1 else "tribal")
-                    + " crest?"
+                    f"Oh, wow! Now THAT is an interesting relic! Can I have that {kind} crest?"
                 ],
             }
         )
@@ -1347,6 +1520,34 @@ def build():
             42269,
             795619,
         )
+    # Crystal cranky_lizard_crone.lua:46-47,101-117. The offers only read
+    # Spirit progress. Only a confirmed reward can spend an item.
+    spirit_done = storage("oteryn:quest-progress/l6/spirit/stage", 2, 2, preserve=True)
+
+    crone_offers = []
+
+    def crone_reply(words, topic, guards, reply):
+        crone_offers.append(
+            {
+                "npc": "oteryn:npc.cranky_lizard_crone",
+                "keywords": words,
+                "topic": topic,
+                "next_topic": 0,
+                "storage": [spirit_done, *guards],
+                "reply": [reply],
+            }
+        )
+
+    crone_reply(
+        ["addons"], 0, [],
+        "I can offer you first & second addons of the following outfit: {Wayfarer}.",
+    )
+    # The beginning of Crystal's help line is truncated. Keep the intact clause.
+    crone_reply(["help"], 0, [], "Say 'yes' and voila - you got yourself an addon!")
+    crone_reply(
+        ["mission", "outfit", "storage"], 0, [],
+        "Ask about {first addon} or {second addon}.",
+    )
     for name, bit, item, words in [
         ("cape", 1, 11701, ["cape", "first addon"]),
         ("hat", 2, 11700, ["hat", "second addon"]),
@@ -1361,6 +1562,19 @@ def build():
             take=[(item, 1)],
             outfit=("wayfarer", bit),
             topic=bit,
+        )
+        callbacks[-1]["sources"].append(
+            "https://tibia.fandom.com/wiki/Wayfarer_Outfits_Quest/Spoiler#Transcripts"
+        )
+        callbacks[-1]["magic_effects"] = [{"effect": "CONST_ME_MAGIC_BLUE"}]
+        callbacks[-1]["failure_reply"] = ["You do not have all the required items."]
+        callbacks[-1]["reply"] = (
+            [
+                "Hm, alright zen. Give me a minute. ...",
+                "Zo, zere you go. Now finally leave me be.",
+            ]
+            if bit == 1
+            else ["Alright let me zee. ...", "Here you are. Now begone."]
         )
         callbacks[-1]["requires_completed_quests"] = [
             "oteryn:quest.the_spirit_will_get_you_quest"
@@ -1381,12 +1595,26 @@ def build():
                         "maximum": 2,
                     }
                 ],
+                # Keep the item cue before the Crone's confirmation question.
                 "reply": [
-                    "Do you have the "
-                    + ("old cape" if bit == 1 else "sedge hat")
-                    + " with you?"
+                    "Do you have the old cape with you?",
+                    "Mh, I zee, well I probably darned more capez in my time than you wore in your entire life. Give it here, one more or lezz will not make a differenze, right?",
+                ]
+                if bit == 1
+                else [
+                    "Do you have the sedge hat with you?",
+                    "Do I look like your perzonal hatter?! ...",
+                    "Well, on ze ozer hand, I do have zome experienze from my time working for zeze people. And zat hat surely needz a makeover. Care to give it to me?",
                 ],
             }
+        )
+        crone_reply(
+            ["no"], bit, [storage(track, -1, 0, 0, preserve=True)],
+            "Alright then. Come back when you got all neccessary items.",
+        )
+        crone_reply(
+            words, 0, [storage(track, 1, 1, preserve=True)],
+            "It seems you already have this addon, don't you try to mock me son!",
         )
         finish_outfit(
             "oteryn:quest-progress/wayfarer_outfit" + ("_1" if bit == 1 else ""),
@@ -1395,6 +1623,7 @@ def build():
             46398,
             844411,
         )
+    yalaharian_source = "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest"
     for npc, side in [("palimuth", 1), ("yalahari", 2)]:
         states = [
             storage(yalahar + "questline", 52, 53),
@@ -1418,8 +1647,10 @@ def build():
         path = "data-global/npc/" + npc + ".lua"
         lines = "244-259" if npc == "palimuth" else "246-252"
         callbacks[-1]["sources"] = [
-            f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}"
+            f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}",
+            yalaharian_source,
         ]
+        callbacks[-1].update(minimum_level=80, requires_premium=True)
     for name, side, bit in [("sage", 1, 1), ("villain", 2, 2)]:
         add(
             "l1-yalaharian-" + name,
@@ -1444,12 +1675,22 @@ def build():
             "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333"
         )
         callbacks[-1]["take"] = [{"item": "oteryn:item.tibia.i9041", "count": 1}]
+        callbacks[-1].update(
+            minimum_level=80,
+            requires_premium=True,
+            requires_completed_quests=["oteryn:quest.blood_brothers_quest"],
+        )
+        callbacks[-1]["sources"].extend(
+            [yalaharian_source, yalaharian_source + "/Spoiler"]
+        )
         offers.append(
             {
                 "npc": "oteryn:npc.palimuth",
                 "keywords": ["job", "addon"],
                 "topic": 0,
                 "next_topic": 6,
+                "minimum_level": 80,
+                "requires_premium": True,
                 "storage": callbacks[-1]["storage"],
                 "reply": ["Did you bring me the vampiric crest?"],
             }
@@ -1491,6 +1732,15 @@ def build():
         ("desert", "darashia", 9, "114-124"),
         ("museum", "mo_ta", 8, "104-115"),
     ]
+    dedoras_lines = inputs["data-global/npc/dedoras.lua"].decode().splitlines()
+    report_lines = {
+        "isle": (163,),
+        "fishmen": (127,),
+        "asuri": (151,),
+        "order": (139,),
+        "desert": (118,),
+        "museum": (107, 108),
+    }
     for keyword, name, value, lines in reports:
         add(
             "l2-battle-mage-report-" + keyword,
@@ -1509,7 +1759,9 @@ def build():
                 "effect": {"kind": "add_at_least", "value": 1, "minimum": 1},
             }
         ]
-        callbacks[-1]["reply"] = ["I will add your findings to the library research."]
+        callbacks[-1]["reply"] = [
+            dedoras_lines[number - 1].split('"')[1] for number in report_lines[keyword]
+        ]
         callbacks[-1]["sources"] = [barbarian_and_library_source("dedoras", lines)]
     library_ready = [
         storage(library + "library_permission", 6, 7),
@@ -1565,6 +1817,10 @@ def build():
             )
             if complete:
                 callbacks[-1]["completes"] = True
+                ordinal = {1: "first", 2: "second"}[bit]
+                callbacks[-1]["reply"] = [
+                    f"Very good! You gained the {ordinal} addon to the battle mage outfit."
+                ]
                 completion = callbacks.pop()
                 completion["sources"].append(
                     "https://tibia.fandom.com/?curid=86073&oldid=847545"
@@ -1662,7 +1918,7 @@ def build():
         "sven-bear-report",
         ice,
         "sven",
-        ["hug", "bear hugging"],
+        ["hug", "bear hugging", "bearhugging"],
         [storage(stage, 5, 6), storage(barbarian + "mission03", -1, 1, 0)],
     )
     callbacks[-1]["reply"] = [
@@ -1681,7 +1937,7 @@ def build():
         participants=[
             {"quest": "oteryn:quest." + ice, "storage": [storage(stage, 7, 8)]}
         ],
-        reply=["You passed all three tests. Welcome as an honorary barbarian."],
+        reply=["You passed all three tests. Welcome as an honorary barbarian. You can now become a citizen. Ask Iskan in the north of town about his dogs."],
     )
     for name, lines in [
         ("start", "129-143"),
@@ -1696,6 +1952,8 @@ def build():
         callback.update(
             sources=[barbarian_and_library_source("sven", lines)], requires_premium=True
         )
+        if name in ("bear-report", "mammoth-report"):
+            callback["sources"].append("https://tibia.fandom.com/wiki/Barbarian_Test_Quest/Spoiler")
     feathers = prefix + "u11_02/the_first_dragon/feathers"
     first_dragon_victory = (
         "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s5"
@@ -1777,6 +2035,10 @@ def build():
         ],
         topic=2,
     )
+    callbacks[-1].update(minimum_level=8, requires_premium=True)
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/wiki/Elementalist_Outfits_Quest"
+    )
     add(
         "l2-elementalist-base",
         "elementalist_outfits_quest",
@@ -1827,6 +2089,36 @@ def build():
                 "reply": ["Let me analyse the samples."],
             }
         )
+    # Fandom Demon Outfits Quest/Spoiler and Crystal 201189f8 avar_tar.lua:57-129.
+    # Use the existing five occurrence tracks. The accepted base request also
+    # witnesses the opening dialogue. Either addon can finish the outfit.
+    demon_quest = "oteryn:quest.demon_outfits_quest"
+    demon_source = "crystal:201189f8:data-global/npc/avar_tar.lua:57-129"
+    demon_wiki = "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
+    demon_stage = "oteryn:quest-progress/chosen-source/demon_outfits_quest/s"
+    completion_tracks = []
+    for stage in range(1, 6):
+        target = completion_tracks if stage == 5 else declarations
+        target.append({
+            "key": demon_stage + str(stage), "quest": demon_quest,
+            "initial": 0, "min": 0, "max": 1, "writable": True,
+            "sources": [demon_source, demon_wiki],
+        })
+
+    def demon_progress(stages, final=False):
+        callback = callbacks[-1]
+        callback["sources"].extend([demon_source, demon_wiki])
+        progress = [storage(demon_stage + str(stage), 0, 1) for stage in stages]
+        if final:
+            # Only a primary transition can complete a quest. Keep the
+            # prerequisite's storage update in the same fenced transaction.
+            callback["participants"] = [
+                {"quest": callback["quest"], "storage": callback["storage"]}
+            ]
+            callback.update(quest=demon_quest, storage=progress, completes=True)
+        else:
+            callback["participants"] = [{"quest": demon_quest, "storage": progress}]
+
     annihilator = prefix + "u7_24/the_annihilator/reward"
     add(
         "l3-demon-base",
@@ -1837,6 +2129,19 @@ def build():
         outfit=("demon", 0),
         topic=2,
     )
+    # Crystal 201189f8 data-global/npc/avar_tar.lua is identical in the retained corpus.
+    avar = inputs["data-global/npc/avar_tar.lua"].decode().splitlines()
+
+    def avar_line(number):
+        (line,) = re.findall(r'"([^"]+)"', avar[number - 1])
+        return line
+
+    callbacks[-1].update(
+        reply=[avar_line(105)],
+        failure_reply=[avar_line(107)],
+        failure_topic=2,
+    )
+    demon_progress([1, 2])
     demon_helmet = prefix + "u6_4/demon_helmet/rewards/demon_helmet"
     demon_oak = prefix + "u8_2/the_demon_oak/done"
     for name, quest, track, before, after, bit, other, other_done in [
@@ -1860,6 +2165,19 @@ def build():
                 requires=[requirement(annihilator, 2), guard],
                 achievement="oteryn:achievement/true_dedication" if complete else None,
             )
+            stage = 3 if name == "shield" else 4
+            demon_progress([stage, 5] if complete else [stage], final=complete)
+            if name == "shield":
+                callbacks[-1].update(
+                    reply=[avar_line(116)],
+                    failure_reply=[avar_line(118)],
+                    failure_topic=2,
+                )
+                callbacks[-1]["sources"].extend([
+                    barbarian_and_library_source("avar_tar", "57-75"),
+                    barbarian_and_library_source("avar_tar", "110-119"),
+                    "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler",
+                ])
             if complete:
                 callbacks[-1]["requires_addons"] = [
                     {"outfit": "oteryn:outfit.demon", "addons": 3 - bit}
@@ -1867,10 +2185,11 @@ def build():
                 callbacks[-1]["sources"].append(
                     "wiki:True Dedication:achievementid=324:full Demon Outfits"
                 )
-    # Avar Tar's donor selector matches the word outfit in the Demon Outfit phrase.
-    for words, topic, next_topic in [
-        (["outfit", "demon outfit"], 0, 1),
-        (["yes"], 1, 2),
+    # Offer rejects unknown fields. Keep its sources here and on the shield
+    # callbacks. Crystal avar_tar.lua:57-65,73-75 and Demon Outfits Quest/Spoiler.
+    for words, topic, next_topic, reply in [
+        (["outfit", "demon outfit", "outfits"], 0, 1, [avar_line(n) for n in range(59, 64)]),
+        (["yes"], 1, 2, [avar_line(74)]),
     ]:
         offers.append(
             {
@@ -1879,9 +2198,22 @@ def build():
                 "topic": topic,
                 "next_topic": next_topic,
                 "storage": [],
-                "reply": ["Choose the base, shield or helmet."],
+                "reply": reply,
             }
         )
+    # Crystal avar_tar.lua:110-119. The two reward branches share "shield";
+    # give their common prerequisite refusal a single owner in the offer phase.
+    shield_refusal = {
+        "npc": "oteryn:npc.avar_tar",
+        "keywords": ["shield"],
+        "topic": 2,
+        "next_topic": 2,
+        "storage": [],
+        "requires": [requirement(annihilator, 2), requirement(demon_helmet, 1)],
+        "reply": [],
+        "failure_reply": [avar_line(118)],
+        "failure_topic": 2,
+    }
     dark = prefix + "u10_50/dark_trails/"
     votes = ORAMOND_VOTING_POINTS
     glooth = prefix + "u10_50/glooth_engineer_outfits/"
@@ -2220,7 +2552,11 @@ def build():
         "74-82",
         topic=1,
         take=[(21089, 15)],
+        requires=[requirement(dark + "blue_pollen", 15, 2147483647)],
         next_topic=2,
+    )
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death"
     )
     callbacks[-1]["participants"] = oramond_write([storage(powder, 1, -1)])
     callbacks[-1]["failure_reply"] = [
@@ -2286,59 +2622,115 @@ def build():
     noble = prefix + "u7_8/nobleman_outfits/"
     first = noble + "nobleman_first_addon"
     second = noble + "nobleman_second_addon"
-    for name, track, topic, pay_topic, bit, words in [
-        ("first", first, 23, 24, 1, ["dress", "coat"]),
-        ("second", second, 29, 30, 2, ["hat"]),
+    # Fandom lets the player choose either accessory first. Only an unpaid
+    # order can reach pickup, and it blocks the menu until it is collected.
+    noble_sources = [
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:50-199",
+    ]
+
+    def irmana(words, before, after, guard, reply):
+        offers.append(
+            {
+                "npc": "oteryn:npc.irmana",
+                "keywords": words,
+                "topic": before,
+                "next_topic": after,
+                "storage": guard,
+                "reply": [reply],
+            }
+        )
+
+    def unowned(track):
+        return storage(track, -1, 0, 0, preserve=True)
+
+    def owned(track):
+        return storage(track, 2, 2, preserve=True)
+
+    for guard in [
+        [unowned(first), unowned(second)],
+        [owned(first), unowned(second)],
+        [unowned(first), owned(second)],
     ]:
-        parent = [] if bit == 1 else [storage(first, 2, 2, preserve=True)]
+        irmana(
+            ["addon", "addons"], 0, 19, guard,
+            "Currently we are offering accessories for the nobleman - and, of course, noblewoman - outfit. Would you like to hear more about our offer?",
+        )
+    irmana(
+        ["yes"], 19, 20, [],
+        "We are offering a fashionable top hat and a fancy coat for the nobleman, or a pretty hat and a beautiful dress for the noblewoman. Which one are you interested in?",
+    )
+    for name, track, other, topic, bit, words in [
+        ("first", first, second, 23, 1, ["dress", "coat"]),
+        ("second", second, first, 29, 2, ["hat", "top hat"]),
+    ]:
+        guard = [unowned(track)]
+        irmana(
+            words, 20, topic - 2, guard,
+            "Great! Since our accessories are hand-tailored designer pieces, of course they are not made for citizens with an empty wallet. Should I inform you about our payment policy?",
+        )
+        irmana(
+            ["yes"], topic - 2, topic - 1, guard,
+            "This accessory requires a small fee of 150000 gold pieces. You have to finish payment for one accessory before ordering the other. Are you interested in purchasing this accessory?",
+        )
+        # The selected one-shot route has no instalment ledger (QENGINE2 notes).
+        irmana(
+            ["yes"], topic - 1, topic, guard,
+            "I'm very pleased to hear that! Say {150000} to pay the full price at once.",
+        )
         add(
             "l4-nobleman-" + name + "-start",
             "nobleman_outfits_quest",
             "irmana",
-            ["150000"],
-            parent + [storage(track, -1, 1, 0)],
+            ["150000", "paying 150000 at once"],
+            [storage(track, -1, 1, 0)],
             topic=topic,
         )
-        add(
-            "l4-nobleman-" + name,
-            "nobleman_outfits_quest",
-            "irmana",
-            ["yes"],
-            parent + [storage(track, 1, 2)],
-            outfit=("nobleman", bit),
-            topic=pay_topic,
-            fee={"gold": 150000, "include_bank": False},
-            achievement="oteryn:achievement/aristocrat" if bit == 2 else None,
+        callbacks[-1].update(
+            requires_premium=True,
+            reply=["Good, I have noted down your order. Once you have the money, please come back to pick up your accessory."],
         )
-        start_topic = 19 if bit == 1 else 25
-        guard = parent + [storage(track, -1, 0, 0, preserve=True)]
-        for keywords, before, after in [
-            (["addon"], 0, start_topic),
-            (["yes"], start_topic, start_topic + 1),
-            (words, start_topic + 1, start_topic + 2),
-            (["yes"], start_topic + 2, start_topic + 3),
-            (["yes"], start_topic + 3, topic),
-        ]:
-            offers.append(
-                {
-                    "npc": "oteryn:npc.irmana",
-                    "keywords": keywords,
-                    "topic": before,
-                    "next_topic": after,
-                    "storage": guard,
-                    "reply": ["The accessory costs 150000 gold carried with you."],
-                }
+        callbacks[-1]["sources"].extend(noble_sources)
+        irmana(
+            ["addon", "addons", "accessory"], 0, topic + 1,
+            [storage(track, 1, 1, preserve=True)],
+            "Ah, are you here to pickup your accessory for 150000 gold pieces?",
+        )
+        for final in (False, True):
+            # Keep the original receipt keys for dress/coat followed by hat.
+            suffix = "" if final == (bit == 2) else "-hat-first-complete"
+            # A preserve effect materializes a missing track. Record which
+            # accessory was paid for first without writing the unstarted addon.
+            # Older orders always bought the coat/dress first, so an existing
+            # completed first addon still suffices to finish with the hat.
+            states = [storage(track, 1, 2)]
+            requires = []
+            if final:
+                states.insert(0, owned(other))
+            else:
+                states.append(storage(noble + "first_purchase", -1, bit))
+                if bit == 2:
+                    requires.append(requirement(other, -1, 0))
+            add(
+                "l4-nobleman-" + name + suffix,
+                "nobleman_outfits_quest",
+                "irmana",
+                ["yes"],
+                states,
+                requires=requires,
+                outfit=("nobleman", bit),
+                topic=topic + 1,
+                fee={"gold": 150000, "include_bank": False},
+                achievement="oteryn:achievement/aristocrat" if final else None,
             )
-        offers.append(
-            {
-                "npc": "oteryn:npc.irmana",
-                "keywords": ["addon"],
-                "topic": 0,
-                "next_topic": pay_topic,
-                "storage": parent + [storage(track, 1, 1, preserve=True)],
-                "reply": ["Are you here to collect your accessory for 150000 gold?"],
-            }
-        )
+            callbacks[-1].update(
+                requires_premium=True,
+                magic_effects=[{"effect": "CONST_ME_MAGIC_BLUE"}],
+                failure_reply=["You do not have enough money."],
+                reply=["Congratulations! Here is your brand-new accessory, I hope you like it. Please visit us again!"],
+            )
+            callbacks[-1]["sources"].extend(noble_sources)
     royal = "oteryn:quest-progress/outfit_quest/royal_costume_outfit"
     for name, before, after, silver, gold, bit, topic, word in [
         ("base", -1, 1, 15000, 12500, 0, 16, "armor"),
@@ -2718,6 +3110,10 @@ def build():
         states,
         topic=2,
     )
+    callbacks[-1].update(requires_premium=True)
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook"
+    )
     callbacks[-1]["participants"] = [
         {
             "quest": "oteryn:quest.outfit_and_addon_quests",
@@ -2733,7 +3129,7 @@ def build():
     ]
     for words, before, after in [
         (["addon", "outfit"], 0, 1),
-        (["backpack", "minotaur", "leather"], 1, 2),
+        (["backpack", "minotaur", "leather", "minotaur leather"], 1, 2),
     ]:
         offers.append(
             {
@@ -2842,6 +3238,10 @@ def build():
         ["yes"],
         states,
         topic=1,
+    )
+    callbacks[-1].update(requires_premium=True)
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook"
     )
     offers.append(
         {
@@ -3131,8 +3531,22 @@ def build():
         "l7-knight-sword-start",
         general,
         "morgan",
-        ["knight's sword"],
+        sword_words,
         [storage(knight + "addon_sword", -1, 1, 0)],
+    )
+    knight_reply("morgan", 124)
+    # The shared forge question also works on the first visit. Topic 1
+    # starts the same request until the material exchange becomes eligible.
+    offers.append(
+        {
+            "npc": "oteryn:npc.morgan",
+            "keywords": sword_words,
+            "topic": 1,
+            "next_topic": 0,
+            "storage": callbacks[-1]["storage"],
+            "transition": callbacks[-1]["key"],
+            "reply": callbacks[-1]["reply"],
+        }
     )
     callbacks[-1]["forbids_addons"] = [{"outfit": "oteryn:outfit.knight", "addons": 1}]
     next(c for c in callbacks if c["key"] == "oteryn:quest-reward/knight-sword")[
@@ -3156,13 +3570,18 @@ def build():
             "effect": {"kind": "add", "value": 1},
         }
     ]
+    # The final yes checks Premium with the durable owner. The menu's
+    # in-memory view may still be cold on the first conversation.
+    knight_reply("gregor", 142, 75)
     source_offer("gregor", ["task"], 0, 1, states)
+    offers[-1]["reply"] = knight_lines("gregor", 80)
     source_offer("gregor", ["yes"], 1, 2, states)
-    for name, word, item, count, before, topic in [
-        ("fangs", "behemoth fang", 5893, 100, 1, 3),
-        ("helmet", "ramsay the reckless helmet", 5924, 1, 2, 4),
-        ("sweat", "sweat", 5885, 1, 3, 5),
-        ("steel", "royal steel", 5887, 1, 4, 6),
+    offers[-1]["reply"] = knight_lines("gregor", 126, 127, 128, 129, 130)
+    for name, words, item, count, before, topic, prompt, reply in [
+        ("fangs", ["behemoth fang", "behemoth fangs"], 5893, 100, 1, 3, 97, 158),
+        ("helmet", ["ramsay the reckless helmet"], 5924, 1, 2, 4, 104, 172),
+        ("sweat", ["sweat", "warrior's sweat"], 5885, 1, 3, 5, 111, 186),
+        ("steel", ["royal steel"], 5887, 1, 4, 6, 118, 200),
     ]:
         states = [
             storage(knight_helmet, before, before + 1),
@@ -3180,20 +3599,23 @@ def build():
             topic=topic,
             requires=[{"track": ape, "minimum": 16, "maximum": 18}],
         )
-        source_offer("gregor", [word], 0, topic, states)
+        knight_reply("gregor", reply, 151)
+        source_offer("gregor", words, 0, topic, states)
+        offers[-1]["reply"] = knight_lines("gregor", prompt)
     add(
         "l7-knight-helmet-work",
         general,
         "sam",
-        ["adorn", "outfit", "addon"],
+        ["adorn", "outfit", "addon", "adorned helmet"],
         [storage(knight_helmet, 5, 6), storage(knight_mission, -1, 6, 6)],
     )
+    knight_reply("sam", 73)
     callbacks[-1]["state_ops"] = [stamp(knight + "addon_helmet_timer")]
     add(
         "l7-knight-helmet-reward",
         general,
         "sam",
-        ["adorn", "outfit", "addon"],
+        ["adorn", "outfit", "addon", "adorned helmet"],
         [
             storage(knight_helmet, 6, 7),
             storage(knight_mission, -1, 0, 6),
@@ -3201,8 +3623,11 @@ def build():
         ],
         outfit=("knight", 2),
     )
+    knight_reply("sam", 82, 84)
     callbacks[-1]["state_ops"] = [elapsed(knight + "addon_helmet_timer", 7201)]
     druid = prefix + "u7_8/druid_outfits/"
+    druid_offers = len(offers)
+    druid_rewards = len(callbacks)
     body = druid + "druid_body_addon"
     hat = druid + "druid_hat_addon"
     add("l7-druid-body-start", general, "ustan", ["addon"], [storage(body, -1, 1, 0)])
@@ -3264,7 +3689,7 @@ def build():
         )
         source_offer("ceiron", ["task"], 0, topic, states)
     for name, words, item, count, before, topic in [
-        ("water", ["waterskin", "water skin"], 5939, 1, 3, 7),
+        ("water", ["waterskin", "water skin", "water"], 5939, 1, 3, 7),
         ("dust", ["dust", "demon dust"], 5906, 100, 5, 9),
         ("chain", ["chain", "wolf tooth chain"], 5940, 1, 7, 11),
     ]:
@@ -3291,6 +3716,123 @@ def build():
         topic=1,
     )
     source_offer("a_majestic_warwolf", ["addon", "outfit"], 0, 1, states)
+    source_offer("ceiron", ["botanist's container"], 0, 0, [storage(hat, 1, 1)])
+    # Fandom transcript (8781, revision 974990). Offers inherit the paired
+    # reward's provenance, as the offer schema has no sources field.
+    druid_prompts = {
+        0: ["I can only give you one container, sorry. If you lose it, you have to buy one from a representative of the explorer's society."],
+        1: ["I can see in your eyes that you are a honest and friendly person, |PLAYERNAME|. You were patient enough to learn our language and I will grant you a special gift. Will you accept it?"],
+        2: ["What are you thinking! I would never allow you to slay my beloved friends for the sake of your narcism. Only Faolan can grant you a fur like this one."],
+        3: ["I know where the great wolf mother lives, but I will not tell that to just anyone. You have to earn my respect first. Are you willing to help me?"],
+        4: [
+            "I hope that I am not asking too much of you with this task. I heard of a flower which is currently unique in Tibia and can survive at only one place. ...",
+            "This place is somewhere in the bleak mountains of Nargor. I would love to have a sample of its blossom, but the problem is that it seldom actually blooms. ...",
+            "I cannot afford to travel there each day just to check whether the time has already come, besides I have no idea where to start looking. ...",
+            "I would be deeply grateful if you could support me in this matter and collect a sample of the blooming Griffinclaw for me. ...",
+            "Have you understood everything I told you and will fullfil this task for me?",
+        ],
+        5: ["Were you able to obtain a sample of the Griffinclaw?"],
+        6: [
+            "Listen, your next task is not exactly easy either. ...",
+            "In the mountains between Ankrahmun and Tiquanda are two hydra lairs. The northern one has many waterfalls whereas the southern one has just tiny water trickles. ...",
+            "However, these trickles are said to contain water as pure and clean as nowhere else in Tibia. ...",
+            "If you could reach one of these trickles and retrieve a water sample for me, it would be a great help. ...",
+            "It is important that you take the water directly from the trickle, not from the pond - else it will not be so pure anymore. ...",
+            "Have you understood everything I told you and will you fulfil this task for me?",
+        ],
+        7: ["Did you bring me a sample of the water from the hydra cave?"],
+        8: [
+            "I'm glad that you are still with me, |PLAYERNAME|. Especially because my next task might require even more patience from your side than the ones before. ...",
+            "Demons... these unholy creatures should have never been able to walk the earth. They are a brood fuelled only by hatred and malice. ...",
+            "Even if slain, their evil spirit is not fully killed. It needs a blessed stake to release their last bit of fiendishness and turn them into dust. ...",
+            "It does not work all the time, but if you succeed, their vicious spirit is finally defeated. ...",
+            "I want proof that you are on the right side against Zathroth. Bring me 100 ounces of demon dust and I shall be convinced. ...",
+            "You'll probably need to ask a priest for help to obtain a blessed stake. ...",
+            "Have you understood everything I told you and will you fulfil this task for me?",
+        ],
+        9: ["Were you really able to collect 100 ounces of demon dust?"],
+        10: [
+            "I have one final task for you, |PLAYERNAME|. Many months ago, I was trying to free the war wolves which are imprisoned inside the orc fortress. ...",
+            "Unfortunately, my intrusion was discovered and I had to run for my life. During my escape, I lost my favourite wolf tooth chain. ...",
+            "It should still be somewhere in the fortress if the orcs did not try to eat it. I really wish you could retrieve it for me. ...",
+            "It has the letter 'C' carved into one of the teeth. Please look for it. ...",
+            "Have you understood everything I told you and will you fulfil this task for me?",
+        ],
+        11: ["Have you really found my wolf tooth chain??"],
+    }
+    for offer in offers[druid_offers:]:
+        offer["reply"] = (
+            ["Have you brought 50 bear paws and 50 wolf paws?"]
+            if offer["npc"] == "oteryn:npc.ustan"
+            else druid_prompts[offer["next_topic"]]
+        )
+    druid_replies = {
+        "body-start": "Would you like to wear bear paws like I do? No problem, just bring me 50 bear paws and 50 wolf paws and I'll fit them on.",
+        "body": "Excellent! Like promised, here are your bear paws.",
+        "hat-start": "Alright then. Take this botanist's container and return to me once you were able to retrieve a sample. Don't lose patience!",
+        "griffinclaw": "Crunor be praised! The Griffinclaw really exists! Now, I will make sure that it will not become extinct. If you are ready to help me again, just ask me for a task.",
+        "water-start": "Great! Here, take my waterskin and try to fill it with water from this special trickle. Don't lose my waterskin, I will not accept some random dirty waterskin.",
+        "water": "Good work, |PLAYERNAME|! This water looks indeed extremely clear. I will examine it right away. If you are ready to help me again, just ask me for a task.",
+        "dust-start": "Good! I will eagerly await your return.",
+        "dust": "I'm very impressed, |PLAYERNAME|. With this task you have proven that you are not only on the right side, but also quite powerful. If you are ready to help me again, just ask me for a task.",
+        "chain-start": "Thank you so much. I can't wait to wear it around my neck again, it was a special present from Faolan.",
+        "chain": "Crunor be praised! You found my beloved chain! |PLAYERNAME|, you really earned my respect and I consider you as a friend from now on. Remind me to tell you about Faolan sometime.",
+        "language": "Right, I will keep my promise. Faolan roams Tibia freely, but her favourite sleeping cave is on Cormaya. I will cast a spell on you that enables you to speak the wolf language for a while.",
+        "hat": "From now on, you shall be known as |PLAYERNAME|, the bear warrior. You shall be strong and proud as Angros, the great dark bear. He shall guide your path.",
+    }
+    for reward in callbacks[druid_rewards:]:
+        stage = reward["key"].removeprefix("oteryn:quest-reward/l7-druid-")
+        reward["reply"] = [druid_replies[stage]]
+        if stage in ("body-start", "hat-start", "body", "hat"):
+            reward["requires_premium"] = True
+        if reward["outfit"]:
+            reward["forbids_addons"] = [reward["outfit"]]
+            reward["addon_only"] = True
+            reward["achievement"] = "oteryn:achievement/of_wolves_and_bears"
+            reward["achievement_requires_full_outfit"] = True
+        if stage == "hat":
+            reward["creation_sex"] = "male"
+            female = deepcopy(reward)
+            female["key"] += "-female"
+            female["creation_sex"] = "female"
+            female["reply"] = [
+                "From now on, you shall be known as |PLAYERNAME|, the wolf girl. You shall be fast and smart as Morgrar, the great white wolf. He shall guide your path."
+            ]
+            callbacks.append(female)
+    # Ceiron.lua:124-129, 184-194. A filled sample cannot be collected twice.
+    # Never sell a replacement after that use or while either skin is carried.
+    lost_skin = [
+        storage(hat, 3, 3, preserve=True),
+        storage(druid + "ceirons_waterskin", 0, 0, preserve=True),
+    ]
+    absent = [
+        {"item": f"oteryn:item.tibia.i{item}", "minimum": 0, "maximum": 0}
+        for item in (5938, 5939)
+    ]
+    for word, topic, line in [
+        ("ceiron's waterskin", 0, "Have you lost my waterskin?"),
+        ("yes", 12, "I can give you a new one, but I fear that I have to take a small fee for it. Would you like to buy a waterskin for 1000 gold?"),
+    ]:
+        source_offer("ceiron", [word], topic, 12 if topic == 0 else 13, lost_skin)
+        offers[-1].update(reply=[line], inventory=absent, requires_premium=True)
+    add(
+        "l7-druid-replace-waterskin", general, "ceiron", ["yes"], lost_skin,
+        give=(5938, 1), topic=13, fee={"gold": 1000, "include_bank": True},
+    )
+    callbacks[-1].update(
+        repeatable=True, inventory=absent, requires_premium=True,
+        reply=["Here, take my waterskin and try to fill it with water from this special trickle."],
+    )
+    for low, high, greeting in [
+        (0, 8, "GRRRRRRRRRRRRR"),
+        (9, 10, "Interesting. A human who can speak the language of wolves."),
+    ]:
+        source_offer("a_majestic_warwolf", ["hi", "hello", "hail"], 0, 0,
+                     [storage(hat, low, low, high, preserve=True)])
+        offers[-1]["reply"] = [greeting]
+    dialogue = assassin_dialogue()
+    offer_start = len(offers)
+    callback_start = len(callbacks)
     assassin = prefix + "u7_8/assassin_outfits/"
     base = assassin + "assassin_base_outfit"
     first = assassin + "assassin_first_addon"
@@ -3387,6 +3929,8 @@ def build():
     states = [storage(atrad, -1, 1, 0), storage(second, 0, 1)]
     add("l7-assassin-second-start", general, "atrad", ["yes"], states, topic=3)
     callbacks[-1]["requires_actor_conditions"] = ["fire"]
+    # Fandom requires the headpiece before Atrad assigns the katana task.
+    callbacks[-1]["requires"] = [requirement(first, 8)]
     source_offer("atrad", ["addon", "outfit"], 0, 2, states)
     source_offer("atrad", ["yes"], 2, 3, states)
     add(
@@ -3399,6 +3943,31 @@ def build():
         outfit=("assassin", 2),
     )
     callbacks[-1]["requires_actor_conditions"] = ["fire"]
+    # A saved task may predate the headpiece gate on second-start.
+    callbacks[-1]["requires_addons"] = [{"outfit": "oteryn:outfit.assassin", "addons": 1}]
+    # Offers have a closed schema. Keep their citations in the dialogue input.
+    for offer in offers[offer_start:]:
+        npc = offer["npc"].split(".")[-1]
+        prompt = dialogue["offers"][npc][offer["keywords"][0]]
+        offer["keywords"].extend(prompt.get("aliases", []))
+        offer["reply"] = prompt["reply"]
+        if npc == "atrad":
+            offer["requires"] = [requirement(first, 8)]
+    for npc, replies in dialogue["declines"].items():
+        for topic, reply in replies.items():
+            source_offer(npc, ["no"], int(topic), 0, [])
+            offers[-1]["reply"] = [reply]
+    for callback in callbacks[callback_start:]:
+        npc = callback["npc"].split(".")[-1]
+        name = callback["key"].removeprefix("oteryn:quest-reward/l7-assassin-")
+        callback["requires_premium"] = True
+        callback["reply"] = dialogue["replies"][name]
+        if callback["take"]:
+            callback["failure_reply"] = dialogue["missing_items"][npc]
+            callback["failure_topic"] = 0
+        if name in {"base", "yarn"}:
+            effect = "CONST_ME_MAGIC_GREEN" if name == "base" else "CONST_ME_MAGIC_BLUE"
+            callback["magic_effects"] = [{"effect": effect, "target": "player"}]
     for callback in callbacks:
         if callback["key"].startswith("oteryn:quest-reward/l7-"):
             npc = callback["npc"].split(".")[-1]
@@ -3408,8 +3977,8 @@ def build():
                 "gregor": "63-211",
                 "sam": "67-88",
                 "ustan": "63-85",
-                "ceiron": "60-187",
-                "a_majestic_warwolf": "64-75",
+                "ceiron": "60-194",
+                "a_majestic_warwolf": "48-75",
                 "vescu": "56-189",
                 "erayo": "57-114",
                 "atrad": "60-105",
@@ -3417,6 +3986,23 @@ def build():
             callback["sources"] = [
                 f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}"
             ]
+            if callback["key"].startswith("oteryn:quest-reward/l7-druid-"):
+                callback["sources"].extend([
+                    "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+                    "https://tibia.fandom.com/index.php?curid=8781&oldid=974990",
+                ])
+                if callback["key"].endswith("-replace-waterskin"):
+                    callback["sources"].append("https://tibia.fandom.com/wiki/Ceiron%27s_Waterskin")
+                if callback["outfit"]:
+                    callback["sources"].append(
+                        "https://tibia.fandom.com/index.php?curid=62870&oldid=753005"
+                    )
+            if callback["key"].startswith("oteryn:quest-reward/l7-knight-"):
+                callback["sources"].append(knight_spoiler)
+    for callback in callbacks[callback_start:]:
+        npc = callback["npc"].split(".")[-1]
+        callback["sources"].append(dialogue["npc_sources"][npc])
+        callback["sources"].extend(dialogue["sources"])
     # L8: source looktypes are explicit sex-qualified grants, including cross-family rewards.
     for key, maximum, npc in [
         (prefix + "u7_8/hunter_outfits/hunter/addon_glove", 1, "legola"),
@@ -3442,18 +4028,35 @@ def build():
         ]
 
     hunter = prefix + "u7_8/hunter_outfits/"
-    hat = hunter + "hunter_hat_addon"
+    hat = HUNTER_HAT
+    # Elane's lines match Crystal 201189f8, data-global/npc/elane.lua:61-144.
+    # Fandom also accepts the plural material names and the quantity for wings.
+    elane = inputs["data-global/npc/elane.lua"].decode().splitlines()
+
+    def say(line):
+        return re.search(r'npcHandler:say\("([^"]+)"', elane[line - 1])[1].replace("{task}", "task")
+
+    def hunter_reply(line):
+        callbacks[-1]["reply"] = [say(line)]
+        callbacks[-1]["sources"].append(HUNTER_SPOILER)
+
     states = [
         storage(hat, -1, 1, 0),
         storage("oteryn:quest-progress/outfit_quest/default_start", 0, 1, 1),
     ]
     add("l8-hunter-start", general, "elane", ["yes"], states, topic=3)
-    for words, a, b in [(["addon", "outfit"], 0, 1), (["task"], 1, 2), (["yes"], 2, 3)]:
+    hunter_reply(104)
+    for words, a, b, lines in [
+        (["addon", "outfit"], 0, 1, [say(63)]),
+        (["task"], 1, 2, [say(68)]),
+        (["yes"], 2, 3, [line.strip().strip('",') for line in elane[93:100]]),
+    ]:
         source_offer("elane", words, a, b, states)
+        offers[-1]["reply"] = lines
     for name, words, before, topic, items in [
         ("crossbow", ["crossbow"], 1, 4, [(5947, 1)]),
-        ("leather", ["leather"], 2, 5, [(5876, 100), (5948, 100)]),
-        ("wings", ["chicken wing"], 3, 6, [(5891, 5)]),
+        ("leather", ["leather", "leathers"], 2, 5, [(5876, 100), (5948, 100)]),
+        ("wings", ["chicken wing", "enchanted chicken wings", "5 enchanted chicken wings"], 3, 6, [(5891, 5)]),
         ("hat", ["steel"], 4, 7, [(5887, 1), (5888, 1), (5889, 1)]),
     ]:
         states = [storage(hat, before, before + 1)]
@@ -3466,7 +4069,11 @@ def build():
             take=items,
             topic=topic,
         )
+        hunter_reply({4: 110, 5: 118, 6: 128, 7: 136}[topic])
+        callbacks[-1]["requires_premium"] = True
+        callbacks[-1]["failure_reply"] = [say(114)]
         source_offer("elane", words, 0, topic, states)
+        offers[-1]["reply"] = [say({4: 73, 5: 78, 6: 83, 7: 88}[topic])]
         if name == "hat":
             targets(("hunter", 1, "male"), ("hunter", 2, "female"))
     glove = hunter + "hunter/addon_glove"
@@ -3520,6 +4127,7 @@ def build():
             topic=topic,
         )
         callbacks[-1]["requires_premium"] = True
+        callbacks[-1]["reply"] = addon[2:3]
         targets(("hunter", 2, "male"), ("hunter", 1, "female"))
         add(
             "l8-hunter-" + name + "-sale",
@@ -3643,11 +4251,17 @@ def build():
     callbacks[-1]["creation_sex"] = "female"
     targets(("mage", 2, "female"), ("summoner", 2, "female"))
     q115_dream_warden.npc_rows(declarations, callbacks, add, storage)
+    regional = json.loads((ROOT / "content/npcs/regional-dialogue.json").read_bytes())
+    # The existing outfit event takes precedence over ordinary talk.
+    outfit, = (
+        row for row in regional["contacts"]["oteryn:npc.eruaran"]["keywords"]
+        if row["triggers"] == ["outfit"]
+    )
     for npc, words, reply in [
         (
             "eruaran",
             ["outfit"],
-            "Ask about the base outfit, the dream warden mask, or the dream warden claw.",
+            outfit["reply"][0],
         ),
         (
             "morax",
@@ -3706,9 +4320,18 @@ def build():
         callbacks[-1]["requires_premium"] = True
         callbacks[-1]["addon_only"] = True
         callbacks[-1]["requires_outfits"] = [q115_dream_warden.OUTFIT]
-        callbacks[-1]["failure_reply"] = [
-            "Earn your base outfit first, then bring me the requested item."
-        ]
+        if name == "claw":
+            callbacks[-1]["sources"].append(q115_dream_warden.OUTFIT_ORDER)
+            callbacks[-1]["requires_addons"] = [
+                {"outfit": q115_dream_warden.OUTFIT, "addons": 1}
+            ]
+            callbacks[-1]["failure_reply"] = [
+                "Earn the mask addon first, then bring me the Dream Warden Claw."
+            ]
+        else:
+            callbacks[-1]["failure_reply"] = [
+                "Earn your base outfit first, then bring me the requested item."
+            ]
         callbacks[-1]["achievement_progress"] = [
             {"key": "oteryn:achievement/dream_warden", "target": 2}
         ]
@@ -3815,10 +4438,12 @@ def build():
     prices = golden_source_prices(inputs[GOLDEN_NPC_SOURCE])
     golden = "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit"
     base = "oteryn:outfit.golden"
+    spoiler = "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
     golden_sources = [
         f"crystal:{PIN}:{GOLDEN_NPC_SOURCE}:131-200:sha256:{sha(inputs[GOLDEN_NPC_SOURCE])}",
         f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}",
     ]
+    golden_sources.append(spoiler)
     first_callback, first_offer = len(callbacks), len(offers)
     for bit, (suffix, topic, word) in enumerate(
         [
@@ -3847,6 +4472,13 @@ def build():
             callbacks[-1]["completes"] = True
         callbacks[-1]["sources"] = golden_sources
         callbacks.append(golden_owned_confirmation(callbacks[-1]))
+        callbacks[-2].update(
+            reply=[
+                f"Take {'these' if word == 'boots' else 'this'} {word} as a token of great gratitude. Let us forever remember this day, my friend."
+            ],
+            failure_reply=["You do not have enough money to donate that amount."],
+            magic_effects=[{"effect": "CONST_ME_EARLY_THUNDER", "target": "player"}],
+        )
         offers.append(
             {
                 "npc": "oteryn:npc.king_tibianus",
@@ -3855,7 +4487,7 @@ def build():
                 "next_topic": topic,
                 "storage": [storage(golden, bit, bit, preserve=True)],
                 "reply": [
-                    f"The chosen commission costs {gold} gold. Do you agree?"
+                    f"Would you like to donate {gold} gold to wear the unique {word}?"
                     + GOLDEN_OWNED_PROMPT
                 ],
             }
@@ -3874,7 +4506,15 @@ def build():
         requires_addons=[{"outfit": base, "addons": 3}],
         sources=golden_sources,
     )
-    for words, before, after in [(["outfit", "addon"], 0, 1), (["yes"], 1, 2)]:
+    for words, before, after, reply in [
+        (["outfit", "addon"], 0, 1, [
+            "In exchange for a truly generous donation, I will offer a special outfit. Do you want to make a donation?"
+        ]),
+        (["yes"], 1, 2, [
+            f"Excellent! Donate {sum(prices):,} gold pieces to wear the full Golden outfit.",
+            f"The armor costs {prices[0]:,} gold pieces, the boots an additional {prices[1]:,} and the helmet another {prices[2]:,}. What will it be?",
+        ]),
+    ]:
         offers.append(
             {
                 "npc": "oteryn:npc.king_tibianus",
@@ -3882,7 +4522,7 @@ def build():
                 "topic": before,
                 "next_topic": after,
                 "storage": [],
-                "reply": ["Choose armor, boots or helmet for your golden commission."],
+                "reply": reply,
             }
         )
     king_callbacks, king_offers = callbacks[first_callback:], offers[first_offer:]
@@ -3894,6 +4534,7 @@ def build():
         sources = [
             f"crystal:{PIN}:{donor}:sha256:{sha(inputs[donor])}",
             golden_sources[1],
+            spoiler,
         ]
         callbacks.extend(
             {
@@ -3940,55 +4581,66 @@ def build():
         [storage(tusks + "questline", 0, 1), storage(tusks + "into_the_grave", 0, 1)],
         source="Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/an_ominous_bat.lua:53-69",
     )
-    callbacks[-1].update(minimum_level=250, reply=["The grave is calling you."])
-    callbacks[-1]["sources"].append(
-        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+    callbacks[-1].update(
+        minimum_level=250,
+        requires_premium=True,
+        reply=["The grave is calling you."],
+    )
+    callbacks[-1]["sources"].extend(
+        [
+            "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827",
+            "https://tibia.fandom.com/wiki/Bloody_Tusks_Quest",
+        ]
     )
 
     dream = prefix + "u12_00/the_dream_courts/"
     court = "the_dream_courts_quest"
-    vanys = "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vanys.lua:"
-    add(
-        "dream-courts-join-summer",
-        court,
-        "vanys",
-        ["task"],
-        [
-            storage(dream + "main/questline", 0, 1, 1),
-            storage(dream + "main/the_summer_court", 0, 1),
-            storage(dream + "main/the_winter_court", 0, 0, preserve=True),
-            storage(dream + "ward_stones/questline", 0, 1),
-        ],
-        give=(30132, 1),
-        topic=2,
-        source=vanys + "98-113",
-    )
-    callbacks[-1].update(
-        minimum_level=250,
-        requires_premium=True,
-        reply=["Take this dream talisman and empower the eight ward stones."],
-    )
-    add(
-        "dream-courts-report-ward-stones",
-        court,
-        "vanys",
-        ["task"],
-        [
-            storage(dream + "main/the_summer_court", 1, 1, preserve=True),
-            storage(dream + "ward_stones/count", 8, 8, 2147483647, preserve=True),
-            storage(dream + "ward_stones/questline", 1, 2),
-            storage(dream + "the_seven_keys/questline", 0, 1, 1),
-        ],
-        topic=2,
-        source=vanys + "90-97",
-    )
-    callbacks[-1].update(
-        minimum_level=250,
-        requires_premium=True,
-        reply=[
-            "The ward stones are empowered. Find the seven keys in the Dream Labyrinth."
-        ],
-    )
+    for npc, side, other, suffix in (
+        ("vanys", "summer", "winter", ""),
+        ("undal", "winter", "summer", "-winter"),
+    ):
+        source = f"Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/{npc}.lua:"
+        add(
+            f"dream-courts-join-{side}",
+            court,
+            npc,
+            ["task"],
+            [
+                storage(dream + "main/questline", 0, 1, 1),
+                storage(dream + f"main/the_{side}_court", 0, 1),
+                storage(dream + f"main/the_{other}_court", 0, 0, preserve=True),
+                storage(dream + "ward_stones/questline", 0, 1),
+            ],
+            give=(30132, 1),
+            topic=2,
+            source=source + "98-113",
+        )
+        callbacks[-1].update(
+            minimum_level=250,
+            requires_premium=True,
+            reply=["Take this dream talisman and empower the eight ward stones."],
+        )
+        add(
+            "dream-courts-report-ward-stones" + suffix,
+            court,
+            npc,
+            ["task"],
+            [
+                storage(dream + f"main/the_{side}_court", 1, 1, preserve=True),
+                storage(dream + "ward_stones/count", 8, 8, 2147483647, preserve=True),
+                storage(dream + "ward_stones/questline", 1, 2),
+                storage(dream + "the_seven_keys/questline", 0, 1, 1),
+            ],
+            topic=2,
+            source=source + "90-97",
+        )
+        callbacks[-1].update(
+            minimum_level=250,
+            requires_premium=True,
+            reply=[
+                "The ward stones are empowered. Find the seven keys in the Dream Labyrinth."
+            ],
+        )
 
     ice = prefix + "u8_0/the_ice_islands/"
     ice_quest = "the_ice_islands_quest"
@@ -4419,6 +5071,36 @@ def build():
     # L11: source task rewards plus explicitly selected Oteryn qualification desks.
     dream_quest = "dream_warrior_outfits_quest"
     dream_outfit = "oteryn:outfit.dream_warrior"
+    reported = dream + "nightmare_reported"
+    report_sources = [
+        "https://tibia.fandom.com/wiki/Dream_Catcher_(Achievement)",
+        "https://tibia.fandom.com/wiki/Powerful_Vibrancy",
+    ]
+    declarations.append({
+        "key": reported,
+        "quest": "oteryn:quest.the_dream_courts_quest",
+        "initial": 0,
+        "min": 0,
+        "max": 1,
+        "writable": True,
+        "sources": report_sources,
+    })
+
+    def finish_dream_courts(callback):
+        # Keep outfit ownership as the one-shot guard. The Court report
+        # belongs to the parent quest and is shared by both NPCs.
+        callback["achievement"] = "oteryn:achievement/dream_catcher"
+        callback["sources"].extend(report_sources)
+        callback["participants"] = [{
+            "quest": "oteryn:quest.the_dream_courts_quest",
+            "storage": [],
+            "state_ops": [{
+                "track": reported,
+                "from": {"kind": "between", "minimum": 0, "maximum": 0},
+                "effect": {"kind": "add", "value": 1},
+            }],
+        }]
+
     for npc, court, suffix in (("vanys", "summer", ""), ("undal", "winter", "-undal")):
         label = "l11-dream-warrior" + suffix
         ready = [
@@ -4439,6 +5121,7 @@ def build():
             callbacks[-1].update(
                 minimum_level=250, requires_premium=True, forbids_outfits=[dream_outfit]
             )
+            finish_dream_courts(callbacks[-1])
         source_offer(npc, ["talk"], 0, 2, [])
         offers[-1]["reply"] = ["Ask me about your task for the Court."]
         base = "-task-base" if court == "summer" else "-base"
@@ -4460,6 +5143,7 @@ def build():
                 "You defeated the Nightmare Beast. Accept this Dream Warrior outfit from the Court."
             ],
         )
+        finish_dream_courts(callbacks[-1])
         # Vanys and Undal allow either exchange as soon as the outfit is earned.
         for bit, part, words, item, count in (
             (1, "first", ["pomegranate", "pomegranates"], 30169, 5),
@@ -4502,18 +5186,64 @@ def build():
             source_offer(npc, [word], before, after, [])
             offers[-1]["reply"] = [reply]
     wanted = "oteryn:quest-progress/chosen-source/kilmaresh_quest/s21"
-    declarations.append(
-        {
-            "key": wanted,
+    wanted_source = "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted"
+    phase = "oteryn:quest-progress/kilmaresh/wanted/phase"
+    outlaws = [
+        "oteryn:quest-progress/kilmaresh/wanted/" + name
+        for name in ("amenef", "hetai", "neferi")
+    ]
+    for track, limit in [(wanted, 1), *[(key, 2) for key in outlaws], (phase, 5)]:
+        declarations.append({
+            "key": track,
             "quest": "oteryn:quest.kilmaresh_quest",
             "initial": 0,
             "min": 0,
-            "max": 1,
-            "sources": [
-                "owner:chosen-Kilmaresh-s21:report-three-Wanted-outlaws:read-only"
-            ],
-        }
+            "max": limit,
+            "writable": True,
+            "sources": [wanted_source],
+        })
+    # Fandom Wanted transcript. The offer has no sources field in the wire schema.
+    offers.append({
+        "npc": "oteryn:npc.eshaya",
+        "keywords": ["wanted"],
+        "topic": 0,
+        "next_topic": 1,
+        "storage": [],
+        "requires": [requirement(phase, 0), requirement(wanted, 0)],
+        "reward_order": "before",
+        "reply": [
+            "The poster names Amenef, Neferi, Petaris and Hetai. Will you help the Sapphire Blade find them?"
+        ],
+    })
+    add("kilmaresh-wanted-accept", "kilmaresh_quest", "eshaya", ["yes"],
+        [storage(phase, 0, 1)], topic=1, requires=[requirement(wanted, 0)], source=wanted_source)
+    callbacks[-1]["reply"] = [
+        "One of them may be innocent. Speak to Kallimae of the Midnight Flame before you pursue the outlaws."
+    ]
+    add("kilmaresh-wanted-ritual", "kilmaresh_quest", "kallimae", ["wanted"],
+        [storage(phase, 1, 2)], source=wanted_source)
+    callbacks[-1]["reply"] = [
+        "Find a golden hand mirror and blacken it over a fire. Take an ivory mask to the shrine of Suon north-west of Issavi.",
+        "Wear the mask and scratch the soot from the mirror before the Benevolent King's statue. Ask Suon which of the four is innocent."
+    ]
+    # The case advances 2 to 3. Only a successful masked shrine ritual may advance 3 to 4.
+    add("kilmaresh-wanted-petaris", "kilmaresh_quest", "eshaya", ["wanted"],
+        [storage(phase, 4, 5), *(storage(key, 0, 1) for key in outlaws)], source=wanted_source)
+    callbacks[-1]["reply"] = [
+        "Good to know that Petaris is innocent. My heart could not betray me! Bring the rest of them to justice now."
+    ]
+    # The report and the base outfit commit together. The existing s21 reader
+    # still serves a completed Kilmaresh save without a base entitlement.
+    add("kilmaresh-wanted-report", "kilmaresh_quest", "eshaya", ["wanted"],
+        [storage(wanted, 0, 1), storage(phase, 5, 5, preserve=True),
+         *(storage(key, 2, 2, preserve=True) for key in outlaws)],
+        outfit=("citizen_of_issavi", 0), source=wanted_source)
+    callbacks[-1].update(
+        minimum_level=250,
+        requires_premium=True,
+        forbids_outfits=["oteryn:outfit.citizen_of_issavi"],
     )
+    callbacks[-1]["sources"].append("https://tibia.fandom.com/wiki/Citizen_of_Issavi_Outfits_Quest")
     desks = [
         (
             "issavi",
@@ -4609,6 +5339,64 @@ def build():
         "https://tibia.fandom.com/wiki/Machinery_of_War_Quest/Spoiler#Task_3:_War_plans"
     )
     war_plans = machinery_prefix + "war_plans"
+    independent_plans = "oteryn:quest-progress/machinery-of-war/war-plans"
+    equipment_reported = machinery_prefix + "equipment_reported"
+    war_hero = machinery_prefix + "war_hero"
+    spoiler = "https://tibia.fandom.com/index.php?curid=25591&oldid=898558"
+    equipment_source = spoiler + "#Task_2:_Burning_war_equipment"
+    rank_source = spoiler + "#Ranks"
+    rank_recipe = "content/quests/definitions/quests-00100-00199.json#/records/70/definition/oteryn_recipe/payload/recipe/adaptations"
+    repairs = requirement(machinery_prefix + "sites_repaired", 6)
+    burns = [
+        requirement(machinery_prefix + track, count)
+        for track, count in [
+            ("ballistae_burned", 8),
+            ("catapults_burned", 8),
+            ("tower_wheels_burned", 6),
+        ]
+    ]
+    add(
+        "machinery-equipment-report",
+        machinery,
+        "baxter",
+        ["achievement"],
+        [storage(equipment_reported, 0, 1)],
+        requires=burns,
+        source=equipment_source,
+    )
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/index.php?curid=25543&oldid=843158"
+    )
+    callbacks[-1].update(
+        minimum_level=50,
+        experience=1000,
+        reply=[
+            "Not bad, you will come a long way if you keep up the good work!",
+            "Once the outposts and walls are repaired, ask me about the war plans.",
+        ],
+    )
+
+    # The chosen programme replaces promotion farming with one final rank.
+    # Either plans report qualifies, but both paths share the same once flag.
+    for suffix, plans in [
+        ("", [requirement(war_plans, 3)]),
+        ("-independent", [requirement(war_plans, 0), requirement(independent_plans, 3)]),
+    ]:
+        add(
+            "machinery-war-hero" + suffix,
+            machinery,
+            "baxter",
+            ["achievement"],
+            [storage(war_hero, 0, 1)],
+            requires=[repairs, *burns, requirement(equipment_reported, 1), *plans],
+            source=rank_source,
+        )
+        callbacks[-1]["sources"].append(rank_recipe)
+        callbacks[-1].update(
+            minimum_level=50,
+            reply=["Congratulations! You have earned the highest rank, War Hero!"],
+        )
+
     add(
         "machinery-war-plans-commission",
         machinery,
@@ -4620,16 +5408,14 @@ def build():
     callbacks[-1].update(
         minimum_level=50,
         requires=[
-            requirement(machinery_prefix + track, count)
-            for track, count in [
-                ("sites_repaired", 6),
-                ("ballistae_burned", 8),
-                ("catapults_burned", 8),
-                ("tower_wheels_burned", 6),
-            ]
+            repairs,
+            *burns,
+            requirement(equipment_reported, 1),
+            requirement(independent_plans, 0),
         ],
         reply=["Study the blackboard in the Orc Fortress, then report what you find."],
     )
+    callbacks[-1]["sources"].append(equipment_source)
     add(
         "machinery-war-plans-report",
         machinery,
@@ -4646,6 +5432,20 @@ def build():
     machinery_document = {
         "schema": 1,
         "tracks": [
+            {
+                "key": key,
+                "quest": "oteryn:quest." + machinery,
+                "initial": 0,
+                "min": 0,
+                "max": 1,
+                "writable": True,
+                "sources": sources,
+            }
+            for key, sources in [
+                (equipment_reported, [equipment_source]),
+                (war_hero, [rank_source, rank_recipe]),
+            ]
+        ] + [
             {
                 "key": war_plans,
                 "quest": "oteryn:quest." + machinery,
@@ -4689,6 +5489,10 @@ def build():
         ["mission"],
         [storage(wicked_prefix + "questlog", 0, 1)],
         source=wicked_source,
+    )
+    callbacks[-1].update(minimum_level=250, requires_premium=True)
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest"
     )
     callbacks[-1]["reply"] = [
         "Investigate the disturbance on Azzilon. Take my teleporter and speak to Lai in the castle."
@@ -4868,6 +5672,7 @@ def build():
             "effect": {"kind": "add", "value": delta},
         }
 
+    # Fandom requires 100 fame for the full outfit. Only gold is spent per piece.
     source = pin + "gnommander.lua:75-169"
     spike_track(fame, fame_max, source)
     offers.extend(
@@ -4917,7 +5722,7 @@ def build():
                 "minimum_level": level,
                 "requires": [requirement(fame, 100, fame_max)],
                 "reply": [
-                    f"Buy the {label} outfit reward for {gold:,} gold? This also costs 100 Spike fame."
+                    f"Buy the {label} outfit reward for {gold:,} gold?"
                 ],
                 "failure_reply": ["You need more experience or Spike fame."],
             }
@@ -4941,10 +5746,14 @@ def build():
                 {
                     "quest": "oteryn:quest.spike_task",
                     "storage": [],
-                    "state_ops": [fame_change(100, fame_max, -100)],
+                    "state_ops": [fame_change(100, fame_max, 0)],
                 }
             ],
-            sources=[source],
+            sources=[
+                source,
+                "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler",
+                "https://tibia.fandom.com/wiki/Cave_Explorer_Outfits_Quest/Spoiler#Requirements",
+            ],
             reply=["Here is your reward."],
         )
         if addon:
@@ -5097,9 +5906,10 @@ def build():
         declarations,
         f"crystal:{PIN}:data-global/npc/rock_steady.lua:56-98:sha256:{sha(inputs['data-global/npc/rock_steady.lua'])}",
     )
-    qmech_m39.append(add, callbacks, offers, declarations, inputs, PIN)
+    tome_offers = qmech_m39.append(add, callbacks, offers, declarations, inputs, PIN)
     m39_keys = (
         "l2-cael-tome-",
+        "l2-tomes-",
         "l2-zalamon-",
         "l2-alliance-",
         "l2-bone-",
@@ -5114,7 +5924,7 @@ def build():
     m39_tracks = [
         track
         for track in declarations
-        if track["key"].endswith(("/corruption_hole", "/last_tome_delivery"))
+        if track["key"].endswith(("/corruption_hole", "/last_tome_delivery", "/last_dragon_throne"))
     ]
     declarations = [track for track in declarations if track not in m39_tracks]
     validate_callbacks({"schema": 1, "tracks": m39_tracks, "callbacks": m39_callbacks})
@@ -5390,7 +6200,11 @@ def build():
             ROOT / "tools/content-schema/quest-authoring/cwdoor-npc-keys.json"
         ).read_bytes()
     )
-    offers.extend(numbered_keys["offers"])
+    # Offer denies unknown fields. Keep citations in the authoring rows.
+    offers.extend(
+        {k: v for k, v in row.items() if k != "sources"}
+        for row in numbered_keys["offers"]
+    )
     callbacks.sort(key=lambda c: c["key"])
     free_glove_offers.sort(key=lambda offer: (offer["npc"], offer["topic"]))
     # Cledwyn's and Gnomally's overlapping early replies retain source order.
@@ -5423,7 +6237,7 @@ def build():
     dream_document = {"schema": 1, "tracks": dream_tracks, "callbacks": dream_callbacks}
     validate_callbacks(dream_document)
     declarations = [row for row in declarations if row not in dream_tracks]
-    classic_routes = ("sven-", "l12-cave-explorer-", "l12-spike-", "l2-battle-mage-")
+    classic_routes = ("kilmaresh-wanted-", "sven-", "l12-cave-explorer-", "l12-spike-", "l2-battle-mage-", "l7-druid-hat-female", "l7-druid-replace-waterskin")
     classic_callbacks = [
         row
         for row in callbacks
@@ -5476,7 +6290,7 @@ def build():
     ]
     numbered_key_document = {"schema": 1, "callbacks": numbered_keys["callbacks"]}
     validate_callbacks(numbered_key_document)
-    outfit_document = {"schema": 1, "callbacks": outfit_completions}
+    outfit_document = {"schema": 1, "tracks": completion_tracks, "callbacks": outfit_completions}
     validate_callbacks(handoff_document)
     validate_callbacks(outfit_document)
     validate_callbacks(
@@ -5565,6 +6379,15 @@ def build():
         "content/quests/npc-callbacks/questpc7-programmes.json": encoded(
             {"schema": 1, "tracks": programme_tracks, "callbacks": programme_callbacks}
         ),
+        "content/quests/npc-offers/r4_demon_helmet_quest.json": encoded(
+            {"schema": 1, "offers": [shield_refusal]}
+        ),
+        "content/quests/npc-offers/r4_wayfarer_outfits_quest.json": encoded(
+            {
+                "schema": 1,
+                "offers": sorted(crone_offers, key=lambda row: (row["topic"], row["keywords"])),
+            }
+        ),
         "content/quests/npc-offers/hunter-glove-sales.json": encoded(
             {"schema": 1, "offers": free_glove_offers}
         ),
@@ -5583,6 +6406,9 @@ def build():
     generated["content/quests/npc-callbacks/l2-ready-stories.json"] = encoded(
         {"schema": 1, "tracks": [], "callbacks": ready_callbacks}
     )
+    generated["content/quests/npc-offers/r4_tomes_of_knowledge_quest.json"] = encoded(
+        {"schema": 1, "offers": tome_offers}
+    )
     generated[qmech_m39.SHARD] = encoded(
         {
             "schema": 1,
@@ -5600,58 +6426,8 @@ def build():
             "callbacks": cookbook_sources(ROOT),
         }
     )
-    # Preserve the source's complete contiguous 1..10001 supply-package table.
-    random_path = "data-global/scripts/actions/valuables/random_items.lua"
-    parser = load_module(
-        "qengine_literal_item_tables", "tools/content-migration/event_item_actions.py"
-    )
-    config, _ = parser.table(inputs[random_path].decode(), "config")
-    chances = config[15698]["chances"]
-    rewards = []
-    last = 0
-    if list(chances) != list(range(1, 26)):
-        raise ValueError("GNOMISH_SOURCE_OUTCOME_COUNT")
-    for row in chances.values():
-        if row["from"] != last + 1 or row["to"] < row["from"]:
-            raise ValueError("GNOMISH_SOURCE_RANGE_GAP")
-        count = row.get("count", 1)
-        rewards.append(
-            {
-                "item": f"oteryn:item.tibia.i{row['itemId']}",
-                "name": "",
-                "weight": row["to"] - row["from"] + 1,
-                "minimum": count,
-                "maximum": count,
-            }
-        )
-        last = row["to"]
-    if last != 10001:
-        raise ValueError("GNOMISH_SOURCE_ROLL_BOUND")
-    generated[
-        "tools/content-schema/native-gameplay/qengine-reward-bag-profiles.json"
-    ] = encoded(
-        {
-            "schema": "OTERYN_QENGINE_REWARD_BAG_PROFILES/v1",
-            "sources": [
-                {
-                    "path": random_path,
-                    "revision": PIN,
-                    "sha256": sha(inputs[random_path]),
-                }
-            ],
-            "bags": [
-                {
-                    "constant": "QENGINE_GNOMISH_SUPPLY",
-                    "bag": "oteryn:item.tibia.i15698",
-                    "playable": True,
-                    "selection": "weighted",
-                    "picks": 1,
-                    "roll_max": 10001,
-                    "donor": f"crystal:{PIN}:{random_path}:49-80:sha256:{sha(inputs[random_path])}",
-                    "rewards": rewards,
-                }
-            ],
-        }
+    generated["tools/content-schema/native-gameplay/qengine-reward-bag-profiles.json"] = (
+        reward_bag_profiles(inputs)
     )
     generated.update(nomads_land())
     generated.update(elane_gloves(inputs))
@@ -5667,7 +6443,16 @@ def build():
         + dream_callbacks,
         inputs,
     )
-    generated["content/dialogues/quests/shared-reward-greetings.json"] = encoded(
+    # An NPC greets from one document only; the other documents own their NPCs.
+    shared_greetings = "content/dialogues/quests/shared-reward-greetings.json"
+    greeted_elsewhere = {
+        row.get("npc")
+        for path in (ROOT / shared_greetings).parent.glob("*.json")
+        if path.name != Path(shared_greetings).name
+        for row in json.loads(path.read_bytes()).get("npcs", [])
+    }
+    greetings = [row for row in greetings if row["npc"] not in greeted_elsewhere]
+    generated[shared_greetings] = encoded(
         {"schema": 1, "npcs": greetings}
     )
     quest_shops = questl2_ready.djinn.shops(inputs, PIN)
@@ -5713,6 +6498,11 @@ def build():
         for shop in ape_and_rook["shops"]
     )
     quest_shops.append(lost_brother_shop())
+    quest_shops.extend(
+        json.loads(
+            (ROOT / "tools/content-schema/quest-authoring/postman-shops.json").read_bytes()
+        )["shops"]
+    )
     quest_shops.append(
         json.loads(
             (ROOT / "tools/content-schema/quest-authoring/cael-shop.json").read_bytes()
@@ -5769,6 +6559,45 @@ def build():
         }
     )
     quest_shops.append(sea_serpent.shop())
+    quest_shops.append(
+        {
+            "npc": "oteryn:npc.smaralda",
+            "service": "oteryn:service.quest_shop.smaralda",
+            "offers": [
+                {
+                    "item": {
+                        "family": "Item",
+                        "key": "oteryn:item.tibia.i12237",
+                        "revision": "definition-r1",
+                    },
+                    "direction": "SellToPlayer",
+                    "unit_price": 500,
+                    "count": 1,
+                    "sub_type": None,
+                    "requirements": [
+                        {
+                            "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+                            "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+                            "initial": 0,
+                            "minimum": 1,
+                            "maximum": 1,
+                        },
+                        {
+                            "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+                            "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                            "initial": 0,
+                            "minimum": 0,
+                            "maximum": 4,
+                        },
+                    ],
+                }
+            ],
+            "sources": [
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "content/quests/authored-bindings/m01a-a-pirates-death-to-me.json#s2-bag",
+            ],
+        }
+    )
     quest_shops.sort(key=lambda shop: shop["npc"])
     if len({shop["npc"] for shop in quest_shops}) != len(quest_shops):
         raise ValueError("DUPLICATE_NPC_QUEST_SHOP")
@@ -5804,6 +6633,9 @@ def build():
             [
                 storage(prefix + "u8_6/wrath_of_the_emperor/mission12", 0, 1),
                 storage("oteryn:quest-progress/1150", -1, 1, 1),
+                # Mission12 defaults to zero here. Only Izsh's confirmation
+                # distinguishes Just Rewards from an untouched character.
+                storage(prefix + "u8_6/wrath_of_the_emperor/questline", 34, 34, preserve=True),
             ],
             "wayfarer",
         ),
@@ -5819,7 +6651,22 @@ def build():
         )
         world["storage"] = states
         world["sources"] = [f"crystal:{PIN}:{path}:sha256:{sha(inputs[path])}"]
+        if outfit == "warmaster":
+            world["sources"].append(
+                f"crystal:201189f871d23597b82caf88fd611454a2ddefb8:{path}:5-18"
+            )
+            world["success_message"] = (
+                "You have gained your new outfit and may leave the reward room now!"
+            )
+            world["failure_message"] = (
+                "You already taken the outfit, ask about mission for Chrak."
+            )
         if outfit == "wayfarer":
+            world["sources"].append(
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/izsh.lua:56-76"
+            )
+            world["success_message"] = "You have found some clothes in wardrobe"
+            world["failure_message"] = "The wardrobe is empty."
             table = "data-global/startup/tables/item.lua"
             if not re.search(
                 r"\[3200\]\s*=\s*\{\s*itemId\s*=\s*11431,\s*itemPos\s*=\s*\{\s*x\s*=\s*33073,\s*y\s*=\s*31173,\s*z\s*=\s*8",
@@ -6018,6 +6865,27 @@ def build():
             ],
         },
     )
+    # Both commissions use the northern-wall plans one floor below Orc Fortress.
+    # Keep the old blackboard binding, but never require access to its sealed room.
+    campaign_prefix = plans_key + "-campaign-"
+    authored["callbacks"] = [
+        c for c in authored["callbacks"] if not c["key"].startswith(campaign_prefix)
+    ]
+    for side in ("east", "west"):
+        board = next(c for c in authored["callbacks"] if c["key"] == plans_key + "-" + side)
+        board["storage"] = [
+            storage(independent_plans, 1, 2),
+            storage(war_plans, 0, 0, preserve=True),
+        ]
+        authored["callbacks"].insert(
+            authored["callbacks"].index(board),
+            {
+                **board,
+                "key": campaign_prefix + side,
+                "storage": [storage(war_plans, 1, 2)],
+                "track_initials": {war_plans: 0},
+            },
+        )
     # Both pinned Life Ring lever scripts move Tile:getTopCreature() in both states.
     bridge = next(
         c
@@ -6028,7 +6896,7 @@ def build():
         relocation["occupants"] = "top"
     authored["callbacks"].extend(q115_dream_warden.world_rows(access, storage))
     generated[authored_path] = encoded(authored)
-    return generated
+    return apply_corrections(generated)
 
 
 def nomads_land():
@@ -6132,7 +7000,7 @@ def nomads_land():
                 "take": [],
                 "give": {
                     "item": "oteryn:item.tibia.i3035",
-                    "count": 100,
+                    "count": 50,
                     "contents": [],
                 },
                 "outfit": None,
@@ -6141,7 +7009,10 @@ def nomads_land():
                 "reply": [
                     "Thank you for bringing me such good news. Please take this reward."
                 ],
-                "sources": [source + "data-global/npc/arito.lua:97-105"],
+                "sources": [
+                    source + "data-global/npc/arito.lua:97-105",
+                    "https://tibia.fandom.com/wiki/Arito%27s_Task_Quest/Spoiler",
+                ],
             },
         ],
     )

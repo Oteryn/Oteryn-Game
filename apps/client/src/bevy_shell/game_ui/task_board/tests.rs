@@ -747,6 +747,7 @@ fn soulseal_search_follows_the_server_cursor_past_nonmatching_entries()
     Ok(())
 }
 
+mod batch16_clicks;
 mod daily_bounty;
 
 pub(super) mod delivery_market;
@@ -884,3 +885,37 @@ mod refusal_tests;
 
 #[path = "tests/confirm_step.rs"]
 mod confirm_step;
+
+#[test]
+fn the_soulseals_key_opens_the_task_board_on_its_soulseals_page()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+    let (link, _commands, _outbox) = crate::play::play_channel();
+    link.use_shared_frontend();
+    let mut app = task_board_app(link)?;
+    app.world_mut().non_send_mut::<HostOwner>().phase = crate::bevy_shell::owner::Phase::Playing;
+    let chord = Modifiers::one(Modifier::Control)
+        .with(Modifier::Alt)
+        .with(Modifier::Shift);
+    for _ in 0..2 {
+        app.world_mut().non_send_mut::<HostOwner>().route_input(
+            &[NormalizedInputEvent::Key {
+                code: KeyCode::new(8)?,
+                state: ButtonState::Pressed,
+                modifiers: chord,
+                repeat: false,
+            }],
+            false,
+        );
+        app.update();
+        assert!(app.world().resource::<State>().seen.is_some());
+        assert!(app.world().resource::<State>().tab == Tab::Soulseals);
+        // Closing forgets the page, so the key finds it again.
+        extra_click(&mut app, |kind| matches!(kind, Kind::Close))?;
+        assert!(app.world().resource::<State>().seen.is_none());
+        let owner = app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        assert!(!play.link.task_board_panel().soulseals_open);
+    }
+    Ok(())
+}

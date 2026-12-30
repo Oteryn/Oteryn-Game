@@ -42,7 +42,9 @@ fn live_map_push_reaches_the_rendered_scene() -> Result<(), BatchError> {
     let map = live_snapshot(100);
     let mut pushed = Pushed::default();
     coalesce_pushed(&mut pushed, vec![map_event(map.header, map.tiles, vec![])]);
+    let passes = crate::play::feature_local_world_view::view::rebuilds();
     view.apply_pushed(&pushed)?;
+    assert_eq!(crate::play::feature_local_world_view::view::rebuilds() - passes, 1);
     assert!(view.scene().sprites().len() > before);
     Ok(())
 }
@@ -108,6 +110,32 @@ fn live_snapshot_replaces_local_geometry_and_a_new_join_replaces_old_tiles()
     assert!(view.local.world().tile(100, 200).is_none());
     assert!(view.local.world().tile(101, 200).is_some());
     Ok(())
+}
+
+#[test]
+fn tiles_just_left_trail_the_window_and_come_back_only_from_the_server() {
+    use oteryn_session::world_map::{VIEW_LEFT, VIEW_WIDTH};
+    let mut map = live_snapshot(100);
+    let home = map.header.origin;
+    let west = home.x - VIEW_LEFT;
+    map.tiles[0].position.x = west;
+    let (_link, _commands, outbox) = play_channel();
+    mailbox::lock(&outbox.0).map = Some(Box::new(map.clone()));
+    let mut stand = |x: i32| {
+        map.header.origin.x = x;
+        outbox.push(vec![map_event(map.header, vec![], vec![])]);
+        let mailbox = mailbox::lock(&outbox.0);
+        let held = mailbox.map.as_ref();
+        held.map(|map| map.tiles.iter().map(|t| t.position.x).collect::<Vec<_>>())
+    };
+    assert_eq!(stand(home.x + 1), Some(vec![west]), "one tile outside");
+    assert_eq!(stand(home.x + 2), Some(vec![west]), "two tiles outside");
+    assert_eq!(stand(home.x + 1), Some(vec![west]));
+    assert_eq!(stand(home.x), Some(vec![]), "back in the window, not sent");
+
+    mailbox::lock(&outbox.0).pushed.map = Some(Box::new(live_snapshot(100)));
+    let gone = 100 + VIEW_WIDTH + 2;
+    assert_eq!(stand(gone), Some(vec![]), "far behind");
 }
 
 #[test]
@@ -649,6 +677,7 @@ fn animated_terrain_and_items_advance_in_the_play_scene_without_server_updates()
         let mut view = view()?;
         view.set_world(Arc::clone(&world))?;
         let now = Instant::now();
+        let passes = crate::play::feature_local_world_view::view::rebuilds();
         view.advance_presentation(now)?;
         let before = view.scene().sprites().instances().to_vec();
         let upper_before = view.local.world().floor_tile(1, 102, 202).cloned();
@@ -674,6 +703,7 @@ fn animated_terrain_and_items_advance_in_the_play_scene_without_server_updates()
         let current = view.local.world();
         assert_eq!(current.tile_count(), 3);
         assert_eq!(current.tile(102, 200), Some(&fixed));
+        assert_eq!(crate::play::feature_local_world_view::view::rebuilds(), passes);
         assert!(upper_changed, "upper-floor animation stayed on phase zero");
         assert_eq!(current.floor_tile(1, 102, 202), upper_before.as_ref());
         assert!(

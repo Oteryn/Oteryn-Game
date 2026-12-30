@@ -123,9 +123,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "To learn about Hugo, ask Zoltan, then Padreia and Lubo. Seek the prisoner who studies mathemagics before you climb the tower."
+        "Ah, the curse of the Plains of Havoc, the hidden beast, the unbeatable foe. I've been living here for years and I'm sure this is only a myth. Ask Zoltan about Yenny the Gentle."
       ],
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Paradox_Tower_Quest/Spoiler#Mission_1:_The_Feared_Hugo",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/oldrak.lua:159-174",
         "content/quests/authoring/paradox-tower.md"
       ]
     },
@@ -159,10 +161,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "The old order's story continues with Padreia."
+        "A quite undruidic order of druids they were, as far as we know. I have no more enlightening knowledge about them though. Ask Padreia about Crunor's Caress."
       ],
       "sources": [
         "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/zoltan.lua:65",
+        "https://tibia.fandom.com/wiki/The_Paradox_Tower_Quest/Spoiler#Mission_1:_The_Feared_Hugo",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/zoltan.lua:61-71",
         "content/quests/authoring/paradox-tower.md"
       ]
     },
@@ -196,10 +200,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Ask Lubo about the old cottage's stable."
+        "They thought they have to bring Crunor to the people, if people did not find to Crunor of their own. To achieve that they founded the inn Crunor's Cottage, south of Mt. Sternum. Ask Lubo about Crunor's Cottage."
       ],
       "sources": [
         "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/padreia.lua:116",
+        "https://tibia.fandom.com/wiki/The_Paradox_Tower_Quest/Spoiler#Mission_1:_The_Feared_Hugo",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/padreia.lua:112-122",
         "content/quests/authoring/paradox-tower.md"
       ]
     },
@@ -233,10 +239,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "The old stable was small. Seek the prisoner to learn mathemagics."
+        "My grandpa told me, in the old days there were some behind this cottage. Nothing big though, just small ones, for chicken or rabbits. Seek the prisoner to learn mathemagics before you climb the tower."
       ],
       "sources": [
         "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/lubo.lua:136",
+        "https://tibia.fandom.com/wiki/The_Paradox_Tower_Quest/Spoiler#Mission_1:_The_Feared_Hugo",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lubo.lua:126-143",
         "content/quests/authoring/paradox-tower.md"
       ]
     },
@@ -270,10 +278,12 @@
       "outfit": null,
       "achievement": "oteryn:achievement/mathemagician",
       "reply": [
-        "You have learned mathemagics: one plus one is one."
+        "So know that everything is based on the simple fact that 1 + 1 = 1!"
       ],
       "sources": [
         "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_prisoner.lua:125",
+        "https://tibia.fandom.com/wiki/The_Paradox_Tower_Quest/Spoiler#Mission_3:_The_Secret_of_Mathemagics",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_prisoner.lua:105-132",
         "content/quests/authoring/paradox-tower.md"
       ]
     },

@@ -10,8 +10,10 @@ use bevy::{
     ui_widgets::Activate,
     window::{PrimaryWindow, WindowCloseRequested},
 };
-use oteryn_client_ui_bevy as source;
 
+#[cfg(test)]
+mod player_click_tests;
+mod template;
 #[cfg(test)]
 mod tests;
 mod widgets;
@@ -33,6 +35,9 @@ struct Reply {
 }
 
 pub(super) fn install(app: &mut App) {
+    app.init_resource::<template::Template>();
+    #[cfg(feature = "live-ui")]
+    template::watch(app);
     app.init_resource::<State>()
         .add_message::<WindowCloseRequested>()
         .add_message::<AppExit>()

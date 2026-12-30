@@ -399,8 +399,11 @@ pub async fn observe_once(
         if !crate::gameplay_transport::appearance_change::observation::house::current_runtime_for_read(&runtime, observer, session, &own_fence, &content) {
             return note_none(None, "fence");
         }
-        let (census, _) = crate::gameplay_transport::appearance_change::observation::house::census(
-            &runtime, observer, session,
+        let (census, _) = note_none(
+            crate::gameplay_transport::appearance_change::observation::house::census(
+                &runtime, observer, session,
+            ),
+            "census",
         )?;
         let now = admission.owner_now();
         census
@@ -515,10 +518,12 @@ pub async fn observe_once(
     }
     // All peer, creature, hireling, and observer bindings are composed in this
     // same live turn after the entire durable predecessor was revalidated.
-    let (census, hirelings) =
+    let (census, hirelings) = note_none(
         crate::gameplay_transport::appearance_change::observation::house::census(
             &runtime, observer, session,
-        )?;
+        ),
+        "census",
+    )?;
     let now = admission.owner_now();
     let mut bindings = Vec::new();
     let mut skipped = Vec::new();
@@ -795,6 +800,7 @@ pub async fn observe_once(
     }
     Some(Observation {
         catalogue,
+        content_revision: content.content_revision().to_owned(),
         bindings,
         skipped,
     })

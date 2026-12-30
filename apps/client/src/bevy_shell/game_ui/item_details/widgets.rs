@@ -33,7 +33,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
     let panel = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
                 width: px(482.),
                 max_width: percent(95.),
@@ -198,6 +198,8 @@ pub(super) fn render(
                     TextInput,
                     editor,
                     TextReadWriteMode::ReadOnly,
+                    // A click focuses only a node with an index; without focus nothing is copied.
+                    bevy::input_focus::tab_navigation::TabIndex(-1),
                     FontHinting::Enabled,
                     LineHeight::Px(13.),
                     source::font(skin.font.clone(), false),

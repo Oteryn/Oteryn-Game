@@ -718,6 +718,7 @@ pub(super) const CHANGE_IMPACT_MODES: i16 = 29;
 pub(super) const SOUL_WAR_PEER: i16 = 30;
 pub(super) const EXPERT_CONTEXT_RETRY: i16 = 61;
 pub(super) const ENERGY_BEAM_WITHOUT_STANCE: i16 = 62;
+pub(super) const BLOCKED_OPEN: i16 = 63;
 
 async fn selection_with_unrelated_guild_write(
     h: &Harness,
@@ -1334,7 +1335,7 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                 client.stream.shutdown().await?;
                 return Ok(());
             }
-            let target_command = if !matches!(mode, 2 | 6 | 17 | GEARED_OPEN) {
+            let target_command = if !matches!(mode, 2 | 6 | 17 | GEARED_OPEN | BLOCKED_OPEN) {
                 let result = command(
                     &mut client,
                     1,
@@ -1357,7 +1358,8 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                 1
             };
             let payload = attack::encode_attack_target_intent(Some(&entity)).map_err(debug)?;
-            // Secure mode or post-login immunity (and Optional World) refuses with no harm.
+            // Secure mode or post-login immunity (and Optional World) refuses with no harm. A
+            // target on a protection zone is refused with that reason.
             let result = command(
                 &mut client,
                 target_command,
@@ -1367,9 +1369,13 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
             .await?;
             assert_eq!(
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
-                attack::AttackIntentDisposition::Rejected
+                if mode == 4 {
+                    attack::AttackIntentDisposition::ProtectionZone
+                } else {
+                    attack::AttackIntentDisposition::Rejected
+                }
             );
-            if !matches!(mode, 2 | 6 | 17 | GEARED_OPEN) {
+            if !matches!(mode, 2 | 6 | 17 | GEARED_OPEN | BLOCKED_OPEN) {
                 client.stream.shutdown().await?;
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
@@ -1406,6 +1412,25 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                 return Ok(());
             }
             use crate::gameplay_transport::pvp_live::faults::Point;
+            if mode == BLOCKED_OPEN {
+                {
+                    let runtime = owner.runtime.lock().await;
+                    let mut states = owner.states.spell_states.lock().await;
+                    states.get_mut(&runtime, target, target_session).ok_or("defender")?
+                        .install_equipped_armor(1_000);
+                }
+                melee_fault(&mut client, &owner, 3, &payload, Point::AfterCommit).await?;
+                assert_eq!(health(&owner, target).await?, original_health);
+                let settled: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM game_character_pvp_harm h
+                          JOIN game_character_pvp_aggression a ON a.attacker=h.attacker AND a.target=h.victim
+                          WHERE h.command_id=3 AND h.damage=0 AND a.until_at>clock_timestamp())
+                        AND NOT EXISTS(SELECT 1 FROM game_character_pvp_ledger)",
+                ).fetch_one(&h.pool).await?;
+                assert!(settled, "armour blocks damage while first aggression still settles");
+                client.stream.shutdown().await?;
+                return Ok(());
+            }
             melee_fault(&mut client, &owner, 3, &payload, Point::BeforeCommit).await?;
             assert_eq!(health(&owner, target).await?, original_health);
             let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")
@@ -1751,7 +1776,7 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
         let receipt_count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")
             .fetch_one(&h.pool)
             .await?;
-        if presentation.is_some() {
+        if presentation.is_some() || mode == BLOCKED_OPEN {
             // The presentation run stops after one committed swing; the kill, points and
             // reload assertions below belong to the lethal mode 6 run.
             assert!(receipt_count > 0);

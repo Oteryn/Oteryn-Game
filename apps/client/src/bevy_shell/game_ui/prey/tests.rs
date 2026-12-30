@@ -1,5 +1,7 @@
 use super::*;
 
+mod batch16_clicks;
+mod batch23_tracker;
 mod feedback;
 mod reroll_deadlines;
 mod reroll_wire;
@@ -409,7 +411,13 @@ fn prey_displays_balance_and_only_unlocked_free_rerolls() -> TestResult {
         .iter(app.world())
         .map(|t| t.0.clone())
         .collect();
-    assert!(labels.iter().any(|t| t == "Wildcards: 5"));
+    assert_eq!(
+        labels
+            .iter()
+            .filter(|t| t.as_str() == "Prey Wildcards: 5 / 52")
+            .count(),
+        1
+    );
     assert_eq!(
         labels
             .iter()
@@ -750,7 +758,7 @@ fn prey_tracker_stays_visible_after_closing_prey() -> TestResult {
     app.world_mut().trigger(Activate { entity: button });
     click(&mut app, Kind::Close)?;
     app.update();
-    let tracker = named(&mut app, "prey.tracker")?;
+    let tracker = named(&mut app, "prey.tracker.value.1")?;
     let text = &app
         .world()
         .get::<Text>(tracker)
@@ -801,6 +809,12 @@ fn prey_offered_rat_has_pinned_portrait() -> TestResult {
         app.update();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    let crop = app
+        .world()
+        .get::<ImageNode>(portrait)
+        .and_then(|image| image.rect)
+        .ok_or("portrait crop")?;
+    assert!(crop.width() < 128. && crop.width() == crop.height());
     let image = &app
         .world()
         .get::<ImageNode>(portrait)
@@ -909,3 +923,5 @@ fn observe_server_time(app: &App, unix_seconds: u64) -> Result<Instant, &'static
     );
     Ok(received_at)
 }
+
+mod window;

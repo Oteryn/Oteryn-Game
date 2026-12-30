@@ -897,13 +897,18 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
             ),
             "tickets keep priority before the fairness window expires"
         );
+        // The foreground keeps asking, so only the end of the window makes background eligible.
         tokio::time::timeout_at(deadline, async {
-            while !root.background_holder_ready() {
+            loop {
+                let _asked = root.foreground_demand()?;
+                if root.background_holder_ready() {
+                    return Ok::<_, Box<dyn Error>>(());
+                }
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         })
         .await
-        .map_err(|_| "background never became eligible while the FIFO ticket was live")?;
+        .map_err(|_| "background never became eligible while the FIFO ticket was live")??;
         // The ticket's owner never came for the idle holder. It orders the queue, but it does
         // not keep the connection idle against an owner that asks now.
         root.try_issue_semantic_pass()?
@@ -1591,6 +1596,55 @@ fn a_refused_attempt_repeats_only_after_completed_reads() {
     assert!(!used(2, 2, 1).only_read());
     // One pass committed a read and then a write.
     assert!(!used(1, 2, 1).only_read());
+}
+
+/// A statement the database refused before any commit leaves the attempt repeatable; the same
+/// refusal after a write does not.
+#[test]
+fn a_refused_statement_ends_the_attempt_like_a_refused_checkout() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_refused_statement").await?;
+        let root = ready_root(&url).await?;
+        for (wrote, late) in [(false, false), (true, false), (false, true), (true, true)] {
+            let refusal = super::track_holder_use(async {
+                let refused = root
+                    .issue_semantic_pass_in_turn()
+                    .await?
+                    .run(move |holder, deadline| {
+                        Box::pin(async move {
+                            if wrote {
+                                let tx = super::begin_semantic_transaction(holder, deadline).await?;
+                                super::commit_semantic_transaction(tx, deadline).await?;
+                            }
+                            let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+                            if late {
+                                return Err(
+                                    crate::durability::DurabilityError::RootPassDeadlineExceeded,
+                                );
+                            }
+                            sqlx::query("DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '55P03'; END $$")
+                                .execute(&mut *tx)
+                                .await?;
+                            Ok(())
+                        })
+                    })
+                    .await;
+                assert!(matches!(
+                    refused,
+                    Err(crate::durability::DurabilityError::Database(
+                        crate::durability::SqlxFailureClass::RetryableStatement
+                    ) | crate::durability::DurabilityError::RootPassDeadlineExceeded)
+                ));
+                Ok::<_, crate::durability::DurabilityError>(super::checkout_refusal_ended_attempt(
+                    false,
+                ))
+            })
+            .await?;
+            assert_eq!(refusal.is_some(), !wrote);
+        }
+        root.close_test_pools().await;
+        database.cleanup(&root.pool).await
+    })
 }
 
 /// A command of several passes whose first one wrote is not repeated, so its next pass waits like

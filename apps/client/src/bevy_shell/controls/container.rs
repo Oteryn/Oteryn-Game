@@ -36,25 +36,16 @@ impl HostOwner {
         {
             return false;
         }
-        use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers};
-        let (code, modifiers) = match tool {
-            ContainerTool::BrowseField => {
-                (5, Modifiers::one(Modifier::Control).with(Modifier::Shift))
-            }
-            ContainerTool::Depot => (15, Modifiers::one(Modifier::Control).with(Modifier::Shift)),
-            ContainerTool::Search => (4, Modifiers::one(Modifier::Control).with(Modifier::Shift)),
-            ContainerTool::Sort => (22, Modifiers::one(Modifier::Control).with(Modifier::Alt)),
-        };
-        let Ok(code) = KeyCode::new(code) else {
+        // Menu actions call the existing canonical opener, independent of the user's keyboard binding.
+        let Some(event) = oteryn_client_ui::registered_key::press(match tool {
+            ContainerTool::BrowseField => "0230-browse-field-open",
+            ContainerTool::Depot => "0037-depot-open",
+            ContainerTool::Search => "0153-depot-search-open",
+            ContainerTool::Sort => "0146-container-sort-open",
+        }) else {
             return false;
         };
-        // Menu actions call the existing canonical opener, independent of the user's keyboard binding.
-        let events = [NormalizedInputEvent::Key {
-            code,
-            state: ButtonState::Pressed,
-            modifiers,
-            repeat: false,
-        }];
+        let events = [event];
         let opened = match tool {
             ContainerTool::BrowseField => play.link.browse_field_input(&events),
             ContainerTool::Depot => play.link.depot_input(&events),

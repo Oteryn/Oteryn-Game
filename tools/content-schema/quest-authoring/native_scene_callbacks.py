@@ -80,8 +80,8 @@ def nightmare_documents():
     # counterparts are the items that actions_documents.lua accepts on Use.
     for label, lever_xy, altar_xy, item, lines in (
         ("follower", (32837, 32221), (32836, 32221), 768, "17-31"),
-        ("officer", (32836, 32229), (32837, 32229), 769, "32-47"),
-        ("leader", (32833, 32224), (32833, 32225), 770, "48-69"),
+        ("officer", (32833, 32224), (32833, 32225), 769, "55-69"),
+        ("leader", (32836, 32229), (32837, 32229), 770, "37-54"),
     ):
         lever = position(*lever_xy)
         altar = position(*altar_xy)
@@ -108,6 +108,7 @@ def nightmare_documents():
             "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/" + script + ":" + lines,
                 "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/" + script + ":" + lines,
+                "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Creating_Documents",
                 "https://www.tibiawiki.com.br/index.php?oldid=408832",
             ],
         }
@@ -143,6 +144,7 @@ def outlaw_camp():
     transfer["effects"]["scene"]["ground_move"] = {
         "from": position(32594, 32214, -9), "to": ring, "appearance": 3050,
     }
+    transfer["effects"]["scene"]["idle_turn"] = True
     burn = callback("power-burn", "actions_power_burn", position(32616, 32222, -10),
                     2, 30033, [
         patch(position(32614, 32205, -10), 1270, None, None),

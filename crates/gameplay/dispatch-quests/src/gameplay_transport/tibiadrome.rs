@@ -5,14 +5,17 @@
 
 pub mod modifiers;
 
+use crate::durability::DurabilityError;
+use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::tibiadrome::{self as rules, Record};
 use crate::foundation::{
-    ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
+    CarrierError, ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId,
+    MovementLocalPosition,
 };
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::NativeItemWeights;
-use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::{Battle, Live};
+use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::{Battle, Live, PendingEntry};
 use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::drome_wave_opponent;
 use oteryn_protocol_oteryn::arena::{self as wire, DromeAction as A};
 use std::sync::{Arc, Mutex};
@@ -195,13 +198,22 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .read_tibiadrome(self.character, self.holder, fence, command, payload)
             .await
             .ok()?;
+        self.settle_pending_drome_entry(admitted.game_session_id, &read.state)
+            .await?;
         if let Some(reply) = read.replay {
-            if !read.state.active
-                && !self
+            if !read.state.active {
+                self.mark_drome_finished(
+                    admitted.game_session_id,
+                    read.state.run,
+                    read.state.progress.rotation,
+                )
+                .await?;
+                if !self
                     .drome_exit(actor, admitted.game_session_id, false)
                     .await
-            {
-                return None;
+                {
+                    return None;
+                }
             }
             return wire::project_drome_result(&reply).ok();
         }
@@ -253,7 +265,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if !read.rotation_points_eligible {
             after.progress.waves = 0;
         }
-        after.progress.rotate(rotation);
+        let mut staged_admission = None;
         let mut disposition = 1;
         let premium = self
             .host
@@ -268,26 +280,23 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .map_or(0, |p| p.level);
         {
             let mut runtime = self.runtime.lock().await;
-            tick(self, &mut runtime);
-            let mut live = self.states.tibiadrome.live.lock().ok()?;
+            tick_locked(self, &mut runtime, Instant::now());
+            let live = self.states.tibiadrome.live.lock().ok()?;
+            // An entry that is still settling may own the hall.
+            let hall_pending = !self.states.tibiadrome.pending.lock().ok()?.is_empty();
             if after.active {
                 let current = live
                     .get(&admitted.game_session_id)
                     .filter(|l| l.actor == actor && l.run == after.run);
                 if let Some(current) = current {
                     let battle = current.battle.lock().ok()?;
-                    if after.progress.rotation == before.progress.rotation
-                        && battle.clears > after.completed
-                    {
+                    if rotation == before.progress.rotation && battle.clears > after.completed {
                         // Manual combat.md:264: each missed clear adds one
                         // starting level; the latest wave level is a single floor.
                         // Match the durable server-cadence settlement calculation.
                         let count = battle.clears - after.completed;
                         let level = battle.completed.saturating_add(1);
-                        after.progress.reached_level(level);
-                        after.progress.start =
-                            after.progress.start.saturating_add(count).max(level);
-                        after.progress.waves = after.progress.waves.saturating_add(count);
+                        after.progress.credit_clears(count, level);
                         after.completed = battle.clears;
                     }
                     after.wave = battle.wave;
@@ -301,20 +310,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         )
                         .ok()?,
                     );
-                    if current.ended || battle.ended {
-                        after.active = false;
-                        after.progress.finish(read.now);
-                    }
+                    after.finish_if_due(read.now, current.ended || battle.ended);
                 } else {
                     // oteryn-choice: a restart cancels an unfinished battle and applies its cooldown;
                     // only server-observed completed waves already committed remain creditable.
-                    after.active = false;
-                    after.progress.finish(read.now);
-                }
-                if after.progress.rotation != before.progress.rotation {
-                    after.active = false;
+                    after.finish_if_due(read.now, true);
                 }
             }
+            after.progress.rotate(rotation);
             match action {
                 A::Status => {}
                 A::Enter if !after.active => {
@@ -322,7 +325,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         disposition = 3;
                     } else if after.progress.cooldown_until > read.now {
                         disposition = 4;
-                    } else if live.values().filter(|l| !l.ended).count() >= 5
+                    } else if hall_pending
+                        || live.values().filter(|l| !l.ended).count() >= 5
                         || live.values().any(|l| {
                             !l.ended
                                 && l.battle.lock().is_ok_and(|b| {
@@ -367,6 +371,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                                 .values()
                                 .find(|l| !l.ended)
                                 .map(|l| (l.run, Arc::clone(&l.battle)));
+                            after.progress.start = after.progress.start.min(rules::MAX_WAVE - 1);
                             let (run, battle) = existing.unwrap_or_else(|| {
                                 (
                                     requested_run,
@@ -390,11 +395,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                                 )
                             });
                             {
-                                let mut battle = battle.lock().ok()?;
-                                battle.wave = battle.wave.min(after.progress.start);
-                                battle.completed = battle.wave.saturating_sub(1);
+                                let battle = battle.lock().ok()?;
                                 after.completed = battle.clears;
-                                after.wave = battle.wave;
+                                after.wave = battle.wave.min(after.progress.start);
                             }
                             after.run = run;
                             after.session = *admitted.game_session_id.as_bytes();
@@ -402,37 +405,16 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                             after.active = true;
                             after.preparing = true;
                             after.expires = read.now.saturating_add(rules::PREPARATION_SECONDS);
-                            live.insert(
-                                admitted.game_session_id,
-                                Live {
-                                    actor,
-                                    run,
-                                    origin: at,
-                                    battle,
-                                    ended: false,
-                                    persisted: 0,
-                                    health: vitals.health,
-                                    mana: vitals.mana,
-                                },
-                            );
-                            runtime.set_tibiadrome(actor, true).ok()?;
-                            if let Some(modifiers) = &live
-                                .get(&admitted.game_session_id)?
-                                .battle
-                                .lock()
-                                .ok()?
-                                .modifiers
-                            {
-                                runtime
-                                    .bind_tibiadrome_modifiers(actor, run, modifiers.selected())
-                                    .ok()?;
-                            }
-                            self.states
-                                .spell_states
-                                .try_lock()
-                                .ok()?
-                                .get_mut(&runtime, actor, admitted.game_session_id)?
-                                .drome_practice = true;
+                            staged_admission = Some(Live {
+                                actor,
+                                run,
+                                origin: at,
+                                battle,
+                                ended: false,
+                                persisted: 0,
+                                health: vitals.health,
+                                mana: vitals.mana,
+                            });
                         } else {
                             // No admitted native pool/room: never grant a legacy arena substitute.
                             disposition = 6;
@@ -440,8 +422,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     }
                 }
                 A::Leave if after.active => {
-                    after.active = false;
-                    after.progress.finish(read.now);
+                    after.finish_if_due(read.now, true);
                 }
                 A::LowerStart if !after.active && at_shop => {
                     after.progress.start = after.progress.start.saturating_sub(5);
@@ -462,8 +443,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     disposition = 2;
                 }
             }
-            // Keep the physical reservation through the durable attempt. A failed commit is retried
-            // against the same run rather than spawning another set of opponents.
         }
         let cosmetics = {
             let runtime = self.runtime.lock().await;
@@ -473,7 +452,25 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .and_then(|n| n.cosmetics())
                 .cloned()
         };
-        let reply = self
+        let hazards = if let Some(current) = &staged_admission {
+            let battle = current.battle.lock().ok()?;
+            modifiers::hazards::snapshot_battle(&battle, self.owner_now().get())
+        } else {
+            modifiers::hazards::snapshot(self, admitted.game_session_id)
+        };
+        let entering = staged_admission.is_some();
+        if let Some(live) = staged_admission {
+            // The commit may succeed while its answer or the runtime is out of reach.
+            self.states.tibiadrome.pending.lock().ok()?.insert(
+                admitted.game_session_id,
+                PendingEntry {
+                    live,
+                    wave: after.wave,
+                    staged: Instant::now(),
+                },
+            );
+        }
+        let result = self
             .root
             .commit_tibiadrome(
                 self.character,
@@ -485,16 +482,43 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 after.clone(),
                 disposition,
                 cosmetics,
-                modifiers::hazards::snapshot(self, admitted.game_session_id),
+                hazards,
             )
-            .await
-            .ok()?;
-        if !after.active
-            && !self
+            .await;
+        let reply = match result {
+            Ok(reply) => reply,
+            Err(CharacterProgressionError::Unavailable(
+                DurabilityError::CommitOutcomeUnknown | DurabilityError::RootPassDeadlineExceeded,
+            )) => {
+                self.root.await_ready().await.ok()?;
+                let reconciled = self
+                    .root
+                    .read_tibiadrome(self.character, self.holder, fence, command, payload)
+                    .await
+                    .ok()?;
+                if reconciled.state != after {
+                    self.drop_pending_drome_entry(admitted.game_session_id)?;
+                }
+                reconciled.replay?
+            }
+            Err(_) => {
+                self.drop_pending_drome_entry(admitted.game_session_id)?;
+                return None;
+            }
+        };
+        if entering {
+            self.install_pending_drome_entry(admitted.game_session_id)
+                .await?;
+        }
+        if !after.active {
+            self.mark_drome_finished(admitted.game_session_id, after.run, after.progress.rotation)
+                .await?;
+            if !self
                 .drome_exit(actor, admitted.game_session_id, false)
                 .await
-        {
-            return None;
+            {
+                return None;
+            }
         }
         wire::project_drome_result(&reply).ok()
     }
@@ -504,6 +528,18 @@ pub fn tick(owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>, runtime: &mut Ch
     tick_at(owner, runtime, Instant::now());
 }
 pub fn tick_at(
+    owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,
+    runtime: &mut ChannelRuntimeV1,
+    now: Instant,
+) {
+    // A preparing battle stays stable while an Enter persists its staged membership.
+    let Ok(_command) = owner.states.tibiadrome.command.try_lock() else {
+        return;
+    };
+    tick_locked(owner, runtime, now);
+}
+
+fn tick_locked(
     owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,
     runtime: &mut ChannelRuntimeV1,
     now: Instant,
@@ -605,6 +641,11 @@ pub fn tick_at(
             battle.deadline = now + Duration::from_secs(u64::from(rules::PREPARATION_SECONDS));
         }
         if battle.preparing && now >= battle.deadline {
+            if battle.wave >= rules::MAX_WAVE {
+                battle.ended = true;
+                battle.preparing = false;
+                continue;
+            }
             let count = rules::monster_count(players).unwrap_or(0);
             let placements: Vec<_> = battle_cells(owner, runtime, battle.center)
                 .into_iter()
@@ -831,11 +872,126 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
 }
 
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// Finishes this session's entry that an earlier command could not, and forgets entries of
+    /// others that ended without one.
+    async fn settle_pending_drome_entry(
+        &self,
+        session: GameSessionId,
+        stored: &Record,
+    ) -> Option<()> {
+        let accepted = {
+            let runtime = self.runtime.lock().await;
+            let mut pending = self.states.tibiadrome.pending.lock().ok()?;
+            let kept = Duration::from_secs(u64::from(rules::PREPARATION_SECONDS));
+            pending.retain(|owner, entry| {
+                *owner == session
+                    || (entry.staged.elapsed() < kept
+                        && runtime
+                            .player_control_facts(entry.live.actor, *owner)
+                            .is_ok())
+            });
+            let Some(entry) = pending.get(&session) else {
+                return Some(());
+            };
+            stored.active && stored.run == entry.live.run
+        };
+        if accepted {
+            self.install_pending_drome_entry(session).await
+        } else {
+            self.drop_pending_drome_entry(session)
+        }
+    }
+
+    fn drop_pending_drome_entry(&self, session: GameSessionId) -> Option<()> {
+        self.states.tibiadrome.pending.lock().ok()?.remove(&session);
+        Some(())
+    }
+
+    /// Installs a durably accepted entry. A busy owner is asked again for a bounded time; after
+    /// that the entry stays pending for the next command of its session.
+    async fn install_pending_drome_entry(&self, session: GameSessionId) -> Option<()> {
+        const ATTEMPTS: u32 = 100;
+        const PAUSE: Duration = Duration::from_millis(20);
+        for _ in 0..ATTEMPTS {
+            if self.try_install_drome_entry(session).await? {
+                return Some(());
+            }
+            tokio::time::sleep(PAUSE).await;
+        }
+        None
+    }
+
+    /// `Some(false)` asks again later; `None` means that the player or the battle is gone.
+    async fn try_install_drome_entry(&self, session: GameSessionId) -> Option<bool> {
+        let mut runtime = self.runtime.lock().await;
+        let Ok(mut spells) = self.states.spell_states.try_lock() else {
+            return Some(false);
+        };
+        let mut pending = self.states.tibiadrome.pending.lock().ok()?;
+        let entry = pending.get(&session)?;
+        let actor = entry.live.actor;
+        let battle_owner = Arc::clone(&entry.live.battle);
+        let mut battle = battle_owner.lock().ok()?;
+        if battle.ended || runtime.player_control_facts(actor, session).is_err() {
+            pending.remove(&session);
+            return None;
+        }
+        let Some(state) = spells.get_mut(&runtime, actor, session) else {
+            return Some(false);
+        };
+        let mut live = self.states.tibiadrome.live.lock().ok()?;
+        if runtime.set_tibiadrome(actor, true).is_err() {
+            return Some(false);
+        }
+        if let Some(modifiers) = &battle.modifiers
+            && runtime
+                .bind_tibiadrome_modifiers(actor, entry.live.run, modifiers.selected())
+                .is_err()
+        {
+            let _ = runtime.set_tibiadrome(actor, false);
+            return Some(false);
+        }
+        battle.wave = entry.wave;
+        battle.completed = entry.wave.saturating_sub(1);
+        drop(battle);
+        state.drome_practice = true;
+        live.insert(session, pending.remove(&session)?.live);
+        Some(true)
+    }
+
+    async fn mark_drome_finished(
+        &self,
+        session: GameSessionId,
+        run: [u8; 16],
+        rotation: u32,
+    ) -> Option<()> {
+        let mut runtime = self.runtime.lock().await;
+        let mut live = self.states.tibiadrome.live.lock().ok()?;
+        if let Some(current) = live.get_mut(&session).filter(|current| current.run == run) {
+            let mut battle = current.battle.lock().ok()?;
+            current.ended = true;
+            if battle.rotation < rotation {
+                battle.ended = true;
+                battle.opponents.retain(|target| {
+                    !matches!(
+                        runtime.remove_arena_opponent(*target),
+                        Ok(())
+                            | Err(CarrierError::StaleActorGeneration | CarrierError::NotCreature)
+                    )
+                });
+                if !battle.opponents.is_empty() {
+                    return None;
+                }
+            }
+        }
+        Some(())
+    }
+
     pub async fn drome_sync(&self, session: GameSessionId, ending: bool) -> bool {
         let _gate = self.states.tibiadrome.command.lock().await;
         let snapshot = {
             let mut runtime = self.runtime.lock().await;
-            tick(self, &mut runtime);
+            tick_locked(self, &mut runtime, Instant::now());
             let Ok(mut live) = self.states.tibiadrome.live.lock() else {
                 return false;
             };
@@ -874,7 +1030,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return false;
         };
         fence.expected_character_revision = revision;
-        if self
+        let terminal = self
             .root
             .settle_tibiadrome(
                 self.character,
@@ -888,14 +1044,21 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     wave: snapshot.5,
                 },
             )
-            .await
-            .is_err()
-        {
+            .await;
+        let Ok(terminal) = terminal else {
             return false;
+        };
+        if let Some(rotation) = terminal {
+            return self
+                .mark_drome_finished(session, snapshot.1, rotation)
+                .await
+                .is_some()
+                && self.drome_exit(snapshot.0, session, ending).await;
         }
         if snapshot.4 {
             return self.drome_exit(snapshot.0, session, ending).await;
-        } else if let Ok(mut live) = self.states.tibiadrome.live.lock()
+        }
+        if let Ok(mut live) = self.states.tibiadrome.live.lock()
             && let Some(current) = live.get_mut(&session).filter(|l| l.run == snapshot.1)
         {
             current.persisted = current.persisted.max(snapshot.2);

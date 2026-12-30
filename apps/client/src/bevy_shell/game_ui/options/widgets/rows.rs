@@ -35,11 +35,7 @@ pub(super) fn number(
     max: u16,
     value: u16,
 ) -> Entity {
-    let row = row(
-        commands,
-        skins,
-        oteryn_client_ui::localization::tr(field.label),
-    );
+    let row = row(commands, skins, localized(field.label));
     let slider = commands
         .spawn((
             Slider::default(),
@@ -111,14 +107,10 @@ pub(super) fn choice(
     commands: &mut Commands,
     skins: &Skins,
     field: Row,
-    values: &[&str],
+    values: &[&'static str],
     value: usize,
 ) -> Entity {
-    let row = row(
-        commands,
-        skins,
-        oteryn_client_ui::localization::tr(field.label),
-    );
+    let row = row(commands, skins, localized(field.label));
     let editor = button(
         commands,
         skins,
@@ -130,7 +122,10 @@ pub(super) fn choice(
     let caption = commands
         .spawn((
             ChoiceCaption(field.id),
-            source::button_caption(values.get(value).copied().unwrap_or(""), skins.font.clone()),
+            source::button_caption(
+                localized(values.get(value).copied().unwrap_or("")),
+                skins.font.clone(),
+            ),
         ))
         .id();
     commands.entity(editor).add_child(caption);
@@ -140,10 +135,11 @@ pub(super) fn choice(
             source::frame(skins.inset.clone(), [1.; 4]),
             BackgroundColor(Color::srgb(0.18, 0.18, 0.18)),
             Node {
-                position_type: PositionType::Absolute,
-                top: px(20.),
-                right: px(0.),
-                width: px(175.),
+                // Keep the choices inside the scrollable layout. Absolute popups
+                // were painted behind the next framed row in the classic theme.
+                width: percent(100.),
+                align_items: AlignItems::FlexEnd,
+                flex_shrink: 0.,
                 display: Display::None,
                 flex_direction: FlexDirection::Column,
                 ..default()
@@ -155,7 +151,7 @@ pub(super) fn choice(
         let entity = button(
             commands,
             skins,
-            label,
+            localized(label),
             175.,
             Control::Select(field.id, index),
             &format!("{}.{}", field.id, index),

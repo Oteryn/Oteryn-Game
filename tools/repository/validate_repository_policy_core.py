@@ -47,8 +47,8 @@ EXPECTED_MERGE_GATE_FINAL_JOB_SHA256 = "01c0cf568113899a59e7872e07b2ffac6e405757
 EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "3a73ba9e2a12e0f7cd5b0d33ff4cc596f78c2097dd9324a3965f164880869d70"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
 EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "8845da576a74a748cd1fa649e678155e348ad28007d25cb16be2b69058d14861"
-EXPECTED_MERGE_GROUP_GATE_BLOB = "d30220ec2b0d1dc0796af00d2bae87202eea8441"
-EXPECTED_POST_MERGE_RUST_SHA256 = "113adea59794b964ba4ebf3d4f96bc2b9a2c7e5c7023d37118bd1b15768be963"
+EXPECTED_MERGE_GROUP_GATE_BLOB = "7e4b372ffc30bbb7e7de167797713952acff3491"
+EXPECTED_POST_MERGE_RUST_SHA256 = "d6708424e8b5c74b2a4aec1138713b296bad27289a063c360b9b98d60cbfb6a6"
 EXPECTED_MERGE_GROUP_GATE_TOP_LEVEL_KEYS = [
     "name",
     "on",
@@ -519,8 +519,8 @@ def main() -> int:
                 # codeql.yml analyses every push to main; this copy covers the merge queue only.
                 "    if: github.event_name == 'merge_group'\n",
                 "language: [python, actions]",
-                "github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3",
-                "github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3",
+                "github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c",
+                "github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c",
             ),
             "atlas_fullworld": (
                 "    name: Merge Queue / Atlas fullworld source\n",
@@ -843,8 +843,8 @@ def main() -> int:
             ("          - python\n", analyze),
             ("          - actions\n", analyze),
             ("          - rust\n", analyze),
-            ("github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3", analyze),
-            ("github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3", analyze),
+            ("github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c", analyze),
+            ("github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c", analyze),
             ("          category: /language:${{ matrix.language }}\n", analyze),
         ):
             if fragment not in block:

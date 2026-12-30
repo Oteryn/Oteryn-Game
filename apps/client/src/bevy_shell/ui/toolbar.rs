@@ -2,9 +2,18 @@
 use super::{Control, ShellToolbar};
 use crate::bevy_shell::owner::HostOwner;
 use bevy::prelude::*;
+mod closing;
+#[cfg(feature = "live-ui")]
+pub(in crate::bevy_shell) mod editor;
 pub(in crate::bevy_shell) mod grid;
+mod live;
 mod manager;
+#[cfg(test)]
+mod pointer_tests;
 mod shortcuts;
+#[cfg(feature = "live-ui")]
+pub(in crate::bevy_shell) mod widget_styles;
+pub(super) use closing::close_behind_dimmed;
 pub(super) use manager::Manager;
 pub(in crate::bevy_shell) use manager::project_manager;
 
@@ -97,6 +106,10 @@ pub(in crate::bevy_shell) fn open_toolbar(owner: &mut HostOwner, control: Contro
                     preferences.visible_panels.push(id.into());
                 }
                 owner.settings.apply(preferences);
+                if id == "bosstiary" {
+                    owner.boss_tab = Default::default();
+                    owner.boss_slots_due = false;
+                }
                 if id == "bosstiary" && !visible {
                     play.link.boss_encounter_request(
                         oteryn_client_ui::boss_encounter::Intent::Catalogue,
@@ -190,6 +203,14 @@ pub(in crate::bevy_shell) fn project_toolbar(
                     if parent.is_none_or(|parent| parent.parent() != region) {
                         commands.entity(entity).insert(ChildOf(region));
                     }
+                    if node.position_type == PositionType::Relative
+                        && node.width == percent(100.)
+                        && node.max_width == percent(100.)
+                        && node.overflow == Overflow::clip()
+                        && [node.top, node.bottom, node.left, node.right] == [Val::Auto; 4]
+                    {
+                        continue;
+                    }
                     node.position_type = PositionType::Relative;
                     node.width = percent(100.);
                     node.max_width = percent(100.);
@@ -202,6 +223,14 @@ pub(in crate::bevy_shell) fn project_toolbar(
             } else {
                 if parent.is_some() {
                     commands.entity(entity).remove::<ChildOf>();
+                }
+                if node.position_type == PositionType::Absolute
+                    && node.width == Val::Auto
+                    && node.max_width == Val::Auto
+                    && [node.top, node.left, node.right] == [px(8.); 3]
+                    && node.bottom == Val::Auto
+                {
+                    continue;
                 }
                 node.position_type = PositionType::Absolute;
                 node.width = Val::Auto;
@@ -233,17 +262,23 @@ pub(in crate::bevy_shell) fn project_toolbar(
                 ordered.push((rank, entity, parent.parent()));
             }
             // While playing, the sidebar control buttons replace the text buttons.
-            node.display = if !playing && matches!(control, Some(Control::Options)) {
+            let display = if !playing && matches!(control, Some(Control::Options)) {
                 Display::Flex
             } else {
                 Display::None
             };
+            if node.display != display {
+                node.display = display;
+            }
         } else if matches!(control, Some(Control::Login | Control::CancelLogin)) {
-            node.display = if playing {
+            let display = if playing {
                 Display::None
             } else {
                 Display::Flex
             };
+            if node.display != display {
+                node.display = display;
+            }
         }
     }
     ordered.sort_by_key(|entry| entry.0);
@@ -319,5 +354,83 @@ mod tests {
             );
         }
         Ok(())
+    }
+}
+
+pub(in crate::bevy_shell) fn shortcut_label(label: &str) -> &str {
+    use oteryn_client_ui::localization::{Language, current};
+    if current() != Language::Pl {
+        return label;
+    }
+    match label {
+        "Skills" => "Umiejętności",
+        "Battle" => "Lista walki",
+        "Spellbook" => "Księga zaklęć",
+        "VIP" => "VIP",
+        "Lens Help" => "Pomoc kontekstowa",
+        "Quest Log" => "Dziennik zadań",
+        "Compendium" => "Kompendium",
+        "Cyclopedia" => "Cyklopedia",
+        "Highscores" => "Ranking",
+        "Player Guide" => "Przewodnik gracza",
+        "Manage Shortcuts" => "Zarządzaj skrótami",
+        "Party" => "Drużyna",
+        "Wheel" => "Koło przeznaczenia",
+        "Quest Tracker" => "Śledzenie zadań",
+        "Quest tracker" => "Śledzenie zadań",
+        "Unjustified Points" => "Nieuzasadnione punkty",
+        "Prey" => "Zdobycz",
+        "Kill Tracker" => "Licznik zabójstw",
+        "Daily Rewards" => "Nagrody dzienne",
+        "Analysers" => "Analizatory",
+        "Bosstiary" => "Katalog bossów",
+        "Boss Slots" => "Miejsca na bossów",
+        "Bosstiary Tracker" => "Śledzenie bossów",
+        "Bestiary Tracker" => "Śledzenie bestiariusza",
+        "Imbuement Tracker" => "Nasycenia",
+        "Weapon Proficiency" => "Biegłość w broni",
+        "Forge" => "Kuźnia",
+        "Social" => "Społeczność",
+        "Task Board" => "Tablica zadań",
+        "Manage Buttons — changes are saved immediately" => "Skróty — automatyczny zapis zmian",
+        "Up" => "W górę",
+        "Down" => "W dół",
+        "Restore defaults" => "Przywróć domyślne",
+        "Close" => "Zamknij",
+        "Refresh" => "Odśwież",
+        "Open quest journal" => "Otwórz dziennik zadań",
+        "Auto-track new quests: On" => "Śledź nowe zadania: tak",
+        "Auto-track new quests: Off" => "Śledź nowe zadania: nie",
+        "Auto-untrack completed quests: On" => "Ukrywaj ukończone: tak",
+        "Auto-untrack completed quests: Off" => "Ukrywaj ukończone: nie",
+        "New tracker window" => "Nowe okno śledzenia",
+        "Close tracker" => "Zamknij śledzenie",
+        "Action Bars" => "Paski akcji",
+        "Bestiary" => "Bestiariusz",
+        "Change Channel" => "Zmień kanał",
+        "Chat" => "Czat",
+        "Cyclopedia Map" => "Mapa cyklopedii",
+        "Depot" => "Depozyt",
+        "Friends" => "Znajomi",
+        "Houses" => "Domy",
+        "Imbuing" => "Nasycanie",
+        "Inspection" => "Oględziny",
+        "Inventory" => "Ekwipunek",
+        "Loot Containers" => "Pojemniki na łupy",
+        "Map Overview" => "Przegląd mapy",
+        "Market" => "Rynek",
+        "Minimap" => "Minimapa",
+        "NPC Trade" => "Handel z NPC",
+        "Outfit" => "Strój",
+        "Outfit Memorial" => "Pamiątka stroju",
+        "Prey Widget" => "Panel zdobyczy",
+        "Private Channels" => "Prywatne kanały",
+        "Report Bug" => "Zgłoś błąd",
+        "Report Player" => "Zgłoś gracza",
+        "Rule Violation Record" => "Historia naruszeń",
+        "Stash" => "Schowek",
+        "Store Inbox" => "Skrzynka sklepu",
+        "Welcome Back" => "Witaj ponownie",
+        _ => label,
     }
 }

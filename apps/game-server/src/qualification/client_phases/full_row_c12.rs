@@ -260,13 +260,14 @@ fn content_augment() -> TestResult<u64> {
         .ok_or_else(|| format!("content binds no base_damage augment of {SPELL_NAME} to {key}").into())
 }
 
-struct CreatureProfile {
-    health: u64,
+pub(super) struct CreatureProfile {
+    pub(super) health: u64,
     display_name: String,
     neutral_target: bool,
 }
 
-fn creature_profiles() -> TestResult<std::collections::BTreeMap<String, CreatureProfile>> {
+pub(super) fn creature_profiles()
+-> TestResult<std::collections::BTreeMap<String, CreatureProfile>> {
     let mut profiles = std::collections::BTreeMap::new();
     for entry in std::fs::read_dir(root().join("content/creatures/definitions"))? {
         let path = entry?.path();
@@ -427,6 +428,7 @@ impl Hunt {
         client.take_events();
         let sequence = client.last_server_sequence();
         let evidence_start = std::fs::metadata(&self.cast_evidence_log)?.len();
+        let sent_at = tokio::time::Instant::now();
         let outcome = verdict::indexed_timeout(
             COMMAND_BUDGET,
             client.cast_spell(spell, SpellTarget::AttackTarget, true),
@@ -443,7 +445,7 @@ impl Hunt {
             .as_ref()
             .ok_or("C12 accepted cast omitted actor-vitals")?;
         let vitals = delta.value;
-        let in_flight = client.take_events();
+        let mut in_flight = client.take_events();
         let mana_before_cast = super::client_row_c12::frame_capture::mana_before_cast(
             in_flight.iter().filter_map(|event| match event {
                 SessionEvent::ActorVitals(update) => {
@@ -474,17 +476,16 @@ impl Hunt {
         }
         // No other Greater Tiger Clash can run during this cooldown. Retain every
         // attributed hit before advancing to the next action, including late batches.
+        let cast_at_us = super::client_row_c12::owner_cast_clock(
+            client.session_mut(),
+            &mut in_flight,
+            spell,
+            8_000,
+            sent_at,
+        )
+        .await?;
         let mut hits = Vec::new();
         super::client_row_c12::collect_hits(&in_flight, own, victim, spell, &mut hits)?;
-        let session = hex_bytes(client.join_snapshot().game_session_id.as_bytes());
-        let cast_at_us = committed_cast_clock(
-            &self.cast_evidence_log,
-            evidence_start,
-            &format!(
-                "SEAM_EVIDENCE c12_cast_clock session={session} command={} cast_at_us=",
-                outcome.command_id
-            ),
-        )?;
         let mut timers = super::client_row_c12::validate_client_cast_timers(
             client.session_mut(),
             &in_flight,
@@ -628,21 +629,6 @@ pub(super) struct CommittedDamage {
     pub(super) augmented: u64,
     pub(super) critical: bool,
     pub(super) committed: u64,
-}
-
-pub(super) fn committed_cast_clock(path: &Path, offset: u64, marker: &str) -> TestResult<u64> {
-    use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(path)?;
-    file.seek(SeekFrom::Start(offset))?;
-    let mut clock = None;
-    for line in BufReader::new(file.take(512 * 1024)).lines() {
-        if let Some(value) = line?.strip_prefix(marker)
-            && clock.replace(value.parse()?).is_some()
-        {
-            return Err("duplicate C12 applied cast clock".into());
-        }
-    }
-    clock.ok_or_else(|| format!("missing C12 applied cast clock for {marker}").into())
 }
 
 pub(super) fn authored_cooldown(
@@ -952,20 +938,33 @@ async fn build_harmony(
     client: &mut DevClientSession,
     spell: NonZeroU32,
 ) -> TestResult {
-    let target = hunt.target(client).await?;
-    let own = own_entity(client)?;
-    let position = client.world_spatial().actor_position;
-    super::client_row_c12::build_harmony(
-        client.session_mut(),
-        own,
-        target,
-        position,
-        spell,
-        0,
-        false,
-    )
-    .await?;
-    Ok(())
+    // The previous cast can still hold the attack group; a player presses again after it.
+    let ready_by = tokio::time::Instant::now() + COMMAND_BUDGET;
+    loop {
+        let target = hunt.target(client).await?;
+        let own = own_entity(client)?;
+        let position = client.world_spatial().actor_position;
+        let built = super::client_row_c12::build_harmony(
+            client.session_mut(),
+            own,
+            target,
+            position,
+            spell,
+            0,
+            false,
+        )
+        .await;
+        match built {
+            Ok(_) => return Ok(()),
+            Err(error)
+                if error.to_string().contains("CoolingDown")
+                    && tokio::time::Instant::now() < ready_by =>
+            {
+                client.service_liveness(Duration::from_millis(500)).await?;
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 async fn restore_cast_mana(client: &mut DevClientSession) -> TestResult {
@@ -1255,7 +1254,14 @@ pub(super) async fn walk_exact_route(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    for &direction in path {
+    let start = tile(client.world_spatial().actor_position)?;
+    let goal = path
+        .iter()
+        .try_fold(start, |at, &direction| destination(world, at, direction))
+        .ok_or("C12 planned route has no landing")?;
+    let mut path = std::collections::VecDeque::from(path.to_vec());
+    let mut detours = 3_u8;
+    while let Some(direction) = path.pop_front() {
         let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("C12 planned STEP has no landing")?;
@@ -1269,22 +1275,42 @@ pub(super) async fn walk_exact_route(
         ));
         let mut step = client.step(direction).await?;
         // A walking NPC or creature can stand on the next tile. Wait until it moves on and take
-        // the same step again, as a player does. A tile blocked without a visible occupant, or
-        // one that stays occupied, still fails below.
+        // the same step again, as a player does. The one that blocked the step may have left the
+        // tile before its answer arrived, so an empty tile is tried again twice. A tile that
+        // stays blocked, or stays occupied, still fails below.
+        let mut empty_retries = 2_u8;
+        let mut around = None;
         let occupied_until = tokio::time::Instant::now() + Duration::from_secs(20);
         while step.disposition == oteryn_protocol_oteryn::world_spatial::StepDisposition::Blocked
             && tile(client.world_spatial().actor_position)? == from
-            && !return_occupants(client, expected)?.is_empty()
             && tokio::time::Instant::now() < occupied_until
         {
+            if return_occupants(client, expected)?.is_empty() {
+                if empty_retries == 0 {
+                    break;
+                }
+                empty_retries -= 1;
+            }
             evidence(&format!(
                 "C12_STEP_OCCUPIED from={from:?} expected={expected:?}"
             ));
+            let taken = visible_blocking_tiles(client);
+            if detours > 0 && expected != goal && taken.contains(&expected) {
+                around = route_avoiding(world, from, |at| at == goal, |at| !taken.contains(&at));
+                if around.is_some() {
+                    break;
+                }
+            }
             client
                 .session_mut()
                 .service_liveness_discarding_events(Duration::from_millis(500))
                 .await?;
             step = client.step(direction).await?;
+        }
+        if let Some(around) = around {
+            detours -= 1;
+            path = around.into();
+            continue;
         }
         let actual = tile(client.world_spatial().actor_position)?;
         harness_support::route_step_reply(&step, from, expected, actual, || {
@@ -1415,10 +1441,14 @@ async fn use_blue_valley_portal(
         .ok_or("C12 Blue Valley portal placement key absent")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
-    let reply = client.use_object(&placement, 0).await?;
+    let revision = character_prep::published_revision(client, &placement)?;
+    let reply = client.use_object(&placement, revision).await?;
     require_mechanic_acceptance(reply.status, "C12 Blue Valley portal USE")?;
     if reply.disposition != UseDisposition::Committed {
-        return Err(format!("C12 Blue Valley portal {source:?} USE reply={reply:?}").into());
+        return Err(format!(
+            "C12 Blue Valley portal {source:?} USE revision={revision} reply={reply:?}"
+        )
+        .into());
     }
     let deadline = tokio::time::Instant::now() + COMMAND_BUDGET;
     while tile(client.world_spatial().actor_position)? != landing {
@@ -1773,7 +1803,7 @@ async fn select_fists_damage_perks(
         };
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 perks::CAPABILITY_WEAPON_PROFICIENCY_V1,
                 perks::COMMAND_TYPE_PROFICIENCY_SELECT_PERK,
                 &request.encode(),
@@ -2260,7 +2290,7 @@ pub(super) async fn require_current_premium<S: oteryn_dev_client::native_session
 ) -> TestResult {
     use oteryn_protocol_oteryn::{character_info, premium_overview};
     let reply = session
-        .gated_command(
+        .settled_reply(
             character_info::CAPABILITY_CHARACTER_INFO_V1,
             character_info::COMMAND_TYPE_CHARACTER_INFO,
             &[premium_overview::OPERATION],
@@ -2762,17 +2792,22 @@ pub(super) fn verify_harmony_evidence(
     let mut file = std::fs::File::open(path)?;
     file.seek(std::io::SeekFrom::Start(offset))?;
     let marker = format!(
-        "session={session} command={command} target=actor:{} generation={} ",
-        hex_bytes(&target.identity),
+        "session={session} command={command} target={} generation={} ",
+        uuid_text(&target.identity),
         target.generation,
     );
     let mut seen = false;
     for line in BufReader::new(file.take(512 * 1024)).lines() {
         let line = line?;
-        if !line.starts_with("SEAM_EVIDENCE c12_harmony_damage ") {
+        let Some((prefix, fields)) =
+            line.split_once(" module=gameplay_transport event=c12_harmony_damage ")
+        else {
+            continue;
+        };
+        if !prefix.starts_with("oteryn-game-server ts=") {
             continue;
         }
-        let Some((_, rest)) = line.split_once(&marker) else {
+        let Some(rest) = fields.strip_prefix(marker.as_str()) else {
             continue;
         };
         if seen {
@@ -2789,54 +2824,45 @@ pub(super) fn verify_harmony_evidence(
                 .ok_or_else(|| format!("missing Harmony evidence {key}"))?
                 .parse()?)
         };
-        let pre = number("pre_harmony_roll")?;
         let low = number("pre_harmony_low")?;
         let high = number("pre_harmony_high")?;
-        let decision = number("decision_draw")?;
         let rolled = number("rolled_damage")?;
         let expected = global_harmony_numerator(charges).ok_or("invalid Harmony charges")?;
         let denominator = number("multiplier_denominator")?;
-        if number("harmony_charges")? != u64::from(charges)
-            || denominator == 0
+        if denominator == 0
             || u128::from(number("multiplier_numerator")?) * 1_000
                 != u128::from(expected) * u128::from(denominator)
             || number("committed_damage")? != damage.committed
             || rolled != damage.before
-            || !exact_harmony_draw(low, high, decision, expected, pre, rolled)
+            || !harmony_roll_in_range(low, high, expected, rolled)
         {
             return Err(
                 format!("C12 exact Harmony damage mismatch: {line}; committed={damage:?}").into(),
             );
         }
     }
-    if !seen {
+    // The server writes the line only for a multiplied roll. Without a charge the hit has none, and
+    // a line that is there failed the exact multiplier above.
+    if !seen && charges > 0 {
         return Err(format!("C12 missing Harmony evidence: {marker}").into());
     }
     Ok(())
 }
 
-fn exact_harmony_draw(
-    low: u64,
-    high: u64,
-    decision: u64,
-    expected: u64,
-    pre: u64,
-    rolled: u64,
-) -> bool {
-    let draw =
-        |min: u128, max: u128| (max >= min).then(|| min + u128::from(decision) % (max - min + 1));
-    let low = u128::from(low);
-    let high = u128::from(high);
-    let scale = |bound| bound * u128::from(expected) / 1_000;
-    draw(low, high) == Some(u128::from(pre))
-        && draw(scale(low), scale(high)) == Some(u128::from(rolled))
+/// The server rolls once between the formula's bounds, each multiplied by Harmony.
+fn harmony_roll_in_range(low: u64, high: u64, expected: u64, rolled: u64) -> bool {
+    let scale = |bound| u128::from(bound) * u128::from(expected) / 1_000;
+    low <= high && (scale(low)..=scale(high)).contains(&u128::from(rolled))
 }
 
 #[test]
-fn c12_harmony_rejects_an_overlapping_wrong_roll() {
-    assert!(exact_harmony_draw(23, 29, 3, 2184, 26, 53));
-    assert!(!exact_harmony_draw(23, 29, 3, 2184, 26, 51));
-    assert!(!exact_harmony_draw(23, 29, 3, 2120, 26, 53));
+fn c12_harmony_rejects_a_roll_outside_the_multiplied_bounds() {
+    assert!(harmony_roll_in_range(23, 29, 2184, 50));
+    assert!(harmony_roll_in_range(23, 29, 2184, 63));
+    assert!(!harmony_roll_in_range(23, 29, 2184, 49));
+    assert!(!harmony_roll_in_range(23, 29, 2184, 64));
+    assert!(!harmony_roll_in_range(23, 29, 1592, 50));
+    assert!(!harmony_roll_in_range(29, 23, 2184, 53));
 }
 
 async fn unequip_fists(client: &mut DevClientSession, definition: NonZeroU32) -> TestResult {

@@ -7,6 +7,7 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::ItemUseError;
 use crate::durability::item_use::ItemUseInventory;
+use crate::durability::{DurabilityError, SqlxFailureClass};
 use crate::gameplay_transport::AdmissionOwners;
 use std::cell::RefCell;
 use std::future::Future;
@@ -107,7 +108,17 @@ impl AdmissionOwners<'_, '_, '_> {
         let inventory = Arc::new(
             self.root
                 .read_item_use_inventory(self.character, self.holder, fence)
-                .await?,
+                .await
+                .inspect_err(|error| {
+                    // Nothing was issued: a busy or cancelled read is asked again, not refused.
+                    match error {
+                        ItemUseError::Unavailable(DurabilityError::Database(
+                            SqlxFailureClass::RetryableStatement,
+                        )) => super::flag_checkout(DurabilityError::RootNotReady),
+                        ItemUseError::Unavailable(error) => super::flag_checkout_ref(error),
+                        _ => {}
+                    }
+                })?,
         );
         let _ = ATTEMPT.try_with(|attempt| {
             attempt.borrow_mut().inventory = Some((fence, Arc::clone(&inventory)));

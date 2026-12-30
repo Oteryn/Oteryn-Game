@@ -25,6 +25,7 @@ struct Request {
         TileCoord,
         oteryn_session::world_context::world_object::UseTarget,
     )>,
+    extras: StateEntries,
 }
 struct AttackChoice {
     position: oteryn_session::ActorPosition,
@@ -81,6 +82,16 @@ enum Choice {
     Vip,
     Ignore,
     CopyName,
+    StopFollow,
+    JoinParty,
+    RevokeInvitation,
+    PassLeadership,
+    InviteChat,
+    ExcludeChat,
+    Customise,
+    Mount,
+    LeaveParty,
+    SharedExperience,
 }
 impl Dialogs {
     pub fn active(&self) -> bool {
@@ -97,7 +108,11 @@ impl Dialogs {
     }
     /// The player name of the pending context menu `id`.
     fn context_player_name(&self, id: u64) -> Option<String> {
-        match self.pending.as_ref().filter(|request| request.id == id)? {
+        let request = self.pending.as_ref().filter(|request| request.id == id)?;
+        if let Some(name) = &request.extras.npc_name {
+            return Some(name.clone());
+        }
+        match request {
             Request {
                 content:
                     Content::Context {
@@ -119,6 +134,7 @@ impl Dialogs {
             generation,
             content,
             rotation: None,
+            extras: StateEntries::default(),
         });
     }
 }
@@ -142,6 +158,20 @@ impl HostOwner {
             play.link.channel_switch_open();
             self.dialogs.open(self.generation(), Content::ChannelSwitch);
         }
+    }
+    /// Cancels the open channel dialog; `false` when another dialog or none is open.
+    pub(super) fn cancel_channel_switch(&mut self) -> bool {
+        let Some(id) = self
+            .dialogs
+            .pending
+            .as_ref()
+            .filter(|request| matches!(request.content, Content::ChannelSwitch))
+            .map(|request| request.id)
+        else {
+            return false;
+        };
+        self.choose_dialog(id, Choice::Cancel);
+        true
     }
     /// Gate the house furniture actions offered for the clicked object or item.
     fn furniture(&self, menu: Option<&Menu>) -> (bool, bool) {
@@ -216,11 +246,26 @@ impl HostOwner {
                     ..
                 },
                 Choice::Browse,
-            ) => self.request_container_tool(
-                super::controls::ContainerTool::BrowseField,
-                Some((tile.x, tile.y, floor)),
-                None,
-            ),
+            ) => {
+                // OTClient sends the request at once; the reply opens the window.
+                if self.modal_active() {
+                    return false;
+                }
+                self.play.as_ref().is_some_and(|play| {
+                    if play.view.gameplay_input_blocked(&play.link)
+                        || floor != play.view.satellite_player().2
+                    {
+                        return false;
+                    }
+                    let mut panel = play.link.browse_field_panel();
+                    (panel.x, panel.y, panel.floor) = (tile.x, tile.y, floor);
+                    let Some(command) = oteryn_client_ui::browse_field::open(&mut panel) else {
+                        return false;
+                    };
+                    play.link.browse_field_request(command.payload);
+                    true
+                })
+            }
             (
                 Content::Context {
                     npc: Some((tile, entity)),
@@ -407,6 +452,19 @@ impl HostOwner {
                     true
                 })
             }
+            (
+                Content::Context { .. },
+                Choice::StopFollow
+                | Choice::JoinParty
+                | Choice::RevokeInvitation
+                | Choice::PassLeadership
+                | Choice::InviteChat
+                | Choice::ExcludeChat
+                | Choice::Customise
+                | Choice::Mount
+                | Choice::LeaveParty
+                | Choice::SharedExperience,
+            ) => request.extras.choose(self, choice),
             _ => false,
         }
     }
@@ -418,7 +476,6 @@ pub(super) struct Reply {
     id: u64,
     choice: Choice,
 }
-#[cfg(feature = "e2e-automation")]
 impl Reply {
     pub(super) fn confirms_logout(&self) -> bool {
         matches!(self.choice, Choice::Logout)
@@ -496,19 +553,19 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Update, (art::project, popup::layout, scale::zoom))
         .add_systems(
             PostUpdate,
-            scale::apply.before(bevy::ui::UiSystems::Prepare),
+            scale::apply
+                .after(oteryn_client_ui_bevy::TypographyApplied)
+                .before(bevy::ui::UiSystems::Prepare),
         );
 }
 fn setup(
     mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
     assets: Res<AssetServer>,
     fallback: Option<Res<crate::bevy_shell::BuiltInFont>>,
 ) {
     commands.insert_resource(Skin {
-        buttons: source::ButtonImages {
-            up: assets.load("images/skin/classic/button-grey-up.png"),
-            down: assets.load("images/skin/classic/button-grey-down.png"),
-        },
+        buttons: crate::bevy_shell::ui::classic_buttons(&mut images),
         frame: assets.load("images/skin/classic/dialog-frame-borderimage.png"),
         font: crate::bevy_shell::ui_font(&assets, fallback.is_some()),
         checked: assets.load("images/skin/classic/checkbox-checked.png"),
@@ -552,19 +609,10 @@ fn escape(
         key.key_code == KeyCode::Escape
             && key.state == bevy::input::ButtonState::Pressed
             && !key.repeat
-    }) {
-        if let Some(id) = owner
-            .dialogs
-            .pending
-            .as_ref()
-            .filter(|request| matches!(request.content, Content::ChannelSwitch))
-            .map(|request| request.id)
-        {
-            owner.choose_dialog(id, Choice::Cancel);
-        } else {
-            owner.dialogs.clear();
-            owner.pointer_context_closed();
-        }
+    }) && !owner.cancel_channel_switch()
+    {
+        owner.dialogs.clear();
+        owner.pointer_context_closed();
     }
 }
 fn activate(
@@ -595,9 +643,15 @@ mod npc;
 pub(super) mod popup;
 mod projection;
 pub(super) mod scale;
+mod state_entries;
+#[cfg(test)]
+mod state_entries_tests;
 mod viewport_marker;
 use projection::project;
+use state_entries::StateEntries;
 
+#[cfg(test)]
+mod batch11_furniture;
 #[cfg(test)]
 mod furniture_tests;
 
@@ -606,6 +660,9 @@ mod tests;
 
 #[cfg(test)]
 mod party_tests;
+
+#[cfg(test)]
+mod pointer_tests;
 
 #[cfg(test)]
 #[path = "gameplay_dialogs/audit_lane02.rs"]

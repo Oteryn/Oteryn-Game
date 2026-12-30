@@ -21,7 +21,7 @@ pub const MANIFEST_PATH: &str = "imports/official/client-assets/15.30/manifest.j
 /// `world-bundle-compiler pin-refresh` updates it after placement changes; a test
 /// compares it with the repository.
 pub const PLACEMENT_INDEX_SHA256: &str =
-    "7d6a39d90a859530a62dc96f86d51d5c5cbb484ae916a5e02a617d0501e8041f";
+    "dcff89a9d766f33139dae986005ff5254750b8e92145a65669cfbe0aede4394f";
 pub const PLACEMENT_INDEX_PATH: &str = "content/world/placements/index.json";
 const MAX_INDEX_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_REGION_BYTES: u64 = 32 * 1024 * 1024;
@@ -68,6 +68,9 @@ pub fn palette_entry<'a>(
 }
 
 pub fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, String> {
+    crate::metrics::timed("map_read", || measured_read(path, max), Vec::len)
+}
+fn measured_read(path: &Path, max: u64) -> Result<Vec<u8>, String> {
     let file = std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut bytes = Vec::new();
     file.take(max + 1)
@@ -153,10 +156,18 @@ pub fn decode_region(
             Ok(Some(_)) => return Err("sector payload over the cap".into()),
             _ => MAX_SECTOR_BYTES,
         };
-        let payload = zstd::bulk::decompress(frame, capacity)
-            .map_err(|error| format!("sector {local}: {error}"))?;
-        let mut decoded = sector::decode(&payload, (sx, sy), limits, budget)
-            .map_err(|error| format!("sector {local}: {error:?}"))?;
+        let payload = crate::metrics::timed(
+            "map_zstd",
+            || zstd::bulk::decompress(frame, capacity),
+            Vec::len,
+        )
+        .map_err(|error| format!("sector {local}: {error}"))?;
+        let mut decoded = crate::metrics::timed(
+            "map_decode",
+            || sector::decode(&payload, (sx, sy), limits, budget),
+            |_| payload.len(),
+        )
+        .map_err(|error| format!("sector {local}: {error:?}"))?;
         // Zones and item texts are not drawn and not charged to the budget. Dropping them per
         // sector keeps a region's retained memory to the charged tiles and entries.
         for tile in &mut decoded {

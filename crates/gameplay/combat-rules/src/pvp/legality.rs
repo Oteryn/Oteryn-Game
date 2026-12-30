@@ -149,7 +149,7 @@ pub fn check_pvp_legality_with_protection_level(
         return Err(PvpRefusal::SecureMode);
     }
     // 6b. Expert mode (Hardcore is locked to Red Fist, which restricts nothing).
-    if !hardcore && !world.is_retro() && !expert_allows(actor.expert_mode, target, relation) {
+    if world == WorldPvpType::Open && !expert_allows(actor.expert_mode, target, relation) {
         return Err(PvpRefusal::ExpertMode);
     }
     // 7. A black-skulled actor cannot harm an unmarked character.

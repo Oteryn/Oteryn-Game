@@ -6,6 +6,9 @@ use crate::durability::command_replay::{ReceiptKey, finish_receipt_read};
 use crate::durability::consume_transform::{HouseActionContext, HouseReceiptContext};
 use oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT;
 
+mod floor;
+pub use floor::{HouseFloorMove, HouseFloorOutcome, HouseFloorTarget};
+
 /// Command 9's retained payload and the parent in the source's open container view.
 #[derive(Clone, Copy, Debug)]
 pub struct HouseMoveBinding<'a> {
@@ -371,6 +374,7 @@ impl DurabilityRoot {
                 None,
                 None,
                 equipped_slot,
+                None,
             )
             .await,
         )
@@ -412,7 +416,12 @@ impl DurabilityRoot {
                         lock_loop_command(&mut tx, command).await?;
                         let row = loop_receipt_row(&mut tx, command).await?;
                         let Some(row) = row else {
-                            return Ok(LoopMoveReplay::Absent);
+                            // The floor of a House has its own writer with its own receipts.
+                            return floor::replay(&mut tx, &context, command, |stored| {
+                                stored.wire.as_deref()
+                                    == Some(crate::durability::house_interior::hex(&wire).as_str())
+                            })
+                            .await;
                         };
                         Ok(if receipt_matches(&row, &context, Some(&wire))? {
                             LoopMoveReplay::Moved

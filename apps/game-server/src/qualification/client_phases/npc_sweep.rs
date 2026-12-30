@@ -137,6 +137,8 @@ struct Dialogue {
     #[serde(default)]
     greet: Vec<String>,
     #[serde(default)]
+    farewell: Vec<String>,
+    #[serde(default)]
     keywords: Vec<Keyword>,
 }
 
@@ -362,6 +364,7 @@ impl Rows<'_> {
 
 enum Action<'a> {
     Greet(&'a [String]),
+    Farewell(&'a [String]),
     Keyword(Vec<&'a Keyword>),
     Missing(&'a str),
     Offer(&'a Offer, usize),
@@ -382,6 +385,9 @@ fn actions<'a>(census: &'a Census, npc: &'a Definition) -> Vec<(String, Action<'
     )];
     if let Some(dialogue) = dialogue {
         dialogue_steps(&dialogue.keywords, "dialogue", &mut Vec::new(), &mut steps);
+        if !dialogue.farewell.is_empty() {
+            steps.push(("farewell".into(), Action::Farewell(&dialogue.farewell)));
+        }
     } else if let Some(reference) = &npc.dialogue {
         steps.push(("dialogue".into(), Action::Missing(&reference.key)));
     }
@@ -1030,7 +1036,12 @@ impl Fixture<'_> {
         let clients = self.clients;
         let greeting = self.greeting;
         // A dropped connection must not fail the dialogue steps behind it.
-        if self.client.is_none() && matches!(action, Action::Greet(_) | Action::Keyword(_)) {
+        if self.client.is_none()
+            && matches!(
+                action,
+                Action::Greet(_) | Action::Keyword(_) | Action::Farewell(_)
+            )
+        {
             self.enter(at, None, None, None, 100).await?;
         }
         match action {
@@ -1048,6 +1059,24 @@ impl Fixture<'_> {
                 }
                 self.focused = true;
                 Ok(())
+            }
+            Action::Farewell(expected) => {
+                let player = player_name(clients).await?;
+                let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
+                if !self.focused {
+                    let reply = talk(client, actor, greeting).await?;
+                    if reply.open != Some((actor, NpcConversationState::Open)) {
+                        return Err(
+                            "farewell prerequisite: greeting did not open the conversation".into(),
+                        );
+                    }
+                }
+                let reply = talk(client, actor, "bye").await?;
+                self.focused = reply.open.is_some();
+                if self.focused {
+                    return Err("farewell left the conversation open".into());
+                }
+                check_reply(&reply, expected, &player)
             }
             Action::Keyword(path) => {
                 let keyword = path.last().ok_or("authored dialogue path is empty")?;
@@ -1137,6 +1166,7 @@ impl Action<'_> {
     fn cause(&self) -> &'static str {
         match self {
             Self::Greet(_) => "greeting",
+            Self::Farewell(_) => "farewell",
             Self::Keyword(_) => "dialogue",
             Self::Missing(_) => "missing_binding",
             Self::Offer(..) => "shop_offer",
@@ -1151,7 +1181,7 @@ async fn current_premium(client: &mut DevClientSession) -> TestResult {
 
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             character_info::CAPABILITY_CHARACTER_INFO_V1,
             character_info::COMMAND_TYPE_CHARACTER_INFO,
             &[premium_overview::OPERATION],
@@ -1483,10 +1513,11 @@ async fn travel(client: &mut DevClientSession, actor: EntityRef, route: &Route) 
     // the legacy travel owner can use Confirming.
     let fare = format!("for {} gold?", route.price);
     let quoted = prompt.lines.iter().any(|line| line.ends_with(&fare));
-    if !matches!(
-        prompt.open,
-        Some((npc, NpcConversationState::Confirming)) if npc == actor
-    ) && !(prompt.open == Some((actor, NpcConversationState::Open)) && quoted)
+    if !quoted
+        || !matches!(
+            prompt.open,
+            Some((npc, NpcConversationState::Confirming | NpcConversationState::Open)) if npc == actor
+        )
     {
         return Err(format!(
             "expected a travel confirmation at price {}, got {:?}",

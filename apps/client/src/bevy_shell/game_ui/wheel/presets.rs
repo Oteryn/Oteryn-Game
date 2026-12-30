@@ -1,5 +1,6 @@
 //! Named point builds use the retained local store; importing never applies to the server.
 use super::*;
+use crate::bevy_shell::pending_text::editing;
 use bevy::{input_focus::tab_navigation::TabIndex, text::EditableText, ui_widgets::TextInput};
 use oteryn_client_ui_bevy as source;
 
@@ -19,22 +20,25 @@ pub(super) fn render(
     fields: &[String; 2],
     ready: bool,
 ) {
-    for (index, caption) in ["Preset name", "Build code or URL (select and copy / paste)"]
-        .into_iter()
-        .enumerate()
+    for (index, caption) in [
+        oteryn_client_ui::tr!("Preset name"),
+        oteryn_client_ui::tr!("Build code or URL (select and copy / paste)"),
+    ]
+    .into_iter()
+    .enumerate()
     {
         widgets::label(commands, skins, parent, caption);
         text_field(commands, skins, parent, Field(index), &fields[index]);
     }
     let selected = panel.preset_book.0.contains_key(&panel.preset_fields[0]);
     for (index, caption) in [
-        (0, "Save named build"),
-        (6, "Rename selected"),
-        (2, "Delete selected"),
-        (3, "Export code"),
-        (4, "Export URL"),
-        (7, "Export Tibia code"),
-        (5, "Import code / URL"),
+        (0, oteryn_client_ui::tr!("Save named build")),
+        (6, oteryn_client_ui::tr!("Rename selected")),
+        (2, oteryn_client_ui::tr!("Delete selected")),
+        (3, oteryn_client_ui::tr!("Export code")),
+        (4, oteryn_client_ui::tr!("Export URL")),
+        (7, oteryn_client_ui::tr!("Export Tibia code")),
+        (5, oteryn_client_ui::tr!("Import code / URL")),
     ] {
         let entity = widgets::action_button(
             commands,
@@ -52,7 +56,9 @@ pub(super) fn render(
         commands,
         skins,
         parent,
-        "Save named build replaces the same name. Loaded points are a proposal; Save applies them. Codes contain points only.",
+        oteryn_client_ui::tr!(
+            "Save named build replaces the same name. Loaded points are a proposal; Save applies them. Codes contain points only."
+        ),
     );
 }
 pub(super) fn text_field(
@@ -108,13 +114,7 @@ fn activate(
     if play.view.gameplay_input_blocked(&play.link) {
         return;
     }
-    if fields.iter().any(|(_, text)| {
-        text.pending_paste.is_some()
-            || text
-                .pending_edits
-                .iter()
-                .any(bevy::text::TextEdit::is_destructive)
-    }) {
+    if fields.iter().any(|(_, text)| editing(text)) {
         return;
     }
     let mut values = expected.preset_fields.clone();

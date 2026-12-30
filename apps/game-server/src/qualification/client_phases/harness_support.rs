@@ -219,25 +219,37 @@ async fn asserted_logout_on_with(
     verify_commit: impl AsyncFnOnce(LogoutOutcome) -> TestResult,
 ) -> TestResult<MechanicLogoutReport> {
     let session = client.join_snapshot().game_session_id;
+    // Entering or leaving a house gives the character a new game session on the same connection.
+    let held: Option<String> = sqlx::query_scalar(
+        "SELECT g.holder_game_session_id::text
+           FROM game_durability_reconnect_sessions s
+           JOIN game_durability_admission_character_guards g USING (character_id)
+          WHERE s.game_session_id=encode($1,'hex')::uuid",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_optional(&mut *database)
+    .await?
+    .flatten();
+    let held = held.unwrap_or_else(|| super::uuid_text(session.as_bytes()));
     mechanic_logout_once(async || {
         let outcome = assert_logout_reply(client).await?;
         let released: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-             WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+             WHERE game_session_id=$1::text::uuid AND session_state=3
                AND current_transport_ref IS NULL AND control_loss_epoch IS NULL)",
         )
-        .bind(session.as_bytes().as_slice())
+        .bind(&held)
         .fetch_one(database)
         .await?;
         require_logout_commit(Some(released))
-            .map_err(|error| format!("{error}: session={session:?} {outcome:?}"))?;
+            .map_err(|error| format!("{error}: session={held} {outcome:?}"))?;
         verify_commit(outcome).await?;
         client.drain_through_logout(outcome).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
             use tokio::io::AsyncBufReadExt;
             let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
-            let session = super::uuid_text(session.as_bytes());
+            let session = held;
             while let Some(line) = lines.next_line().await? {
                 if let Some(trace) = logout_recovery_trace(&line, &session) {
                     super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));

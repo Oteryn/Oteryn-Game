@@ -1894,8 +1894,8 @@ fn assert_cr1_shop(key: &str, prices: &str, side: NpcTradeSide) {
     assert_eq!(actual.len(), expected.len());
     assert_eq!(actual, expected);
 }
-// Cael sells the dragon statue kit (10216) and the dragon throne kit (10288); the donor ids
-// 10212 and 10286 are the built furniture.
+// Cael sells only the instruments. The dragon statue and throne kits come from the red lantern
+// and red cloth exchanges in content/quests/npc-callbacks/m39-stories.json.
 #[test]
 fn cr1_cael_send_trade() {
     assert_cr1_shop(
@@ -1925,3 +1925,17 @@ fn cr1_lootmonger_send_trade() {
 
 #[path = "npc_command/crowded_talk_tests.rs"]
 mod crowded_talk_tests;
+
+#[test]
+fn only_a_paid_bank_visit_moves_the_balance() {
+    use crate::durability::bank::{BankOperationKind, BankResult};
+    use oteryn_gameplay_quests::quest::quest_scripts::BalanceMove;
+    for (kind, moved) in [
+        (BankOperationKind::Deposit, BalanceMove::Raised),
+        (BankOperationKind::Withdraw, BalanceMove::Lowered),
+        (BankOperationKind::Transfer, BalanceMove::Lowered),
+    ] {
+        assert_eq!(balance_move(kind, BankResult::Ok), Some(moved));
+        assert_eq!(balance_move(kind, BankResult::InsufficientBalance), None);
+    }
+}

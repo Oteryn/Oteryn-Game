@@ -81,19 +81,11 @@ def build(crystal):
                         charge_rows.append([key, count])
                         count = 1
                     rewards.append([key, count])
-                override = None
-                if unique == 6078:
-                    # PR2770 Q5=A explicitly retains canonical12510 over donor3208.
-                    # This exact deviation is also in quest_callback_coverage.py.
-                    accepted = 'oteryn:item.tibia.i12510'
-                    if (definition['identity']['key'] !=
-                            'oteryn:reward-claim.quest.u7_6.explorer_society.giant_smith_hammer.hammer'
-                            or source['reward'] != [[3208, 1]]
-                            or placement['reward'] != {
-                                'items': [{'count': 1, 'item': plain.item_ref(accepted)}]}):
-                        raise ValueError(f'{title}: accepted hammer deviation changed UID{unique}')
-                    rewards = [[accepted, 1]]
-                    override = 'https://github.com/Oteryn/Oteryn-Game/pull/2770#issuecomment-6542716086 Q5=A (donor3208, accepted12510)'
+                if unique == 6078 and (
+                        definition['identity']['key'] !=
+                        'oteryn:reward-claim.quest.u7_6.explorer_society.giant_smith_hammer.hammer'
+                        or source['reward'] != [[3208, 1]]):
+                    raise ValueError(f'{title}: Giant Smithhammer source changed UID{unique}')
                 text = texts.get(unique)
                 achievement = None
                 if unique in achievements:
@@ -155,8 +147,7 @@ def build(crystal):
                     'charges': charge_rows,
                     'key_number': key_number, 'root_text': root_text,
                     'achievement': achievement,
-                    'source': f'crystal:{capture.REVISION}:{capture.TABLE}:{line}'
-                              + (f'; {override}' if override else ''),
+                    'source': f'crystal:{capture.REVISION}:{capture.TABLE}:{line}',
                 })
         if not chests:
             raise ValueError(f'{title}: no executable source chest')

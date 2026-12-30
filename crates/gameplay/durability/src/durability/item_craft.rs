@@ -380,7 +380,7 @@ impl DurabilityRoot {
                 } else {
                     UseDisposition::Rejected
                 };
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(Some(result));
             }
             if probe { tx.commit_read(deadline).await?; return Ok(None); }
@@ -1208,8 +1208,8 @@ async fn write<C: ItemLoopContent>(
     {
         return Ok(UseDisposition::StaleState);
     }
-    if let Some(prepared) = &skinning {
-        skinning::transform(tx, prepared, &transaction).await?;
+    if skinning.is_some() {
+        skinning::transform(tx, &transaction).await?;
     }
     if consumes_source {
         sqlx::query("UPDATE game_item_instances SET quantity=quantity-$3,lifecycle=CASE WHEN quantity=$3 THEN 2 ELSE 1 END,last_transaction_id=$2::uuid WHERE item_instance_id=encode($1,'hex')::uuid")

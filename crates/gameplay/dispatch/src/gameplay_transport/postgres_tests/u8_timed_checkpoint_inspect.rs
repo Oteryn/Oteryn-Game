@@ -15,7 +15,7 @@ use oteryn_protocol_oteryn::timed_item::{
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-struct TimedWire<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
+struct TimedWire<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>, &'a sqlx::PgPool);
 
 impl FreshAdmissionAuthority for TimedWire<'_, '_, '_, '_> {
     fn session_commands(
@@ -66,6 +66,17 @@ impl FreshAdmissionAuthority for TimedWire<'_, '_, '_, '_> {
         payload: &[u8],
         _: Option<ItemKey>,
     ) -> Option<Vec<u8>> {
+        // Break only the durable timed-state read, after admission and inventory
+        // publication: the join reads the same table for the carried items. The real wire
+        // caller must translate that database failure into a typed refusal rather than
+        // treating this read-only command as a lost write.
+        sqlx::query(
+            "ALTER TABLE IF EXISTS game_item_timed_states \
+             RENAME TO game_item_timed_states_u8_unavailable",
+        )
+        .execute(self.1)
+        .await
+        .ok()?;
         self.0
             .timed_item(actor, command, payload, Some(ItemKey::Instance(id(71))))
             .await
@@ -167,15 +178,6 @@ async fn case(admin: String) -> TestResult {
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.continuity.selected_capabilities = selected;
 
-        // Break only the durable timed-state read after admission and inventory
-        // publication. The real wire caller must translate that database failure into
-        // a typed refusal rather than treating this read-only command as a lost write.
-        sqlx::query(
-            "ALTER TABLE game_item_timed_states RENAME TO game_item_timed_states_u8_unavailable",
-        )
-        .execute(&harness.pool)
-        .await?;
-
         let payload = encode_timed_item_intent(TimedItemIntent {
             action: TimedAction::Inspect,
             target: ItemHandle::new(1).ok_or("item handle")?,
@@ -197,7 +199,8 @@ async fn case(admin: String) -> TestResult {
             .await?;
         client.write_all(&command).await?;
         client.shutdown().await?;
-        let end = serve_admitted(&mut server, admitted, &TimedWire(&owner), IDLE_LIVENESS).await;
+        let wire = TimedWire(&owner, &harness.pool);
+        let end = serve_admitted(&mut server, admitted, &wire, IDLE_LIVENESS).await;
         assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
         drop(server);
         let mut bytes = Vec::new();

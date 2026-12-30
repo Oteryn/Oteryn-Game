@@ -767,7 +767,7 @@ fn scenario_in_world(
                 }
             }
             if destination == 5 {
-                seed_swimming_conditions(&owner, actor, session).await?;
+                seed_swimming_conditions(&owner, actor, session, true).await?;
             }
             owner
                 .states
@@ -811,6 +811,7 @@ fn scenario_in_world(
                         !has_swimming_fixture_conditions(state),
                         "quest swimming cleanse"
                     );
+                    assert_eq!(state.owned_invisible_at(owner.owner_now().get()), Ok(false));
                 }
             }
             return Ok(());
@@ -914,7 +915,7 @@ fn scenario_in_world(
         if appearance(6, 1) != Some(2145) {
             failures.push("stepout reopen trap.lua:64");
         }
-        seed_swimming_conditions(&owner, actor, session).await?;
+        seed_swimming_conditions(&owner, actor, session, false).await?;
         let before = health(&owner, actor, session).await?;
         if busy_jaw {
             use crate::gameplay_transport::connection::regression_routed_step;
@@ -1097,6 +1098,7 @@ async fn seed_swimming_conditions(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     session: GameSessionId,
+    invisible: bool,
 ) -> TestResult {
     use oteryn_gameplay_domain::domain::condition::{ConditionValues, DotElement, StatusKind};
     use oteryn_gameplay_foundation::foundation::condition::{
@@ -1140,6 +1142,19 @@ async fn seed_swimming_conditions(
             duration_ms: 60000,
         },
     ];
+    if invisible {
+        values.push(ConditionValues::Invisible { duration_ms: 60000 });
+        let item = id(99);
+        let now_ms = facts.now / 1_000;
+        state.install_equipped_wear(vec![crate::spell::cast::EquippedWear::new(
+            item,
+            now_ms,
+            now_ms + 60_000,
+            std::sync::Arc::default(),
+        )]);
+        state.install_equipped_invisibility(vec![item]);
+        assert!(state.equipped_invisible(facts.now));
+    }
     for element in [
         DotElement::Poison,
         DotElement::Fire,

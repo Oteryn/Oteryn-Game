@@ -33,6 +33,11 @@ pub(super) fn journal(request: &PurchaseRequest, token: bool) {
     });
 }
 
+/// Capture a v2 Prey request before its reservation can commit.
+pub(super) fn prey_v2(id: &str, request: &[u8]) {
+    update(|state| state.prey_v2 = Some((id.to_owned(), request.to_vec())));
+}
+
 /// Capture a validated request before waiting for the Platform client.
 pub(super) fn platform(
     _binding: &rules::PurchaseStoreOffer,
@@ -233,7 +238,7 @@ async fn checkout_attempt(
     recovery: &Recovery,
     modal: Option<&Completion>,
 ) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
-    let (pending_noncommit_probe, was_issued, token, journal, recovering) = {
+    let (pending_noncommit_probe, was_issued, token, journal, prey_v2, recovering) = {
         let Ok(mut state) = recovery.0.lock() else {
             return unresolved();
         };
@@ -247,6 +252,7 @@ async fn checkout_attempt(
             state.issued,
             state.token,
             state.journal.clone(),
+            state.prey_v2.clone(),
             state.recovering,
         )
     };
@@ -256,19 +262,30 @@ async fn checkout_attempt(
         return resolve_noncommit_probe(owner, recovery).await;
     }
     if was_issued {
-        let Some(journal) = journal else {
-            return unresolved();
-        };
         // Continue fulfilment only for a durably accepted request. In particular,
         // a failed first reservation may never lead to a first Platform debit here.
-        match owner.root.read_store_purchase_state(journal).await {
-            Ok(Some(_)) => {}
-            Ok(None) | Err(StoreDurabilityError::ConflictingBinding) => {
-                return ReceiptOutcome::Committed(REJECTED);
+        if let Some((id, request)) = prey_v2 {
+            match owner.root.has_prey_store_v2_purchase(id, request).await {
+                Ok(true) => {}
+                Ok(false) => return ReceiptOutcome::Committed(REJECTED),
+                Err(error) => {
+                    flag_durable(&error);
+                    return unresolved();
+                }
             }
-            Err(error) => {
-                flag(&error);
+        } else {
+            let Some(journal) = journal else {
                 return unresolved();
+            };
+            match owner.root.read_store_purchase_state(journal).await {
+                Ok(Some(_)) => {}
+                Ok(None) | Err(StoreDurabilityError::ConflictingBinding) => {
+                    return ReceiptOutcome::Committed(REJECTED);
+                }
+                Err(error) => {
+                    flag(&error);
+                    return unresolved();
+                }
             }
         }
         // The session may have been replaced while this connection waited. Its successor

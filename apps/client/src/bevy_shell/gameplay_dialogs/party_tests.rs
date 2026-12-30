@@ -6,6 +6,8 @@ use crate::{
 use oteryn_session::{
     ActorPosition, EntityDetail, EntityDisplayName, EntityKind, EntityRef, StepDirection,
     WorldSpatialEntity,
+    browse_field::{BrowseFieldIntent, decode_browse_field_intent},
+    item_view::WorldTilePosition,
 };
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 type Fixture = (
@@ -704,8 +706,8 @@ fn player_context_starts_fresh_trade_picker() -> Result {
 }
 
 #[test]
-fn world_browse_field_choice_retains_native_tile_and_session() -> Result {
-    let (mut app, _commands, events) = app()?;
+fn world_browse_field_choice_asks_for_the_native_tile_at_once() -> Result {
+    let (mut app, mut commands, events) = app()?;
     events.bevy_browse_field_supported();
     app.world_mut()
         .non_send_mut::<HostOwner>()
@@ -718,16 +720,27 @@ fn world_browse_field_choice_retains_native_tile_and_session() -> Result {
         .request_world_context(TileCoord::new(101, 100));
     app.update();
     choose(&mut app, "Browse Field")?;
-    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-    let request = owner
-        .take_container_tool_request()
-        .ok_or("browse request")?;
+    let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+        return Err("browse field command".into());
+    };
+    assert_eq!((command.capability, command.command_type), (230, 440));
     assert_eq!(
-        request.tool,
-        crate::bevy_shell::controls::ContainerTool::BrowseField
+        decode_browse_field_intent(&command.payload).map_err(|error| format!("{error:?}"))?,
+        BrowseFieldIntent::Open {
+            position: WorldTilePosition {
+                x: 101,
+                y: 100,
+                floor: 0,
+            },
+        }
     );
-    assert_eq!(request.position, Some((101, 100, 0)));
-    assert_eq!(request.generation, owner.generation());
+    assert!(
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .take_container_tool_request()
+            .is_none(),
+        "no window comes between the menu and the request"
+    );
     Ok(())
 }
 

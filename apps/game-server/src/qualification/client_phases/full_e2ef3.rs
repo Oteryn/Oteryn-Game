@@ -7,13 +7,13 @@ use oteryn_protocol_oteryn::{container_tree as tree, inspection as inspect};
 use std::{collections::BTreeMap, future::Future};
 
 #[path = "full_e2ef3_e2ei-a.rs"]
-mod e2ei_a;
+pub(super) mod e2ei_a;
 
 #[path = "full_e2ef3_e2ei-c.rs"]
-mod e2ei_c;
+pub(super) mod e2ei_c;
 
 #[path = "full_e2ef3_e2ei-b.rs"]
-mod full_e2ef3_e2ei_b;
+pub(super) mod full_e2ef3_e2ei_b;
 #[cfg(test)]
 pub(super) use full_e2ef3_e2ei_b::CHAIR as FULL_I09_CHAIR;
 
@@ -284,7 +284,7 @@ async fn backpack_inspection(
     let (response, reply) = loop {
         let response = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 inspect::CAPABILITY_INSPECTION_V1,
                 inspect::COMMAND_TYPE_INSPECTION,
                 &payload,

@@ -30,16 +30,14 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
         font_size: bevy::text::FontSize::Px(font_size),
         ..source::font(skins.font.clone(), false)
     };
-    let line_height = LineHeight::RelativeToFont(1.2);
-    let text = if row.npc.is_some() {
-        row.text.strip_suffix('\n').unwrap_or(&row.text)
-    } else {
-        &row.text
-    };
+    let line_height = LineHeight::RelativeToFont(14. / 11.);
+    // Each log entry already owns its layout row. Its final separator is
+    // retained in row.text for copying, but would create a second empty line.
+    let text = row.text.strip_suffix('\n').unwrap_or(&row.text);
     let mut editor = EditableText::new(text);
-    if row.npc.is_some() {
-        editor.visible_lines = None;
-    }
+    // A read-only message must reflow when the mirror or sidebar narrows the log.
+    // The composer is a separate single-line editor.
+    editor.visible_lines = None;
     let entity = commands
         .spawn((
             Transcript,
@@ -56,19 +54,20 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
             Node {
                 width: percent(100.),
                 flex_shrink: 0.,
-                min_height: px(16.),
+                min_height: px(14.),
                 ..default()
             },
         ))
         .try_insert((
             chat_font(font_size),
+            TextLayout::default(),
             Pickable::default(),
-            TextColor(speech_color(row.line.as_ref())),
+            TextColor(row.ink()),
             line_height,
         ))
         .observe(message_menu)
         .id();
-    if let Some(npc) = &row.npc {
+    if let Some(npc) = row.npc.as_ref().filter(|npc| !npc.spans.is_empty()) {
         // Keep the read-only editor for mouse selection and copying. Its glyphs are drawn
         // by the rich text child because Bevy's plain editor cannot color individual spans.
         commands
@@ -102,7 +101,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
             let color = if keyword {
                 Color::srgb_u8(0x1f, 0x9f, 0xfe)
             } else {
-                source::TEXT_COLOR
+                row.ink()
             };
             let mut span = commands.spawn((
                 TextSpan::new(label),
@@ -123,6 +122,25 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
         }
         span(&text[offset..], false);
         commands.entity(entity).add_child(rich);
+    } else {
+        // EditableText owns the viewport, selection and visible glyphs. Give Taffy
+        // a separate non-pickable text measurement so the row follows its wraps.
+        commands.entity(entity).remove::<Text>();
+        commands.spawn((
+            ChildOf(entity),
+            Text::new(text),
+            font,
+            chat_font(font_size),
+            line_height,
+            TextLayout::default(),
+            Visibility::Hidden,
+            Pickable::IGNORE,
+            Node {
+                width: percent(100.),
+                min_width: px(0.),
+                ..default()
+            },
+        ));
     }
     entity
 }
@@ -207,33 +225,59 @@ fn keyword_click(
     }
 }
 
+// OTClient's `SpeakTypesSettings` in `game_console/console.lua`.
+/// `say`, `whisper`, `yell` and `channelYellow`.
+const SPEECH: Color = Color::srgb_u8(255, 255, 0);
+/// `private` and `privateNpcToPlayer`.
+const PRIVATE_RECEIVED: Color = Color::srgb_u8(95, 247, 247);
+/// `privatePlayerToPlayer`.
+const PRIVATE_SENT: Color = Color::srgb_u8(159, 157, 253);
+/// `channelOrange`.
+const CHANNEL_HIGHLIGHT: Color = Color::srgb_u8(246, 167, 49);
+/// `channelRed`.
+const CHANNEL_RED: Color = Color::srgb_u8(245, 94, 94);
+/// `monsterSay`; OTClient keeps these lines out of the console, this client shows them.
+const MONSTER: Color = Color::srgb_u8(255, 154, 87);
+
 pub(super) fn speech_color(line: Option<&oteryn_session::ChatLine>) -> Color {
     use oteryn_session::{ChatLine, ChatRoom, ChatSpeechMode};
     match line {
-        Some(ChatLine::Private { .. } | ChatLine::PrivateChannel(_)) => {
-            Color::srgb_u8(95, 195, 195)
-        }
-        // Crystal uses orange channel speech for the leader and vice-leaders.
-        Some(ChatLine::Guild(line)) if matches!(line.rank, 1 | 2) => Color::srgb_u8(255, 165, 0),
+        Some(ChatLine::Private { .. }) => PRIVATE_RECEIVED,
+        // Crystal uses highlighted channel speech for the leader and vice-leaders.
+        Some(ChatLine::Guild(line)) if matches!(line.rank, 1 | 2) => CHANNEL_HIGHLIGHT,
         Some(ChatLine::Local {
             mode: ChatSpeechMode::MonsterSay,
             ..
-        }) => Color::srgb_u8(255, 154, 0),
+        }) => MONSTER,
         Some(ChatLine::Room {
             room: ChatRoom::Gamemaster,
             ..
-        }) => Color::srgb_u8(250, 96, 96),
+        }) => CHANNEL_RED,
         Some(
             ChatLine::Local { .. }
             | ChatLine::Room { .. }
             | ChatLine::Party { .. }
+            | ChatLine::PrivateChannel(_)
             | ChatLine::Guild(_),
-        ) => Color::srgb_u8(255, 255, 0),
-        _ => source::TEXT_COLOR,
+        ) => SPEECH,
+        Some(ChatLine::Dropped) => Color::srgb_u8(250, 96, 96),
+        Some(ChatLine::System { .. }) | None => Color::WHITE,
     }
 }
 
 impl RenderedRow {
+    fn ink(&self) -> Color {
+        if self.npc.is_some() {
+            PRIVATE_RECEIVED
+        } else if self.recipient.is_some()
+            && matches!(self.line, Some(oteryn_session::ChatLine::Private { .. }))
+        {
+            PRIVATE_SENT
+        } else {
+            speech_color(self.line.as_ref())
+        }
+    }
+
     fn target(&self) -> Option<&str> {
         use oteryn_session::ChatLine;
         match self.line.as_ref()? {
@@ -260,7 +304,8 @@ pub(super) enum MessageAction {
     Clear,
     SelectAll,
     Private,
-    Ignore,
+    Ignore { add: bool },
+    AddVip,
     Report,
     Lists,
     Save,
@@ -278,6 +323,20 @@ pub(super) struct MessageControl {
     channel: Option<oteryn_client_ui::chat::ChannelTab>,
     scope: u64,
     position: Vec2,
+}
+
+fn menu_text(en: &'static str, pl: &'static str) -> &'static str {
+    use oteryn_client_ui::localization::{Language, current};
+    if current() == Language::Pl { pl } else { en }
+}
+
+fn can_add_vip(
+    link: &crate::play::PlayLink,
+    lists: &oteryn_client_ui::chat::CommunicationLists,
+    name: &str,
+) -> bool {
+    let vip = link.vip_panel();
+    vip.selected && !vip.pending && !lists.vip_names.contains(&name.trim().to_lowercase())
 }
 
 pub(super) fn message_menu(
@@ -308,6 +367,10 @@ pub(super) fn message_menu(
         return;
     };
     let position = event.pointer.location().position;
+    let Some(play) = owner.play.as_ref() else {
+        return;
+    };
+    let console = play.link.chat_panel().console;
     let name = message.row.target();
     let mut actions = Vec::new();
     // Offered only when the report form can open (`rule_violation_open`).
@@ -316,39 +379,85 @@ pub(super) fn message_menu(
         report.selected && !report.pending
     });
     if let Some(name) = name {
+        let key = name.trim().to_lowercase();
+        let add = !console.communication.ignored.contains(&key);
+        let ignore = if add {
+            menu_text("Ignore", "Ignoruj")
+        } else {
+            menu_text("Unignore", "Przestań ignorować")
+        };
         actions.extend([
-            (Some(MessageAction::Private), format!("Message to {name}")),
-            (Some(MessageAction::Ignore), format!("Ignore {name}")),
-            (Some(MessageAction::CopyName), "Copy Name".into()),
+            (
+                Some(MessageAction::Private),
+                format!("{} {name}", menu_text("Message to", "Napisz do")),
+            ),
+            (
+                Some(MessageAction::Ignore { add }),
+                format!("{ignore} {name}"),
+            ),
+            (
+                Some(MessageAction::CopyName),
+                menu_text("Copy Name", "Kopiuj nazwę").into(),
+            ),
             (None, String::new()),
         ]);
         if can_report {
-            actions.insert(2, (Some(MessageAction::Report), format!("Report {name}")));
+            actions.insert(
+                2,
+                (
+                    Some(MessageAction::Report),
+                    format!("{} {name}", menu_text("Report", "Zgłoś")),
+                ),
+            );
+        }
+        if can_add_vip(&play.link, &console.communication, name) {
+            actions.insert(
+                1,
+                (
+                    Some(MessageAction::AddVip),
+                    menu_text("Add to VIP List", "Dodaj do listy VIP").into(),
+                ),
+            );
         }
     }
     actions.extend([
-        (Some(MessageAction::Copy), "Copy Message".to_string()),
-        (Some(MessageAction::SelectAll), "Select All".into()),
+        (
+            Some(MessageAction::Copy),
+            menu_text("Copy Message", "Kopiuj wiadomość").to_string(),
+        ),
+        (
+            Some(MessageAction::SelectAll),
+            menu_text("Select All", "Zaznacz wszystko").into(),
+        ),
         (None, String::new()),
-        (Some(MessageAction::Lists), "Communication Lists".into()),
-        (Some(MessageAction::Clear), "Clear Messages".into()),
-        (Some(MessageAction::Save), "Save Messages".into()),
-        (Some(MessageAction::SaveAs), "Save Messages As…".into()),
+        (
+            Some(MessageAction::Lists),
+            menu_text("Communication Lists", "Listy komunikacji").into(),
+        ),
+        (
+            Some(MessageAction::Clear),
+            menu_text("Clear Messages", "Wyczyść wiadomości").into(),
+        ),
+        (
+            Some(MessageAction::Save),
+            menu_text("Save Messages", "Zapisz wiadomości").into(),
+        ),
+        (
+            Some(MessageAction::SaveAs),
+            menu_text("Save Messages As…", "Zapisz wiadomości jako…").into(),
+        ),
     ]);
-    actions.push(
-        if owner
-            .play
-            .as_ref()
-            .is_some_and(|play| play.link.chat_panel().console.mirror.is_some())
-        {
-            (
-                Some(MessageAction::CloseMirror),
-                "Close Mirrored Tab".into(),
-            )
-        } else {
-            (Some(MessageAction::Mirror), "Mirror This Tab".into())
-        },
-    );
+    actions.push(if console.mirror.is_some() {
+        (
+            Some(MessageAction::CloseMirror),
+            menu_text("Close Mirrored Tab", "Zamknij kopię karty").into(),
+        )
+    } else {
+        (
+            Some(MessageAction::Mirror),
+            menu_text("Mirror This Tab", "Powiel kartę").into(),
+        )
+    });
     let items: Vec<_> = actions
         .iter()
         .map(|(action, label)| match action {
@@ -439,8 +548,13 @@ fn check_export_paste(
                 Some(Err(_)) => {
                     export.pending = None;
                     if let Some(play) = &owner.play {
-                        play.link
-                            .local_persistence_notice("Could not paste the log file path".into());
+                        play.link.local_persistence_notice(
+                            menu_text(
+                                "Could not paste the log file path",
+                                "Nie udało się wkleić ścieżki dziennika",
+                            )
+                            .into(),
+                        );
                     }
                     return;
                 }
@@ -481,7 +595,13 @@ impl LogExport {
         if let Some(task) = &mut self.task
             && bevy_tasks::futures::check_ready(task).is_none()
         {
-            link.local_persistence_notice("A channel log is already being saved".into());
+            link.local_persistence_notice(
+                menu_text(
+                    "A channel log is already being saved",
+                    "Trwa zapisywanie dziennika kanału",
+                )
+                .into(),
+            );
             return;
         }
         self.task = link.chat_export_log(
@@ -540,8 +660,13 @@ fn finish_export(
     if path.is_absolute() {
         export.submit(&play.link, control, Some((path, append)));
     } else {
-        play.link
-            .local_persistence_notice("Enter an absolute log file path".into());
+        play.link.local_persistence_notice(
+            menu_text(
+                "Enter an absolute log file path",
+                "Podaj pełną ścieżkę dziennika",
+            )
+            .into(),
+        );
     }
     if focus.get() == Some(editor) {
         focus.clear();
@@ -567,8 +692,8 @@ fn save_as(
     focus: &mut InputFocus,
 ) -> Entity {
     let items = [
-        popup::Item::entry("Append"),
-        popup::Item::entry("Overwrite"),
+        popup::Item::entry(menu_text("Append", "Dopisz")),
+        popup::Item::entry(menu_text("Overwrite", "Nadpisz")),
     ];
     let (menu, layer) = crate::bevy_shell::game_ui::hud_panes::context_menu::spawn(
         commands,
@@ -580,7 +705,7 @@ fn save_as(
     commands.entity(menu.scrim).observe(message_dismiss);
     let label = commands
         .spawn(source::text(
-            "Log file (absolute path)",
+            menu_text("Log file (absolute path)", "Plik dziennika (pełna ścieżka)"),
             source::font(skins.font.clone(), false),
         ))
         .id();
@@ -591,6 +716,8 @@ fn save_as(
             source::font(skins.font.clone(), false),
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
+            // A click focuses only a node with a tab index; on another it ends the typing.
+            bevy::input_focus::tab_navigation::TabIndex(0),
             BackgroundColor(Color::srgb_u8(28, 28, 28)),
             Node {
                 width: px(300.),
@@ -682,6 +809,7 @@ fn message_action(
                 commands.entity(parent).despawn_children();
                 let entity = message_row(&mut commands, &skins, owner.generation(), &row);
                 let mut input = EditableText::new(&row.text);
+                input.visible_lines = None;
                 input.queue_edit(bevy::text::TextEdit::SelectAll);
                 commands.entity(entity).try_insert((input, ChildOf(parent)));
                 state.row_entities = vec![entity];
@@ -705,13 +833,21 @@ fn message_action(
                 play.link.chat_open_conversation(name);
             }
         }
-        MessageAction::Ignore => {
+        MessageAction::Ignore { add } => {
             if let Some(name) = name {
                 play.link.chat_communication(
                     Some(oteryn_client_ui::chat::CommunicationList::Ignore),
                     name,
-                    true,
+                    add,
                 );
+            }
+        }
+        MessageAction::AddVip => {
+            if let Some(name) = name
+                && can_add_vip(&play.link, &panel.console.communication, name)
+            {
+                play.link
+                    .vip_request(oteryn_client_ui::vip::Intent::Add(name.to_owned()));
             }
         }
         MessageAction::Report => {

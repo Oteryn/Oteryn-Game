@@ -24,7 +24,7 @@ use std::sync::Arc;
 #[allow(unused_imports)]
 use oteryn_protocol_oteryn::chat::ChatLine;
 #[cfg(test)]
-use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatRoom, ChatSpeechMode};
+use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatSpeechMode};
 use oteryn_protocol_oteryn::chat::{ChatIntent, ChatIntentResult};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 #[cfg(test)]
@@ -59,11 +59,9 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::ChatRunt
 use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::result;
 pub use oteryn_gameplay_dispatch_social::gameplay_transport::chat_intent::CHAT_REFRESH;
 #[cfg(test)]
-use oteryn_gameplay_dispatch_social::gameplay_transport::chat_intent::chat_with_quest_greetings;
+pub use oteryn_gameplay_dispatch_social::gameplay_transport::chat_intent::chat_in_channel;
 #[cfg(test)]
-pub use oteryn_gameplay_dispatch_social::gameplay_transport::chat_intent::{
-    chat_in_channel, chat_in_premium_channel,
-};
+use oteryn_gameplay_dispatch_social::gameplay_transport::chat_intent::chat_with_quest_greetings;
 
 /// What a local line needs from the NPC talk.
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -79,7 +77,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         host::greet_jimmy(self, runtime, remaining)
     }
 
-    pub(super) async fn local_iriana_greeting(
+    pub(super) async fn local_quest_greeting(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -87,7 +85,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         joined: u64,
         intent: oteryn_protocol_oteryn::npc_service::NpcTalkIntent,
     ) -> Result<Option<Vec<String>>, ()> {
-        host::local_iriana_greeting(self, actor, session, command_id, joined, intent).await
+        host::local_quest_greeting(self, actor, session, command_id, joined, intent).await
     }
 }
 
@@ -1042,6 +1040,81 @@ mod tests {
                 "NPC {key} at {value:?}"
             );
             assert_eq!(chat.engaged(first.1).is_some(), expected.is_some());
+        }
+    }
+
+    /// The held greeting is the whole point: the welcome must not be heard before the
+    /// quest dialogue owner has chosen the first line.
+    #[test]
+    fn a_first_hi_waits_for_the_quest_dialogue_of_the_npc_that_wants_it() {
+        use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
+        use oteryn_gameplay_dispatch_social::gameplay_transport::chat_intent::QuestGreetingRequest;
+        const NPC: &str = "oteryn:npc.jack_springer";
+        let catalogue = crate::content::NpcDataCatalogue::load(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
+            std::ffi::OsStr::new("world"),
+            crate::content::npc_catalogue_preproduction_limits(),
+        )
+        .expect("NPC catalogue");
+        let book = Arc::new(NpcTalkBook::from_model(
+            &catalogue.service_model_for_project().expect("NPC model"),
+        ));
+        for wanted in [true, false] {
+            let (mut runtime, chat, first, second) = two_players(0);
+            let spot = runtime
+                .read_actor_position(first.0)
+                .expect("position")
+                .position();
+            runtime
+                .place_npcs(
+                    &NpcPlacementTable {
+                        npcs: vec![NpcPlacements {
+                            key: NPC.to_owned(),
+                            placements: vec![NpcPlacement {
+                                floor: -i8::try_from(spot.floor).expect("floor"),
+                                y: u16::try_from(spot.y).expect("y"),
+                                x: u16::try_from(spot.x + 2).expect("x"),
+                                direction: MovementFacing::South,
+                            }],
+                        }],
+                    },
+                    |_| true,
+                    true,
+                )
+                .expect("placed");
+            chat.install_npc_talk(Arc::clone(&book));
+            chat.set_npc_service(first.1);
+            let tracks = BTreeMap::from([(
+                "oteryn:quest-progress/quest/u12_20/grave_danger/questline".to_owned(),
+                1,
+            )]);
+            let mut request = QuestGreetingRequest {
+                wanted: &|npc| wanted && npc == NPC,
+                greeting: None,
+            };
+            let outcome = chat_with_quest_greetings(
+                &chat,
+                &runtime,
+                &ChannelSpellStates::default(),
+                first,
+                PremiumGate::CLOSED,
+                &say("hi"),
+                BASE,
+                Some(&tracks),
+                Some(&mut request),
+                |_| None,
+            );
+            assert_eq!(outcome, result(ChatDisposition::Ok));
+            let heard = texts(chat.drain(first.1));
+            assert_eq!(heard, texts(chat.drain(second.1)));
+            assert_eq!(heard.first().map(|(_, line)| line.as_str()), Some("hi"));
+            assert_eq!(heard.len() == 1, wanted);
+            assert_eq!(request.greeting.is_some(), wanted);
+            if let Some(held) = request.greeting {
+                assert!(!held.ordinary.is_empty());
+                assert_eq!(held.intent.text, "hi");
+            }
+            assert!(chat.engaged(first.1).is_some());
         }
     }
 

@@ -71,12 +71,9 @@ static REALM_FIRE: std::sync::LazyLock<RealmFire> = std::sync::LazyLock::new(|| 
 });
 
 impl PlayLink {
-    /// Whether an item is waiting for a use-with target.
+    /// Whether an item is waiting for a use-with or trade target.
     pub fn use_with_armed(&self) -> bool {
-        lock(&self.mailbox)
-            .world_context
-            .targeting_action()
-            .is_some()
+        lock(&self.mailbox).world_context.armed()
     }
 
     pub fn inventory_use_rune(&self) -> bool {
@@ -206,6 +203,9 @@ impl PlayView {
         link: &PlayLink,
         target: oteryn_session::EntityRef,
     ) -> bool {
+        if link.trade_with_target(|| self.player_trade_visible(target)) {
+            return true;
+        }
         let mut mailbox = lock(&link.mailbox);
         if mailbox.world_context.pending
             && (mailbox.use_with_pending || mailbox.world_context.targeting_action().is_some())
@@ -235,6 +235,10 @@ impl PlayView {
     }
 
     pub fn use_with_click(&self, tile: TileCoord, link: &PlayLink) -> bool {
+        #[cfg(bevy_shell)]
+        if link.trade_with_target(|| self.player_trade_context_target(tile)) {
+            return true;
+        }
         let mut mailbox = lock(&link.mailbox);
         if mailbox.world_context.pending
             && (mailbox.use_with_pending || mailbox.world_context.targeting_action().is_some())

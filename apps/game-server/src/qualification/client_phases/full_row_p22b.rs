@@ -30,7 +30,7 @@ async fn call(
         tr::encode_request(request).ok_or("step=encode;observed=request-not-encodable")?;
     let reply = client
         .session_mut()
-        .gated_command(tr::CAPABILITY_CYCLOPEDIA_TRACKER_V1, command, &payload)
+        .settled_reply(tr::CAPABILITY_CYCLOPEDIA_TRACKER_V1, command, &payload)
         .await?;
     let snapshot = if reply.payload.is_empty() {
         None

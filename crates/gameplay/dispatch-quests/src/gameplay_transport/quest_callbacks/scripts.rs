@@ -39,6 +39,7 @@ use oteryn_gameplay_quests::quest::quest_scripts::{
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_quests::quest::world_callbacks::boss_room::interned;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
+use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -212,6 +213,28 @@ pub fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
                     z: i32::from(at.floor),
                 },
             )?
+        }
+        Check::ZoneLocked {} => {
+            oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::locks::pz_blocked(
+                look.states,
+                turn.actor,
+                turn.session?,
+                SemanticTimeMicros::from_micros(look.now_us),
+            )
+        }
+        Check::Premium {} => turn.premium?,
+        Check::Vocation { any_of } => {
+            let state = look.states.get(look.runtime, turn.actor, turn.session?)?;
+            let vocation = state.character_facts().vocation;
+            any_of
+                .iter()
+                .any(|key| crate::spell::Vocation::from_key(key) == Some(vocation))
+        }
+        Check::KnowsSpell { any_of } => {
+            let state = look.states.get(look.runtime, turn.actor, turn.session?)?;
+            any_of
+                .iter()
+                .any(|key| state.learned_spells().contains(key))
         }
         Check::Object {
             position,
@@ -538,6 +561,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         map.facts.emit_movement_effect(tile(at), effect);
                     }
                 }
+            }
+            Action::Wave(wave) => {
+                self.strike_before((&*runtime, &mut *states), map, (turn, place), wave);
             }
             Action::Lock {
                 lock,
@@ -888,32 +914,102 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .is_ok()
     }
 
+    pub(super) async fn settle_recovered_scripts(
+        &self,
+        callback: &str,
+        cause: crate::durability::quest_state::QuestCause,
+        result: UseDisposition,
+    ) {
+        use crate::durability::quest_state::QuestCause;
+        let (QuestCause::Use(command) | QuestCause::Step(command)) = cause else {
+            return;
+        };
+        let turn = self
+            .states
+            .quest_callbacks
+            .scripts
+            .lock()
+            .ok()
+            .and_then(|registry| {
+                registry
+                    .passed
+                    .get(&command.game_session_id())
+                    .filter(|passed| passed.command == command && passed.callback == callback)
+                    .map(|passed| passed.turn.clone())
+            });
+        if let Some(turn) = turn {
+            Box::pin(self.settle_scripts(callback, &turn, result)).await;
+        }
+    }
+
+    pub(super) async fn settle_active_scripts(
+        &self,
+        callback: &str,
+        turn: &Turn,
+        result: UseDisposition,
+    ) {
+        use crate::durability::quest_state::QuestCause;
+        // A retained callback may already have committed. Its recovery settles the original turn.
+        if result != UseDisposition::Committed
+            && turn.command().is_some_and(|command| {
+                self.states
+                    .quest_callbacks
+                    .records
+                    .lock()
+                    .map_or(true, |records| {
+                        records.get(&command.game_session_id()).is_some_and(|pending| {
+                            pending.callback == callback
+                                && matches!(
+                                    pending.cause,
+                                    QuestCause::Use(source) | QuestCause::Step(source) if source == command
+                                )
+                        })
+                    })
+            })
+        {
+            return;
+        }
+        Box::pin(self.settle_scripts(callback, turn, result)).await;
+    }
+
     /// Called with the result of the row that [`Self::scripts_admit`] let go on.
     pub async fn settle_scripts(&self, callback: &str, turn: &Turn, result: UseDisposition) {
         let scripts = quest_scripts::of_callback(callback);
         if scripts.is_empty() {
             return;
         }
-        let run = {
-            let Ok(mut registry) = self.states.quest_callbacks.scripts.lock() else {
-                return;
-            };
-            match result {
-                UseDisposition::Committed => registry.first_run(callback, turn),
-                // The row may still commit when the client repeats the command.
-                UseDisposition::StaleState => false,
-                _ => {
+        let registry = &self.states.quest_callbacks.scripts;
+        match result {
+            UseDisposition::Committed => {}
+            // The row may still commit when the client repeats the command.
+            UseDisposition::StaleState => return,
+            _ => {
+                if let Ok(mut registry) = registry.lock() {
                     registry.fail(callback, turn);
-                    false
                 }
+                return;
             }
+        }
+        if registry
+            .lock()
+            .map_or(true, |registry| registry.has_run(callback, turn))
+        {
+            return;
+        }
+        let Some(map) = self.bundle_map() else {
+            return;
         };
-        if run && let Some(map) = self.bundle_map() {
-            let turn = self.with_carried(turn.clone(), scripts).await;
-            let (mut runtime, mut states) = self.lock_callback_guards().await;
-            for script in scripts {
-                self.start_script((&mut runtime, &mut states), map, script, turn.clone());
-            }
+        let carried = self.with_carried(turn.clone(), scripts).await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
+        // From here nothing waits: a caller that gives up before has run nothing.
+        if !registry
+            .lock()
+            .is_ok_and(|mut registry| registry.first_run(callback, turn))
+        {
+            return;
+        }
+        for script in scripts {
+            self.start_script((&mut runtime, &mut states), map, script, carried.clone());
         }
     }
 
@@ -1039,15 +1135,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 )
             })
             .find_map(|item| {
-                quest_scripts::of_tools()
-                    .iter()
-                    .find(|(tool, _)| tool.takes(&item.definition.production_key, at, shown))
+                let fluid = inventory.fluids.get(&item.item_instance_id).copied();
+                quest_scripts::of_tools().iter().find(|(tool, _)| {
+                    tool.takes(&item.definition.production_key, at, shown)
+                        && tool.accepts_fluid(fluid)
+                })
             })
             .map(|(_, script)| *script)?;
         let session = command.game_session_id;
         let command = CommandRef::new(session, CommandId::new(command.command_id).ok()?);
         let mut turn = Turn::of_player(actor, command, at);
         turn.carried = script.asks_carried().then(|| carried_keys(&inventory));
+        let turn = self.with_premium(turn, &[script]).await;
         let waits = self.boss_waits(&turn, &[script]).await;
         let (mut runtime, mut states) = self.lock_callback_guards().await;
         let near = place_of(&runtime, actor).is_some_and(|player| {
@@ -1141,8 +1240,25 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let due_us = running
                 .start_us
                 .saturating_add(u64::from(step.after_ms) * 1_000);
-            if due_us > now {
-                running.due_us = due_us;
+            let awaiting_credit = running.step > 0
+                && step.only_if.iter().any(|condition| {
+                    matches!(condition.check, Check::Track { .. } | Check::Timer { .. })
+                })
+                && running.turn.command().is_some_and(|command| {
+                    self.with_script_debts(|debts| {
+                        debts.of(command.game_session_id()).any(|(_, open)| {
+                            open.owed.command == command
+                                && matches!(open.owed.debt, Debt::Credit { .. })
+                        })
+                    })
+                    .unwrap_or(true)
+                });
+            if due_us > now || awaiting_credit {
+                running.due_us = if awaiting_credit {
+                    due_us.max(now.saturating_add(1_000_000))
+                } else {
+                    due_us
+                };
                 if let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() {
                     scripts.running.push(running);
                 }

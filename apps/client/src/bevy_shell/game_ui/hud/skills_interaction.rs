@@ -108,16 +108,34 @@ pub(super) fn install(app: &mut App) {
         .add_observer(activate)
         .add_observer(context_menu);
 }
+fn polish() -> bool {
+    use oteryn_client_ui::localization::{Language, current};
+    current() == Language::Pl
+}
 fn control(commands: &mut Commands, skins: &Skins, parent: Entity, action: Control, name: &str) {
     let button = commands
         .spawn((
             Name::new(name.to_owned()),
             action,
-            source::button(skins.buttons.clone(), 180.),
+            source::button(skins.buttons.clone(), 155.),
         ))
         .id();
+    let caption = if polish() {
+        let skill =
+            |id: u8| skill_caption(oteryn_client_ui::skill_progress::SKILL_LABELS[usize::from(id)]);
+        match action {
+            Control::Skill(id) => skill(id).to_owned(),
+            Control::Bar(id) => format!("Pasek: {}", skill(id)),
+            Control::Progress => "Pokaż/ukryj paski".into(),
+            Control::Reset => "Wyzeruj licznik PD".into(),
+            Control::Defaults => "Przywróć widoczność".into(),
+            Control::Group(i) => ["Atak", "Obrona", "Pozostałe"][i].to_owned(),
+        }
+    } else {
+        name.to_owned()
+    };
     let text = commands
-        .spawn(source::button_caption(name, skins.font.clone()))
+        .spawn(source::button_caption(&caption, skins.font.clone()))
         .id();
     commands.entity(button).add_child(text);
     commands.entity(parent).add_child(button);
@@ -250,7 +268,9 @@ fn groups(
     for (group, mut node, mut text) in &mut rows {
         let enabled = owner.settings.preferences.skills_layout.combat_groups & (1 << group.0) != 0;
         let Some(play) = owner.play.as_ref().filter(|_| enabled) else {
-            node.display = Display::None;
+            if node.display != Display::None {
+                node.display = Display::None;
+            }
             last[group.0] = None;
             continue;
         };
@@ -266,7 +286,9 @@ fn groups(
             || format!("{label}: unavailable"),
             |rows| format!("{label}\n{rows}"),
         );
-        node.display = Display::Flex;
+        if node.display != Display::Flex {
+            node.display = Display::Flex;
+        }
         if text.0 != value {
             text.0 = value;
         }
@@ -317,11 +339,13 @@ fn hover(
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn project(
     owner: NonSend<HostOwner>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<Preview>>,
     time: Res<Time<Real>>,
     scale: Res<UiScale>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut state: ResMut<State>,
     slots: Query<&Slot>,
+    headers: Query<&InheritedVisibility, With<Header>>,
     mut menus: Query<&mut Node, (With<Menu>, Without<Tooltip>)>,
     mut tooltips: Query<(&mut Node, &mut Text), (With<Tooltip>, Without<Menu>)>,
 ) {
@@ -329,9 +353,11 @@ fn project(
     let Ok((mut node, mut text)) = tooltips.single_mut() else {
         return;
     };
-    node.display = Display::None;
     let Some(play) = &owner.play else {
         *state = default();
+        if node.display != Display::None {
+            node.display = Display::None;
+        }
         return;
     };
     if state.generation != Some(owner.generation()) {
@@ -341,37 +367,84 @@ fn project(
         };
     }
     for mut node in &mut menus {
-        node.display = if state.menu {
+        let display = if state.menu {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
+    #[cfg(feature = "live-ui")]
+    let offline = preview.is_some();
+    #[cfg(not(feature = "live-ui"))]
+    let offline = false;
+    #[cfg(feature = "live-ui")]
+    let panel = if offline {
+        preview_panel()
+    } else {
+        play.link.skill_progress_panel()
+    };
+    #[cfg(not(feature = "live-ui"))]
     let panel = play.link.skill_progress_panel();
     if let Some(full) = panel.complete {
         state.observe(now, full.experience, full.level, full.level_percent);
     }
-    play.link.poll_skill_progress(Duration::from_secs(1));
-    let Some((entity, since)) = state.hover else {
-        return;
-    };
-    let slot = slots.get(entity).ok();
-    if slots.get(entity).is_err()
+    if !offline {
+        play.link.poll_skill_progress(Duration::from_secs(1));
+    }
+    if !offline
+        && (headers.iter().any(|header| header.get())
+            || state
+                .hover
+                .is_some_and(|(entity, _)| slots.get(entity).is_err()))
         && state
             .details_refresh
             .is_none_or(|last| now.saturating_sub(last) >= Duration::from_secs(30))
     {
+        play.link.rest_status_request();
         play.link.potion_durations_request();
         play.link.premium_overview_refresh();
         play.link.refresh_skills_character();
         state.details_refresh = Some(now);
     }
+    let Some((entity, since)) = state.hover else {
+        if node.display != Display::None {
+            node.display = Display::None;
+        }
+        return;
+    };
+    let slot = slots.get(entity).ok();
+    if now.saturating_sub(since)
+        < Duration::from_millis(u64::from(owner.settings.preferences.tooltip_delay_ms))
+    {
+        if node.display != Display::None {
+            node.display = Display::None;
+        }
+        return;
+    }
+    #[cfg(feature = "live-ui")]
+    let widget = if offline {
+        owner
+            .settings
+            .preferences
+            .skills_layout
+            .project(&panel, &default())
+    } else {
+        play.link.skills_widget()
+    };
+    #[cfg(not(feature = "live-ui"))]
     let widget = play.link.skills_widget();
-    text.0 = if let Some(slot) = slot {
+    let next = if let Some(slot) = slot {
         let Some(row) = widget.rows.get(slot.0) else {
+            if node.display != Display::None {
+                node.display = Display::None;
+            }
             return;
         };
-        let name = oteryn_client_ui::skill_progress::SKILL_LABELS[usize::from(row.family)];
+        let name =
+            skill_caption(oteryn_client_ui::skill_progress::SKILL_LABELS[usize::from(row.family)]);
         let progress = row.progress.map_or_else(
             || "Progress unavailable".into(),
             |p| format!("{}.{:02}% complete", p / 100, p % 100),
@@ -400,10 +473,55 @@ fn project(
                 .skills_xp_details(level))
         )
     };
-    if now.saturating_sub(since)
-        < Duration::from_millis(u64::from(owner.settings.preferences.tooltip_delay_ms))
-    {
-        return;
+    let next = if polish() {
+        let mut localized = next;
+        for (en, pl) in [
+            ("Session XP:", "PD w sesji:"),
+            ("XP/hour:", "PD/godz.:"),
+            ("Estimated next level:", "Następny poziom za:"),
+            ("XP estimates unavailable", "Brak danych o PD"),
+            (
+                "preliminary; 15 minutes recommended",
+                "szacunek po 15 min będzie dokładniejszy",
+            ),
+            (
+                "ETA: collecting level progress",
+                "Zbieranie danych o postępie",
+            ),
+            (
+                "XP to next level: unavailable (server threshold not supplied)",
+                "Serwer nie podał progu następnego poziomu",
+            ),
+            ("Base XP rate:", "Bazowe PD:"),
+            ("Stamina rate:", "Mnożnik kondycji:"),
+            ("XP gain rate:", "Tempo PD:"),
+            ("Low-level bonus:", "Premia za niski poziom:"),
+            ("Capacity:", "Udźwig:"),
+            ("Level progress:", "Postęp poziomu:"),
+            ("Level progress ", "Postęp poziomu "),
+            ("Level ", "Poziom "),
+            ("Experience ", "Doświadczenie "),
+            ("Loyalty skill bonus:", "Premia za lojalność:"),
+            ("Loyalty:", "Lojalność:"),
+            ("Progress unavailable", "Brak danych o postępie"),
+            ("% complete", "% postępu"),
+            ("Training counts unavailable", "Brak danych o treningu"),
+            ("No next level", "Maksymalny poziom"),
+            (
+                "training points to next level",
+                "pkt treningu do kolejnego poziomu",
+            ),
+        ] {
+            if localized.contains(en) {
+                localized = localized.replace(en, pl);
+            }
+        }
+        localized
+    } else {
+        next
+    };
+    if text.0 != next {
+        text.0 = next;
     }
     if let Ok(window) = windows.single()
         && window.focused
@@ -414,12 +532,22 @@ fn project(
         let height = (text.0.lines().count() as f32 * 13. + 12.).min(size.y);
         let position = (pointer / scale.0 + Vec2::new(12., 20.))
             .min((size - Vec2::new(width, height)).max(Vec2::ZERO));
-        node.left = px(position.x);
-        node.top = px(position.y);
-        node.width = px(width);
-        node.max_height = px(size.y);
-        node.overflow = Overflow::clip();
-        node.display = Display::Flex;
+        if node.left != px(position.x)
+            || node.top != px(position.y)
+            || node.width != px(width)
+            || node.max_height != px(size.y)
+            || node.display != Display::Flex
+            || node.overflow != Overflow::clip()
+        {
+            node.left = px(position.x);
+            node.top = px(position.y);
+            node.width = px(width);
+            node.max_height = px(size.y);
+            node.overflow = Overflow::clip();
+            node.display = Display::Flex;
+        }
+    } else if node.display != Display::None {
+        node.display = Display::None;
     }
 }
 

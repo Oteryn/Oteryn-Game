@@ -1,6 +1,5 @@
 //! Toolbar entry points reuse the keyboard owners without routing through editable bindings.
 use super::*;
-use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 
 pub(super) fn open(owner: &mut HostOwner, id: &str) -> bool {
     if owner.play.is_none() {
@@ -31,39 +30,28 @@ pub(super) fn open(owner: &mut HostOwner, id: &str) -> bool {
         return false;
     };
     let link = &play.link;
-    let (code, shift, alt) = match id {
-        "cyclopedia" => (24, false, false),
-        "rewards" => (7, false, false),
-        "forge" => (9, true, false),
-        "outfit" => (4, false, true),
-        "prey" => (19, false, false),
-        "proficiency" => (19, true, false),
-        "wheel" => (26, false, false),
-        "npc" => (27, true, false),
-        _ => (4, false, false),
-    };
-    let Ok(code) = KeyCode::new(code) else {
-        return false;
-    };
-    let mut modifiers = Modifiers::one(Modifier::Control);
-    if shift {
-        modifiers = modifiers.with(Modifier::Shift);
+    let events: Vec<_> = match id {
+        "cyclopedia" => Some("0199-cyclopedia-character-open"),
+        "rewards" => Some("0182-daily-reward-open"),
+        "forge" => Some("0152-item-forge-open"),
+        "outfit" => Some("0025-appearance-open"),
+        "proficiency" => Some("0195-weapon-proficiency-open"),
+        "wheel" => Some("0148-wheel-allocation-open"),
+        "npc" => Some("0003-npc-service-open"),
+        _ => None,
     }
-    if alt {
-        modifiers = modifiers.with(Modifier::Alt);
-    }
-    let events = [NormalizedInputEvent::Key {
-        code,
-        modifiers,
-        state: ButtonState::Pressed,
-        repeat: false,
-    }];
+    .and_then(oteryn_client_ui::registered_key::press)
+    .into_iter()
+    .collect();
     match id {
         "cyclopedia" => link.cyclopedia_character_input(&events),
         "rewards" => link.daily_reward_input(&events),
         "forge" => link.item_forge_input(&events),
         "outfit" => link.appearance_input(&events),
-        "prey" => link.prey_input(&events),
+        "prey" => {
+            link.open_prey();
+            true
+        }
         "proficiency" => link.weapon_proficiency_input(&events),
         "wheel" => link.wheel_input(&events),
         "npc" => link.npc_dialogue_input(&events, &play.view),
@@ -81,7 +69,7 @@ pub(super) fn open(owner: &mut HostOwner, id: &str) -> bool {
             true
         }
         "store" => {
-            link.store_set_open(true);
+            link.store_toggle_open();
             true
         }
         "tasks" => {

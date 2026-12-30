@@ -408,7 +408,12 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                 }
                 Ok(Some(_)) => return outcome(UseDisposition::Committed),
                 Ok(None) => {}
-                Err(_) => return outcome(UseDisposition::Rejected),
+                Err(error) => {
+                    super::house_query::host::flag_checkout(
+                        oteryn_gameplay_dispatch_core::gameplay_transport::command_write::repeat_cancelled_read(error),
+                    );
+                    return outcome(UseDisposition::Rejected);
+                }
             }
         }
         let intent = if rotate {

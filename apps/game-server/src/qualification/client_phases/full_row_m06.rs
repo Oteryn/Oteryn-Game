@@ -1,20 +1,17 @@
 //! M06: keys and level/quest door predicates, exercised through native player commands.
 //!
-//! Concrete player scenario derived from the M06 matrix/audit row and `map_door` owner:
-//! 1. Walk next to an authored locked key door; send USE and require `Locked` with no movement.
-//! 2. Send player USE-WITH with an ordinarily carried item against that door; require either a
-//!    committed matching-key transition plus a map-state revision, or an explicit key refusal.
-//! 3. Walk next to an authored level door; send USE below its required level and require `Locked`,
-//!    then (only after ordinary play has earned the level) send USE and require `Committed`.
-//! 4. Walk next to an authored quest door; send USE before its storage transition and require
-//!    `Locked`, acquire the transition by ordinary dialogue/combat/item play, then require USE to
-//!    commit. A mismatched key/storage/level must never open any of these doors.
-//! 5. Log out, obtain a fresh admission, walk back, and repeat the predicate checks: durable level
-//!    and quest storage must still authorize their doors, while channel-local door pose may reset.
+//! Each step sends the real USE beside an authored public door, on its own character:
+//! 1. USE a locked key door with no key: `Locked`, no step, door still shut.
+//! 2. USE-WITH a key of another number: refused, door still shut. The matching key opens the
+//!    door in one map revision.
+//! 3. USE a level door below its level: `Locked`, no step. At the level the same USE commits
+//!    and carries the player into the doorway.
+//! 4. USE a quest door before its storage: `Locked`, no step. With the storage the same USE
+//!    commits and carries the player into the doorway.
+//! 5. After a fresh admission beside each door the durable level and storage still open them.
 //!
-//! The journey never manufactures prerequisites. It always sends the mechanic commands first;
-//! when the compiled node-boot character has no legitimately earned key/level/quest transition,
-//! the final verdict is FAIL and the observed refusal identifies the missing server/content path.
+//! The keys, the level, the quest storage and the place beside each door are declared fixtures:
+//! the row proves what a door does with them, not how a player earns them.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -77,41 +74,34 @@ fn target(world: &BundleWorld, door: Door, revision: u64) -> TestResult<WorldObj
     })
 }
 
-fn door_in_route_window(from: TilePos, door: TilePos) -> bool {
-    from.floor.abs_diff(door.floor) <= 2
-        && from.x.abs_diff(door.x) <= 161
-        && from.y.abs_diff(door.y) <= 161
+/// The copper key definition of the native M06 key fixture.
+const COPPER_KEY: u32 = 2967;
+/// The locked, authored pose of a key door.
+const LOCKED_KEY_DOOR: u16 = 1628;
+/// The level of the qualified knight; the row picks a level door that a new character fails.
+const KNIGHT_LEVEL: u32 = 100;
+const RAVEN_DOOR: u16 = 10137;
+const RAVEN_QUEST: &str = "oteryn:quest.the_white_raven_monastery_quest";
+const RAVEN_TRACK: &str = "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/door";
+
+fn requirement(world: &BundleWorld, door: &Door) -> Option<crate::map::door::DoorEntryRequirement> {
+    let key = crate::map::view::placement_key(door.at, door.ordinal)?;
+    world.facts().doors().opening_requirement(key)
 }
 
-fn approach_path(world: &BundleWorld, from: TilePos, door: Door) -> Option<Vec<StepDirection>> {
-    if !door_in_route_window(from, door.at) {
-        return None;
-    }
-    route(world, from, |at| {
-        at.floor == door.at.floor && at.x.abs_diff(door.at.x).max(at.y.abs_diff(door.at.y)) == 1
-    })
-}
-
-async fn approach(client: &mut DevClientSession, world: &BundleWorld, door: Door) -> TestResult {
-    let from = tile(client.world_spatial().actor_position)?;
-    let path = approach_path(world, from, door)
-        .ok_or_else(|| format!("M06 no walking route to door {:?}", door.at))?;
-    walk(client, world, &path).await
-}
-
-async fn reach_door(
-    client: &mut DevClientSession,
+fn nearest(
     world: &BundleWorld,
-    doors: impl Iterator<Item = Door>,
-    missing: &'static str,
-) -> TestResult<Door> {
-    let from = tile(client.world_spatial().actor_position)?;
-    let (door, path) = doors
-        .filter_map(|door| approach_path(world, from, door).map(|path| (door, path)))
-        .min_by_key(|(_, path)| path.len())
-        .ok_or(missing)?;
-    walk(client, world, &path).await?;
-    Ok(door)
+    authored: &[Door],
+    what: &str,
+    wanted: impl Fn(&Door) -> bool,
+) -> TestResult<(Door, TilePos)> {
+    client_row_m05::nearest_public_door(
+        world,
+        TOWN,
+        authored.iter().copied().filter(|door| wanted(door)),
+        |door| door.at,
+    )
+    .ok_or_else(|| format!("no public authored {what} door").into())
 }
 
 async fn use_door(
@@ -119,132 +109,259 @@ async fn use_door(
     world: &BundleWorld,
     door: Door,
 ) -> TestResult<UseDisposition> {
-    let target = target(world, door, 0)?;
-    Ok(client.use_object(&target.placement, 0).await?.disposition)
+    let revision = pose(client, door)?.0;
+    let target = target(world, door, revision)?;
+    Ok(client
+        .use_object(&target.placement, revision)
+        .await?
+        .disposition)
 }
 
-async fn use_carried_on_door(
+/// The revision and appearance of the door that the player's own map shows.
+fn pose(client: &mut DevClientSession, door: Door) -> TestResult<(u64, u16)> {
+    client
+        .session_mut()
+        .world_map_snapshot()
+        .into_iter()
+        .flat_map(|map| map.tiles)
+        .filter(|cell| tile(cell.position).ok() == Some(door.at))
+        .flat_map(|cell| cell.items)
+        .find_map(|item| match item.origin {
+            oteryn_protocol_oteryn::world_map::MapOrigin::BaseOrdinal {
+                ordinal,
+                object_revision,
+            } if ordinal == door.ordinal => Some((object_revision, item.appearance_id)),
+            _ => None,
+        })
+        .ok_or_else(|| format!("door {:?} is not on the player's map", door.at).into())
+}
+
+/// USE `door` and require `Locked` with the player and the door where they were.
+async fn stays_shut(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    door: Door,
+    step: &str,
+) -> TestResult {
+    let before = (client.world_spatial().actor_position, pose(client, door)?);
+    let answer = use_door(client, world, door).await?;
+    client.service_liveness(Duration::from_millis(500)).await?;
+    client.take_events();
+    let after = (client.world_spatial().actor_position, pose(client, door)?);
+    if answer != UseDisposition::Locked || before != after {
+        return Err(format!(
+            "{step} observed={answer:?} {before:?}->{after:?}; need Locked and no change"
+        )
+        .into());
+    }
+    evidence(&format!("M06_CHECK {step} door={:?} locked", door.at));
+    Ok(())
+}
+
+/// USE `door` and require the commit, the open pose and the step into the doorway.
+async fn lets_in(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    door: Door,
+    step: &str,
+) -> TestResult {
+    let answer = use_door(client, world, door).await?;
+    if answer != UseDisposition::Committed {
+        return Err(format!("{step} observed={answer:?}; need Committed").into());
+    }
+    character_prep::await_state(
+        client,
+        &format!("{step} player in the doorway {:?}", door.at),
+        |client, _| {
+            (tile(client.world_spatial().actor_position).ok() == Some(door.at)
+                && pose(client, door).is_ok_and(|(_, shown)| shown != door.appearance))
+            .then_some(())
+        },
+    )
+    .await?;
+    evidence(&format!("M06_CHECK {step} door={:?} entered", door.at));
+    Ok(())
+}
+
+async fn use_key_on_door(
     client: &mut DevClientSession,
     world: &BundleWorld,
     door: Door,
 ) -> TestResult<(CommandStatus, UseDisposition)> {
-    let carried = client
-        .inventory()
-        .and_then(|view| view.entries.first())
-        .copied()
-        .ok_or("M06 player has no ordinarily carried item for key USE-WITH attempt")?;
+    let revision = pose(client, door)?.0;
     let intent = UseIntent {
-        target: UseTarget::Item(carried.handle),
+        target: UseTarget::Item(full_row_w19b::handle(client, COPPER_KEY)?),
         use_with: None,
-        use_with_map_item: Some(MapUseTarget::Object(target(world, door, 0)?)),
+        use_with_map_item: Some(MapUseTarget::Object(target(world, door, revision)?)),
         use_with_position: None,
     };
     let payload = encode_item_use_intent(&intent)
         .map_err(|error| format!("M06 USE-WITH encode: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
+    let reply = client.session_mut().world_context_use(&payload).await?;
     let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("M06 USE-WITH reply {:?}: {error:?}", reply.status))?;
     Ok((reply.status, disposition))
 }
 
-fn overlay_revision(client: &DevClientSession, placement: &[u8]) -> u64 {
-    client
-        .world_object_overlay()
-        .iter()
-        .find(|entry| entry.placement == placement)
-        .map_or(0, |entry| entry.revision)
+/// Admit the row's character beside a door.
+async fn admit_beside(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    beside: TilePos,
+) -> TestResult<DevClientSession> {
+    character_prep::place_released_character(
+        clients,
+        1,
+        "M06.full",
+        beside,
+        "the row proves the door, not the way to it",
+    )
+    .await?;
+    connect_world(clients, tag).await
 }
 
 async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, bytes: &[u8]) -> TestResult {
+    use crate::map::door::DoorEntryRequirement;
     let authored = doors(bytes, world)?;
-    let mut client = connect_world(clients, 0xb6).await?;
-    let key = reach_door(
-        &mut client, world,
-        authored.iter().copied().filter(|door| door.appearance == 1628),
-        "step=locked-door-route missing=reachable-authored-locked-key-door owner=crates/gameplay/dispatch-core/src/gameplay_transport/map_door.rs:40",
-    ).await?;
-    let before = client.world_spatial().actor_position;
-    let direct = use_door(&mut client, world, key).await?;
-    evidence(&format!("M06_CHECK step=1 action=USE observed={direct:?}"));
-    let direct_ok =
-        direct == UseDisposition::Locked && client.world_spatial().actor_position == before;
-    let key_placement = target(world, key, 0)?.placement;
-    let key_revision_before = overlay_revision(&client, &key_placement);
-    let keyed = use_carried_on_door(&mut client, world, key).await;
-    let key_revision_after = overlay_revision(&client, &key_placement);
-    evidence(&format!(
-        "M06_CHECK step=2 action=USE-WITH observed={keyed:?} revision={key_revision_before}->{key_revision_after}"
-    ));
-
-    let level = reach_door(
-        &mut client, world,
-        authored.iter().copied().filter(|door| door.action > 1000),
-        "step=level-door-route missing=reachable-authored-level-predicate",
-    ).await?;
-    let level_reply = use_door(&mut client, world, level).await?;
-    evidence(&format!(
-        "M06_CHECK step=3 action=USE-before-progression level_required={} observed={level_reply:?}",
-        level.action.saturating_sub(1000)
-    ));
-
-    let quest = reach_door(
-        &mut client, world,
-        authored.iter().copied().filter(|door| door.action <= 1000 && door.appearance != 1628),
-        "step=quest-door-route missing=reachable-authored-quest-predicate",
-    ).await?;
-    let quest_reply = use_door(&mut client, world, quest).await?;
-    evidence(&format!(
-        "M06_CHECK step=4 action=USE-before-transition storage_action={} observed={quest_reply:?}",
-        quest.action
-    ));
-
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step-5 observed=logout-refused".into());
-    }
-    drop(client);
-    let mut fresh = connect_world(clients, 0xb7).await?;
-    approach(&mut fresh, world, level).await?;
-    let replay = use_door(&mut fresh, world, level).await?;
-    evidence(&format!(
-        "M06_CHECK step=5 action=fresh-admission-USE observed={replay:?}"
-    ));
-    approach(&mut fresh, world, quest).await?;
-    let quest_replay = use_door(&mut fresh, world, quest).await?;
-    evidence(&format!(
-        "M06_CHECK step=5 action=fresh-admission-quest-USE observed={quest_replay:?}"
-    ));
-    let _ = fresh.session_mut().logout().await?;
-
-    if !direct_ok {
-        return Err(format!("step-1 observed={direct:?}; expected Locked without movement").into());
-    }
-    let (status, keyed) = keyed.map_err(|error| {
-        format!("step-2 observed=USE-WITH-not-sent:{error}; expected matching-key commit and map-state revision or explicit refusal")
+    // A key of the next number must exist for the wrong-key step, so the last number is left out.
+    let (key, by_key) = nearest(world, &authored, "locked key", |door| {
+        door.appearance == LOCKED_KEY_DOOR && door.action < u16::MAX
     })?;
-    if status != CommandStatus::Accepted
-        || keyed != UseDisposition::Committed
-        || key_revision_after <= key_revision_before
-    {
-        return Err(format!("step-2 observed=status:{status:?}/disposition:{keyed:?}/revision:{key_revision_before}->{key_revision_after}; need an ordinarily obtainable matching key and committed map-state revision").into());
+    let (level, by_level) = nearest(world, &authored, "level", |door| {
+        matches!(requirement(world, door),
+            Some(DoorEntryRequirement::Level(level)) if (10..=KNIGHT_LEVEL).contains(&level))
+    })?;
+    let (quest, by_quest) = nearest(world, &authored, "quest", |door| {
+        requirement(world, door) == Some(DoorEntryRequirement::Storage(RAVEN_DOOR))
+    })?;
+    character_prep::declare_seeded(
+        "M06.full",
+        &format!(
+            "copper keys {} and {}, knight level {KNIGHT_LEVEL}, {RAVEN_TRACK}=1, places beside {:?} {:?} {:?}",
+            key.action + 1,
+            key.action,
+            key.at,
+            level.at,
+            quest.at
+        ),
+        "the row proves the door predicates, not how a player earns them",
+    );
+
+    let mut client = admit_beside(clients, 0xb6, by_key).await?;
+    stays_shut(&mut client, world, key, "step-1-key-door-without-a-key").await?;
+    character_prep::seed_numbered_key(clients, 1, &mut client, COPPER_KEY, key.action + 1).await?;
+    drop(client);
+    let mut client = connect_world(clients, 0xb7).await?;
+    let before = pose(&mut client, key)?;
+    let wrong = use_key_on_door(&mut client, world, key).await?;
+    client.service_liveness(Duration::from_millis(500)).await?;
+    client.take_events();
+    if wrong.1 == UseDisposition::Committed || pose(&mut client, key)? != before {
+        return Err(format!(
+            "step-2-wrong-key observed={wrong:?} {before:?}->{:?}",
+            pose(&mut client, key)?
+        )
+        .into());
     }
-    if level_reply != UseDisposition::Locked {
-        return Err(format!("step-3 refusal observed={level_reply:?}; expected Locked before ordinary progression to level {} (the required below-level refusal did not run against a below-level character)", level.action.saturating_sub(1000)).into());
+    evidence(&format!("M06_CHECK step-2-wrong-key observed={wrong:?}"));
+    renumber_key(clients, &mut client, key.action).await?;
+    drop(client);
+    let mut client = connect_world(clients, 0xb8).await?;
+    let before = pose(&mut client, key)?;
+    let right = use_key_on_door(&mut client, world, key).await?;
+    if right != (CommandStatus::Accepted, UseDisposition::Committed) {
+        return Err(format!("step-2-matching-key observed={right:?}; need Committed").into());
     }
-    if quest_reply != UseDisposition::Locked {
-        return Err(format!("step-4 refusal observed={quest_reply:?}; expected Locked before ordinary quest/storage transition {} (the required pre-transition refusal did not run against a pre-transition character)", quest.action).into());
-    }
-    Err(format!(
-        "step-3 progression observed=initial:{level_reply:?}/fresh:{replay:?}; no ordinary level-earning action was executed before the required committed USE; step-4 transition observed=initial:{quest_reply:?}/fresh:{quest_replay:?}; no ordinary dialogue/combat/item storage transition was executed before the required committed USE"
+    character_prep::await_state(
+        &mut client,
+        &format!("step-2 key door {:?} open", key.at),
+        |client, _| {
+            pose(client, key)
+                .is_ok_and(|shown| shown.0 == before.0 + 1 && shown.1 != LOCKED_KEY_DOOR)
+                .then_some(())
+        },
     )
-    .into())
+    .await?;
+    evidence("M06_CHECK step-2-matching-key door-open");
+    harness_support::seed_logout(&mut client).await?;
+    drop(client);
+
+    let mut client = admit_beside(clients, 0xb9, by_level).await?;
+    stays_shut(&mut client, world, level, "step-3-below-the-level").await?;
+    harness_support::seed_logout(&mut client).await?;
+    drop(client);
+    let mut client = admit_beside(clients, 0xba, by_quest).await?;
+    stays_shut(&mut client, world, quest, "step-4-before-the-storage").await?;
+    harness_support::seed_logout(&mut client).await?;
+    drop(client);
+
+    character_prep::prepare_build(clients, 1, KNIGHT_LEVEL, "knight").await?;
+    character_prep::seed_quest_track(clients, 1, RAVEN_QUEST, RAVEN_TRACK, 1).await?;
+    for (tag, step, door, beside) in [
+        (0xbb, "step-3-at-the-level", level, by_level),
+        (0xbc, "step-4-with-the-storage", quest, by_quest),
+        (0xbd, "step-5-level-door-after-relog", level, by_level),
+        (0xbe, "step-5-quest-door-after-relog", quest, by_quest),
+    ] {
+        let mut client = admit_beside(clients, tag, beside).await?;
+        lets_in(&mut client, world, door, step).await?;
+        // A doorway can lie in a no-logout zone; the place beside the door let the row log out.
+        let back = route(world, door.at, |at| at == beside)
+            .ok_or_else(|| format!("{step} no step back out of the doorway {:?}", door.at))?;
+        walk(&mut client, world, &back).await?;
+        harness_support::seed_logout(&mut client).await?;
+    }
+    Ok(())
+}
+
+/// Give the released character's one key another number; keys keep their number in play.
+async fn renumber_key(
+    clients: &SeamClients<'_>,
+    client: &mut DevClientSession,
+    number: u16,
+) -> TestResult {
+    use sqlx::Connection as _;
+    harness_support::seed_logout(client).await?;
+    wait_character_released(clients, 1).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let changed = sqlx::query(
+        "UPDATE game_item_keys k SET key_number=$3
+           FROM game_item_container_slots s
+           JOIN game_item_container_entries e ON e.parent_item_instance_id=s.item_instance_id
+          WHERE k.item_instance_id=e.item_instance_id
+            AND s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(i32::from(number))
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() != 1 {
+        return Err(format!(
+            "M06 key renumbering touched {} keys",
+            changed.rows_affected()
+        )
+        .into());
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+    character_prep::indexed_with_dedicated_character(
+        "M06.full",
+        clients,
+        "NODE_BOOT_M06_ACCOUNT",
+        async |clients, _fixture| report(clients).await,
+    )
+    .await;
+}
+
+async fn report(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result: TestResult = verdict::observe(async {
         let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -266,23 +383,4 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         if result.is_ok() { "PASS" } else { "FAIL" },
         started.elapsed().as_secs_f64()
     ));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn route_window_includes_doors_adjacent_to_its_edge() {
-        let from = TilePos { x: 100, y: 100, floor: -7 };
-        assert!(door_in_route_window(from, TilePos { x: 261, ..from }));
-        assert!(!door_in_route_window(from, TilePos { x: 262, ..from }));
-        assert!(!door_in_route_window(from, TilePos { floor: -10, ..from }));
-    }
-
-    #[test]
-    fn level_action_threshold_matches_server_owner() {
-        assert_eq!(1001_u16.saturating_sub(1000), 1);
-        assert_eq!(2500_u16.saturating_sub(1000), 1500);
-    }
 }

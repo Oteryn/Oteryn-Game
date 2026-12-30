@@ -12,6 +12,7 @@ mod bulk;
 mod bulk_tests;
 mod dialogs;
 mod expiry;
+mod extras;
 #[cfg(test)]
 mod manual_sort_tests;
 mod presentation;
@@ -189,6 +190,8 @@ enum Control {
     Open(Slot),
     OpenSeparate(Slot),
     MoveUp(Slot, oteryn_session::ItemHandle),
+    /// Offer the item to the player clicked next.
+    TradeWith(Slot),
     Context(Slot, oteryn_client_ui::world_interaction::menu::Action),
     QuickLoot(Slot),
     Rotate(Slot),
@@ -196,6 +199,15 @@ enum Control {
     Write(Slot),
     /// Inspect a timed item, then use or repair it in the timed item window.
     Timed(Slot),
+    Stow(Slot),
+    StowMatching(Slot),
+    StowContents(Slot),
+    /// Add the item to the active Loot List, or remove it when the row found it listed.
+    LootList(Slot, bool),
+    InspectItem(Slot),
+    ManageContainers(Slot),
+    Cyclopedia(Slot),
+    Proficiency(Slot),
     Up {
         generation: u64,
         view: u8,

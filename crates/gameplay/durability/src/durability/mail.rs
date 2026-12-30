@@ -24,7 +24,9 @@ pub const MAIL_INBOX_ITEM_CEILING: u64 = 50_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MailPostRefusal {
     UnknownRecipient,
+    RecipientCannotReceiveParcels,
     NotMailable,
+    UnsupportedSource,
     RecipientInboxFull,
     Exhausted,
     MailboxOutOfReach,
@@ -281,6 +283,16 @@ impl crate::durability::DurabilityRoot {
                 return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable));
             }
             if !lock_mail_recipient_root(&mut tx, world, recipient, &address).await? { return Ok(MailPostOutcome::Refused(MailPostRefusal::UnknownRecipient)); }
+            if key == MAIL_SUPPLIES.parcel {
+                // MAIL-0 §5: parcels neither leave nor reach the starter island; letters do.
+                use super::bank::{is_junior, starter_island_fact};
+                if is_junior(starter_island_fact(&mut tx, fence.character_id).await?) {
+                    return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable));
+                }
+                if is_junior(starter_island_fact(&mut tx, recipient).await?) {
+                    return Ok(MailPostOutcome::Refused(MailPostRefusal::RecipientCannotReceiveParcels));
+                }
+            }
             let ids: (Vec<u8>, Vec<u8>) = sqlx::query_as("SELECT uuid_send(game_character_uuid_v7()),uuid_send(game_character_uuid_v7())").fetch_one(&mut *tx).await?;
             let mut mail_id=[0;16]; mail_id.copy_from_slice(&ids.0);
             let mut transaction_id=[0;16]; transaction_id.copy_from_slice(&ids.1);
@@ -303,7 +315,13 @@ impl crate::durability::DurabilityRoot {
                     .bind(mail_id.as_slice()).bind(wire.as_slice()).execute(&mut *tx).await?;
             }
             commit_semantic_transaction(tx,deadline).await?;
-            Ok(outcome)
+            // The item already matched an unstamped mail definition. A custody refusal
+            // from the posting owner must stay a mail refusal during a drag onto a mailbox.
+            Ok(match outcome {
+                MailPostOutcome::Refused(MailPostRefusal::NotMailable) =>
+                    MailPostOutcome::Refused(MailPostRefusal::UnsupportedSource),
+                outcome => outcome,
+            })
         })).await
     }
 }

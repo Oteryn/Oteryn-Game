@@ -8,6 +8,11 @@ use crate::gameplay_transport::host::{
 };
 use oteryn_protocol_oteryn::{prey as wire, refusal_detail::RefusalDetail as Reason};
 
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    pub static PREY_HOLD_REFRESH: std::cell::Cell<bool>;
+}
+
 pub type PreyWireResult = Result<GuildReply, Reason>;
 
 pub fn refusal_detail(reason: PreyRefusal) -> Reason {
@@ -176,6 +181,10 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             .await
         {
             Ok((reply, _, checkpoint_committed)) => {
+                #[cfg(any(test, feature = "test-support"))]
+                let _held_refresh = (PREY_HOLD_REFRESH.try_with(|armed| armed.replace(false))
+                    == Ok(true))
+                .then(|| self.root.checkout_semantic_pass());
                 let current = match self
                     .prey_commit(
                         admitted,
@@ -186,11 +195,9 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                 {
                     Ok(current) => current,
                     Err(_) => {
-                        self.host
-                            .spell_states()
-                            .lock()
-                            .await
-                            .clear_prey(admitted.game_session_id);
+                        let mut states = self.host.spell_states().lock().await;
+                        states.clear_prey(admitted.game_session_id);
+                        states.defer_prey(admitted);
                         // The command already committed. Preserve its immutable reply while
                         // leaving unavailable live boosts disabled until the next reload.
                         return Ok(wire::encode_reply(&reply)
@@ -288,12 +295,27 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         {
             return Err(Error::AuthorityRejected.into());
         }
-        let coins = {
+        let coins = if matches!(
+            mutation,
+            PreyMutation::Command(
+                wire::Request::ListReroll { .. } | wire::Request::PickAgain { .. }
+            )
+        ) {
+            let backpack = self
+                .root
+                .read_character_backpack(self.character, fence.character_id)
+                .await
+                .map_err(|error| match error {
+                    crate::durability::item_transfer::ItemTransferError::Unavailable(error) => {
+                        Error::Unavailable(error)
+                    }
+                    _ => Error::AuthorityRejected,
+                })?;
             let runtime = self.runtime.lock().await;
             crate::gameplay_transport::host::fee_change(
                 self,
                 &runtime,
-                None,
+                backpack.as_ref(),
                 [
                     crate::gameplay_transport::host::derived(
                         b"prey:change:gold",
@@ -315,6 +337,8 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                     ),
                 ],
             )
+        } else {
+            None
         };
         let gate = Premium(self.premium_coordinator);
         let result = match mutation {

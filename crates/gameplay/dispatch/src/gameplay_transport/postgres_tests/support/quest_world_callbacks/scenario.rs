@@ -81,16 +81,58 @@ type CustomCase = for<'a> fn(
     &'a Harness,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
 
+#[derive(Clone, Copy)]
+struct NpcCase {
+    play: CustomCase,
+    level: Option<u32>,
+    premium: bool,
+    capacity: usize,
+}
+
 #[allow(dead_code, reason = "the caller tests are mounted in only their PostgreSQL shard")]
 pub(crate) fn npc_scenario(trigger: Position, case: CustomCase) -> TestResult {
+    quest_npc_scenario(trigger, None, false, 16, case)
+}
+
+#[allow(dead_code, reason = "the caller tests are mounted in only their PostgreSQL shard")]
+pub(crate) fn quest_npc_scenario(
+    trigger: Position,
+    level: Option<u32>,
+    premium: bool,
+    capacity: usize,
+    play: CustomCase,
+) -> TestResult {
+    let case = NpcCase { play, level, premium, capacity };
     scenario_case("conditional-quest-greetings", trigger, false, None, Some(case))
+}
+
+#[allow(
+    dead_code,
+    reason = "used only on the shard mounting the museum recovery case"
+)]
+pub(crate) fn museum_lever_scenario(trigger: Position, play: CustomCase) -> TestResult {
+    let case = NpcCase {
+        play,
+        level: Some(100),
+        premium: true,
+        capacity: 16,
+    };
+    scenario_case("museum_lever_33299", trigger, false, None, Some(case))
+}
+
+#[allow(dead_code, reason = "used only on the shard mounting acquisition_routes")]
+pub(crate) fn after_brainstealer(play: CustomCase) -> TestResult {
+    use super::super::too_hot_finale_fixtures::{NAME, START};
+    let case = NpcCase { play, level: None, premium: false, capacity: 16 };
+    scenario_case(NAME, START, false, None, Some(case))
 }
 
 fn scenario_case(
     name: &str,
     trigger: Position,
     lever_fixture: bool,
-    stateless_destination: Option<Position>,custom:Option<CustomCase>,
+    stateless_destination: Option<Position>,
+    custom: Option<NpcCase>,
 ) -> TestResult {
     use super::super::demon_helmet_access_fixtures as demon_helmet;
     let demon_access = demon_helmet::matches(name);
@@ -534,11 +576,14 @@ fn scenario_case(
         super::super::explorer_society_journey_fixtures::START
     } else if frontier {
         super::super::new_frontier_journey_fixtures::start()
-    } else if name == "qengine-rewards-smith-story" {
+    } else if matches!(name, "qengine-rewards-smith-story" | "authored-smith-cache") {
+        let entry = callback("authored-smith-cache")?
+            .selector
+            .position
+            .ok_or("smith cache approach")?;
         Position {
-            x: 32775,
-            y: 32254,
-            floor: -8,
+            x: entry.x - 1,
+            ..entry
         }
     } else if courtyard_sightline {
         courtyard::START
@@ -1559,6 +1604,13 @@ fn scenario_case(
                 require_state: false,
             });
         world(&physical, trigger)?
+    } else if name == "museum_lever_33299" {
+        let native = callback
+            .selector
+            .native
+            .as_ref()
+            .ok_or("museum lever selector")?;
+        world_ordinal(&callback, trigger, native.appearance, native.ordinal)?
     } else {
         world(&callback, trigger)?
     };
@@ -2453,6 +2505,11 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
+            // Kesar checks the live level as well as the durable Stag prerequisite.
+            "catalogue-npc" => Some(250),
+            // Ongulf's last report asks for level 77.
+            "qengine-rewards-m39-tomes-new-horizons" => Some(77),
+            _ if custom.is_some_and(|case| case.level.is_some()) => custom.and_then(|case| case.level),
             // The quest admits level 100; the Firewalker Boots it ends with are worn from 130.
             beregar_railway::NAME => Some(130),
             "qengine-rewards-grimvale-story" if variant == "ancient-feud" => {
@@ -2485,6 +2542,7 @@ fn scenario_case(
                 Some(300)
             }
             super::super::classic_quest_parity_fixtures::NPC_CASE => Some(8),
+            "qengine-rewards-l2-elementalist-story" => Some(8),
             "regional-hunt-dialogue-daniel" => Some(29),
             _ if regional_hunt_dialogue => Some(60),
             "catalogue-npc-calendar" | "catalogue-npc-scoped" | "questpc2-henricus-start" => Some(35),
@@ -2815,7 +2873,9 @@ fn scenario_case(
                 6
             } else if name.starts_with("spring_into_life/") {
                 4
-            }else if custom.is_some(){16}else if classic_npc || qd_world || firewater {
+            } else if let Some(case) = custom {
+                case.capacity
+            } else if classic_npc || qd_world || firewater {
                 5
             } else if monk {
                 4
@@ -2852,7 +2912,8 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if beregar_journey
+        let premium = if custom.is_some_and(|case| case.premium)
+            || beregar_journey
             || beregar_foundation
             || foolish_basket
             || barbarian
@@ -2882,9 +2943,10 @@ fn scenario_case(
             || name == "dreamers-challenge-fire-bug-ignite"
             || matches!(
                 name,
-                "npc-item-exchanges" | "m42-hot-typed" | "m42-hot-final"
+                "engnpc-m04" | "npc-item-exchanges" | "m42-hot-typed" | "m42-hot-final"
             )
             || name.contains("l6-beggar-")
+            || name.contains("l1-yalaharian")
             || name == "npcfix-m38-mistrock"
             || name == "qengine-rewards-m01a-sven"
             || name == super::super::qd_world_fixtures::AHMET
@@ -2910,13 +2972,16 @@ fn scenario_case(
                 let (_, _, _, teammate) = purchase_fixture::current(id(63));
                 consumer.prove_for_test(teammate);
             }
-            latch_premium(
-                &h.root,
-                &activation.activation_id,
-                activation.switch_over_us,
-                activation.switch_over_us + 60_000_000,
-            )
-            .await?;
+            // Maior Domus is the first Premium reader of its node: nothing latched yet.
+            if !maior {
+                latch_premium(
+                    &h.root,
+                    &activation.activation_id,
+                    activation.switch_over_us,
+                    activation.switch_over_us + 60_000_000,
+                )
+                .await?;
+            }
             Some(SpellPremiumCoordinator::new(
                 consumer,
                 Some(clock),
@@ -2945,11 +3010,27 @@ fn scenario_case(
                 Some(h.root.clone()),
             );
         let eligibility_premium = if cartography
+            || spirithunters
             || nightmare_document
             || regional_hunt_dialogue
             || feaster
             || cyclops_amulet
             || orcsoberfest
+            || matches!(
+                name,
+                "catalogue-npc"
+                    | "sea-of-light"
+                    | "qengine-rewards-joe-start"
+                    | "qengine-rewards-l2-elementalist-story"
+                    | "qengine-rewards-l2-festive-story"
+                    | "qengine-rewards-l4-nobleman-story"
+                    | "qengine-rewards-l6-amber-main-outfit-pin"
+                    | "qengine-rewards-l6-citizen-rook-story"
+                    | "qengine-rewards-l7-assassin-story"
+                    | "qengine-rewards-l7-druid-story"
+                    | "qengine-rewards-quest-slice-bloody-tusks"
+            )
+            || name.starts_with("engoutfit-source")
             || name == "catalogue-npc-inventory"
             || matches!(
                 name,
@@ -2970,6 +3051,8 @@ fn scenario_case(
             || name.starts_with("qengine-rewards-qb-")
             || name == "questpc7-friends-draconian-other-services"
             || name.starts_with("qengine-rewards-l1-warmaster")
+            // Dorian enrols a current Premium account only.
+            || name == "qengine-rewards-cq29-thieves"
             || (name.starts_with("qengine-rewards-l1-wayfarer") && !name.ends_with("-free"))
             || name == "qengine-rewards-elane-gloves-completed"
         {
@@ -3296,7 +3379,8 @@ fn scenario_case(
                 "source eligibility uses the actual durable starting level"
             );
         }
-        if thieves
+        if custom.is_some_and(|case| case.premium)
+            || thieves
             || barbarian
             || beregar_journey
             || beregar_foundation
@@ -3326,6 +3410,15 @@ fn scenario_case(
             || name == super::super::qd_world_fixtures::AHMET
         {
             owner.admit_premium(id(40), admitted.game_session_id);
+        }
+        if custom.is_some_and(|case| case.premium) {
+            // Settles the delivery latch, so that the first NPC talk already reads Premium.
+            assert!(
+                owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
         }
         if classic_ice || name.contains("l8-hunter-") || paradox_journey {
             assert!(
@@ -3833,6 +3926,9 @@ fn scenario_case(
             .await?;
         } else if too_hot_finale {
             Box::pin(too_hot_finale::exercise(&mut owner, &mut admitted, &h, &authority, &callback)).await?;
+            if let Some(case) = custom {
+                (case.play)(&mut owner, &mut admitted, &h).await?;
+            }
         } else if too_hot_research {
             pin_scenario_future!(super::super::too_hot_research_fixtures::exercise(
                 &mut owner,
@@ -5542,7 +5638,9 @@ fn scenario_case(
                 &authority,
             )
             .await?;
-        }else if let Some(case)=custom{case(&mut owner,&mut admitted,&h).await?;} else if name == "conditional-quest-greetings" {
+        } else if let Some(case) = custom {
+            (case.play)(&mut owner, &mut admitted, &h).await?;
+        } else if name == "conditional-quest-greetings" {
             pin_scenario_future!(
                 super::super::conditional_quest_greetings_fixtures::exercise(
                     &mut owner,

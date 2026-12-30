@@ -75,7 +75,7 @@ mod input_tests {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 
     #[test]
-    fn task_board_open_requires_exact_ctrl_o_press() -> Result<(), oteryn_input_actions::InputError>
+    fn task_board_open_requires_exact_ctrl_shift_t_press() -> Result<(), oteryn_input_actions::InputError>
     {
         let event = |code, state, modifiers, repeat| NormalizedInputEvent::Key {
             code,
@@ -83,17 +83,18 @@ mod input_tests {
             modifiers,
             repeat,
         };
-        let key = KeyCode::new(18)?;
+        let key = KeyCode::new(23)?;
         let ctrl = Modifiers::one(Modifier::Control);
-        assert!(open_key(&[event(key, ButtonState::Pressed, ctrl, false)]));
+        let chord = ctrl.with(Modifier::Shift);
+        assert!(open_key(&[event(key, ButtonState::Pressed, chord, false)]));
         for input in [
-            event(key, ButtonState::Released, ctrl, false),
-            event(key, ButtonState::Pressed, ctrl, true),
+            event(key, ButtonState::Released, chord, false),
+            event(key, ButtonState::Pressed, chord, true),
             event(key, ButtonState::Pressed, Modifiers::NONE, false),
-            event(key, ButtonState::Pressed, ctrl.with(Modifier::Shift), false),
-            event(key, ButtonState::Pressed, ctrl.with(Modifier::Alt), false),
-            event(key, ButtonState::Pressed, ctrl.with(Modifier::Super), false),
-            event(KeyCode::new(19)?, ButtonState::Pressed, ctrl, false),
+            event(key, ButtonState::Pressed, ctrl, false),
+            event(key, ButtonState::Pressed, chord.with(Modifier::Alt), false),
+            event(key, ButtonState::Pressed, chord.with(Modifier::Super), false),
+            event(KeyCode::new(18)?, ButtonState::Pressed, chord, false),
         ] {
             assert!(!open_key(&[input]));
         }

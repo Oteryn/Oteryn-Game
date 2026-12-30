@@ -21,7 +21,9 @@ mod swing_read;
 pub use cast_read::{CastEquipmentReader, read_cast_equipment_in_transaction};
 pub use caster_observation::CasterObservation;
 pub use hotkey::HotkeyPress;
-pub(crate) use house_read::{HouseEquipmentAccess, assert_house_equipment_content, read_house_equipment_in_transaction};
+pub(crate) use house_read::{
+    HouseEquipmentAccess, assert_house_equipment_content, read_house_equipment_in_transaction,
+};
 pub use swing_read::{SwingInputsRead, TalismanRead};
 
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
@@ -133,7 +135,11 @@ impl DurabilityRoot {
     pub fn equipment_placement_age_ms(&self, wear: EquipmentWear) -> Option<u64> {
         let placement = wear.placement_age_ms.or_else(|| {
             let observations = self.equipment_placements.lock().ok()?;
-            let (_, committed) = observations.0.iter().rev().find(|(id, _)| *id == wear.placement)?;
+            let (_, committed) = observations
+                .0
+                .iter()
+                .rev()
+                .find(|(id, _)| *id == wear.placement)?;
             u64::try_from(committed.elapsed().as_millis()).ok()
         })?;
         Some(placement.min(wear.checkpoint_age_ms.unwrap_or(placement)))
@@ -146,7 +152,9 @@ impl DurabilityRoot {
             if observations.0.len() == RECENT_PLACEMENTS {
                 observations.0.pop_front();
             }
-            observations.0.push_back((transaction, std::time::Instant::now()));
+            observations
+                .0
+                .push_back((transaction, std::time::Instant::now()));
         }
     }
 }
@@ -190,15 +198,34 @@ impl DurabilityRoot {
         let node = node.clone();
         let fence = *fence;
         let mut context = content;
-        self.issue_owned_pass_in_turn(own_keys(&fence)).await?.run_with_context(&mut context,move |holder,deadline,content| Box::pin(async move {
-            let content=*content;
-            let mut tx=super::db::begin_semantic_transaction(holder,deadline).await?;
-            let actual=read_current_equipment_snapshot_in_transaction(&mut tx,&record,&node,&fence,content.loop_content_digest()).await.map_err(|_| DurabilityError::Unavailable)?;
-            if actual != expected { return Err(DurabilityError::Unavailable); }
-            let world = *fence.runtime_scope.world_id().as_bytes();
-            let entries = read_quiver_entries(&mut tx, &world, &actual, content, true).await?.entries;
-            super::db::commit_semantic_read(tx,deadline).await?;Ok(entries)
-        })).await.map_err(EquipmentError::from)
+        self.issue_owned_pass_in_turn(own_keys(&fence))
+            .await?
+            .run_with_context(&mut context, move |holder, deadline, content| {
+                Box::pin(async move {
+                    let content = *content;
+                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+                    let actual = read_current_equipment_snapshot_in_transaction(
+                        &mut tx,
+                        &record,
+                        &node,
+                        &fence,
+                        content.loop_content_digest(),
+                    )
+                    .await
+                    .map_err(|_| DurabilityError::Unavailable)?;
+                    if actual != expected {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let world = *fence.runtime_scope.world_id().as_bytes();
+                    let entries = read_quiver_entries(&mut tx, &world, &actual, content, true)
+                        .await?
+                        .entries;
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(entries)
+                })
+            })
+            .await
+            .map_err(EquipmentError::from)
     }
 }
 
@@ -554,9 +581,17 @@ pub(super) async fn activity_clock_origin_in_transaction(
     fence: &CurrentCharacterItemFence,
     content_digest: [u8; 32],
 ) -> Result<[u8; 16]> {
-    Ok(activity_read::assert_current_activity_equipment_in_transaction(
-        tx, recovery, node, fence, content_digest,
-    ).await?.channel)
+    Ok(
+        activity_read::assert_current_activity_equipment_in_transaction(
+            tx,
+            recovery,
+            node,
+            fence,
+            content_digest,
+        )
+        .await?
+        .channel,
+    )
 }
 
 /// Read and lock the actual victim equipment before staging a charged swing.
@@ -568,9 +603,12 @@ pub async fn read_combat_equipment_in_transaction(
     fence: &CurrentCharacterItemFence,
     content_digest: [u8; 32],
 ) -> Result<(EquipmentAuthority, EquipmentSnapshot)> {
-    let recovery = recovery.record_for(root).map_err(|_| rejected("combat equipment recovery"))?;
+    let recovery = recovery
+        .record_for(root)
+        .map_err(|_| rejected("combat equipment recovery"))?;
     let authority =
-        assert_current_equipment_in_transaction(tx, &recovery, node, fence, None, content_digest).await?;
+        assert_current_equipment_in_transaction(tx, &recovery, node, fence, None, content_digest)
+            .await?;
     let equipment = read_equipment_in_transaction(tx, &authority).await?;
     Ok((authority, equipment))
 }
@@ -651,10 +689,15 @@ pub(super) async fn combat_charge_fence(
     tx: &mut Transaction<'_, Postgres>,
     authority: &EquipmentAuthority,
     request: &super::item_timed_runtime::TimedRequest,
-) -> std::result::Result<super::character_progression::CurrentCharacterGameplayFence, super::item_timed_state::TimedWriteError> {
+) -> std::result::Result<
+    super::character_progression::CurrentCharacterGameplayFence,
+    super::item_timed_state::TimedWriteError,
+> {
     use super::item_timed_runtime::TimedOperation;
     use super::item_timed_state::TimedWriteError;
-    same_transaction(tx, authority).await.map_err(|_| TimedWriteError::AuthorityRejected)?;
+    same_transaction(tx, authority)
+        .await
+        .map_err(|_| TimedWriteError::AuthorityRejected)?;
     if request.content_digest != authority.content_digest
         || !matches!(request.operation, TimedOperation::Use { elapsed_ms: 0 })
         || request.definition.full.remaining_ms().is_some()
@@ -664,16 +707,20 @@ pub(super) async fn combat_charge_fence(
         return Err(TimedWriteError::InvalidInput);
     }
     let fence = authority.fence;
-    Ok(super::character_progression::CurrentCharacterGameplayFence {
-        character_id: fence.character_id,
-        game_session_id: fence.game_session_id,
-        connection_generation: fence.connection_generation,
-        character_lease_generation: fence.character_lease_generation,
-        runtime_scope: fence.runtime_scope,
-        scope_ownership_generation: fence.scope_ownership_generation,
-        expected_character_revision: crate::domain::CharacterRevision::new(authority.character_revision)
+    Ok(
+        super::character_progression::CurrentCharacterGameplayFence {
+            character_id: fence.character_id,
+            game_session_id: fence.game_session_id,
+            connection_generation: fence.connection_generation,
+            character_lease_generation: fence.character_lease_generation,
+            runtime_scope: fence.runtime_scope,
+            scope_ownership_generation: fence.scope_ownership_generation,
+            expected_character_revision: crate::domain::CharacterRevision::new(
+                authority.character_revision,
+            )
             .map_err(|_| TimedWriteError::InvalidInput)?,
-    })
+        },
+    )
 }
 
 /// Read paths may use a real activity Instance. The Channel-only writer
@@ -735,7 +782,14 @@ pub async fn read_equipment_in_transaction(
     authority: &EquipmentAuthority,
 ) -> Result<EquipmentSnapshot> {
     same_transaction(tx, authority).await?;
-    equipment_snapshot(tx, &authority.fence, authority.content_digest, authority.character_revision, true).await
+    equipment_snapshot(
+        tx,
+        &authority.fence,
+        authority.content_digest,
+        authority.character_revision,
+        true,
+    )
+    .await
 }
 
 async fn equipment_snapshot(
@@ -747,8 +801,15 @@ async fn equipment_snapshot(
 ) -> Result<EquipmentSnapshot> {
     let world = *fence.runtime_scope.world_id().as_bytes();
     let state_sql = "SELECT revision::text,combat_mode FROM game_character_equipment_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE";
-    let row = sqlx::query(if lock { state_sql } else { state_sql.trim_end_matches(" FOR UPDATE") })
-        .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?.ok_or(rejected("equipment owner not initialized"))?;
+    let row = sqlx::query(if lock {
+        state_sql
+    } else {
+        state_sql.trim_end_matches(" FOR UPDATE")
+    })
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(rejected("equipment owner not initialized"))?;
     let slots_sql = "SELECT s.slot,COALESCE((SELECT t.tier FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id),0)::smallint AS tier,i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,i.state_revision::text,i.lifecycle,i.world_id::text AS item_world,s.world_id::text AS slot_world, \
         s.placed_transaction_id::text AS placement,r.game_session_id::text AS placement_session, \
         ts.state_revision IS NOT NULL AS has_timing,ts.remaining_ms, \
@@ -762,8 +823,14 @@ async fn equipment_snapshot(
         CROSS JOIN LATERAL (SELECT COALESCE(r.moved_at_unix_ms, CASE WHEN current_setting('track_commit_timestamp')='on' \
             THEN floor(extract(epoch FROM pg_xact_commit_timestamp(r.created_xact_id::xid)) * 1000)::bigint END) AS placed_ms) timing \
         WHERE s.character_id=encode($1,'hex')::uuid ORDER BY s.slot FOR UPDATE OF i";
-    let rows = sqlx::query(if lock { slots_sql } else { slots_sql.trim_end_matches(" FOR UPDATE OF i") })
-        .bind(fence.character_id.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
+    let rows = sqlx::query(if lock {
+        slots_sql
+    } else {
+        slots_sql.trim_end_matches(" FOR UPDATE OF i")
+    })
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_all(&mut **tx)
+    .await?;
     if rows.len() > 9 {
         return Err(rejected("equipment slot bound"));
     }
@@ -794,15 +861,27 @@ async fn equipment_snapshot(
             state_revision: number(row.try_get("state_revision")?)?,
             wear: Some(EquipmentWear {
                 placement: uuid(row.try_get("placement")?)?,
-                placement_session: row.try_get::<Option<String>, _>("placement_session")?
-                    .map(uuid).transpose()?,
-                placement_age_ms: row.try_get::<Option<i64>, _>("placement_age_ms")?
-                    .map(u64::try_from).transpose().map_err(|_| rejected("equipment placement age"))?,
-                checkpoint_age_ms: row.try_get::<Option<i64>, _>("checkpoint_age_ms")?
-                    .map(u64::try_from).transpose().map_err(|_| rejected("equipment checkpoint age"))?,
+                placement_session: row
+                    .try_get::<Option<String>, _>("placement_session")?
+                    .map(uuid)
+                    .transpose()?,
+                placement_age_ms: row
+                    .try_get::<Option<i64>, _>("placement_age_ms")?
+                    .map(u64::try_from)
+                    .transpose()
+                    .map_err(|_| rejected("equipment placement age"))?,
+                checkpoint_age_ms: row
+                    .try_get::<Option<i64>, _>("checkpoint_age_ms")?
+                    .map(u64::try_from)
+                    .transpose()
+                    .map_err(|_| rejected("equipment checkpoint age"))?,
                 stored_remaining_ms: if row.try_get("has_timing")? {
-                    Some(row.try_get::<Option<i64>, _>("remaining_ms")?
-                        .map(u64::try_from).transpose().map_err(|_| rejected("equipment wear budget"))?)
+                    Some(
+                        row.try_get::<Option<i64>, _>("remaining_ms")?
+                            .map(u64::try_from)
+                            .transpose()
+                            .map_err(|_| rejected("equipment wear budget"))?,
+                    )
                 } else {
                     None
                 },
@@ -1136,7 +1215,13 @@ async fn apply_resolved_equipment_in_transaction(
                 if hand_displacement.is_some() {
                     let added = 1 + usize::from(actual.items.iter().any(|old| old.slot == *slot));
                     hotkey::main_room(
-                        tx, authority, content, backpack_id, Some(*identity), added, None,
+                        tx,
+                        authority,
+                        content,
+                        backpack_id,
+                        Some(*identity),
+                        added,
+                        None,
                     )
                     .await?;
                     let maximum: String = sqlx::query_scalar("SELECT COALESCE(max(placement_ordinal),0)::text FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid")
@@ -1269,6 +1354,17 @@ async fn apply_resolved_equipment_in_transaction(
             1_i16
         }
     };
+    let entering: Vec<[u8; 16]> = item
+        .filter(|_| from.is_some() && managed_destination.is_none())
+        .into_iter()
+        .chain(swap.iter().map(|(old, _)| old.item_instance_id))
+        .chain(
+            hand_displacement
+                .iter()
+                .map(|(old, _)| old.item_instance_id),
+        )
+        .collect();
+    hotkey::tree_room(tx, authority, &entering, item.filter(|_| to.is_some())).await?;
     if let Some(source_parent) = nested_source_parent {
         envelope["nested_source"] = json!({"parent":source_parent,"ordinal":ordinal});
     }
@@ -1305,18 +1401,30 @@ async fn apply_resolved_equipment_in_transaction(
             prepared.ids(ordinal, replaced)?
         }
     };
-    let removed_from_equipment = item.filter(|_| from.is_some()).into_iter()
+    let removed_from_equipment = item
+        .filter(|_| from.is_some())
+        .into_iter()
         .chain(swap.iter().map(|(old, _)| old.item_instance_id))
-        .chain(hand_displacement.iter().map(|(old, _)| old.item_instance_id))
+        .chain(
+            hand_displacement
+                .iter()
+                .map(|(old, _)| old.item_instance_id),
+        )
         .collect::<Vec<_>>();
-    if let MoveTime::Now(Some(debits)) = time && !removed_from_equipment.is_empty() {
+    if let MoveTime::Now(Some(debits)) = time
+        && !removed_from_equipment.is_empty()
+    {
         let changes = debits(&removed_from_equipment);
         if !changes.is_empty() {
             // The checkpoint trigger validates the exact still-worn occurrence.
             // The same commit moves custody and persists that final debit.
             super::imbuement::write_checkpoint_in_transaction(
-                tx, &authority.fence, transaction_id, &changes,
-            ).await?;
+                tx,
+                &authority.fence,
+                transaction_id,
+                &changes,
+            )
+            .await?;
         }
     }
     let moved_at = match time {
@@ -1653,9 +1761,16 @@ impl MovementEquipmentSnapshot {
         equipment: EquipmentSnapshot,
     ) -> std::result::Result<Self, DurabilityError> {
         let imbuements = super::imbuement::read_worn_in_transaction(
-            tx, fence.character_id, fence.runtime_scope.world_id(),
-        ).await?;
-        Ok(Self { fence, equipment, imbuements })
+            tx,
+            fence.character_id,
+            fence.runtime_scope.world_id(),
+        )
+        .await?;
+        Ok(Self {
+            fence,
+            equipment,
+            imbuements,
+        })
     }
 
     pub fn imbuements(&self) -> &[super::imbuement::EquippedImbuement] {
@@ -1716,7 +1831,9 @@ impl DurabilityRoot {
         content_digest: [u8; 32],
     ) -> Result<MovementEquipmentSnapshot> {
         use super::character_progression::observe_fenced_root;
-        let record = recovery.record_for(self).map_err(|_| rejected("equipment recovery root"))?;
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| rejected("equipment recovery root"))?;
         let node = node.clone();
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
         self.run_pooled_read(&mut (), move |connection, deadline, ()| Box::pin(async move {
@@ -1794,7 +1911,8 @@ impl DurabilityRoot {
                     )
                     .await
                     .map_err(|_| DurabilityError::Unavailable)?;
-                    let movement = MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?;
+                    let movement =
+                        MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?;
                     super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(movement)
                 })
@@ -1816,6 +1934,12 @@ impl DurabilityRoot {
             return activity_read::read_lifecycle(self, recovery, node, fence, content_digest)
                 .await;
         }
+        if self.has_read_connections() {
+            return self
+                .observe_lifecycle_durable_facts(recovery, node, fence, content_digest)
+                .await
+                .map_err(EquipmentError::from);
+        }
         let record = recovery
             .record_for(self)
             .map_err(|_| rejected("equipment recovery root"))?;
@@ -1833,7 +1957,8 @@ impl DurabilityRoot {
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = super::db::begin_background_sensitive_transaction(holder, deadline).await?;
+                    let mut tx =
+                        super::db::begin_background_sensitive_transaction(holder, deadline).await?;
                     let authority = assert_current_equipment_with_revision(
                         &mut tx,
                         &record,
@@ -1974,6 +2099,14 @@ pub enum EquipmentMoveReplay {
     Moved,
     /// The CommandRef committed something else, or for another Character.
     Conflicting,
+}
+
+/// The event, destination slot and definition of a committed equip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommittedEquip {
+    pub event_id: [u8; 16],
+    pub slot: u8,
+    pub definition: TypedDefinitionRef,
 }
 
 /// The §4 result of a rejection the owner raised inside the transaction.
@@ -2151,11 +2284,15 @@ tokio::task_local! {
 
 /// Lose the reply to one committed equipment write, after PostgreSQL commits it.
 #[cfg(feature = "test-support")]
-pub async fn with_lost_equipment_move_ack<F: std::future::Future>(operation: F) -> (F::Output, bool) {
-    LOSE_EQUIPMENT_MOVE_ACK.scope(std::cell::Cell::new(false), async {
-        let outcome = operation.await;
-        (outcome, LOSE_EQUIPMENT_MOVE_ACK.with(std::cell::Cell::get))
-    }).await
+pub async fn with_lost_equipment_move_ack<F: std::future::Future>(
+    operation: F,
+) -> (F::Output, bool) {
+    LOSE_EQUIPMENT_MOVE_ACK
+        .scope(std::cell::Cell::new(false), async {
+            let outcome = operation.await;
+            (outcome, LOSE_EQUIPMENT_MOVE_ACK.with(std::cell::Cell::get))
+        })
+        .await
 }
 
 impl DurabilityRoot {
@@ -2182,18 +2319,24 @@ impl DurabilityRoot {
             fence,
             (command, None),
             content,
-            (EquipmentIntent::Move {
-                item: request.item,
-                from_slot: request.from_slot,
-                to_slot: request.to_slot,
-            }, None),
+            (
+                EquipmentIntent::Move {
+                    item: request.item,
+                    from_slot: request.from_slot,
+                    to_slot: request.to_slot,
+                },
+                None,
+            ),
         )
         .await
     }
 
     /// Command 9 under a named House fence. The origin only qualifies the
     /// equipment content pin and receipt's Channel field.
-    #[allow(clippy::too_many_arguments, reason = "the fenced equipment inputs plus the House origin")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the fenced equipment inputs plus the House origin"
+    )]
     pub async fn commit_house_equipment_move<C: EquipmentMoveContent>(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
@@ -2213,12 +2356,16 @@ impl DurabilityRoot {
             fence,
             (command, Some(origin_channel)),
             content,
-            (EquipmentIntent::Move {
-                item: request.item,
-                from_slot: request.from_slot,
-                to_slot: request.to_slot,
-            }, None),
-        ).await
+            (
+                EquipmentIntent::Move {
+                    item: request.item,
+                    from_slot: request.from_slot,
+                    to_slot: request.to_slot,
+                },
+                None,
+            ),
+        )
+        .await
     }
 
     /// Capability 180: selection and custody commit share the equipment owner transaction.
@@ -2264,11 +2411,14 @@ impl DurabilityRoot {
             fence,
             (command, None),
             content,
-            (EquipmentIntent::Hotkey {
-                definition: selection.0,
-                slot: selection.1,
-                upgrade_tier,
-            }, None),
+            (
+                EquipmentIntent::Hotkey {
+                    definition: selection.0,
+                    slot: selection.1,
+                    upgrade_tier,
+                },
+                None,
+            ),
         )
         .await
     }
@@ -2292,11 +2442,14 @@ impl DurabilityRoot {
             fence,
             (command, None),
             content,
-            (EquipmentIntent::HotkeyMove {
-                item: request.item,
-                from_slot: request.from_slot,
-                to_slot: request.to_slot,
-            }, None),
+            (
+                EquipmentIntent::HotkeyMove {
+                    item: request.item,
+                    from_slot: request.from_slot,
+                    to_slot: request.to_slot,
+                },
+                None,
+            ),
         )
         .await
     }
@@ -2395,12 +2548,19 @@ impl DurabilityRoot {
                             assert_recovery_fence(&mut tx, &record).await?;
                             super::db::lock_admission_relations(&mut tx).await?;
                             house_read::assert_house_equipment_authority(
-                                &mut tx, &node, &fence, origin, digest, Some(command),
-                            ).await?
+                                &mut tx,
+                                &node,
+                                &fence,
+                                origin,
+                                digest,
+                                Some(command),
+                            )
+                            .await?
                         } else {
                             assert_equipment_fence_in_transaction(
                                 &mut tx, &record, &node, &fence, command, digest,
-                            ).await?
+                            )
+                            .await?
                         };
                         let snapshot = read_equipment_in_transaction(&mut tx, &authority).await?;
                         let resolved = match &intent {
@@ -2450,7 +2610,13 @@ impl DurabilityRoot {
                             return Ok(Err(refusal));
                         }
                         let receipt = apply_resolved_equipment_in_transaction(
-                            &mut tx, &authority, &snapshot, content, &resolved, &intent, MoveTime::Now(imbuement_debits),
+                            &mut tx,
+                            &authority,
+                            &snapshot,
+                            content,
+                            &resolved,
+                            &intent,
+                            MoveTime::Now(imbuement_debits),
                         )
                         .await?;
                         placed = request.to_slot.is_some();
@@ -2464,7 +2630,9 @@ impl DurabilityRoot {
                                 root.observe_equipment_placement(receipt.transaction_id);
                             }
                             #[cfg(feature = "test-support")]
-                            if LOSE_EQUIPMENT_MOVE_ACK.try_with(|lost| !lost.replace(true)) == Ok(true) {
+                            if LOSE_EQUIPMENT_MOVE_ACK.try_with(|lost| !lost.replace(true))
+                                == Ok(true)
+                            {
                                 return Err(DurabilityError::CommitOutcomeUnknown);
                             }
 
@@ -2481,21 +2649,28 @@ impl DurabilityRoot {
     }
 
     /// EQUIP-WIRE-1 replay first: the equipment receipt of `command`, read by its CommandRef
-    /// alone, so a move that committed before a reconnect answers `MOVED`.
+    /// alone, so a move that committed before a reconnect answers `MOVED`. An equip also returns
+    /// what its one-shot effect needs, if the answer of its COMMIT was lost.
     pub async fn checkout_equipment_move_receipt(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: crate::domain::CharacterId,
         command: CommandRef,
-    ) -> super::CheckoutResult<EquipmentMoveReplay> {
+    ) -> super::CheckoutResult<(EquipmentMoveReplay, Option<CommittedEquip>)> {
         use super::{CheckoutOutcome, CheckoutResult};
         let Ok(record) = recovery.record_for(self) else {
-            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(DurabilityError::Unavailable));
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
+                DurabilityError::Unavailable,
+            ));
         };
         let pass = match self.checkout_semantic_pass().checkout_outcome() {
             CheckoutOutcome::Acquired(pass) => pass,
-            CheckoutOutcome::Busy(busy) => return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy)),
-            CheckoutOutcome::Failed(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error));
+            }
         };
         let result = pass
             .run(move |holder, deadline| {
@@ -2505,21 +2680,36 @@ impl DurabilityRoot {
                     // An attempt of the same CommandRef still in flight holds this lock until it
                     // commits or rolls back, so `Absent` proves no attempt is in flight.
                     lock_equipment_command(&mut tx, command).await?;
-                    let row = sqlx::query("SELECT character_id::text,operation FROM game_character_equipment_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric(20,0)")
+                    let row = sqlx::query("SELECT r.character_id::text,r.operation,r.event_id::text,r.to_slot,i.definition_family,i.definition_production_key,i.definition_revision_ref FROM game_character_equipment_receipts r LEFT JOIN game_item_instances i USING(item_instance_id) WHERE r.game_session_id=encode($1,'hex')::uuid AND r.command_id=$2::text::numeric(20,0)")
                         .bind(command.game_session_id().as_bytes().as_slice())
                         .bind(command.command_id().get().to_string())
                         .fetch_optional(&mut *tx)
                         .await?;
                     let replay = match row {
-                        None => EquipmentMoveReplay::Absent,
+                        None => (EquipmentMoveReplay::Absent, None),
                         Some(row) => {
                             let owner = uuid(row.try_get("character_id")?)
                                 .map_err(|_| DurabilityError::InvalidStoredState)?;
                             let operation: i16 = row.try_get("operation")?;
                             if owner == *character_id.as_bytes() && operation == 1 {
-                                EquipmentMoveReplay::Moved
+                                let equipped = match row.try_get::<Option<i16>, _>("to_slot")? {
+                                    Some(slot) => Some(CommittedEquip {
+                                        event_id: uuid(row.try_get("event_id")?)
+                                            .map_err(|_| DurabilityError::InvalidStoredState)?,
+                                        slot: u8::try_from(slot)
+                                            .map_err(|_| DurabilityError::InvalidStoredState)?,
+                                        definition: TypedDefinitionRef {
+                                            family: row.try_get("definition_family")?,
+                                            production_key: row
+                                                .try_get("definition_production_key")?,
+                                            revision_ref: row.try_get("definition_revision_ref")?,
+                                        },
+                                    }),
+                                    None => None,
+                                };
+                                (EquipmentMoveReplay::Moved, equipped)
                             } else {
-                                EquipmentMoveReplay::Conflicting
+                                (EquipmentMoveReplay::Conflicting, None)
                             }
                         }
                     };
@@ -2548,8 +2738,13 @@ async fn unhosted_timed_item<C: EquipmentMoveContent>(
     if !content.supports_absolute_deadline(key, revision) {
         return Ok(true);
     }
-    let hosted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_floor_transform_deadlines d JOIN game_floor_transform_receipts r ON r.transaction_id=d.source_transaction_id JOIN game_floor_transform_recipes p ON p.recipe=r.recipe WHERE d.item_instance_id=encode($1,'hex')::uuid AND p.output_key=$2 AND $3='definition-r1') OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p WHERE p.item_instance_id=encode($1,'hex')::uuid AND p.definition_production_key=$2 AND p.definition_revision=$3 AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_receipts done WHERE done.item_instance_id=p.item_instance_id))")
-        .bind(item.as_slice()).bind(key).bind(revision).fetch_one(&mut **tx).await?;
+    let recipes: Vec<&str> = oteryn_gameplay_items::floor_assembly::TRANSFORMS
+        .iter()
+        .filter(|recipe| recipe.output == key && revision == "definition-r1")
+        .map(|recipe| recipe.key)
+        .collect();
+    let hosted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_floor_transform_deadlines d JOIN game_floor_transform_receipts r ON r.transaction_id=d.source_transaction_id WHERE d.item_instance_id=encode($1,'hex')::uuid AND r.recipe=ANY($4)) OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p WHERE p.item_instance_id=encode($1,'hex')::uuid AND p.definition_production_key=$2 AND p.definition_revision=$3 AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_receipts done WHERE done.item_instance_id=p.item_instance_id))")
+        .bind(item.as_slice()).bind(key).bind(revision).bind(&recipes).fetch_one(&mut **tx).await?;
     Ok(!hosted)
 }
 

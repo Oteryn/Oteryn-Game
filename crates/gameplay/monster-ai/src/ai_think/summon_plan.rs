@@ -247,9 +247,27 @@ impl CreatureAiState {
         }
 
         let target_position = target.and_then(find).map(|candidate| candidate.position);
+        // A passive creature has nobody to attack, but it still walks after the nearest player.
+        let followed = if targeting.hostile || self.is_summon {
+            None
+        } else {
+            let near = perceived
+                .iter()
+                .filter(|candidate| targeting::is_followable(targeting, position, candidate))
+                .copied()
+                .collect::<Vec<_>>();
+            targeting::select(
+                Strategy::Nearest,
+                position,
+                &near,
+                draw(PURPOSE_TARGET_SEARCH, 0)?,
+            )
+            .and_then(|actor| near.into_iter().find(|candidate| candidate.actor == actor))
+            .map(|candidate| (candidate.actor, candidate.position))
+        };
         let goal = self.choose_goal(
             position,
-            target.zip(target_position),
+            target.zip(target_position).or(followed),
             fleeing,
             attack_distance,
             !perceived.is_empty(),

@@ -103,7 +103,7 @@ fn decode_stats(payload: &[u8], selection: general_stats::Selection) -> TestResu
 
 async fn stats(client: &mut DevClientSession) -> TestResult<Stats> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
-    let reply = client.session_mut().gated_command(
+    let reply = client.session_mut().settled_reply(
         wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
         wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
         &[1, 0, 0, 1],
@@ -116,7 +116,7 @@ async fn stats(client: &mut DevClientSession) -> TestResult<Stats> {
 
 async fn trained(client: &mut DevClientSession) -> TestResult<SkillProgressSnapshot> {
     use oteryn_protocol_oteryn::skill_progress as wire;
-    let reply = client.session_mut().gated_command(
+    let reply = client.session_mut().settled_reply(
         wire::CAPABILITY_SKILL_PROGRESS_V1,
         wire::COMMAND_TYPE_SKILL_PROGRESS_QUERY,
         &[],

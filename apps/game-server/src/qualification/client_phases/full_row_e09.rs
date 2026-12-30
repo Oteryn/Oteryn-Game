@@ -3,7 +3,7 @@
 //!    label, and assert each BUY reply plus its CHARACTER_INVENTORY delta.
 //! 2. Send MAIL `WriteText` for the first letter with the admitted recipient character's name and
 //!    town, assert `TextWritten`, and assert the refreshed inventory still owns that letter.
-//! 3. Walk beside an authored mailbox and send MAIL `Post`; assert `Posted` and the inventory
+//! 3. Walk beside an authored mailbox and drag the letter onto it; assert `Moved` and the inventory
 //!    delta removing the letter, then search its client id and assert one Inbox delivery.
 //! 4. Address the second letter to an unknown recipient, post it to the same mailbox, assert the
 //!    `UnknownRecipient` refusal, and assert the letter remains in sender custody unchanged.
@@ -82,7 +82,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     row.finish(result);
 }
 
-fn units(client: &DevClientSession, definition: NonZeroU32) -> u64 {
+pub(super) fn units(client: &DevClientSession, definition: NonZeroU32) -> u64 {
     client.inventory().map_or(0, |inventory| {
         inventory
             .entries
@@ -94,7 +94,7 @@ fn units(client: &DevClientSession, definition: NonZeroU32) -> u64 {
     })
 }
 
-fn item(client: &DevClientSession, definition: NonZeroU32) -> TestResult<item_view::ItemEntry> {
+pub(super) fn item(client: &DevClientSession, definition: NonZeroU32) -> TestResult<item_view::ItemEntry> {
     client
         .inventory()
         .and_then(|inventory| {
@@ -132,14 +132,9 @@ async fn mail_command(
     intent: mail::MailIntent,
 ) -> TestResult<(CommandStatus, mail::MailOutcome)> {
     let payload = mail::encode_intent(&intent).map_err(|e| format!("mail encode: {e:?}"))?;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            u32::from(mail::CAPABILITY_MAIL_V1),
-            u32::from(mail::COMMAND_TYPE_MAIL),
-            &payload,
-        )
-        .await?;
+    let reply = character_prep::command_unless_busy(
+        client, mail::CAPABILITY_MAIL_V1.into(), mail::COMMAND_TYPE_MAIL.into(), &payload,
+    ).await?;
     let outcome =
         match reply.payload.as_slice() {
             [1] => mail::MailOutcome::Posted,
@@ -162,7 +157,7 @@ async fn mail_command(
     Ok((reply.status, outcome))
 }
 
-async fn write(client: &mut DevClientSession, handle: u64, text: String) -> TestResult {
+pub(super) async fn write(client: &mut DevClientSession, handle: u64, text: String) -> TestResult {
     let observed = mail_command(
         client,
         mail::MailIntent::WriteText {
@@ -179,26 +174,23 @@ async fn write(client: &mut DevClientSession, handle: u64, text: String) -> Test
     Ok(())
 }
 
-async fn post(
+/// Drag an item onto the mailbox, the way a player posts it.
+pub(super) async fn post(
     client: &mut DevClientSession,
-    item_handle: u64,
-    mailbox_handle: u64,
-) -> TestResult<mail::MailOutcome> {
-    let (status, outcome) = mail_command(
-        client,
-        mail::MailIntent::Post {
-            item_handle,
-            mailbox_handle,
-        },
-    )
-    .await?;
-    if status != CommandStatus::Accepted {
-        return Err(format!(
-            "step=post observed=status-{status:?}-outcome-{outcome:?} need=accepted-mail-outcome"
-        )
-        .into());
-    }
-    Ok(outcome)
+    source: item_view::ItemHandle,
+    mailbox: TilePos,
+) -> TestResult<item_view::ItemMoveOutcome> {
+    let destination = item_view::ItemMoveDestination::Ground(item_view::WorldTilePosition {
+        x: mailbox.x.into(),
+        y: mailbox.y.into(),
+        floor: -i16::from(mailbox.floor),
+    });
+    let intent = item_view::ItemMoveIntent {
+        source,
+        destination,
+    };
+    let (moved, _, _) = character_prep::move_item_unless_busy(client, &intent).await?;
+    Ok(moved.outcome)
 }
 
 pub(super) async fn depot_search(
@@ -213,7 +205,7 @@ pub(super) async fn depot_search(
     loop {
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 depot_search::CAPABILITY_DEPOT_SEARCH_V1,
                 depot_search::COMMAND_TYPE_DEPOT_SEARCH,
                 &payload,
@@ -246,7 +238,7 @@ pub(super) async fn depot_search(
     }
 }
 
-fn search_readback(reply: depot_search::Reply, client_id: u32) -> TestResult<depot_search::Reply> {
+pub(super) fn search_readback(reply: depot_search::Reply, client_id: u32) -> TestResult<depot_search::Reply> {
     let valid = reply.retrieved == 0
         && match (reply.outcome, reply.results.as_slice()) {
             (depot_search::Outcome::Found, [row]) => row.client_id == client_id,
@@ -384,7 +376,7 @@ pub(super) async fn acquire(
     Err(format!("step=buy-mail-items observed=no-reachable-vendor-offer-definition-{definition} need=reachable-postal-NPC").into())
 }
 
-fn mailbox(
+pub(super) fn mailbox(
     world: &BundleWorld,
     index: &crate::content::item_ref::ItemDefinitionIndex,
     from: TilePos,
@@ -445,36 +437,6 @@ fn mailbox(
         "step=walk-mailbox observed=no-reachable-authored-mailbox need=mailbox-content-route"
             .into(),
     )
-}
-
-fn visible_mailbox_handle(
-    client: &mut DevClientSession,
-    index: &crate::content::item_ref::ItemDefinitionIndex,
-    at: TilePos,
-) -> TestResult<u64> {
-    use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
-    let keys = [
-        "oteryn:item.tibia.i3501",
-        "oteryn:item.tibia.i3508",
-        "oteryn:item.tibia.i23399",
-        "oteryn:item.tibia.i23400",
-        "oteryn:item.tibia.i23401",
-        "oteryn:item.tibia.i23402",
-    ];
-    let position = ActorPosition {
-        x: i32::from(at.x),
-        y: i32::from(at.y),
-        floor: -i16::from(at.floor),
-    };
-    client.session_mut().world_map_snapshot()
-        .and_then(|map| map.tiles.into_iter().find(|tile| tile.position == position))
-        .and_then(|tile| tile.items.into_iter().rev().find_map(|item| {
-            let MapDefinition::Item(reference) = item.definition else { return None };
-            if !index.definition_at(reference).is_some_and(|(key, _)| keys.contains(&key)) { return None }
-            let MapOrigin::Handle(handle) = item.origin else { return None };
-            Some(handle.get())
-        }))
-        .ok_or_else(|| "step=mailbox-handle observed=mailbox-not-handle-bearing-in-map-view need=visible-item-handle".into())
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
@@ -576,11 +538,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     })
     .ok_or("step=walk-mailbox observed=route-disappeared need=reachable-adjacent-tile")?;
     super::full_e2ef4::keep_alive(&mut recipient, walk(&mut client, world, &path)).await?;
-    let mailbox_handle = visible_mailbox_handle(&mut client, &definitions, mailbox_at)?;
     let before_letters = units(&client, letter);
-    let outcome = post(&mut client, first.handle.get(), mailbox_handle).await?;
-    if outcome != mail::MailOutcome::Posted {
-        return Err(format!("step=post-letter observed={outcome:?} need=Posted").into());
+    let outcome = post(&mut client, first.handle, mailbox_at).await?;
+    if outcome != item_view::ItemMoveOutcome::Moved {
+        return Err(format!("step=post-letter observed={outcome:?} need=Moved").into());
     }
     wait_units(&mut client, letter, before_letters - 1).await?;
     let delivered = depot_search(&mut recipient, 3506).await?;
@@ -598,11 +559,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "Nobody Of That Name\nThais".into(),
     )
     .await?;
-    let outcome = post(&mut client, refused.handle.get(), mailbox_handle).await?;
-    if outcome != mail::MailOutcome::UnknownRecipient
+    let outcome = post(&mut client, refused.handle, mailbox_at).await?;
+    if outcome != item_view::ItemMoveOutcome::Rejected
         || item(&client, letter)?.handle != refused.handle
     {
-        return Err(format!("step=unknown-recipient-refusal observed={outcome:?}-custody-{} need=UnknownRecipient-and-retained-item", units(&client, letter)).into());
+        return Err(format!("step=unknown-recipient-refusal observed={outcome:?}-custody-{} need=Rejected-and-retained-item", units(&client, letter)).into());
     }
     row.pass("unknown-recipient-refused", outcome);
     let parcel_item = item(&client, parcel)?;
@@ -626,9 +587,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     wait_units(&mut client, label, 0).await?;
-    let outcome = post(&mut client, parcel_item.handle.get(), mailbox_handle).await?;
-    if outcome != mail::MailOutcome::Posted {
-        return Err(format!("step=post-parcel observed={outcome:?} need=Posted").into());
+    let outcome = post(&mut client, parcel_item.handle, mailbox_at).await?;
+    if outcome != item_view::ItemMoveOutcome::Moved {
+        return Err(format!("step=post-parcel observed={outcome:?} need=Moved").into());
     }
     wait_units(&mut client, parcel, 0).await?;
     let parcel_delivery = depot_search(&mut recipient, 3504).await?;
@@ -665,8 +626,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=final-logout observed=refused need=accepted-logout".into());
     }
-    evidence(
-        "E09_OBSERVATION fresh session retained exact letter and parcel Inbox counts after reconnect",
+    row.pass(
+        "fresh-admission-durable-inbox",
+        (inbox(&letter_after), inbox(&parcel_after)),
     );
     Ok(())
 }

@@ -25,6 +25,8 @@ pub struct Turn {
     pub target: Option<ExactActorRef>,
     /// The items that the player had when the script started, when it asks for them.
     pub carried: Option<Arc<BTreeSet<String>>>,
+    /// Whether the player had Premium when the script started, when it asks for that.
+    pub premium: Option<bool>,
 }
 
 impl Turn {
@@ -38,6 +40,7 @@ impl Turn {
             killers: Arc::default(),
             target: None,
             carried: None,
+            premium: None,
         }
     }
 
@@ -52,6 +55,7 @@ impl Turn {
             killers: Arc::default(),
             target: Some(actor),
             carried: None,
+            premium: None,
         }
     }
 
@@ -104,6 +108,7 @@ pub struct Running {
 
 /// The conditions of this command hold, so its repeat is not asked again.
 pub struct Passed {
+    pub turn: Turn,
     pub command: CommandRef,
     pub callback: String,
     ran: bool,
@@ -113,6 +118,8 @@ pub struct Passed {
 #[derive(Default)]
 pub struct Scripts {
     pub locks: BTreeMap<LockKey, u64>,
+    /// How often a lock was used, with the end that it had then: a renewed lock starts anew.
+    uses: BTreeMap<LockKey, (u64, u16)>,
     pub running: Vec<Running>,
     pub debts: ScriptDebts,
     pub passed: BTreeMap<GameSessionId, Passed>,
@@ -145,6 +152,30 @@ impl Scripts {
         let until = now_us.saturating_add(u64::from(for_ms) * 1_000);
         self.locks.insert(key, until);
         until
+    }
+
+    /// Uses a lock that holds `limit` uses once. False without the lock, and for the last use,
+    /// which opens it.
+    pub fn use_lock(&mut self, key: &LockKey, limit: u16, now_us: u64) -> bool {
+        let Some(until) = self.locks.get(key).copied().filter(|until| *until > now_us) else {
+            return false;
+        };
+        let used = match self.uses.get(key) {
+            Some((end, used)) if *end == until => used.saturating_add(1),
+            _ => 1,
+        };
+        if used >= limit {
+            self.locks.remove(key);
+            self.uses.remove(key);
+            return false;
+        }
+        if self.uses.len() >= MAX_LOCKS {
+            let locks = &self.locks;
+            self.uses
+                .retain(|key, (end, _)| locks.get(key) == Some(end));
+        }
+        self.uses.insert(key.clone(), (until, used));
+        true
     }
 
     /// Room for the later steps of one more script.
@@ -184,6 +215,7 @@ impl Scripts {
         self.passed.insert(
             command.game_session_id(),
             Passed {
+                turn: turn.clone(),
                 command,
                 callback: callback.to_owned(),
                 ran: false,
@@ -208,6 +240,15 @@ impl Scripts {
                 self.locks.remove(&key);
             }
         }
+    }
+
+    /// Whether the steps after this commit ran already.
+    pub fn has_run(&self, callback: &str, turn: &Turn) -> bool {
+        self.knows(callback, turn)
+            && turn
+                .session
+                .and_then(|session| self.passed.get(&session))
+                .is_some_and(|passed| passed.ran)
     }
 
     /// Whether the steps after this commit still have to run.

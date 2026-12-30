@@ -316,6 +316,14 @@ pub type Cell = (i32, i32, i32);
 /// only the few cells it considers, so an implementation answers by lookup, not by a set built
 /// per step.
 pub trait CellBlocker: Sync {
+    fn permits_party_walkthrough(
+        &self,
+        _runtime: &ChannelRuntimeV1,
+        _mover: (ExactActorRef, GameSessionId),
+        _occupant: (ExactActorRef, GameSessionId),
+    ) -> bool {
+        false
+    }
     fn permits_house_door(&self, _cell: LogicalCell) -> bool {
         false
     }
@@ -490,7 +498,10 @@ fn follow(
     for _ in 0..MAX_DESTINATIONS {
         let entered = ground(next);
         if entered == Ground::Blocked {
-            return Err(Refusal::Blocked);
+            // A callback may own a blocked tile below a hole, like Crystal's waterfall cliff.
+            return owns_transition(next)
+                .then_some((next, changed_floor))
+                .ok_or(Refusal::Blocked);
         }
         let mask = floor_mask(next);
         if mask != 0 && owns_transition(next) {
@@ -857,6 +868,97 @@ pub fn player_door_entry_blocked(
     )))
 }
 
+/// Whether an ordinary route can enter this cell without changing floors.
+pub fn is_level_route_cell(
+    cells: &NativeEntryMovementCells,
+    table: &FloorTable,
+    cell: LogicalCell,
+) -> bool {
+    pos(cell.x, cell.y, cell.z).is_some()
+        && live_floor_mask(cells, table, (cell.x, cell.y, cell.z)) == 0
+}
+
+/// The floor change of `cell` as it reads now: a projected source state, else the bundle's own.
+fn live_floor_mask(cells: &NativeEntryMovementCells, table: &FloorTable, cell: Cell) -> u8 {
+    if let NativeMovementCollisionIndex::Bundle(index) = cells.index()
+        && let Some(at) = pos(cell.0, cell.1, cell.2)
+        && let Some(mask) = index
+            .map()
+            .facts
+            .projected_floor_mask(index.map().overlay.base(), at)
+    {
+        return mask;
+    }
+    table.mask(cell)
+}
+
+/// `inner` for a walk that may end on a base-blocked tile, to learn which one it reaches.
+struct BlockedLanding<'a>(&'a dyn CellBlocker);
+
+impl CellBlocker for BlockedLanding<'_> {
+    fn permits_house_door(&self, cell: LogicalCell) -> bool {
+        self.0.permits_house_door(cell)
+    }
+    fn blocks(&self, cell: LogicalCell) -> bool {
+        self.0.blocks(cell)
+    }
+    fn releases_static_blocker(&self, cell: LogicalCell) -> bool {
+        self.0.releases_static_blocker(cell)
+    }
+    fn admits_door_entry(&self, requirement: super::door::DoorEntryRequirement) -> bool {
+        self.0.admits_door_entry(requirement)
+    }
+    fn suppresses_native_teleport(&self, cell: LogicalCell) -> bool {
+        self.0.suppresses_native_teleport(cell)
+    }
+    fn admits_blocked_native_transition(&self, _cell: LogicalCell) -> bool {
+        true
+    }
+    fn owns_native_transition(&self, cell: LogicalCell) -> bool {
+        self.0.owns_native_transition(cell)
+    }
+}
+
+/// The base-blocked tile a step `direction` from `origin` meets, on the origin's floor or after
+/// the floor changes of the entered tile. A step callback may own that tile; it proves nothing
+/// by itself, [`prepare_bundle_step`] still asks `admits_blocked_native_transition`.
+pub fn blocked_step_source(
+    runtime: &ChannelRuntimeV1,
+    cells: &NativeEntryMovementCells,
+    origin: MovementLocalPosition,
+    direction: CardinalStep,
+    closed: &dyn CellBlocker,
+) -> Option<MovementLocalPosition> {
+    let (dx, dy) = direction.delta();
+    let entered = MovementLocalPosition {
+        x: origin.x.checked_add(dx)?,
+        y: origin.y.checked_add(dy)?,
+        floor: origin.floor,
+    };
+    let ground = ground_of(cells);
+    let cell = |at: MovementLocalPosition| (at.x, at.y, i32::from(at.floor));
+    match ground(cell(entered)) {
+        Ground::Blocked => return Some(entered),
+        Ground::Absent => return None,
+        Ground::Walkable => {}
+    }
+    let table = table_of(cells)?;
+    if live_floor_mask(cells, table, cell(entered)) == 0 {
+        return None;
+    }
+    let (landing, _) = destination(
+        runtime.arbaziloth_doomforge_open(),
+        cells,
+        table,
+        origin,
+        direction,
+        false,
+        &BlockedLanding(closed),
+    )
+    .ok()?;
+    (ground(cell(landing)) == Ground::Blocked).then_some(landing)
+}
+
 fn destination(
     doomforge_open: bool,
     cells: &NativeEntryMovementCells,
@@ -897,18 +999,7 @@ fn destination(
         landable_of(cells, pz_blocked, closed),
         (origin.x, origin.y, floor),
         direction,
-        &|cell| {
-            if let NativeMovementCollisionIndex::Bundle(index) = cells.index()
-                && let Some(at) = pos(cell.0, cell.1, cell.2)
-                && let Some(mask) = index
-                    .map()
-                    .facts
-                    .projected_floor_mask(index.map().overlay.base(), at)
-            {
-                return mask;
-            }
-            table.mask(cell)
-        },
+        &|cell| live_floor_mask(cells, table, cell),
         |at| {
             let cell = LogicalCell {
                 x: i32::from(at.x),
@@ -995,14 +1086,24 @@ impl BundleStepProof<'_> {
             && Some(self.destination.y) == origin.y.checked_add(dy)
             && self.destination.floor == origin.floor
         {
-            let can_walk_through = !self.starts_stairhop
-                && matches!(self.cells.index(), NativeMovementCollisionIndex::Bundle(index)
-                    if pos(self.destination.x, self.destination.y, i32::from(self.destination.floor))
-                        .and_then(|tile| index.map().zone_flags(tile))
-                        .is_some_and(|(_, protection_zone)| protection_zone))
+            let ordinary = !self.starts_stairhop
                 && !runtime.forced_player_step_current(self.actor, self.session);
+            let in_protection_zone = matches!(self.cells.index(), NativeMovementCollisionIndex::Bundle(index)
+                if pos(self.destination.x, self.destination.y, i32::from(self.destination.floor))
+                    .and_then(|tile| index.map().zone_flags(tile))
+                    .is_some_and(|(_, protection_zone)| protection_zone));
             if runtime
-                .player_step_occupied(self.actor, self.destination, |_, _| can_walk_through)
+                .player_step_occupied(self.actor, self.destination, |occupant, session| {
+                    ordinary
+                        && (in_protection_zone
+                            || session.is_some_and(|session| {
+                                self.closed.permits_party_walkthrough(
+                                    runtime,
+                                    (self.actor, self.session),
+                                    (occupant, session),
+                                )
+                            }))
+                })
                 .map_err(MovementError::Actor)?
             {
                 return Err(MovementError::Blocked);
@@ -1375,6 +1476,32 @@ mod tests {
                     direction,
                     &|cell| table.mask(cell),
                     &|cell| cell == source,
+                ),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn a_fall_onto_a_blocked_tile_ends_there_only_for_its_callback() {
+        // Like Crystal's waterfall: a hole drops onto the blocked cliff tile below it.
+        let origin = (3, 3, 4);
+        let cliff = (4, 3, 5);
+        let table = table(&[((4, 3, 4), DOWN)]);
+        for (owned, expected) in [
+            (Some(cliff), Ok((cliff, true))),
+            (Some((4, 4, 5)), Err(Refusal::Blocked)),
+            (None, Err(Refusal::Blocked)),
+        ] {
+            assert_eq!(
+                resolve_landing_with_exhaust(
+                    &table,
+                    world(&[4, 5], &[cliff]),
+                    |_| true,
+                    origin,
+                    CardinalStep::East,
+                    &|cell| table.mask(cell),
+                    &|cell| Some(cell) == owned,
                 ),
                 expected
             );

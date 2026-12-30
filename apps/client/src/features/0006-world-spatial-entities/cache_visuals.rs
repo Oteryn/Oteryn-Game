@@ -30,6 +30,9 @@ impl PresentationCache {
     pub(super) fn item_multi_use(&self, id: u16) -> bool {
         self.assets.as_ref().is_some_and(|assets| assets.lock().unwrap_or_else(PoisonError::into_inner).index.get(u32::from(id)).is_some_and(|a| a.multi_use))
     }
+    pub(super) fn top_effect(&self, id: u32) -> bool {
+        self.assets.as_ref().is_some_and(|assets| assets.lock().unwrap_or_else(PoisonError::into_inner).index.visual(id, false).is_some_and(|effect| effect.top_effect))
+    }
     pub(super) fn visual_light(&self, id: u32, missile: bool, elapsed_ms: u64) -> Option<(u8, u8)> {
         let assets = self.assets.as_ref()?.lock().unwrap_or_else(PoisonError::into_inner);
         let appearance = assets.index.visual(id, missile)?;
@@ -41,7 +44,7 @@ impl PresentationCache {
         id: u32,
         missile: bool,
         elapsed: u64,
-        direction: [i32; 2],
+        vector: [i32; 2],
     ) -> Option<Vec<Draw>> {
         let assets = self.assets.clone()?;
         let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
@@ -55,12 +58,13 @@ impl PresentationCache {
             };
             phase
         };
-        let direction = if missile {
-            oteryn_client_assets::missile_direction(direction)
+        // Cache by the resolved artwork, never by unbounded map offsets.
+        let variant = if missile {
+            oteryn_client_assets::missile_direction(vector)
         } else {
-            [0, 0]
+            appearance.effect_pattern(vector)
         };
-        let key = (id, missile, phase, direction);
+        let key = (id, missile, phase, variant);
         if let Some(draws) = self.visuals.get(&key) {
             return Some(draws.clone());
         }
@@ -68,7 +72,7 @@ impl PresentationCache {
             return None;
         }
         let entry = index
-            .resolve_visual(sheets, id, missile, phase, direction)
+            .resolve_visual(sheets, id, missile, phase, vector)
             .ok()?;
         let cells: Vec<_> = entry
             .cells

@@ -7,11 +7,17 @@ use super::*;
 mod hotkey_reply;
 use oteryn_session::{CommandStatus, GatedCommandResult};
 
+#[path = "batch27_training.rs"]
+mod batch27_training;
+
 #[path = "boss_difficulty_tests.rs"]
 mod boss_difficulty_tests;
 
 #[path = "podium_tests.rs"]
 mod podium_tests;
+
+#[path = "pointer_tests.rs"]
+mod pointer_tests;
 
 /// Types `value` into field `index` of the shown form, once the form shows the latest state.
 fn set(app: &mut App, index: usize, value: &str) {

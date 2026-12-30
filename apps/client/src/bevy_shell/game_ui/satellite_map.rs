@@ -101,6 +101,9 @@ fn project(
     guard: super::modal::ModalGuard,
 ) {
     let requested = owner.take_satellite_request();
+    if owner.take_window_request(crate::bevy_shell::controls::WindowRequest::Close("map")) {
+        state.open = false;
+    }
     let Some(play) = owner.play.as_ref() else {
         state.open = false;
         if let Some(panel) = state.panel.take() {

@@ -964,7 +964,8 @@
       "keywords": [
         "yes",
         "right",
-        "ok"
+        "ok",
+        "hurt"
       ],
       "guards": [
         {
@@ -1010,7 +1011,8 @@
         "yes",
         "right",
         "ok",
-        "hurt"
+        "hurt",
+        "okay"
       ],
       "guards": [
         {
@@ -1060,7 +1062,8 @@
       "keywords": [
         "yes",
         "right",
-        "ok"
+        "ok",
+        "okay"
       ],
       "guards": [
         {
@@ -1156,7 +1159,8 @@
       "keywords": [
         "yes",
         "right",
-        "ok"
+        "ok",
+        "zirella"
       ],
       "guards": [
         {
@@ -1560,7 +1564,8 @@
       "keywords": [
         "yes",
         "quest",
-        "ok"
+        "ok",
+        "help"
       ],
       "guards": [
         {
@@ -2164,9 +2169,9 @@
           "delay_ms": 0
         }
       ],
-      "completes": true,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/carlos.lua:111-115"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/carlos.lua:114-119",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/quests.lua:2968-2971"
       ]
     },
     {
@@ -2271,7 +2276,8 @@
       "keywords": [
         "yes",
         "help",
-        "ok"
+        "ok",
+        "food"
       ],
       "guards": [
         {
@@ -2316,7 +2322,8 @@
       "keywords": [
         "yes",
         "help",
-        "ok"
+        "ok",
+        "meat"
       ],
       "guards": [
         {
@@ -2434,9 +2441,9 @@
           "delay_ms": 0
         }
       ],
-      "completes": true,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/carlos.lua:182-191"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/carlos.lua:182-188",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/quests.lua:2968-2971"
       ]
     },
     {

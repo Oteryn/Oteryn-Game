@@ -189,23 +189,6 @@ pub(super) fn click(
     }
 }
 
-pub(super) fn key(
-    mut event: On<bevy::input_focus::FocusedInput<bevy::input::keyboard::KeyboardInput>>,
-    rows: Query<(), With<Row>>,
-    mut commands: Commands,
-) {
-    if rows.contains(event.focused_entity)
-        && event.input.state == bevy::input::ButtonState::Pressed
-        && !event.input.repeat
-        && matches!(event.input.key_code, KeyCode::Enter | KeyCode::Space)
-    {
-        event.propagate(false);
-        commands.trigger(Activate {
-            entity: event.focused_entity,
-        });
-    }
-}
-
 // Independent ECS roles: list ordering, artwork, captions and the contextual action strip.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn project(
@@ -230,14 +213,18 @@ pub(super) fn project(
     let panel = play.link.vip_panel();
     let snapshot = Snapshot::read(&panel).ok();
     let presence = play.link.vip_presence_panel();
-    let status = |entry| {
-        presence
-            .presence
-            .entries
-            .iter()
-            .find(|row| row.entry == entry)
-            .map(|row| row.status)
-    };
+    let contacts: std::collections::HashMap<_, _> = snapshot
+        .iter()
+        .flat_map(|s| s.entries.iter())
+        .map(|e| (e.entry, e))
+        .collect();
+    let statuses: std::collections::HashMap<_, _> = presence
+        .presence
+        .entries
+        .iter()
+        .map(|row| (row.entry, row.status))
+        .collect();
+    let status = |entry| statuses.get(&entry).copied();
     let rank = |entry| match status(entry) {
         Some(VipPresenceStatus::Online) => 0,
         Some(VipPresenceStatus::Offline) => 2,
@@ -245,18 +232,18 @@ pub(super) fn project(
     };
     let mut order = Vec::new();
     for (entity, row, mut node) in &mut rows {
-        let Some(contact) = snapshot
-            .as_ref()
-            .and_then(|s| s.entries.iter().find(|c| c.entry == row.entry))
-        else {
+        let Some(contact) = contacts.get(&row.entry).copied() else {
             continue;
         };
-        node.display =
+        let display =
             if preferences.hide_offline && status(row.entry) == Some(VipPresenceStatus::Offline) {
                 Display::None
             } else {
                 Display::Flex
             };
+        if node.display != display {
+            node.display = display;
+        }
         let group_name = row.group.and_then(|id| {
             snapshot
                 .as_ref()?
@@ -269,9 +256,10 @@ pub(super) fn project(
             entity,
             contact,
             (group_name.is_none(), group_name, row.group),
+            contact.name.to_lowercase(),
         ));
     }
-    order.sort_by(|(_, a, ga), (_, b, gb)| {
+    order.sort_by(|(_, a, ga, name_a), (_, b, gb, name_b)| {
         let primary = match preferences.sort {
             Sort::Name => std::cmp::Ordering::Equal,
             Sort::Status => rank(a.entry).cmp(&rank(b.entry)),
@@ -279,7 +267,7 @@ pub(super) fn project(
         };
         ga.cmp(gb)
             .then(primary)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| name_a.cmp(name_b))
             .then_with(|| a.entry.cmp(&b.entry))
     });
     for (list, children) in &lists {
@@ -287,27 +275,30 @@ pub(super) fn project(
             .iter()
             .filter(|entity| rows.get(*entity).is_err())
             .collect();
-        next.extend(order.iter().map(|(entity, _, _)| *entity));
+        next.extend(order.iter().map(|(entity, _, _, _)| *entity));
         if children.iter().ne(next.iter().copied()) {
             commands.entity(list).replace_children(&next);
         }
     }
     for (icon, mut image) in &mut icons {
-        let id = snapshot
-            .as_ref()
-            .and_then(|s| s.entries.iter().find(|c| c.entry == icon.0))
+        let id = contacts
+            .get(&icon.0)
             .and_then(|c| c.icon)
             .filter(|id| *id <= 19);
-        image.image = preferences.atlas.clone();
-        image.rect = id.map(|id| Rect::new(f32::from(id) * 12., 0., f32::from(id + 1) * 12., 12.));
-        image.color = if id.is_some() {
+        let rect = id.map(|id| Rect::new(f32::from(id) * 12., 0., f32::from(id + 1) * 12., 12.));
+        let color = if id.is_some() {
             Color::WHITE
         } else {
             Color::NONE
         };
+        if image.image != preferences.atlas || image.rect != rect || image.color != color {
+            image.image = preferences.atlas.clone();
+            image.rect = rect;
+            image.color = color;
+        }
     }
     for (caption, mut text) in &mut captions {
-        text.0 = if caption.0 {
+        let label = if caption.0 {
             if preferences.hide_offline {
                 "Show offline"
             } else {
@@ -315,8 +306,11 @@ pub(super) fn project(
             }
         } else {
             preferences.sort.label()
+        };
+        let label = vip_label(label);
+        if text.0 != label {
+            text.0 = label.into();
         }
-        .into();
     }
     if preferences
         .context

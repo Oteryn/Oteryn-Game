@@ -4,8 +4,6 @@
 #[cfg(test)]
 use crate::durability::character_equipment::EquipmentSnapshot;
 #[cfg(test)]
-use crate::durability::spell_item_transaction as items;
-#[cfg(test)]
 use crate::durability::spell_items_abi::{DurableInventoryConsumption, InventoryCustody};
 #[cfg(test)]
 use oteryn_gameplay_durability::durability::native_world_items::QualifiedItemDefinition;

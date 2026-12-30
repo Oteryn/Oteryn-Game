@@ -44,12 +44,56 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (rejected, payload) = match &reply {
             LostCommandReply::Stale => return Err(Rejected),
             LostCommandReply::Absent if receipt == ReplyReceipt::ContainerSort => (true, &[2][..]),
+            LostCommandReply::Absent if receipt == ReplyReceipt::ExivaSettings => (true, &[0][..]),
             LostCommandReply::Absent => (true, &[][..]),
             LostCommandReply::Stored { .. } if receipt == ReplyReceipt::ContainerSort => {
                 (false, &[1][..])
             }
             LostCommandReply::Stored { rejected, payload } => (*rejected, payload.as_slice()),
         };
+        if receipt == ReplyReceipt::BossDifficultyStart && !rejected {
+            use oteryn_protocol_oteryn::boss_difficulty::{Reply, decode_reply_with_pity};
+            if !matches!(
+                decode_reply_with_pity(payload),
+                Ok((Reply::Refused { .. }, _))
+            ) {
+                // The selection window still needs encounter admission in its owner.
+                return Err(Unavailable);
+            }
+        }
+        if receipt == ReplyReceipt::Hazard && !rejected {
+            let [_, selected] = payload else {
+                return Err(Unavailable);
+            };
+            let actor = lost.runtime_actor.ok_or(Rejected)?;
+            let mut runtime = self.runtime.lock().await;
+            // Serialize projection and ingress completion across concurrent resumes.
+            if ingress.lost_reply_receipt(lost) != Some((command, receipt)) {
+                return Ok(());
+            }
+            if !runtime
+                .player_control_facts(actor, lost.game_session_id)
+                .is_ok_and(|facts| facts.control_loss.is_some())
+            {
+                return Err(Rejected);
+            }
+            let frame =
+                oteryn_gameplay_dispatch_core::gameplay_transport::hazard::qualified_source_frame(
+                    &runtime,
+                    self.movement_cells(),
+                )
+                .unwrap_or("");
+            runtime
+                .install_hazard_world_frame(actor, lost.game_session_id, frame)
+                .map_err(|_| Unavailable)?;
+            runtime
+                .install_hazard_level(actor, lost.game_session_id, u16::from(*selected))
+                .map_err(|_| Unavailable)?;
+            return ingress
+                .finish_lost_reply(lost, command, receipt, false, payload)
+                .map(|_| ())
+                .ok_or(Unavailable);
+        }
         let (_, notice) = ingress
             .finish_lost_reply(lost, command, receipt, rejected, payload)
             .ok_or(Unavailable)?;
@@ -76,11 +120,14 @@ fn recovered_team_finder_notice_is_taken_only_once() -> Result<(), Box<dyn std::
         stream.begin(1, 1, 0, false),
         Ok(super::CommandAction::Execute)
     ));
-    stream.track_reply_receipt(ClientCommandView {
-        command_id: 1,
-        command_type: team_finder::COMMAND_TYPE_TEAM_FINDER_LEADER_REMOVE,
-        payload: &[],
-    });
+    stream.track_reply_receipt(
+        lost.game_session_id,
+        ClientCommandView {
+            command_id: 1,
+            command_type: team_finder::COMMAND_TYPE_TEAM_FINDER_LEADER_REMOVE,
+            payload: &[],
+        },
+    );
     commands.remember_team_finder_notice(
         lost,
         1,

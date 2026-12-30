@@ -9,6 +9,8 @@ pub mod workshop;
 
 use crate::durability::character_atelier::AtelierRefusalReply;
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
+use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal;
 use oteryn_gameplay_progression::atelier::AtelierState;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 
@@ -45,6 +47,9 @@ pub enum AtelierWireReply {
     RecordedRefusal(AtelierRefusalReply),
     RefusedPayload(Vec<u8>, RefusalDetail),
     Unavailable,
+    /// The change is stored, but a read after it failed. [`ItemsOwner::atelier_wire`] repeats
+    /// the request, whose receipt answers it, and never returns this to a client.
+    StoredUnread,
 }
 
 impl AtelierWireReply {
@@ -313,7 +318,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     .forget_weapon(actor, admitted.game_session_id);
                 let Ok(effects) = self.host.read_admission_effects(admitted.game_session_id).await
                 else {
-                    return AtelierWireReply::Unavailable;
+                    return AtelierWireReply::StoredUnread;
                 };
                 let runtime = self.runtime.lock().await;
                 if self
@@ -326,10 +331,21 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     .await
                     .is_none()
                 {
-                    return AtelierWireReply::Unavailable;
+                    return AtelierWireReply::StoredUnread;
                 }
             }
             drop(permit);
+            let stored = kind == wire::COMMAND_TYPE_ATELIER_MUTATE
+                && matches!(
+                    &result,
+                    Ok((
+                        _,
+                        Ok(GemBuildOutcome::Atelier(
+                            crate::durability::character_atelier::AtelierOutcome::Committed { .. }
+                                | crate::durability::character_atelier::AtelierOutcome::AlreadyCommitted { .. }
+                        ))
+                    ))
+                );
             let result = self
                 .finish_gem_build(admitted.game_session_id, result)
                 .await;
@@ -367,6 +383,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 Err(Error::InvalidInput | Error::ConflictingOccurrence) => {
                     return AtelierWireReply::RejectedWithDetail(RefusalDetail::InvalidRequest);
                 }
+                _ if stored => return AtelierWireReply::StoredUnread,
                 _ => return AtelierWireReply::Unavailable,
             }
             if let Some(actor) = admitted.runtime_actor {
@@ -754,6 +771,34 @@ pub fn load_fragments_content() {
 
 impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
     pub async fn atelier_wire(
+        &self,
+        admitted: oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession,
+        kind: u32,
+        payload: &[u8],
+    ) -> AtelierWireReply {
+        let reply = self.atelier_wire_once(admitted, kind, payload).await;
+        if !matches!(reply, AtelierWireReply::StoredUnread) {
+            return reply;
+        }
+        // The change is stored: its receipt gives the answer again, so a busy holder behind
+        // the write never turns it into a refusal.
+        let retry = AdmissionRetryBudget::for_command(self.root);
+        while retry
+            .retries_unavailable(AdmissionRefusal::Unavailable)
+            .await
+        {
+            let reply = self.atelier_wire_once(admitted, kind, payload).await;
+            if !matches!(
+                reply,
+                AtelierWireReply::StoredUnread | AtelierWireReply::Unavailable
+            ) {
+                return reply;
+            }
+        }
+        AtelierWireReply::Unavailable
+    }
+
+    async fn atelier_wire_once(
         &self,
         admitted: oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession,
         kind: u32,

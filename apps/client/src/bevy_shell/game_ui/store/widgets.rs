@@ -15,10 +15,10 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
                 order: 5,
                 modal: true,
             },
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
-                width: px(940.),
-                height: px(620.),
+                width: px(super::super::otui::STORE[0]),
+                height: px(super::super::otui::STORE[1]),
                 max_width: percent(96.),
                 max_height: percent(94.),
                 padding: UiRect {
@@ -34,7 +34,12 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
         ))
         .id();
     commands.entity(parent).add_child(root);
-    source::dialog_caption(commands, root, "Coin Store", skin.font.clone());
+    source::dialog_caption(
+        commands,
+        root,
+        oteryn_client_ui::tr!("Coin Store"),
+        skin.font.clone(),
+    );
     root
 }
 pub(super) fn render(
@@ -48,7 +53,12 @@ pub(super) fn render(
     let root = column(commands, frame, Val::Auto, 0);
     let panel = &snapshot.store;
     if let Some(quote) = &state.confirmation {
-        label(commands, skin, root, "Confirm purchase");
+        label(
+            commands,
+            skin,
+            root,
+            oteryn_client_ui::tr!("Confirm purchase"),
+        );
         for offer in &quote.quote.offers {
             label(
                 commands,
@@ -100,10 +110,18 @@ pub(super) fn render(
             controls,
             key,
             Kind::Confirm,
-            "Confirm",
+            oteryn_client_ui::tr!("Confirm"),
             true,
         );
-        button(commands, skin, controls, key, Kind::Cancel, "Cancel", true);
+        button(
+            commands,
+            skin,
+            controls,
+            key,
+            Kind::Cancel,
+            oteryn_client_ui::tr!("Cancel"),
+            true,
+        );
         return root;
     }
     // The quote of a locked purchase stays frozen, so its balance can be older than the page's.
@@ -113,27 +131,38 @@ pub(super) fn render(
         .as_ref()
         .map(|page| page.total)
         .or_else(|| panel.catalogue.as_ref().map(|quote| quote.total_coins));
+    let wallet = row(commands, root);
     if let Some(balance) = balance {
-        label(commands, skin, root, &format!("Coin balance: {balance}"));
+        wallet_label(
+            commands,
+            skin,
+            wallet,
+            &oteryn_client_ui::lfmt!("Coin balance: {}", balance),
+        );
     } else {
-        label(commands, skin, root, "Coin balance not received");
+        wallet_label(
+            commands,
+            skin,
+            wallet,
+            oteryn_client_ui::tr!("Coin balance not received"),
+        );
     }
     if let Some(page) = &panel.browser.page
         && page.transferable_known
     {
-        label(
+        wallet_label(
             commands,
             skin,
-            root,
-            &format!("Transferable coins: {}", page.transferable),
+            wallet,
+            &oteryn_client_ui::lfmt!("Transferable coins: {}", page.transferable),
         );
     }
     if let Some(tokens) = panel.cosmetic_tokens {
-        label(
+        wallet_label(
             commands,
             skin,
-            root,
-            &format!("Cosmetic Tokens (this character): {tokens}"),
+            wallet,
+            &oteryn_client_ui::lfmt!("Cosmetic Tokens (this character): {}", tokens),
         );
     }
     let ready = idle(panel);
@@ -144,17 +173,17 @@ pub(super) fn render(
             root,
             key,
             Kind::RetryPurchase,
-            "Retry purchase",
+            oteryn_client_ui::tr!("Retry purchase"),
             ready && panel.gift.confirmed.is_none() && panel.hireling_modal_id.is_none(),
         );
     }
     button(
         commands,
         skin,
-        root,
+        wallet,
         key,
         Kind::CoinCheckout,
-        "Get Oteryn coins",
+        oteryn_client_ui::tr!("Get Oteryn coins"),
         ready && snapshot.coin_checkout,
     );
     let tabs = row(commands, root);
@@ -165,16 +194,19 @@ pub(super) fn render(
             tabs,
             key,
             Kind::Home,
-            "Home",
+            oteryn_client_ui::tr!("Home"),
             ready && panel.confirmed_purchase.is_none(),
         );
     }
     for (kind, title) in [
-        (Kind::Products, "Products"),
-        (Kind::Gift, "Gift coins"),
-        (Kind::Transfer, "Transfer coins"),
-        (Kind::History(false), "Purchase history"),
-        (Kind::Ledger(false), "Coin history"),
+        (Kind::Products, oteryn_client_ui::tr!("Products")),
+        (Kind::Gift, oteryn_client_ui::tr!("Gift coins")),
+        (Kind::Transfer, oteryn_client_ui::tr!("Transfer coins")),
+        (
+            Kind::History(false),
+            oteryn_client_ui::tr!("Purchase history"),
+        ),
+        (Kind::Ledger(false), oteryn_client_ui::tr!("Coin history")),
     ] {
         button(
             commands,
@@ -195,7 +227,7 @@ pub(super) fn render(
             tabs,
             key,
             Kind::NameChange,
-            "Character Name Change",
+            oteryn_client_ui::tr!("Character Name Change"),
             ready && panel.confirmed_purchase.is_none(),
         );
     }
@@ -215,7 +247,12 @@ pub(super) fn render(
             if store::is_name_change(panel) {
                 browse::buy(commands, skin, body, key, panel, &state.fields);
             } else if ready {
-                label(commands, skin, body, "No products on this page");
+                label(
+                    commands,
+                    skin,
+                    body,
+                    oteryn_client_ui::tr!("No products on this page"),
+                );
             }
         }
         Page::History => {
@@ -232,7 +269,7 @@ pub(super) fn render(
                 controls,
                 key,
                 Kind::History(false),
-                "Refresh",
+                oteryn_client_ui::tr!("Refresh"),
                 ready && snapshot.history.selected && !snapshot.history.pending,
             );
             button(
@@ -241,7 +278,7 @@ pub(super) fn render(
                 controls,
                 key,
                 Kind::History(true),
-                "Next page",
+                oteryn_client_ui::tr!("Next page"),
                 ready
                     && !snapshot.history.pending
                     && snapshot
@@ -265,7 +302,7 @@ pub(super) fn render(
                 controls,
                 key,
                 Kind::Ledger(false),
-                "Refresh",
+                oteryn_client_ui::tr!("Refresh"),
                 ready,
             );
             button(
@@ -274,7 +311,7 @@ pub(super) fn render(
                 controls,
                 key,
                 Kind::Ledger(true),
-                "Next page",
+                oteryn_client_ui::tr!("Next page"),
                 ready
                     && panel
                         .coin_history
@@ -285,10 +322,20 @@ pub(super) fn render(
         }
     }
     if !panel.selected {
-        label(commands, skin, root, "Store unavailable in this session");
+        label(
+            commands,
+            skin,
+            root,
+            oteryn_client_ui::tr!("Store unavailable in this session"),
+        );
     }
     if panel.pending || panel.gift.pending.is_some() {
-        label(commands, skin, root, "Waiting for the server…");
+        label(
+            commands,
+            skin,
+            root,
+            oteryn_client_ui::tr!("Waiting for the server…"),
+        );
     }
     if let Some(result) = &panel.purchase
         && !state.notice_ended
@@ -298,7 +345,15 @@ pub(super) fn render(
     if let Some(feedback) = &panel.feedback {
         label(commands, skin, root, feedback);
     }
-    button(commands, skin, root, key, Kind::Close, "Close", true);
+    button(
+        commands,
+        skin,
+        root,
+        key,
+        Kind::Close,
+        oteryn_client_ui::tr!("Close"),
+        true,
+    );
     root
 }
 fn gift(
@@ -314,9 +369,9 @@ fn gift(
         skin,
         root,
         if state.page == Page::Gift {
-            "Gift coins"
+            oteryn_client_ui::tr!("Gift coins")
         } else {
-            "Transfer coins"
+            oteryn_client_ui::tr!("Transfer coins")
         },
     );
     label(
@@ -325,8 +380,22 @@ fn gift(
         root,
         "Review the exact recipient and amount before confirming. Gifts and transfers cannot be recalled. Amount must be a positive multiple of 25.",
     );
-    field(commands, skin, root, 0, "Recipient name", &state.fields[0]);
-    field(commands, skin, root, 1, "Coins", &state.fields[1]);
+    field(
+        commands,
+        skin,
+        root,
+        0,
+        oteryn_client_ui::tr!("Recipient name"),
+        &state.fields[0],
+    );
+    field(
+        commands,
+        skin,
+        root,
+        1,
+        oteryn_client_ui::tr!("Coins"),
+        &state.fields[1],
+    );
     if let Some(review) = &panel.gift_reviewed {
         label(
             commands,
@@ -346,22 +415,22 @@ fn gift(
     for (control, title, enabled) in [
         (
             0,
-            "Review recipient and amount",
+            oteryn_client_ui::tr!("Review recipient and amount"),
             ready && panel.gift.confirmed.is_none(),
         ),
         (
             1,
-            "Confirm reviewed transfer",
+            oteryn_client_ui::tr!("Confirm reviewed transfer"),
             ready && panel.gift.quote.is_some() && panel.gift.confirmed.is_none(),
         ),
         (
             3,
-            "Retry confirmation",
+            oteryn_client_ui::tr!("Retry confirmation"),
             ready && panel.gift.confirmed.is_some(),
         ),
         (
             4,
-            "Refresh receipt",
+            oteryn_client_ui::tr!("Refresh receipt"),
             ready && (panel.gift.confirmed.is_some() || panel.gift.last_operation.is_some()),
         ),
     ] {
@@ -409,6 +478,20 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
         .id();
     commands.entity(parent).add_child(entity);
     entity
+}
+fn wallet_label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) {
+    let entity = commands
+        .spawn((
+            source::text(value, source::font(skin.font.clone(), false)),
+            Node {
+                flex_grow: 1.,
+                padding: UiRect::all(px(4.)),
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(46, 46, 46)),
+        ))
+        .id();
+    commands.entity(parent).add_child(entity);
 }
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> Entity {
     let entity = commands

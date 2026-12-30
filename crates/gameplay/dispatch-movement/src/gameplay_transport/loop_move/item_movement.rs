@@ -284,10 +284,7 @@ async fn move_loop_item_attempt(
         return refused(LoopMoveRefusal::Rejected);
     };
     if inbox_entry {
-        if request.target != LoopTarget::MainBackpack
-            || request.count.is_some()
-            || request.slot.is_some()
-        {
+        if !withdraws_inbox_entry(&request) {
             return refused(LoopMoveRefusal::NotSupported);
         }
         if !admission.host.at_locker(actor, fence).await {
@@ -572,7 +569,7 @@ async fn move_loop_item_attempt(
                 admission.holder,
                 (&fence, command_ref),
                 &weights,
-                (loop_request, request.slot),
+                (loop_request.clone(), request.slot),
                 &reprove,
             )
             .await;
@@ -589,6 +586,19 @@ async fn move_loop_item_attempt(
         // projection changed, retry the source lookup for a possible pickup.
         if result == refused(LoopMoveRefusal::Stale) && !ground_current() {
             return LoopMoveResult::Busy;
+        }
+        if result == refused(LoopMoveRefusal::Stale)
+            && let Some(moved) = move_in_ground_container(
+                admission,
+                actor,
+                (fence, command_ref),
+                (native, index),
+                encounter_pending,
+                (loop_request, request.slot),
+            )
+            .await
+        {
+            return moved;
         }
         return result;
     };
@@ -1016,4 +1026,40 @@ async fn move_loop_item_attempt(
         .await
         .forget_weapon(actor, command.game_session_id);
     result
+}
+
+/// An inbox entry goes whole into the main backpack. A requested slot of the view does not refuse
+/// the withdrawal: it puts the entry first.
+fn withdraws_inbox_entry(request: &LoopMove) -> bool {
+    request.target == LoopTarget::MainBackpack && request.count.is_none()
+}
+
+#[cfg(test)]
+mod inbox_entry_tests {
+    use super::{ItemKey, LoopMove, LoopTarget, withdraws_inbox_entry};
+
+    #[test]
+    fn a_backpack_slot_does_not_refuse_an_inbox_withdrawal() {
+        let request = |target, count, slot| LoopMove {
+            item: ItemKey::InboxEntry([7; 16]),
+            count,
+            target,
+            slot,
+        };
+        assert!(withdraws_inbox_entry(&request(
+            LoopTarget::MainBackpack,
+            None,
+            Some(2)
+        )));
+        assert!(!withdraws_inbox_entry(&request(
+            LoopTarget::MainBackpack,
+            Some(1),
+            None
+        )));
+        assert!(!withdraws_inbox_entry(&request(
+            LoopTarget::Container(ItemKey::Instance([8; 16])),
+            None,
+            None
+        )));
+    }
 }

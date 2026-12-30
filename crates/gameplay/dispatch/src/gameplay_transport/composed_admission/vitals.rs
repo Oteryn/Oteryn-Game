@@ -163,6 +163,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         self.refresh_house_wheel_vitals(&runtime, &mut states, actor, fence);
         if ready
+            && !self.stands_still()
             && self
                 .active_generation
                 .and_then(|active| active.native_gameplay())
@@ -207,6 +208,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
         self.active_generation?.native_gameplay()?;
+        if self.stands_still() {
+            return None;
+        }
         let session = admitted.game_session_id;
         let mut runtime = self.runtime.try_lock().ok()?;
         let mut states = self.states.spell_states.try_lock().ok()?;
@@ -291,7 +295,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.refresh_attack_and_rewards(actor, game_session_id)
             .await;
         self.apply_soul_kills(actor, game_session_id).await;
-        self.drain_source_item_deadlines().await;
+        self.drain_overdue_item_deadlines().await;
         self.drain_source_party_deadlines_bounded().await;
         // Publish lethal vitals before moving the actor or replacing them with respawn vitals.
         let (death, lethal) = {
@@ -318,6 +322,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return self
                 .tick_player_death(actor, game_session_id, generation, death, turn)
                 .await;
+        }
+        // Conditions, rest and familiars go on after a hold, like all other play.
+        if self.stands_still() {
+            return None;
         }
         self.refresh_level_up_vitals(actor, game_session_id).await;
         self.refresh_marked_titles(actor, game_session_id).await;
@@ -398,10 +406,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let soul_interval = states
                 .get(&runtime, actor, game_session_id)
                 .map_or(120, |state| {
-                    super::super::resting_area::soul_interval(
-                        state.character_facts().vocation,
-                        premium,
-                    )
+                    super::super::resting_area::soul_interval(state.effective_vocation(), premium)
                 });
             let (stamina_due, soul_due) = self.states.resting_areas.cadence_at(
                 game_session_id,

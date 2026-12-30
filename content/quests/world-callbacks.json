@@ -435,7 +435,16 @@
         "position": null,
         "unique": 40084,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33183,
+            "y": 32757,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 415
+        }
       },
       "lever": null,
       "reversible": false,
@@ -458,8 +467,18 @@
       "return_on_failure": true,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ancient_tombs/movements_enter_mahrdis_room.lua:9"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ancient_tombs/movements_enter_mahrdis_room.lua:3-26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4942-4945",
+        "content/world/placements/region-z15-x129-y127.b3",
+        "https://tibia.fandom.com/wiki/The_Ancient_Tombs_Quest",
+        "https://tibia.fandom.com/wiki/The_Ancient_Tombs_Quest/Spoiler#Mahrdis"
+      ],
+      "requires_world_admission": true,
+      "minimum_level": 75,
+      "requires_premium": true,
+      "effects": {
+        "teleport_effect": 11
+      }
     },
     {
       "key": "oteryn:quest-callback/ancient-tombs-morguthis-flame-1",
@@ -1118,9 +1137,22 @@
       "offerings": [],
       "return_on_failure": false,
       "failure_message": null,
+      "success_message": "You are drawn into the pages of the book.",
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:7"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:12"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33185,
+            "y": 31794,
+            "floor": -7
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-four-to-one",
@@ -1150,7 +1182,18 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:38"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32585,
+            "y": 32557,
+            "floor": -11
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-ink-trace",
@@ -1256,7 +1299,18 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:14"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32522,
+            "y": 32512,
+            "floor": -8
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-one-to-four",
@@ -1286,7 +1340,18 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:32"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32540,
+            "y": 32512,
+            "floor": -8
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-one-to-two",
@@ -1316,7 +1381,18 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:20"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32526,
+            "y": 32512,
+            "floor": -8
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-third-labelled-to-two",
@@ -1346,7 +1422,18 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:26"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32536,
+            "y": 32512,
+            "floor": -8
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-three-to-one",
@@ -1376,7 +1463,18 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:38"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32552,
+            "y": 32594,
+            "floor": -10
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-two-to-one",
@@ -1406,7 +1504,68 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:38"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32526,
+            "y": 32512,
+            "floor": -9
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/blood-brothers-blood-goblet",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32953,
+          "y": 31473,
+          "floor": -4
+        },
+        "appearance": 4285,
+        "native": {
+          "position": {
+            "x": 32953,
+            "y": 31473,
+            "floor": -4
+          },
+          "ordinal": 1,
+          "appearance": 4285
+        }
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/blood_goblet",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i8531",
+          "count": 1,
+          "contents": []
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "The pile of bones is empty.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_blood_goblet.lua:1-20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:3470-3473"
+      ],
+      "success_message": "You have found a blood goblet."
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-quest-castle-entrance",
@@ -3006,6 +3165,110 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/deeplings-crystalvortex",
+      "quest": "oteryn:quest.deeplings_worldchange",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33415,
+          "y": 31259,
+          "floor": -15
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 14157,
+        "native": {
+          "position": {
+            "x": 33415,
+            "y": 31259,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 14157
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/deeplings_world_change/crystal",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i14162",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i14018"
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_crystalvortex.lua:2-13",
+        "content/world/placements/region-z15-x130-y122.b3 (33415,31259,15) ordinal 1",
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Heart_of_the_Sea"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/deeplings-statue",
+      "quest": "oteryn:quest.deeplings_worldchange",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33445,
+          "y": 31271,
+          "floor": -14
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 13827,
+        "native": {
+          "position": {
+            "x": 33445,
+            "y": 31271,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 13827
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/deeplings_world_change/crystal",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i14018",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_statue.lua:2-13",
+        "content/world/placements/region-z14-x130-y122.b3 (33445,31271,14) ordinal 1",
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Heart_of_the_Sea",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/lua/creature/actions.cpp:291-307"
+      ],
+      "requires_world_admission": true,
+      "use_range": 7,
+      "success_message": "You carefully insert the blood red gem but it would take a hundred hearts to replace the original."
+    },
+    {
       "key": "oteryn:quest-callback/demon-helmet-lever",
       "quest": "oteryn:quest.demon_helmet_quest",
       "trigger": "use",
@@ -3744,6 +4007,170 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/draconia-plate-29002-close",
+      "quest": "oteryn:quest.draconia_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 32810,
+          "y": 31595,
+          "floor": -5
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [
+            {
+              "position": {
+                "x": 32796,
+                "y": 31594,
+                "floor": -5
+              },
+              "create": 1270,
+              "passable": false
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2274-2279",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:42-66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/draconia-plate-29002-open",
+      "quest": "oteryn:quest.draconia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32810,
+          "y": 31595,
+          "floor": -5
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32796,
+                "y": 31594,
+                "floor": -5
+              },
+              "remove": 1270,
+              "allow_missing": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2274-2279",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:11-33"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/draconia-plate-29003-close",
+      "quest": "oteryn:quest.draconia_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 32794,
+          "y": 31595,
+          "floor": -5
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [
+            {
+              "position": {
+                "x": 32796,
+                "y": 31576,
+                "floor": -5
+              },
+              "create": 1270,
+              "passable": false
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2280-2285",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:42-66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/draconia-plate-29003-open",
+      "quest": "oteryn:quest.draconia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32794,
+          "y": 31595,
+          "floor": -5
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32796,
+                "y": 31576,
+                "floor": -5
+              },
+              "remove": 1270,
+              "allow_missing": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2280-2285",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:11-33"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/draconia-tower-lever-32802",
       "quest": "oteryn:quest.draconia_quest",
       "trigger": "use",
@@ -4128,7 +4555,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4205,7 +4632,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4282,7 +4709,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4359,7 +4786,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4436,7 +4863,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4513,7 +4940,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4590,7 +5017,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4667,7 +5094,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -5415,9 +5842,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/elemental_spheres/quest_line",
-          "minimum": 1,
+          "minimum": 2,
           "maximum": 3,
-          "set": 1,
+          "set": 2,
           "at_least": true
         }
       ],
@@ -5520,7 +5947,7 @@
               "oteryn:item.tibia.i942"
             ],
             "track": "oteryn:quest-progress/elemental_spheres/quest_line",
-            "minimum": 1,
+            "minimum": 2,
             "maximum": 3,
             "room_min": {
               "x": 33238,
@@ -6955,10 +7382,11 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/Wrinkled_Parchment"
       ],
       "item_reward": {
-        "item": "oteryn:item.tibia.i173",
+        "item": "oteryn:item.tibia.i4846",
         "count": 1,
         "contents": []
       }
@@ -7912,10 +8340,11 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/Strange_Powder"
       ],
       "item_reward": {
-        "item": "oteryn:item.tibia.i13974",
+        "item": "oteryn:item.tibia.i4838",
         "count": 1,
         "contents": []
       }
@@ -8260,6 +8689,13 @@
           "maximum": 48,
           "set": 48,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/banshee_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
         }
       ],
       "offerings": [],
@@ -8267,7 +8703,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Spectral_Dress"
       ],
       "item_reward": {
         "item": "oteryn:item.tibia.i4836",
@@ -9309,7 +9746,16 @@
         "position": null,
         "unique": 30024,
         "action": null,
-        "appearance": 2772
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 32778,
+            "y": 32232,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        }
       },
       "lever": [
         2772,
@@ -9334,7 +9780,9 @@
       "failure_message": null,
       "sources": [
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/giant_smithhammer/lever.lua:1-18",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/giant_smithhammer/lever.lua:1-18"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/giant_smithhammer/lever.lua:1-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:971-975",
+        "content/world/placements/region-z08-x128-y125.b3:sha256:3705f4039a092ce0be8c4e376d85fa3ffb6dcb458a6d2869497f2abc0b42318c"
       ]
     },
     {
@@ -9405,7 +9853,11 @@
       "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
       "trigger": "use",
       "selector": {
-        "position": null,
+        "position": {
+          "x": 32993,
+          "y": 32401,
+          "floor": -11
+        },
         "unique": null,
         "action": 4638,
         "appearance": null
@@ -9419,6 +9871,20 @@
           "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
           "minimum": 1,
           "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 0,
+          "maximum": 0,
           "set": 1
         },
         {
@@ -9433,13 +9899,482 @@
         "item": "oteryn:item.tibia.i19129",
         "count": 1,
         "replacement": null,
-        "target_replacement": null
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
       },
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-north-1-start",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32993,
+          "y": 32401,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i19129",
+          "count": 1
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-north-2-finish",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32994,
+          "y": 32401,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission29",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-north-2-start",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32994,
+          "y": 32401,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i19129",
+          "count": 1
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-south-1-finish",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32993,
+          "y": 32406,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission29",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-south-1-start",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32993,
+          "y": 32406,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i19129",
+          "count": 1
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-south-2-finish",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32994,
+          "y": 32406,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission29",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-south-2-start",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32994,
+          "y": 32406,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i19129",
+          "count": 1
+        }
+      }
     },
     {
       "key": "oteryn:quest-callback/gravedigger-dormitory-exit",
@@ -9501,13 +10436,20 @@
         "item": "oteryn:item.tibia.i19089",
         "count": 1,
         "replacement": null,
-        "target_replacement": null
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false,
+        "alternatives": [
+          "oteryn:item.tibia.i19088"
+        ]
       },
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_hallowed.lua:1-16"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_hallowed.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.2:_Grilled_To_The_Marrow_/_Holy_Smokes"
+      ],
+      "requires_world_admission": true
     },
     {
       "key": "oteryn:quest-callback/gravedigger-monk-4641",
@@ -9768,6 +10710,27 @@
           "set": 1
         },
         {
+          "track": "oteryn:quest-progress/gravedigger/blood-north-east",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/blood-south-west",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/blood-south-east",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission25",
           "minimum": -1,
           "maximum": 0,
@@ -9779,7 +10742,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_statue.lua:1-20"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_statue.lua:1-20",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.3:_Blood_And_Toll_/_There_Will_Be_Blood_/_Let_There_Be_Blood!"
       ]
     },
     {
@@ -10185,7 +11149,16 @@
         "position": null,
         "unique": null,
         "action": 50027,
-        "appearance": 2772
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 32625,
+            "y": 31698,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        }
       },
       "lever": [
         2772,
@@ -10229,7 +11202,27 @@
       "sources": [
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/others/actions_hellgate_lever.lua:1-34",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_hellgate_lever.lua:1-34"
-      ]
+      ],
+      "effects": {
+        "eject_players": {
+          "minimum": {
+            "x": 32627,
+            "y": 31699,
+            "floor": -10
+          },
+          "maximum": {
+            "x": 32629,
+            "y": 31699,
+            "floor": -10
+          },
+          "destination": {
+            "x": 32630,
+            "y": 31699,
+            "floor": -10
+          },
+          "creatures": true
+        }
+      }
     },
     {
       "key": "oteryn:quest-callback/inquisition-portal-2152",
@@ -10775,6 +11768,49 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/kilmaresh-basin",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "unique": 57527,
+        "native": {
+          "position": {
+            "x": 33865,
+            "y": 31442,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 31432
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/nine/owl",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eleven/basin",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": "Sorry",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_basin.lua:3-14"
+      ],
+      "success_message": "You discover the basin filled with blood."
+    },
+    {
       "key": "oteryn:quest-callback/kilmaresh-bleeding",
       "quest": "oteryn:quest.kilmaresh_quest",
       "trigger": "use",
@@ -10782,7 +11818,16 @@
         "position": null,
         "unique": 57526,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33862,
+            "y": 31616,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 2697
+        }
       },
       "lever": null,
       "reversible": false,
@@ -10880,7 +11925,10 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:48",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:57"
       ],
-      "success_message": "You were moved to the right brain side"
+      "success_message": "You were moved to the right brain side",
+      "effects": {
+        "teleport_effect": 38
+      }
     },
     {
       "key": "oteryn:quest-callback/kilmaresh-mind-mirror-57506",
@@ -10912,17 +11960,58 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:64",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:73"
       ],
-      "success_message": "You were moved to the left brain side"
+      "success_message": "You were moved to the left brain side",
+      "effects": {
+        "teleport_effect": 38
+      }
     },
     {
       "key": "oteryn:quest-callback/kilmaresh-owl",
       "quest": "oteryn:quest.kilmaresh_quest",
-      "trigger": "use",
+      "trigger": "step_in",
       "selector": {
-        "position": null,
-        "unique": 57525,
-        "action": null,
-        "appearance": null
+        "position": {
+          "x": 33816,
+          "y": 31457,
+          "floor": -7
+        },
+        "position_aliases": [
+          {
+            "x": 33817,
+            "y": 31457,
+            "floor": -7
+          },
+          {
+            "x": 33818,
+            "y": 31457,
+            "floor": -7
+          },
+          {
+            "x": 33816,
+            "y": 31458,
+            "floor": -7
+          },
+          {
+            "x": 33818,
+            "y": 31458,
+            "floor": -7
+          },
+          {
+            "x": 33816,
+            "y": 31459,
+            "floor": -7
+          },
+          {
+            "x": 33817,
+            "y": 31459,
+            "floor": -7
+          },
+          {
+            "x": 33818,
+            "y": 31459,
+            "floor": -7
+          }
+        ]
       },
       "lever": null,
       "reversible": false,
@@ -10939,7 +12028,7 @@
       "offerings": [],
       "item_on_target": null,
       "return_on_failure": false,
-      "failure_message": "Sorry",
+      "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_coruja.lua:3",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_coruja.lua:5",
@@ -10957,7 +12046,16 @@
         "position": null,
         "unique": 40031,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33956,
+            "y": 31504,
+            "floor": -3
+          },
+          "ordinal": 2,
+          "appearance": 644
+        }
       },
       "lever": null,
       "reversible": false,
@@ -11020,6 +12118,69 @@
       "success_message": "You find nothing in the Ambassador's house. If he's in fact a traitor he got rid of any evidence that could incriminate him."
     },
     {
+      "key": "oteryn:quest-callback/kilmaresh-roof-landing",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33956,
+          "y": 31499,
+          "floor": -2
+        },
+        "position_aliases": [
+          {
+            "x": 33955,
+            "y": 31499,
+            "floor": -2
+          },
+          {
+            "x": 33956,
+            "y": 31498,
+            "floor": -2
+          },
+          {
+            "x": 33957,
+            "y": 31498,
+            "floor": -2
+          },
+          {
+            "x": 33957,
+            "y": 31499,
+            "floor": -2
+          },
+          {
+            "x": 33958,
+            "y": 31499,
+            "floor": -2
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/second/investigating",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/2-ambassadors-treason.lua:54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/2-ambassadors-treason.lua:58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/2-ambassadors-treason.lua:57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/2-ambassadors-treason.lua:59",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/2-ambassadors-treason.lua:64"
+      ],
+      "success_message": "You find nothing in the Ambassador's house. If he's in fact a traitor he got rid of any evidence that could incriminate him."
+    },
+    {
       "key": "oteryn:quest-callback/kilmaresh-scrolls",
       "quest": "oteryn:quest.kilmaresh_quest",
       "trigger": "use",
@@ -11027,7 +12188,16 @@
         "position": null,
         "unique": 40029,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33955,
+            "y": 31502,
+            "floor": -4
+          },
+          "ordinal": 3,
+          "appearance": 31364
+        }
       },
       "lever": null,
       "reversible": false,
@@ -11062,7 +12232,16 @@
         "position": null,
         "unique": 40030,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33955,
+            "y": 31501,
+            "floor": -3
+          },
+          "ordinal": 3,
+          "appearance": 31365
+        }
       },
       "lever": null,
       "reversible": false,
@@ -11172,10 +12351,10 @@
       },
       "storage": [
         {
-          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_eastern_side",
-          "minimum": 1,
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 5,
           "maximum": 2147483647,
-          "set": 1,
+          "set": 5,
           "preserve": true
         }
       ],
@@ -11215,10 +12394,10 @@
       },
       "storage": [
         {
-          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_eastern_side",
-          "minimum": 1,
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 5,
           "maximum": 2147483647,
-          "set": 1,
+          "set": 5,
           "preserve": true
         }
       ],
@@ -12109,7 +13288,8 @@
       ],
       "offerings": [],
       "return_on_failure": false,
-      "failure_message": "The chest is empty.",
+      "failure_message": "Empty.",
+      "success_message": "You have found notes and coordinates.",
       "item_reward": {
         "item": "oteryn:item.tibia.i14176",
         "count": 1,
@@ -12321,10 +13501,11 @@
       "return_on_failure": false,
       "failure_message": "Empty.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#The_First_Visitor",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_chairteleport.lua:1-18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:5161-5165"
       ],
-      "success_message": "Teleport."
+      "success_message": "At least the instructions of the portable teleporter of this machine were readable in the strange notes you found!"
     },
     {
       "key": "oteryn:quest-callback/liquid-black-stairs-33510",
@@ -13362,6 +14543,7 @@
       "offerings": [],
       "return_on_failure": false,
       "requires_world_admission": true,
+      "requires_premium": true,
       "sources": [
         "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73",
@@ -13407,6 +14589,7 @@
       "offerings": [],
       "return_on_failure": false,
       "requires_world_admission": true,
+      "requires_premium": true,
       "sources": [
         "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73",
@@ -13452,6 +14635,7 @@
       "offerings": [],
       "return_on_failure": false,
       "requires_world_admission": true,
+      "requires_premium": true,
       "sources": [
         "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73",
@@ -13657,14 +14841,110 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/ornamented-shield-switch-29001-close",
+      "quest": "oteryn:quest.ornamented_shield_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 32770,
+          "y": 32282,
+          "floor": -10
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [
+            {
+              "position": {
+                "x": 32771,
+                "y": 32297,
+                "floor": -10
+              },
+              "create": 389,
+              "passable": false
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2267-2272",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:42-66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/ornamented-shield-switch-29001-open",
+      "quest": "oteryn:quest.ornamented_shield_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32770,
+          "y": 32282,
+          "floor": -10
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32771,
+                "y": 32297,
+                "floor": -10
+              },
+              "remove": 389,
+              "allow_missing": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2267-2272",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:11-33"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/outlaw-camp-door",
       "quest": "oteryn:quest.the_travelling_trader_quest",
       "trigger": "use",
       "selector": {
-        "position": null,
+        "position": {
+          "x": 32660,
+          "y": 32192,
+          "floor": -8
+        },
         "unique": null,
         "action": 1108,
-        "appearance": 1642
+        "appearance": 1642,
+        "ordinal": 1,
+        "native": {
+          "position": {
+            "x": 32660,
+            "y": 32192,
+            "floor": -8
+          },
+          "appearance": 1642,
+          "ordinal": 1
+        }
       },
       "lever": [
         1642,
@@ -13672,7 +14952,11 @@
       ],
       "reversible": false,
       "passages": [],
-      "teleport": null,
+      "teleport": {
+        "x": 32660,
+        "y": 32192,
+        "floor": -8
+      },
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_1/the_travelling_trader/mission02",
@@ -13687,8 +14971,13 @@
       "failure_message": "The door seems to be sealed against unwanted intruders.",
       "sources": [
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua:1-15",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua:1-15"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua:1-15",
+        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler",
+        "content/world/placements/region-z08-x127-y125.b3: untagged sealed door 1642 at 32660,32192,-8 ordinal 1 beside the package box."
+      ],
+      "effects": {
+        "scripted_teleport": true
+      }
     },
     {
       "key": "oteryn:quest-callback/outlaw-camp-entrance",
@@ -14488,6 +15777,50 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/schrodinger-island-exit",
+      "quest": "oteryn:quest.schrodingers_island_visit",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32833,
+          "y": 32436,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9100
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32883,
+        "y": 32527,
+        "floor": -11
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/schrodingers_island/visited",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "minimum_level": 999,
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/schrodingers_island_teleport_lvl_999_exit.lua:3-20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1832-1835",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true
+      }
+    },
+    {
       "key": "oteryn:quest-callback/sea-serpent-lookout-down",
       "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
       "trigger": "step_in",
@@ -15046,6 +16379,54 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/soul_war/moveevent-soul_war_entrances.lua:90-112"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/spike-portal-4226",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32624,
+          "y": 31853,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 19387
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32243,
+        "y": 32598,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/spike_task/lower_spike_entry",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_teleport": {
+        "x": 32624,
+        "y": 31855,
+        "floor": -11
+      },
+      "failure_message": "Only premium accounts can use this teleporter.",
+      "requires_world_admission": true,
+      "requires_premium": true,
+      "track_initials": {
+        "oteryn:quest-progress/chosen-source/spike_task/lower_spike_entry": 0
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/movements_spike_teleport.lua:2-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:527-530"
       ]
     },
     {
@@ -15648,9 +17029,20 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:9",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:10",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:12",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:18"
       ],
-      "success_message": "You stumble over some old bones. Something is carved into the stone wall here: 'Tarun, my brother, you were right. She's evil.'"
+      "success_message": "You stumble over some old bones. Something is carved into the stone wall here: 'Tarun, my brother, you were right. She's evil.'",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32959,
+            "y": 32674,
+            "floor": -4
+          },
+          "effect": 15
+        }
+      }
     },
     {
       "key": "oteryn:quest-callback/the-way-of-the-monk-shrine-reset",

@@ -4,10 +4,12 @@ use super::house_query::host::ComposedFreshAdmission;
 use super::house_query::host::ItemKey;
 use super::house_query::host::pinned_index;
 use super::house_query::host::{ContainerObservation, browse_projection, browse_rules};
+use super::item_view::ViewItem;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::ExactActorRef;
 use crate::map::overlay::TilePos;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::browse_field::PARK_ON_FENCE_CONTENTION;
+use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move as package;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 
 pub(super) async fn observe_with_retry(
@@ -55,6 +57,32 @@ pub(super) async fn observe(
     if !(-15..=0).contains(&pos.floor) || !admission.ensure_source_map_initialized().await {
         return Some(ContainerObservation::Gone);
     }
+    // What the live map shows needs neither the lane nor the write connection.
+    if let Some(seen) = shown(admission, actor, fence, position, pos, true).await {
+        use package::ViewSession;
+        match package::prove_view_session(&admission.movement(), actor, fence).await {
+            ViewSession::Gone => return Some(ContainerObservation::Gone),
+            ViewSession::Here(at) => {
+                let entries = match seen {
+                    Ok(entries) => entries,
+                    Err(refused) => return Some(refused),
+                };
+                let here = WorldTilePosition {
+                    x: at.x,
+                    y: at.y,
+                    floor: -at.floor,
+                };
+                // Without the lane the actor may have walked away meanwhile.
+                return match browse_rules::reach(here, position) {
+                    browse_rules::Reach::Adjacent => published(admission, position, pos, entries),
+                    browse_rules::Reach::Walk | browse_rules::Reach::WrongFloor => {
+                        Some(ContainerObservation::TooFar)
+                    }
+                };
+            }
+            ViewSession::Unknown => {}
+        }
+    }
     // The lane serializes the actor's movement and Ground projection. It is not a
     // durable browse lock: each item move independently proves custody and its fence.
     // A guarded attempt cannot wait for a busy holder: it is flagged for its own retry.
@@ -68,8 +96,55 @@ pub(super) async fn observe(
     if !current(admission, fence).await? {
         return Some(ContainerObservation::Gone);
     }
-    if admission.states.spell_states.lock().await.is_dead(actor) {
+    let entries = match shown(admission, actor, fence, position, pos, false).await? {
+        Ok(entries) => entries,
+        Err(refused) => return Some(refused),
+    };
+    // Durable custody reads may wait while reconnect advances the generation.
+    if !current(admission, fence).await?
+        || admission
+            .runtime
+            .lock()
+            .await
+            .player_control_facts(actor, fence.game_session_id)
+            .is_err()
+    {
         return Some(ContainerObservation::Gone);
+    }
+    published(admission, position, pos, entries)
+}
+
+fn published(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    position: WorldTilePosition,
+    pos: TilePos,
+    entries: Vec<ViewItem>,
+) -> Option<ContainerObservation> {
+    let (entries, lease) = admission.states.browse_fields.observe(
+        admission.bundle_map()?.overlay.base().digest(),
+        admission.reset_epoch,
+        pos,
+        entries,
+    )?;
+    Some(ContainerObservation::BrowseField {
+        position,
+        entries,
+        lease: Some(lease),
+    })
+}
+
+/// The stack on `pos`, or why it is not shown. The caller proves the session. `live`: from the
+/// Ground that memory has, and `None` while it has none.
+async fn shown(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    fence: CurrentCharacterItemFence,
+    position: WorldTilePosition,
+    pos: TilePos,
+    live: bool,
+) -> Option<Result<Vec<ViewItem>, ContainerObservation>> {
+    if admission.states.spell_states.lock().await.is_dead(actor) {
+        return Some(Err(ContainerObservation::Gone));
     }
     let map = admission.bundle_map()?;
     let index = {
@@ -78,7 +153,7 @@ pub(super) async fn observe(
             .player_control_facts(actor, fence.game_session_id)
             .is_err()
         {
-            return Some(ContainerObservation::Gone);
+            return Some(Err(ContainerObservation::Gone));
         }
         let at = super::house_query::host::bundle_map_position(
             &mut runtime,
@@ -93,17 +168,21 @@ pub(super) async fn observe(
         match browse_rules::reach(here, position) {
             browse_rules::Reach::Adjacent => {}
             browse_rules::Reach::Walk | browse_rules::Reach::WrongFloor => {
-                return Some(ContainerObservation::TooFar);
+                return Some(Err(ContainerObservation::TooFar));
             }
         }
         pinned_index(&runtime, admission.active_generation)?
     };
     if map.overlay.base().tile(pos.x, pos.y, pos.floor).is_none() {
-        return Some(ContainerObservation::Gone);
+        return Some(Err(ContainerObservation::Gone));
     }
     let native = admission.active_generation?.native_gameplay()?;
-    let ground =
-        super::house_query::host::loop_ground(admission, map.overlay.base(), Some(index)).await?;
+    let base = map.overlay.base();
+    let ground = if live {
+        super::loop_move::live_ground::live_ground(admission, base, index).await?
+    } else {
+        super::house_query::host::loop_ground(admission, base, Some(index)).await?
+    };
     let facts = map.facts.pinned();
     let entries = browse_projection::project(
         ground.overlay(),
@@ -114,30 +193,9 @@ pub(super) async fn observe(
         admission.reset_epoch,
     )?;
     if entries.len() > usize::from(u16::MAX) {
-        return Some(ContainerObservation::Gone);
+        return Some(Err(ContainerObservation::Gone));
     }
-    // Durable custody reads may wait while reconnect advances the generation.
-    if !current(admission, fence).await?
-        || admission
-            .runtime
-            .lock()
-            .await
-            .player_control_facts(actor, fence.game_session_id)
-            .is_err()
-    {
-        return Some(ContainerObservation::Gone);
-    }
-    let (entries, lease) = admission.states.browse_fields.observe(
-        map.overlay.base().digest(),
-        admission.reset_epoch,
-        pos,
-        entries,
-    )?;
-    Some(ContainerObservation::BrowseField {
-        position,
-        entries,
-        lease: Some(lease),
-    })
+    Some(Ok(entries))
 }
 
 #[cfg(test)]

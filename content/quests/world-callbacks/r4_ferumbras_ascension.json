@@ -2857,16 +2857,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/fa/habitat/matches",
-          "minimum": 4,
+          "minimum": 8,
           "maximum": 9,
           "set": 9
-        },
-        {
-          "track": "oteryn:quest-progress/fa/habitat/count",
-          "minimum": 7,
-          "maximum": 8,
-          "set": 7,
-          "preserve": true
         }
       ],
       "offerings": [],
@@ -2886,6 +2879,7 @@
         "oteryn:quest-progress/fa/habitat/matches": 0
       },
       "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Bazir - Zamulosh's Seal",
         "oteryn-authored:ferumbras-ascension/zamulosh/34314",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_zamulosh_teleport.lua:9-44",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2314-2325",

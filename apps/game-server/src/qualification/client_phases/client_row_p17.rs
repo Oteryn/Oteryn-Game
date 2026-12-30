@@ -23,7 +23,7 @@ async fn settings(
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             CAPABILITY_EXIVA_SETTINGS_V1,
             COMMAND_TYPE_EXIVA_SETTINGS,
             payload,
@@ -79,6 +79,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     add.extend(caster_name.as_bytes());
     if accepted(&mut target, &add).await? != [1] {
         return Err("AddName lacked the accepted receipt".into());
+    }
+    // A listed name alone allows nobody: the allow-list has its own switch.
+    if accepted(&mut target, &[0, 2]).await? != [1] {
+        return Err("SetModes(2) lacked the accepted receipt".into());
     }
     let (allowed_bytes, allowed) = list(&mut target).await?;
     let [(caster_id, listed_name)] = allowed.players.as_slice() else {

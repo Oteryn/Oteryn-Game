@@ -5,6 +5,10 @@ use crate::gameplay_transport::connection::{refuse_permanently, settle_admission
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use oteryn_protocol_oteryn::channel_switch::{SwitchLock, SwitchStatus};
 
+/// How far past its admission's own deadline a joining character's first entry may run. Both
+/// stay below the ten seconds a client waits for the answer to its login.
+const ENTRY_EXTENSION: std::time::Duration = std::time::Duration::from_secs(4);
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn admit_fresh_session(
         &self,
@@ -646,10 +650,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 entry.retain();
             }
             connection::join_recovery::retain_channel_entry_started();
-            let admitted = self.finish_channel_entry(source, &request).await?;
-            connection::join_recovery::retain_committed_session(admitted);
-            self.admit_promotion(admitted.game_session_id, admitted.item_fence)
-                .await?;
+            let entry = async {
+                let admitted = self.finish_channel_entry(source, &request).await?;
+                connection::join_recovery::retain_committed_session(admitted);
+                self.admit_promotion(admitted.game_session_id, admitted.item_fence)
+                    .await?;
+                Ok::<_, AdmissionRefusal>(admitted)
+            };
+            // The committed actor's entry has a window of its own, from the commit: an
+            // admission that was slow but succeeded must not leave its entry none.
+            let admitted = match crate::durability::holder_deadline() {
+                Some(join) => {
+                    let window = (join + ENTRY_EXTENSION)
+                        .saturating_duration_since(tokio::time::Instant::now())
+                        .min(crate::durability::ROOT_RECOVERY_WINDOW);
+                    crate::gameplay_transport::with_fresh_window(window, entry).await?
+                }
+                None => entry.await?,
+            };
             tokio::join!(
                 self.refresh_login_titles(character_id, admitted.item_fence),
                 connection::join_optional_stage(async {
@@ -771,23 +789,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if writes_after_progression(positioned, admitted.first_entry) {
             self.admit_quest_session(&admitted).await;
         }
-        // CHARM-WIRE-1: snapshot CHARM-3 assignments before the session becomes input-eligible.
-        // The runtime actor/session check on installation fences the snapshot against a replaced
-        // session; a failed durable read leaves Charm evaluation unavailable (fail closed).
-        if writes_after_progression(positioned, admitted.first_entry)
-            && let Ok(state) = self
-                .root
-                .read_character_charm_state(self.character, character_id)
-                .await
-        {
+        // CHARM-WIRE-1: install assignments before the session becomes input-eligible.
+        if matches!(
+            admitted.first_entry,
+            FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
+        ) {
+            let state = budget
+                .retry_unavailable(async || {
+                    self.root
+                        .read_character_charm_state(self.character, character_id)
+                        .await
+                        .map_err(|_| Unavailable)
+                })
+                .await;
+            let Ok(state) = state else {
+                admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
+                return Ok(admitted);
+            };
             let state = crate::durability::charm_state::CombatCharmState::new(character_id, state);
             let runtime = self.runtime.lock().await;
-            self.states.spell_states.lock().await.install_charm_state(
+            if !self.states.spell_states.lock().await.install_charm_state(
                 &runtime,
                 actor,
                 admitted.game_session_id,
                 state,
-            );
+            ) {
+                admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
+            }
         }
         // Login is the repair path for characters created before automatic acquisition and for
         // an earlier level-up whose durable projection could not be written.

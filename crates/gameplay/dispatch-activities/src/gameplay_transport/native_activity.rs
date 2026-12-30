@@ -28,18 +28,19 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{
     ActivityAttemptKey, NativeActivityAttempt, NativeActivityCommit, NativeActivityOutcome,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::{
-    AdmissionOwners, item_fence_of, respawn_cell_admissible,
+    AdmissionOwners, flag_checkout_ref, item_fence_of, respawn_cell_admissible,
 };
 use std::ops::Deref;
 use std::sync::Arc;
 
 #[allow(clippy::result_unit_err)]
+/// An error tells whether the durability holder was busy, so nothing was accepted.
 pub async fn refresh_activity_accounts(
     source: &oteryn_gameplay_dispatch_core::gameplay_transport::fresh_evidence::FreshEvidenceSource,
     root: &crate::durability::DurabilityRoot,
     node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
     accounts: &[[u8; 16]],
-) -> Result<(), ()> {
+) -> Result<(), bool> {
     for account in accounts {
         source
             .refresh_account(
@@ -51,7 +52,8 @@ pub async fn refresh_activity_accounts(
             .map_err(|error| {
                 oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
                     "activity_account_evidence_unavailable {error}"
-                ))
+                ));
+                error.holder_busy()
             })?;
     }
     Ok(())
@@ -202,8 +204,15 @@ where
             if !belongs {
                 continue;
             }
-            if let NativeActivityOutcome::Committed(commit) =
-                self.finish_native_activity(pending).await.map_err(|_| ())?
+            if let NativeActivityOutcome::Committed(commit) = self
+                .finish_native_activity(pending)
+                .await
+                .map_err(|error| {
+                    let (stage, cause) = error.diagnostic();
+                    oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
+                        "event=activity_settle_waits stage={stage} cause={cause}"
+                    ));
+                })?
             {
                 self.publish_activity_commit(&commit)?;
                 return Ok(self.activity_runtimes.current_connection(admitted));
@@ -431,6 +440,22 @@ impl<'a, 'f, 's, H> ActivitiesOwner<'_, 'a, 'f, 's, H>
 where
     H: ActivitiesHost<'a> + Deref<Target = AdmissionOwners<'a, 'f, 's>>,
 {
+    /// An entry whose answer was lost may still have committed. Its destination session tells.
+    async fn destination_entered(&self, attempt: &NativeActivityAttempt<'a>) -> bool {
+        let Some(participant) = attempt
+            .request
+            .participants
+            .first()
+            .filter(|_| attempt.enter_issued)
+        else {
+            return false;
+        };
+        FreshAdmissionStore::from_root(self.root.clone())
+            .current_session_at(participant.destination_game_session_id)
+            .await
+            .is_ok()
+    }
+
     pub async fn finish_native_activity(
         &self,
         pending: Arc<tokio::sync::Mutex<NativeActivityAttempt<'a>>>,
@@ -448,7 +473,10 @@ where
         let destination_view = self.view_of(&destination_host);
         // The sources lose their fence with the commit. A script may have come to owe something
         // since the preparation; it is paid first, while the list still takes the save.
-        if attempt.receipt.is_none() {
+        // After the commit there is no source left to settle: a repeat would ask an ended
+        // session for its fence and never get past it.
+        let entered = attempt.receipt.is_some() || self.destination_entered(&attempt).await;
+        if !entered {
             let moving: Vec<_> = attempt
                 .sources
                 .iter()
@@ -467,11 +495,17 @@ where
             .iter()
             .map(|participant| participant.source)
             .collect();
-        let leaving = source_view
-            .host
-            .leave_list(leavers)
-            .await
-            .ok_or(Stage("finish_list_save"))?;
+        let mut leaving = if entered {
+            None
+        } else {
+            Some(
+                source_view
+                    .host
+                    .leave_list(leavers)
+                    .await
+                    .ok_or(Stage("finish_list_save"))?,
+            )
+        };
         // Shared-XP settlement acquires its lane before recipient revisions.
         // Both scope lanes must precede every participant slot here as well.
         let source_first = ScopeKey::new(source.scope, source.generation)
@@ -530,12 +564,18 @@ where
             accounts.dedup();
             refresh_activity_accounts(self.evidence, self.root, self.holder, &accounts)
                 .await
-                .map_err(|_| Stage("account_evidence"))?;
+                .map_err(|busy| {
+                    if busy && attempt.soulpit.is_some() {
+                        flag_checkout_ref(&DurabilityError::RootNotReady);
+                    }
+                    Stage("account_evidence")
+                })?;
             #[cfg(any(test, feature = "test-support"))]
             if attempt.soulpit.is_some() {
                 eprintln!("SRX3_SOULPIT HANDOFF_STAGE evidence_held_durable_enter");
             }
             let owner = ActivityHandoffOwner::new(self.root.clone());
+            attempt.enter_issued = true;
             let result = if let Some(entry) = &attempt.soulpit {
                 let native = self
                     .active_generation
@@ -574,7 +614,14 @@ where
             if attempt.soulpit.is_some() {
                 eprintln!("SRX3_SOULPIT HANDOFF_DURABLE_RESULT {result:?}");
             }
-            let result = result.map_err(|error| Durable("durable_enter", error))?;
+            let result = result.map_err(|error| {
+                // A refused checkout issued nothing. The USE is parked and resumes this attempt;
+                // boss levers answer a busy holder with their own payload.
+                if attempt.soulpit.is_some() {
+                    flag_checkout_ref(&error);
+                }
+                Durable("durable_enter", error)
+            })?;
             match result {
                 ActivityEnterOutcome::Entered(receipt)
                 | ActivityEnterOutcome::Replayed(receipt) => {
@@ -582,6 +629,10 @@ where
                         return Err(Stage("receipt_mismatch"));
                     }
                     attempt.receipt = Some(receipt);
+                    // The source sessions are over, whatever the installation still waits for.
+                    if let Some(leaving) = leaving.take() {
+                        leaving.released();
+                    }
                 }
                 ActivityEnterOutcome::Refused(reason) => {
                     let (mut from, mut to) = if source_first {
@@ -719,7 +770,14 @@ where
             let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
                 .current_session_at(transfer.destination_session)
                 .await
-                .map_err(|error| Durable("destination_session_read", error))?;
+                .map_err(|error| {
+                    // The entry is committed and kept in the attempt, so the parked USE goes on
+                    // from here once the holder is free.
+                    if attempt.soulpit.is_some() {
+                        flag_checkout_ref(&error);
+                    }
+                    Durable("destination_session_read", error)
+                })?;
             let fence = item_fence_of(current).ok_or(Stage("destination_item_fence"))?;
             if current.session_state() != GameSessionState::Active
                 || current.current_transport() != Some(transport)
@@ -758,8 +816,6 @@ where
                 .await;
             connections.push((old, next));
         }
-        // The source sessions are over. A later error is tried again with an empty list.
-        leaving.released();
         if attempt.soulpit.is_some() && destination_view.rooms().gate_wire_position().is_some_and(|room|
             room.pinned_activity_source_room() == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Soulpit)) {
             destination_view.activate_soulpit_obelisk().await.map_err(|_| Stage("soulpit_obelisk"))?;

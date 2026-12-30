@@ -1,0 +1,546 @@
+//! Rootwalker slice through Podzilla's blocked Bloom entry. A fresh Premium
+//! character starts at the required level with a traded fruit and leaf.
+//! Only travel between sites is arranged after admission.
+use super::classic_quest_native_fixtures as native;
+use super::classic_quests_fixtures::{install_positions, talk};
+use super::fixture::{Harness, debug, id, run};
+use super::l6_paradox_native_fixtures::at;
+use super::m39_bone_journey_fixtures::carried;
+use super::quest_collect_owed_fixtures::{receipts, track};
+use super::{
+    AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
+};
+use crate::foundation::{ChannelContentPin, WorldId};
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
+use crate::map::overlay::TilePos;
+use oteryn_gameplay_quests::quest::{
+    loader::load_embedded_quest_state,
+    podzilla,
+    world_callbacks::{self, Callback, NativeSelector, Position},
+};
+use oteryn_protocol_oteryn::world_object::{
+    UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
+};
+use std::time::Instant;
+
+#[test]
+fn rootwalker_outfits_from_edron() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let start = Instant::now();
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "rootwalker",
+        256 << 20,
+        || {
+            run(async |admin| {
+                let h = Harness::create_appearance(admin, "rootwalker").await?;
+                let result = scenario(&h).await;
+                h.cleanup().await?;
+                result
+            })
+        },
+    );
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED rootwalker_outfits_from_edron duration={:?} success={}",
+        start.elapsed(),
+        result.is_ok()
+    );
+    result
+}
+
+fn object<'a>(callbacks: &'a [Callback], key: &str) -> TestResult<&'a NativeSelector> {
+    callbacks
+        .iter()
+        .find(|c| c.quest == podzilla::QUEST && c.key.rsplit('/').next() == Some(key))
+        .and_then(|c| c.selector.native.as_ref())
+        .ok_or_else(|| format!("Podzilla object {key}").into())
+}
+fn tile(pos: Position) -> TilePos {
+    TilePos {
+        x: pos.x,
+        y: pos.y,
+        floor: pos.floor,
+    }
+}
+
+async fn scenario(h: &Harness) -> TestResult {
+    prepare_current_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let world_id = WorldId::decode(&id(42)).map_err(debug)?;
+    let (controller, activated) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+            world_id,
+            "content-1",
+        )?;
+    let generation = controller.active().ok_or("generation")?;
+    let loaded = load_embedded_quest_state("content-1").map_err(debug)?;
+    let catalogue = loaded.catalogue();
+    let bindings = catalogue.authored_bindings().ok_or("authored bindings")?;
+    let quest = bindings
+        .quests
+        .iter()
+        .find(|q| q.quest == podzilla::QUEST)
+        .ok_or("Podzilla")?;
+    let level = quest.admission.as_ref().ok_or("admission")?.minimum_level;
+    let callbacks = world_callbacks::load_for(catalogue)?;
+    let landfall = object(&callbacks, "landfall")?;
+    let start = landfall.position;
+    let end = object(&callbacks, "cut-roots")?.position;
+    let (map, diagnostics) = super::source_world_crop::compiled_regions_with_diagnostics(
+        TilePos {
+            x: start.x,
+            y: start.y,
+            floor: end.floor,
+        },
+        tile(Position {
+            floor: start.floor,
+            ..end
+        }),
+        tile(start),
+        generation.native_gameplay().ok_or("native")?,
+    )?;
+    let cells = map
+        .movement_cells(activated.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let frame = map.frame_binding_digest(world_id);
+    let entry = (
+        i32::from(start.x),
+        i32::from(start.y),
+        -i16::from(start.floor),
+    );
+    let room = activated
+        .qualified_room()
+        .bundle_view(
+            cells.clone(),
+            frame,
+            map.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: entry.0,
+                y: entry.1,
+                floor: entry.2,
+            },
+        )
+        .ok_or("bundle room")?;
+    let pin = ChannelContentPin::from_activation(
+        world_id,
+        1,
+        generation.identity().server_artifact_digest(),
+        generation.identity().client_artifact_digest(),
+        frame,
+        map.map_revision_digest(),
+        entry,
+    );
+    let deps = Dependencies::with_content_and_capacity(
+        pin,
+        crate::content::qualify_native_entry_room(world_id).map_err(debug)?,
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        32,
+    )?;
+    let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+    h.root
+        .latch_premium_activation(
+            &activation.activation_id,
+            activation.switch_over_us,
+            activation.switch_over_us + 60_000_000,
+        )
+        .await?;
+    let premium = SpellPremiumCoordinator::new(
+        consumer,
+        Some(clock),
+        Some(activation),
+        Some(h.root.clone()),
+    );
+    let mut owner = deps.owner(h, &authority);
+    owner.active_generation = Some(generation);
+    owner.movement_cells = (&cells).into();
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&room), Some(&room));
+    owner.quest_catalogue = Some(std::sync::Arc::new(catalogue.clone()));
+    let mut admitted = deps.admitted;
+    owner.premium_coordinator = Some(&premium);
+    owner.admit_premium(id(40), admitted.game_session_id);
+    assert!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
+    let pin = owner.runtime.lock().await.content_pin().clone();
+    super::e2e_mkt_rows::record_activation(h, &pin).await?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("fence")?;
+    let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
+    h.root
+        .initialize_admission_equipment(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            generation.identity().server_artifact_digest(),
+            fresh.operation(),
+        )
+        .await
+        .map_err(debug)?;
+
+    let items = &[
+        ("oteryn:item.tibia.i48514", 1),
+        ("oteryn:item.tibia.i48515", 1),
+    ];
+    super::item_look_fixtures::seed_main_backpack(h, items).await?;
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
+    super::w11_journey_session::prepare(&deps, &owner, &mut admitted).await?;
+    assert_eq!(at(&owner, &admitted).await?, start);
+
+    super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, level)
+        .await?;
+    // The common cast fixture starts at level 8. Mirror Character Entry by
+    // projecting the level actually earned by this character into live state.
+    let earned = h
+        .root
+        .read_character_progression(&authority, fence.character_id)
+        .await
+        .map_err(debug)?
+        .ok_or("Rootwalker progression")?
+        .level;
+    assert_eq!(earned, level);
+    {
+        let runtime = owner.runtime.lock().await;
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .get_mut(&runtime, deps.actor, admitted.game_session_id)
+            .ok_or("live character")?
+            .facts
+            .level = earned;
+    }
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    // Like the shared callback harness, this crop has no native onDeath room.
+    owner
+        .runtime
+        .lock()
+        .await
+        .use_classic_creature_deaths()
+        .map_err(debug)?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(&owner, &admitted).await?;
+    super::qd_world_fixtures::select_talk_capabilities(
+        &owner,
+        &mut admitted,
+        &[3, 4, 6, 11, 15, 18, 25],
+    )?;
+    let o = &mut owner;
+    let a = &mut admitted;
+    let npc = |key: &str| {
+        bindings
+            .reward_callbacks()
+            .find(|c| c.quest == podzilla::QUEST && c.key.rsplit('/').next() == Some(key))
+            .map(|c| c.npc.as_str())
+            .ok_or("Podzilla NPC")
+    };
+    let names = [
+        npc("expedition")?,
+        npc("passage")?,
+        npc("clues")?,
+        npc("leader")?,
+    ];
+    let mut places = [start; 4];
+    for (p, key) in places.iter_mut().zip(names) {
+        let row = super::npc_placement_fixtures::published(key)?.ok_or("NPC placement")?;
+        *p = position(&row["cell"])?;
+    }
+    let [gunther, captain, atui, lips] = install_positions(o, a, names, places).await?;
+    for item in [48514, 48515] {
+        assert_eq!(
+            use_item(o, a, item).await?,
+            UseDisposition::RequirementNotMet
+        );
+        assert_eq!(carried(h, item).await?, 1);
+    }
+    assert!(grants(h).await?.is_empty());
+    approach(o, a, places[0]).await?;
+    talk(o, a, gunther, 601, "hi").await?;
+    talk(o, a, gunther, 602, "yes").await?;
+    assert_eq!(track(h, podzilla::TRACK).await?, 0);
+    talk(o, a, gunther, 603, "mission").await?;
+    talk(o, a, gunther, 604, "yes").await?;
+    assert_eq!(track(h, podzilla::TRACK).await?, 1);
+    talk(o, a, gunther, 605, "bye").await?;
+    relocate(o, a, start).await?;
+    talk(o, a, captain, 606, "hi").await?;
+    talk(o, a, captain, 607, "gunther").await?;
+    assert_eq!(track(h, podzilla::TRACK).await?, 2);
+    talk(o, a, captain, 608, "bye").await?;
+    assert_eq!(
+        native::use_object(o, a, start, landfall.ordinal).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(track(h, podzilla::TRACK).await?, 3);
+    assert_eq!(
+        at(o, a).await?,
+        callbacks
+            .iter()
+            .find(|c| c.key.ends_with("/podzilla/landfall"))
+            .and_then(|c| c.teleport)
+            .ok_or("arrival")?
+    );
+
+    talk(o, a, atui, 609, "hi").await?;
+    talk(o, a, atui, 610, "help").await?;
+    assert_eq!(track(h, podzilla::TRACK).await?, 4);
+    assert_eq!(carried(h, 48510).await?, 1);
+    super::qengine_rewards_fixtures::talk(o, a, atui, 611, "help").await?;
+    assert_eq!(
+        receipts(h, "oteryn:quest-reward/podzilla/clues", None).await?,
+        1
+    );
+    assert_eq!(carried(h, 48510).await?, 1);
+    talk(o, a, atui, 612, "bye").await?;
+    assert_eq!(use_item(o, a, 48510).await?, UseDisposition::Committed);
+    assert_eq!(carried(h, 48510).await?, 0);
+    assert_eq!(track(h, podzilla::TRACK).await?, 5);
+    approach(o, a, places[3]).await?;
+    talk(o, a, lips, 613, "hi").await?;
+    super::qengine_rewards_fixtures::talk(o, a, lips, 614, "leader").await?;
+    assert!(grants(h).await?.is_empty());
+    talk(o, a, lips, 615, "worth").await?;
+    assert_eq!(track(h, podzilla::TRACK).await?, 6);
+    assert_eq!(carried(h, 48413).await?, 1);
+    talk(o, a, lips, 616, "bye").await?;
+    eprintln!("Podzilla expedition, passage, landfall, Demon Root and sickle verified");
+    o.refresh_quest_session(a.game_session_id, false).await;
+    defeat_root_guards(o, a, &callbacks).await?;
+    let cuts = object(&callbacks, "cut-roots")?;
+    approach(o, a, cuts.position).await?;
+    let quota = |suffix: &str| {
+        quest
+            .tracks
+            .iter()
+            .find(|t| t.key.ends_with(suffix))
+            .ok_or("quota")
+    };
+    let cut_track = quota("/cuts")?;
+    let rules: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/quests/podzilla-actions.json"
+    )))?;
+    let interval =
+        std::time::Duration::from_micros(rules["cut_interval_us"].as_u64().ok_or("cut interval")?);
+    for count in 1..=cut_track.maximum {
+        o.clock_origin -= interval;
+        assert_eq!(
+            native::use_tool(o, a, 48413, cuts.position, cuts.ordinal, 0).await?,
+            UseDisposition::Committed,
+            "cut {count}"
+        );
+        assert_eq!(track(h, &cut_track.key).await?, count);
+    }
+    approach(o, a, places[3]).await?;
+    talk(o, a, lips, 617, "hi").await?;
+    talk(o, a, lips, 618, "worth").await?;
+    assert_eq!(track(h, podzilla::TRACK).await?, 7);
+    talk(o, a, lips, 619, "bye").await?;
+    // The compiled tile omits a provisional donor item. Verify the exact
+    // selector and the refusal before any later Podzilla or outfit award.
+    let bloom = object(&callbacks, "bloom-entry")?;
+    let callback = callbacks
+        .iter()
+        .find(|c| c.selector.native.as_ref() == Some(bloom) && c.quest == podzilla::QUEST)
+        .ok_or("Bloom callback")?;
+    let p = bloom.position;
+    approach(o, a, p).await?;
+    let before = at(o, a).await?;
+    let placement =
+        crate::map::view::placement_key(tile(p), bloom.ordinal).ok_or("Bloom placement")?;
+    let diagnostic = diagnostics
+        .iter()
+        .find(|d| (d.x, d.y, d.floor) == (p.x, p.y, p.floor));
+    assert!(
+        !crate::gameplay_transport::quest_callbacks::matches(
+            o.bundle_map().ok_or("map")?,
+            callback,
+            placement
+        ),
+        "Bloom selector now matches, extend the journey"
+    );
+    let result = native::use_object(o, a, p, bloom.ordinal).await?;
+    assert_ne!(result, UseDisposition::Committed);
+    assert_eq!(at(o, a).await?, before);
+    assert_eq!(track(h, podzilla::TRACK).await?, 7);
+    assert_eq!(receipts(h, &callback.key, None).await?, 0);
+    assert!(grants(h).await?.is_empty());
+    eprintln!("Podzilla Bloom blocked at {bloom:?}: {result:?} {diagnostic:?}");
+    Ok(())
+}
+
+async fn grants(h: &Harness) -> TestResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT unlock_key FROM game_account_appearance_unlocks ORDER BY unlock_key",
+    )
+    .fetch_all(&h.pool)
+    .await?)
+}
+
+fn position(cell: &serde_json::Value) -> TestResult<Position> {
+    let mut p: Position = serde_json::from_value(cell.clone())?;
+    p.floor = -p.floor;
+    Ok(p)
+}
+
+async fn defeat_root_guards(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    callbacks: &[Callback],
+) -> TestResult {
+    let entry = object(callbacks, "roots-entry")?;
+    let room = callbacks
+        .iter()
+        .find(|c| c.selector.native.as_ref() == Some(entry))
+        .and_then(|c| c.effects.encounter.as_ref())
+        .ok_or("encounter")?;
+    let player = room.players.first().ok_or("player")?;
+    relocate(o, a, player.from).await?;
+    let actor = a.runtime_actor.ok_or("actor")?;
+    assert!(
+        o.refresh_source_party_presence(actor, a.game_session_id)
+            .await
+    );
+    {
+        let runtime = o.runtime.lock().await;
+        let states = o.states.spell_states.lock().await;
+        assert!(
+            states
+                .get(&runtime, actor, a.game_session_id)
+                .ok_or("live character")?
+                .character_facts()
+                .level
+                >= room.minimum_level
+        );
+        oteryn_gameplay_dispatch_quests::gameplay_transport::grizzly_kills::capture_encounter_admission(
+            &o.quests(),
+            &runtime,
+            &[(actor, a.game_session_id)],
+        )
+        .map_err(debug)?;
+    }
+    assert_eq!(at(o, a).await?, player.from);
+    let selector = callbacks
+        .iter()
+        .find(|c| c.selector.native.as_ref() == Some(entry))
+        .ok_or("roots callback")?;
+    assert!(crate::gameplay_transport::quest_callbacks::matches(
+        o.bundle_map().ok_or("map")?,
+        selector,
+        crate::map::view::placement_key(tile(entry.position), entry.ordinal)
+            .ok_or("roots placement")?
+    ));
+    assert_eq!(
+        native::use_object(o, a, entry.position, entry.ordinal).await?,
+        UseDisposition::Committed,
+        "roots-entry"
+    );
+    assert_eq!(at(o, a).await?, player.to);
+    let creature = &room.monsters.first().ok_or("root guard")?.creature;
+    let targets = super::engworldchg_journals_fixtures::live_creatures(o, creature).await?;
+    assert_eq!(targets.len(), room.monsters.len());
+    for (command, target) in (10000..).zip(targets) {
+        super::questpc7_native_deaths_fixtures::lethal_creature_with_quest_reactions(
+            o, a, target, command, creature,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn use_item(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    item: u32,
+) -> TestResult<UseDisposition> {
+    let reference = o
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .and_then(|i| {
+            i.definition_ref(
+                "Item",
+                &format!("oteryn:item.tibia.i{item}"),
+                "definition-r1",
+            )
+        })
+        .ok_or("item")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let (next, disposition, _) = super::item_craft_fixtures::exchange_selected(
+        o,
+        *a,
+        a.continuity.next_command_id,
+        &payload,
+        Some(reference),
+        0,
+    )
+    .await?;
+    *a = next;
+    Ok(disposition)
+}
+async fn relocate(
+    o: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    pos: Position,
+) -> TestResult {
+    super::l6_native_signs_fixtures::relocate(
+        o,
+        a.runtime_actor.ok_or("actor")?,
+        a.game_session_id,
+        pos,
+    )
+    .await
+}
+
+async fn approach(
+    o: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    pos: Position,
+) -> TestResult {
+    let near = [
+        Position {
+            x: pos.x - 1,
+            ..pos
+        },
+        Position {
+            x: pos.x + 1,
+            ..pos
+        },
+        Position {
+            y: pos.y - 1,
+            ..pos
+        },
+        Position {
+            y: pos.y + 1,
+            ..pos
+        },
+    ]
+    .into_iter()
+    .find(|&cell| native::walkable(o, cell))
+    .ok_or_else(|| format!("no approach to {pos:?}"))?;
+    relocate(o, a, near).await
+}

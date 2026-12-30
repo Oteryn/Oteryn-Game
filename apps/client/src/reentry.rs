@@ -138,8 +138,8 @@ impl Reentry {
         }
     }
 
-    /// Starts a user-requested attempt without blocking the window. Existing native entry
-    /// owns bounded admission retries; there is no automatic outer retry loop.
+    /// Starts one attempt without blocking the window. Existing native entry owns bounded
+    /// admission retries; only the owner of a lost session repeats whole attempts.
     pub fn request(&mut self) -> bool {
         self.request_entry(false)
     }
@@ -259,6 +259,34 @@ impl Reentry {
         started
     }
 
+    /// Offline, with the character and Channel of an earlier admission to return to.
+    #[cfg(bevy_shell)]
+    pub(crate) fn can_reconnect(&self) -> bool {
+        self.state == EntryState::Offline
+            && self.client.native_login.is_some()
+            && self.admitted_character.is_some()
+            && self.admitted_target.is_some()
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn reconnect_last(&mut self) -> bool {
+        let (Some(character), Some(target)) = (
+            self.admitted_character.clone(),
+            self.admitted_target.clone(),
+        ) else {
+            return false;
+        };
+        let Some(config) = self.client.native_login.as_mut() else {
+            return false;
+        };
+        config.reconnect_only = true;
+        let started = self.request_switch(character, target.channel_id);
+        if let Some(config) = self.client.native_login.as_mut() {
+            config.reconnect_only = false;
+        }
+        started
+    }
+
     /// An attempt that ends as a refusal at the next poll, without any network work.
     fn refuse_entry(&mut self) -> bool {
         if !self.state.begin() {
@@ -283,15 +311,8 @@ impl Reentry {
             tr!("Cancelling sign-in…").to_owned()
         } else {
             let wait = (*self.progress.as_mut()?.borrow_and_update())?;
-            // Keep the queue and World information together in the login form.
-            // Admission and its retries continue independently of this presentation.
-            if self
-                .world_info
-                .as_ref()
-                .is_some_and(|info| info.has_changed().is_ok() && info.borrow().is_none())
-            {
-                return None;
-            }
+            // The optional World query starts only after admission. The queue
+            // must remain visible and cancellable while that sender is idle.
             if self
                 .waiting
                 .as_ref()

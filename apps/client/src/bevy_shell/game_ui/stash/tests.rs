@@ -1,4 +1,7 @@
 use super::*;
+mod batch17_withdraw;
+mod batch25_bags;
+mod batch32_row_menu;
 mod carried;
 use crate::{
     combat_input::PlayCommand,
@@ -945,6 +948,51 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
             ));
         }
         assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn stash_otui_filter_and_footer_geometry() -> TestResult {
+    let (mut app, _, _) = fixture()?;
+    let fields = app
+        .world_mut()
+        .query::<(&Field, &ChildOf)>()
+        .iter(app.world())
+        .map(|(field, parent)| (*field, parent.parent()))
+        .collect::<Vec<_>>();
+    assert_eq!(fields.len(), 3);
+    let mut bar = None;
+    for (field, slot) in fields {
+        let node = app.world().get::<Node>(slot).ok_or("filter slot")?;
+        assert_eq!(
+            node.width,
+            px(if matches!(field, Field::Search) {
+                160.
+            } else {
+                190.
+            })
+        );
+        assert_eq!(node.height, px(20.));
+        let parent = app
+            .world()
+            .get::<ChildOf>(slot)
+            .ok_or("filter bar")?
+            .parent();
+        assert_eq!(*bar.get_or_insert(parent), parent);
+    }
+    for (kind, width) in [
+        (Kind::ManageContainers, 140.),
+        (Kind::Close, 110.),
+        (Kind::SupplyMenu, 190.),
+    ] {
+        let actual = app
+            .world_mut()
+            .query::<(&Control, &Node)>()
+            .iter(app.world())
+            .find_map(|(control, node)| (control.kind == kind).then_some(node.width))
+            .ok_or("stash button")?;
+        assert_eq!(actual, px(width));
     }
     Ok(())
 }

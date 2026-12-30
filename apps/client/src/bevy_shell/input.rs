@@ -3,6 +3,7 @@ pub(super) mod hits;
 use super::{
     game_ui::{GameRegions, modal::ModalGuard, viewport::WorldViewport},
     owner::HostOwner,
+    primary_button::TakesEnter,
 };
 use bevy::{prelude::*, winit::RawWinitWindowEvent};
 use oteryn_input_actions::{
@@ -15,6 +16,9 @@ pub(super) struct WorldInputUi<'w, 's> {
     regions: Res<'w, GameRegions>,
     guard: ModalGuard<'w, 's>,
     hits: hits::WorldPointerHits<'w, 's>,
+    takes_enter: Query<'w, 's, (), TakesEnter>,
+    #[cfg(feature = "live-ui")]
+    editor: Option<Res<'w, super::ui::toolbar::editor::Editor>>,
 }
 #[derive(Component)]
 pub(in crate::bevy_shell) struct ChatComposer;
@@ -111,6 +115,10 @@ pub(super) fn route(
             Err(_) => input.adapter.notify_device_lost(),
         };
         for event in events {
+            #[cfg(feature = "live-ui")]
+            if ui.editor.is_some() && live_editor_key(&event) {
+                continue;
+            }
             if let NormalizedInputEvent::PointerMoved { position, .. } = &event {
                 input.physical_pointer = Some(*position);
             }
@@ -193,11 +201,30 @@ pub(super) fn route(
                     ) {
                         input.physical_pointer = None;
                     }
+                    if enter_taken(&focus, &ui.takes_enter, &event) {
+                        continue;
+                    }
                     route_keyboard(&mut owner, event, blocked, editing.then_some(composer));
                 }
             }
         }
     }
+}
+/// Enter activates the focused control; it must not open the chat as well.
+pub(super) fn enter_taken(
+    focus: &bevy::input_focus::InputFocus,
+    controls: &Query<(), TakesEnter>,
+    event: &NormalizedInputEvent,
+) -> bool {
+    focus.get().is_some_and(|entity| controls.contains(entity))
+        && oteryn_client_ui::chat::enter_key(std::slice::from_ref(event))
+}
+/// F10 alone opens and closes the live UI editor, so it must not mute the sound as well.
+#[cfg(any(test, feature = "live-ui"))]
+fn live_editor_key(event: &NormalizedInputEvent) -> bool {
+    use oteryn_input_actions::{ButtonState, Modifiers};
+    matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, .. }
+        if code.get() == 67 && *modifiers == Modifiers::NONE)
 }
 pub(super) fn route_keyboard(
     owner: &mut HostOwner,
@@ -289,6 +316,28 @@ mod tests {
         assert_eq!((shifted.x().get(), shifted.y().get()), (10, 20));
         viewport.origin.x += 100;
         assert!(map_pointer(&owner, viewport, position).is_none());
+        Ok(())
+    }
+    #[test]
+    fn the_live_editor_takes_only_the_plain_f10_press() -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers};
+        let banners = Modifiers::one(Modifier::Control)
+            .with(Modifier::Alt)
+            .with(Modifier::Shift);
+        for (code, state, modifiers, taken) in [
+            (67, ButtonState::Pressed, Modifiers::NONE, true),
+            (67, ButtonState::Pressed, banners, false),
+            (67, ButtonState::Released, Modifiers::NONE, false),
+            (68, ButtonState::Pressed, Modifiers::NONE, false),
+        ] {
+            let event = NormalizedInputEvent::Key {
+                code: KeyCode::new(code)?,
+                state,
+                modifiers,
+                repeat: false,
+            };
+            assert_eq!(live_editor_key(&event), taken, "{event:?}");
+        }
         Ok(())
     }
     #[test]

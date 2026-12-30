@@ -2,6 +2,9 @@ use super::logic::*;
 use oteryn_client_runtime::chat::{ActorPosition, ChatLine, ChatSpeaker, ChatSpeechMode};
 use std::num::NonZeroU64;
 
+mod live_speech;
+mod placement;
+
 fn speech(name: &str, mode: ChatSpeechMode, text: &str, position: Position) -> Speech {
     Speech {
         name: name.into(),
@@ -493,7 +496,7 @@ fn dismiss_screen_messages_clears_projected_speech() -> Result<(), Box<dyn std::
             .ok_or("play")?
             .view
             .notification_input(&[NormalizedInputEvent::Key {
-                code: KeyCode::new(69)?,
+                code: KeyCode::new(65)?,
                 state: ButtonState::Pressed,
                 modifiers: Modifiers::one(Modifier::Control)
                     .with(Modifier::Alt)

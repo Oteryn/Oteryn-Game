@@ -1,16 +1,77 @@
 //! Optional HP/MP circles projected from confirmed session vitals.
 use super::{game_ui::viewport::WorldViewport, owner::HostOwner};
-use bevy::{camera::visibility::RenderLayers, prelude::*, window::PrimaryWindow};
+use bevy::{prelude::*, window::PrimaryWindow};
 
 const SEGMENTS: usize = 64;
 
-#[derive(Component)]
+#[derive(Clone, PartialEq)]
 struct CircleSegment {
     mana: bool,
+    position: Vec2,
+    length: f32,
+    thickness: f32,
+    colour: Color,
+}
+
+#[derive(Resource, Default)]
+struct ArcLayer {
+    drawn: Vec<CircleSegment>,
+    entity: Option<Entity>,
+    image: Handle<Image>,
+}
+
+// Bake only changed readings. One transparent surface keeps HP and mana
+// together through extraction, regardless of parallel sprite ordering.
+fn raster(lines: &[CircleSegment]) -> Image {
+    use bevy::{
+        asset::RenderAssetUsages,
+        render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+    };
+    let extent = lines.iter().fold(Vec2::ZERO, |e, l| {
+        e.max(l.position.abs() + Vec2::splat(l.thickness * 0.5 + 2.))
+    });
+    let half = extent.ceil().as_ivec2();
+    let w = 2 * half.x;
+    let h = 2 * half.y;
+    let mut pixels = vec![0u8; (4 * w * h) as usize];
+    for line in lines {
+        let c = line.position + half.as_vec2();
+        let r = line.thickness * 0.5;
+        let outer = r + 1.;
+        let [red, green, blue, alpha] = line.colour.to_srgba().to_u8_array();
+        for y in (c.y - outer).floor() as i32..=(c.y + outer).floor() as i32 {
+            for x in (c.x - outer).floor() as i32..=(c.x + outer).floor() as i32 {
+                let d = (Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - c).length();
+                let a = (alpha as f32 * (outer - d).clamp(0., 1.)) as u8;
+                let i = (4 * (y * w + x)) as usize;
+                if a > pixels[i + 3] {
+                    let k = if d > r - 0.7 { 0.35 } else { 1. };
+                    pixels[i..i + 4].copy_from_slice(&[
+                        (red as f32 * k) as u8,
+                        (green as f32 * k) as u8,
+                        (blue as f32 * k) as u8,
+                        a,
+                    ]);
+                }
+            }
+        }
+    }
+    Image::new(
+        Extent3d {
+            width: w as u32,
+            height: h as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    )
 }
 
 pub(super) fn install(app: &mut App) {
     app.init_resource::<WorldViewport>()
+        .init_resource::<ArcLayer>()
         .add_systems(Update, project.after(super::scene::project));
 }
 
@@ -40,13 +101,20 @@ pub(super) fn health_colour(current: u32, maximum: u32) -> Color {
     Color::srgb_u8(r, g, b)
 }
 
+#[derive(Component)]
+struct ArcOverlay;
+
+#[allow(clippy::too_many_arguments)] // The arc layer combines viewport, window scale, image and overlay state.
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     viewport: Res<WorldViewport>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    mut segments: Query<(&mut CircleSegment, &mut Sprite, &mut Transform)>,
-    mut entities: Local<Vec<Entity>>,
+    mut layer: ResMut<ArcLayer>,
+    mut images: ResMut<Assets<Image>>,
+    mut lines: Local<Vec<CircleSegment>>,
+    mut overlays: Query<&mut Node, With<ArcOverlay>>,
+    ui_scale: Option<Res<UiScale>>,
 ) {
     let preferences = &owner.settings.preferences;
     let active = owner
@@ -54,7 +122,9 @@ fn project(
         .as_ref()
         .filter(|_| preferences.health_circle && preferences.player_hud_enabled)
         .and_then(|play| play.link.actor_vitals().map(|vitals| (play, vitals)));
-    let mut count = 0;
+    lines.clear();
+    let mut anchor = Vec2::ZERO;
+    let mut factor = 1.;
     if let Some((play, vitals)) = active {
         let scene = play.view.scene();
         let (width, height) = scene.view().viewport_px();
@@ -65,13 +135,18 @@ fn project(
             scene_size
         };
         let offset = ((size.as_vec2() - scene_size.as_vec2()) * 0.5).floor();
-        let center = Vec2::from(scene.health_circle_center()) + offset - size.as_vec2() * 0.5;
+        let center = Vec2::from(scene.health_circle_center()) + offset + viewport.origin.as_vec2();
         let scale = windows.single().map_or(1., Window::scale_factor);
-        let ui_scale = preferences.interface_scale as f32 / 100.;
+        factor = scale * ui_scale.as_ref().map_or(1., |s| s.0);
+        let ui_scale = ui_scale
+            .as_ref()
+            .map_or(preferences.interface_scale as f32 / 100., |s| s.0);
         let width = f32::from(preferences.arcs.width.unwrap_or(preferences.arcs.size)) * ui_scale;
         let height = f32::from(preferences.arcs.height.unwrap_or(preferences.arcs.size)) * ui_scale;
         let distance = preferences.arcs.distance as f32 * ui_scale;
-        let step = std::f32::consts::PI / SEGMENTS as f32;
+        let stroke = preferences.arcs.stroke_px() * ui_scale;
+        anchor = center;
+        let step = std::f32::consts::FRAC_PI_2 / SEGMENTS as f32;
         let progress = (preferences.arcs.experience || preferences.arcs.skill)
             .then(|| play.link.skill_progress_panel());
         let xp = progress
@@ -143,7 +218,8 @@ fn project(
                     break;
                 }
                 // Fill from the bottom; the last segment preserves fractional vitals.
-                let angle = std::f32::consts::PI - (index as f32 + portion * 0.5) * step;
+                let angle =
+                    3. * std::f32::consts::FRAC_PI_4 - (index as f32 + portion * 0.5) * step;
                 let (sin, cos) = angle.sin_cos();
                 let (delta, tangent) = if horizontal {
                     (
@@ -156,41 +232,78 @@ fn project(
                         Vec2::new(side * width * cos, -height * sin),
                     )
                 };
-                let at = center + delta;
-                let sprite = Sprite::from_color(
-                    colour.with_alpha(f32::from(preferences.arcs.opacity) / 100.),
-                    Vec2::new(tangent.length() * step * portion, 3. * ui_scale) / scale,
-                );
-                let transform = Transform::from_xyz(at.x / scale, -at.y / scale, 100.)
-                    .with_rotation(Quat::from_rotation_z(tangent.y.atan2(tangent.x)));
-                if let Some(entity) = entities.get(count) {
-                    if let Ok((mut segment, mut old_sprite, mut old_transform)) =
-                        segments.get_mut(*entity)
-                    {
-                        segment.mana = mana;
-                        *old_sprite = sprite;
-                        *old_transform = transform;
-                    }
-                } else {
-                    entities.push(
-                        commands
-                            .spawn((
-                                CircleSegment { mana },
-                                sprite,
-                                transform,
-                                RenderLayers::layer(1),
-                            ))
-                            .id(),
-                    );
-                }
-                count += 1;
+                lines.push(CircleSegment {
+                    mana,
+                    position: delta,
+                    length: tangent.length() * step * portion,
+                    thickness: stroke,
+                    colour: colour.with_alpha(f32::from(preferences.arcs.opacity) / 100.),
+                });
             }
         }
     }
-    for entity in entities.drain(count..) {
-        commands.entity(entity).despawn();
+    if lines.is_empty() {
+        if let Some(id) = layer.entity.take() {
+            commands.entity(id).try_despawn();
+        }
+        layer.drawn.clear();
+        layer.image = default();
+        return;
+    }
+    if *lines != layer.drawn {
+        let image = raster(&lines);
+        // The default handle resolves to Bevy's shared white image in
+        // a real app. Never write into that asset on first use.
+        if layer.entity.is_some()
+            && let Some(mut existing) = images.get_mut(&layer.image)
+        {
+            *existing = image;
+        } else {
+            layer.image = images.add(image);
+        }
+        std::mem::swap(&mut layer.drawn, &mut *lines);
+    }
+    // Render through the UI camera so that sprite batching on the world
+    // camera cannot swap the arc texture with the map backdrop.
+    let Some(texture) = images.get(&layer.image) else {
+        return;
+    };
+    let size = texture.size().as_vec2();
+    let at = (anchor - size * 0.5).round() / factor;
+    let placement = Node {
+        position_type: PositionType::Absolute,
+        left: px(at.x),
+        top: px(at.y),
+        width: px(size.x / factor),
+        height: px(size.y / factor),
+        ..default()
+    };
+    if let Some(mut old) = layer.entity.and_then(|id| overlays.get_mut(id).ok()) {
+        old.set_if_neq(placement);
+    } else {
+        layer.entity = Some(
+            commands
+                .spawn((
+                    ArcOverlay,
+                    ImageNode::new(layer.image.clone()),
+                    placement,
+                    GlobalZIndex(2),
+                    Pickable::IGNORE,
+                ))
+                .id(),
+        );
     }
 }
+/// How many arc segments the overlay holds.
+#[cfg(test)]
+pub(super) fn drawn_segments(world: &World) -> usize {
+    world.resource::<ArcLayer>().drawn.len()
+}
+
+#[cfg(test)]
+#[path = "health_circle/batch14_live_arcs.rs"]
+mod batch14_live_arcs;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,15 +312,16 @@ mod tests {
     use oteryn_session::ActorVitals;
 
     fn segment_count(app: &mut App) -> usize {
-        app.world_mut()
-            .query::<&CircleSegment>()
-            .iter(app.world())
-            .count()
+        drawn_segments(app.world())
     }
 
     #[test]
     fn health_circle_fill() -> Result<(), Box<dyn std::error::Error>> {
         let mut app = App::new();
+        app.init_resource::<Assets<Image>>();
+        app.world_mut()
+            .resource_mut::<Assets<Image>>()
+            .insert(AssetId::default(), Image::default())?;
         let mut host = HostOwner::new(None)?;
         let (link, _commands, outbox) = play_channel();
         outbox.bevy_hud_fixture(
@@ -275,10 +389,11 @@ mod tests {
         }
         let xp_width = |app: &mut App| {
             let (left, right) = app
-                .world_mut()
-                .query::<(&CircleSegment, &Transform)>()
-                .iter(app.world())
-                .map(|(_, t)| t.translation.x)
+                .world()
+                .resource::<ArcLayer>()
+                .drawn
+                .iter()
+                .map(|t| t.position.x)
                 .fold((f32::INFINITY, f32::NEG_INFINITY), |(left, right), x| {
                     (left.min(x), right.max(x))
                 });
@@ -307,13 +422,9 @@ mod tests {
         }
         app.update();
         let mut lengths = [0.; 2];
-        for (segment, sprite) in app
-            .world_mut()
-            .query::<(&CircleSegment, &Sprite)>()
-            .iter(app.world())
-        {
-            assert!((sprite.color.alpha() - 0.4).abs() < 0.001);
-            lengths[usize::from(segment.mana)] += sprite.custom_size.ok_or("segment size")?.x;
+        for segment in app.world().resource::<ArcLayer>().drawn.iter() {
+            assert!((segment.colour.alpha() - 0.4).abs() < 0.001);
+            lengths[usize::from(segment.mana)] += segment.length;
         }
         assert!((lengths[0] / lengths[1] - 0.5).abs() < 0.001);
         assert!(lengths[0] > 0.);
@@ -325,9 +436,10 @@ mod tests {
             }
             app.update();
             assert!(
-                app.world_mut()
-                    .query::<&CircleSegment>()
-                    .iter(app.world())
+                app.world()
+                    .resource::<ArcLayer>()
+                    .drawn
+                    .iter()
                     .all(|segment| segment.mana == mana)
             );
             assert!(segment_count(&mut app) > 0);
@@ -350,16 +462,13 @@ mod tests {
         );
         app.update();
         let extent = |app: &mut App| {
-            app.world_mut()
-                .query::<(&CircleSegment, &Transform)>()
-                .iter(app.world())
-                .fold(
-                    (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY)),
-                    |(min, max), (_, t)| {
-                        let point = t.translation.truncate();
-                        (min.min(point), max.max(point))
-                    },
-                )
+            app.world().resource::<ArcLayer>().drawn.iter().fold(
+                (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY)),
+                |(min, max), t| {
+                    let point = t.position;
+                    (min.min(point), max.max(point))
+                },
+            )
         };
         let (min, max) = extent(&mut app);
         let original = max - min;
@@ -382,13 +491,9 @@ mod tests {
             app.update();
         }
         let mut full = 0.;
-        for (segment, sprite) in app
-            .world_mut()
-            .query::<(&CircleSegment, &Sprite)>()
-            .iter(app.world())
-        {
+        for segment in app.world().resource::<ArcLayer>().drawn.iter() {
             assert!(!segment.mana);
-            full += sprite.custom_size.ok_or("updated segment size")?.x;
+            full += segment.length;
         }
         assert!((full / lengths[0] - 4.).abs() < 0.001);
         outbox.bevy_hud_fixture(
@@ -404,10 +509,11 @@ mod tests {
         app.update();
         assert_eq!(segment_count(&mut app), 2);
         let partial: f32 = app
-            .world_mut()
-            .query::<&Sprite>()
-            .iter(app.world())
-            .filter_map(|sprite| sprite.custom_size.map(|size| size.x))
+            .world()
+            .resource::<ArcLayer>()
+            .drawn
+            .iter()
+            .map(|segment| segment.length)
             .sum();
         assert!((partial / full - 0.02).abs() < 0.001);
         app.world_mut()
@@ -439,6 +545,31 @@ mod tests {
         );
         app.update();
         assert_eq!(segment_count(&mut app), 128);
+        let layer = app.world().resource::<ArcLayer>();
+        let image = app
+            .world()
+            .resource::<Assets<Image>>()
+            .get(&layer.image)
+            .ok_or("arc image")?;
+        assert_ne!(layer.image.id(), AssetId::default());
+        let mut sides = [0; 2];
+        for (i, pixel) in image
+            .data
+            .as_ref()
+            .ok_or("pixels")?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+        {
+            if pixel[3] == 0 {
+                continue;
+            }
+            let right = i % image.width() as usize >= image.width() as usize / 2;
+            assert_eq!(pixel[2] > pixel[1], right);
+            sides[usize::from(right)] += 1;
+        }
+        assert!(sides.iter().all(|n| *n > 0));
         app.world_mut().non_send_mut::<HostOwner>().play = None;
         app.update();
         assert_eq!(segment_count(&mut app), 0);

@@ -237,20 +237,30 @@ fn prepare(state: &mut State, fields: &Query<(Entity, &Field)>, serial: u64) {
         field,
     });
 }
+type DialogParts<'w, 's> = (
+    Query<'w, 's, (Entity, &'static Field)>,
+    Query<'w, 's, (Entity, &'static Dialog)>,
+);
 pub(super) fn keyboard(
     mut keys: MessageReader<KeyboardInput>,
     focus: Res<InputFocus>,
     guard: ModalGuard,
-    fields: Query<(Entity, &Field)>,
-    dialogs: Query<(Entity, &Dialog)>,
+    (fields, dialogs): DialogParts,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
+    mut opened: Local<Option<u64>>,
 ) {
     let Some(draft) = &state.draft else {
+        *opened = None;
         keys.clear();
         return;
     };
     let serial = draft.serial;
+    // The Enter that opened the dialog must not save it as well.
+    if opened.replace(serial) != Some(serial) {
+        keys.clear();
+        return;
+    }
     if !current(&owner, draft)
         || !dialogs
             .iter()
