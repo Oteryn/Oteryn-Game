@@ -247,7 +247,7 @@ async fn play(
         "SELECT extract(epoch FROM (make_date(2026,$1,$2)+time '10:00') AT TIME ZONE 'Europe/Berlin')::bigint",
     )
         .bind(rule.start_month).bind(rule.start_day).fetch_one(&h.pool).await?;
-    h.root.set_test_quest_clock(start - 1)?;
+    let event_clock = h.root.scoped_test_quest_clock(start - 1)?;
     step(owner, a, -1, 0).await?;
     assert_eq!(stage(h, &fangs.storage[0].track).await?, Some(1));
     eprintln!("POSTGRES_DATABASE_READY Bewitched survey credited");
@@ -391,6 +391,7 @@ async fn play(
     assert_eq!(stage(h, &counter.track).await?, Some(0));
     owner.refresh_quest_session(session, false).await;
     assert_eq!(xp().await?, earned + award);
+    drop(event_clock);
     // Spend the same character's earned favour at the published NPC.
     arrive(
         owner,
