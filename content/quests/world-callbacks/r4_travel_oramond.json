@@ -521,7 +521,7 @@
     },
     {
       "key": "oteryn:quest-callback/travel/oramond-42630",
-      "quest": "oteryn:quest.authored.world_passages",
+      "quest": "oteryn:quest.authored.rathleton_quest",
       "trigger": "step_in",
       "selector": {
         "native": {
@@ -539,7 +539,18 @@
         "y": 31891,
         "floor": -6
       },
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/rathleton/rank": 0
+      },
       "return_on_failure": true,
       "effects": {
         "teleport_effect": 9,
@@ -550,6 +561,7 @@
       "passages": [],
       "offerings": [],
       "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Citizen_Rank",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/oramond/oramond_teleport.lua:5",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/oramond/oramond_teleport.lua:12-23",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2744-2746",
@@ -558,7 +570,7 @@
     },
     {
       "key": "oteryn:quest-callback/travel/oramond-42631",
-      "quest": "oteryn:quest.authored.world_passages",
+      "quest": "oteryn:quest.authored.rathleton_quest",
       "trigger": "step_in",
       "selector": {
         "native": {
@@ -576,7 +588,18 @@
         "y": 31982,
         "floor": -7
       },
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/rathleton/rank": 0
+      },
       "return_on_failure": true,
       "effects": {
         "teleport_effect": 9,
@@ -587,6 +610,7 @@
       "passages": [],
       "offerings": [],
       "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Citizen_Rank",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/oramond/oramond_teleport.lua:6",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/oramond/oramond_teleport.lua:12-23",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2749-2751",

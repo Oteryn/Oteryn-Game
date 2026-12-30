@@ -241,10 +241,11 @@ async fn scenario(h: &Harness) -> TestResult {
         price: 11000,
     };
     let highest = election.ranks.last().ok_or("Squire")?.threshold;
-    // Direct dispatch does not advance the wire session. Keep its first ID
-    // reserved for the factory STEP and give each direct call a unique ID.
-    let mut commands = (a.continuity.next_command_id + 1)..;
+    // Direct dispatch does not advance the wire session. Keep its first IDs
+    // reserved for slide and factory STEPs and give each direct call a unique ID.
+    let mut commands = (a.continuity.next_command_id + 10)..;
     voting_board(o, a, h, &mut commands).await?;
+    slides(o, a, h, false).await?;
     relocate(o, a, start).await?;
     products.check(o, a, h, &mut commands, false).await?;
     equipment.check(o, a, h, &mut commands, false).await?;
@@ -406,6 +407,9 @@ async fn scenario(h: &Harness) -> TestResult {
         }
         if rank.title == "Citizen" {
             speak(o, a, &mut commands, marvin, &["bye"]).await?;
+            slides(o, a, h, true).await?;
+            slides(o, a, h, true).await?;
+            assert_eq!(track(h, &election.rank_track).await?, 3);
             approach(o, a, gate, factory.teleport).await?;
             let near = at(o, a).await?;
             assert_ne!(Some(near), factory.teleport, "approach from outside");
@@ -629,4 +633,30 @@ impl Sale {
         speak(o, a, commands, self.actor, &["bye"]).await?;
         Ok(())
     }
+}
+
+// Each landing is one tile west of the opposite slide. Walk back without
+// staging the return trip when the first leg succeeded.
+async fn slides(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+    citizen: bool,
+) -> TestResult {
+    let outbound = callback("travel/oramond-42630")?;
+    let inbound = callback("travel/oramond-42631")?;
+    let dock = inbound.teleport.ok_or("dock")?;
+    let city = outbound.teleport.ok_or("city")?;
+    relocate(o, a, dock).await?;
+    for (passage, origin, landing) in [(&outbound, dock, city), (&inbound, city, dock)] {
+        if !citizen && origin == city {
+            relocate(o, a, city).await?;
+        }
+        assert_eq!(at(o, a).await?, origin);
+        native::expect_step(o, a, StepDirection::East, StepDisposition::Moved).await?;
+        assert_eq!(at(o, a).await?, if citizen { landing } else { origin });
+        assert!(passage.is_read_only());
+        assert_eq!(receipts(h, &passage.key, None).await?, 0);
+    }
+    Ok(())
 }
