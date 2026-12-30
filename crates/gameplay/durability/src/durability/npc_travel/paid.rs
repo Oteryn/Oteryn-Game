@@ -10,6 +10,8 @@ use sha2::{Digest, Sha256};
 
 #[path = "clear_gate.rs"]
 mod clear_gate;
+#[path = "diversion.rs"]
+mod diversion;
 #[path = "item_fare.rs"]
 mod item_fare;
 #[path = "sail_pass.rs"]

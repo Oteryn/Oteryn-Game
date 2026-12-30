@@ -28,7 +28,7 @@ BEGIN
  END IF;
  IF receipt.created_xact_id IS DISTINCT FROM pg_current_xact_id()
     OR receipt.route NOT IN ('oteryn:service.travel.buddel/camp','oteryn:service.travel.buddel/helheim',
-                            'oteryn:service.travel.buddel/okolnir','oteryn:service.travel.buddel/tyrsung')
+                            'oteryn:service.travel.buddel/okolnir','oteryn:service.travel.buddel/tyrsung','oteryn:service.travel.buddel/svargrond')
     OR receipt.postman_discount_applied IS DISTINCT FROM false
  THEN RAISE EXCEPTION 'Ring requires a matching crossing in the same transaction' USING ERRCODE='23514'; END IF;
 
@@ -46,7 +46,7 @@ END $$;
 CREATE CONSTRAINT TRIGGER game_ring_receipt_payment AFTER INSERT ON game_newhaven_travel_receipts
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
  WHEN (NEW.fare_gold_units=0 AND NEW.route IN ('oteryn:service.travel.buddel/camp','oteryn:service.travel.buddel/helheim',
-                            'oteryn:service.travel.buddel/okolnir','oteryn:service.travel.buddel/tyrsung'))
+                            'oteryn:service.travel.buddel/okolnir','oteryn:service.travel.buddel/tyrsung','oteryn:service.travel.buddel/svargrond'))
  EXECUTE FUNCTION game_ring_payment_proven();
 CREATE CONSTRAINT TRIGGER game_ring_debit_payment AFTER INSERT ON game_item_craft_records
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.recipe='oteryn:npc-handoff.dwarven-ring')

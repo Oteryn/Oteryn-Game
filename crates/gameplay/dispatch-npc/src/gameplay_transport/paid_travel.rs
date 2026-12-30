@@ -11,6 +11,8 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::paid::Prompt;
 use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::paid::contains_whole_keyword;
 
+#[path = "paid_travel/diversion.rs"]
+mod diversion;
 #[path = "paid_travel/ghostship.rs"]
 mod ghostship;
 #[path = "paid_travel/quest_confirmation.rs"]
@@ -399,7 +401,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         } else {
             None
         };
-        let route = routes.into_iter().find(|route| {
+        let route = routes.iter().find(|route| {
             if let Some(origin) = remembered.as_deref() {
                 return (text == "passage" || route.matches_keyword(&text))
                     && route
@@ -414,7 +416,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 route.matches_keyword(&text)
             }
         });
-        let prompt = if text == "yes"
+        let mut prompt = if text == "yes"
             || source_confirmation
             || (route.is_none() && callback_confirmation)
         {
@@ -538,7 +540,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             }
             prompt
         } else {
-            let Some(route) = route else {
+            let Some(route) = route.cloned() else {
                 return ordinary;
             };
             let Ok(Some(current)) = self.current_quest_fence(session).await else {
@@ -675,6 +677,12 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             }
         };
         drop(budget);
+        if let Err(reason) = self
+            .select_landing(command, current, &mut prompt, routes)
+            .await
+        {
+            return refusal(intent, reason);
+        }
         let Some(request) = self
             .paid_travel_request(actor, command, intent, &prompt, current.character_id)
             .await
