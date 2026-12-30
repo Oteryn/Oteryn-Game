@@ -3724,6 +3724,20 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let public_yalahar_travel =
                 yalahar_mechanism.is_some_and(|uid| EFFECTS.public_travel.contains(&uid));
             let apply_scene = || {
+                // Keep the movement collision override and its restoration on
+                // the same revision as a destructible base item.
+                if world_callbacks::tool_outcomes::registered_callback(callback)
+                    && let Some(QuestCallbackProjection::TimedTransform { due, .. }) =
+                        projection.as_ref()
+                {
+                    return map.facts.transform_base_item_until(
+                        key,
+                        expected_revision,
+                        before,
+                        after,
+                        *due,
+                    );
+                }
                 if let Some(reservation) = fenced_scene {
                     let Some(scene) = reservation.lock().ok().and_then(|mut scene| scene.take())
                     else {

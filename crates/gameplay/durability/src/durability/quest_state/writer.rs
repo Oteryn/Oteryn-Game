@@ -1133,9 +1133,6 @@ impl DurabilityRoot {
             && world_handover.is_none()
             && !shared_entrance
             && !shared_offering
-            && !(context.is_some() && matches!(request.cause, QuestCause::Use(_))
-                && world_callbacks.iter().any(|row| row.key == request.transition_key && oteryn_gameplay_quests::quest::world_callbacks::tool_outcomes::registered_callback(row))
-                && catalogue.transition(&request.transition_key).is_some_and(oteryn_gameplay_quests::quest::world_callbacks::tool_outcomes::registered_transition))
             && !shared_ritual
             && catalogue
                 .transition(&request.transition_key)

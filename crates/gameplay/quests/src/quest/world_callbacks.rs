@@ -2440,7 +2440,6 @@ fn validate_document(
                     .any(|r| r.ground.is_some()))
                 && ((!callback.has_state_writes()
                     && callback.effects.shared_ritual.is_none()
-                    && !tool_outcomes::registered_callback(callback)
                     && super::world_contributions::pump_coal(callback).is_none()
                     && callback.shared_encounter_offering().is_none()
                     && callback.effects.reward_draw.is_none()

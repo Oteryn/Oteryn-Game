@@ -5,7 +5,8 @@
   "requires_world_admission": true,
   "selector": {"position":{"x":32460,"y":31928,"floor":-14},"ordinal":1,"appearance":183},
   "lever":null, "reversible":false, "passages":[], "teleport":null,
-  "storage":[], "offerings":[], "return_on_failure":false,
+  "track_initials":{"oteryn:quest-progress/crusader-helmet/web-receipt":0},
+  "storage":[{"track":"oteryn:quest-progress/crusader-helmet/web-receipt","minimum":0,"maximum":0,"set":0}], "offerings":[], "return_on_failure":false,
   "item_on_target": {
     "item":"oteryn:item.tibia.i5467","count":1,"replacement":null,
     "target_replacement":189,"reusable":true,"selected_instance":true

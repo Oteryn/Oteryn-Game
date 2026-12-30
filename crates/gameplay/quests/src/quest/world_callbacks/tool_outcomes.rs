@@ -108,8 +108,8 @@ pub(in crate::quest) fn expand(quest: &mut BoundQuest) -> Result<(), String> {
     Ok(())
 }
 
-/// World-only outcomes have no quest tracks. Accept exactly the embedded
-/// operations, with selected-item custody and a USE receipt in the writer.
+/// A fixed zero track binds the selected tool and the outcome to the normal
+/// USE receipt. It neither advances the quest nor gates subsequent burns.
 pub(super) fn shared() -> Result<&'static [Callback], String> {
     static ROWS: std::sync::OnceLock<Result<Vec<Callback>, String>> = std::sync::OnceLock::new();
     ROWS.get_or_init(|| {
@@ -127,17 +127,7 @@ pub(super) fn shared() -> Result<&'static [Callback], String> {
 }
 
 pub fn registered_callback(callback: &Callback) -> bool {
-    callback.storage.is_empty()
+    callback.item_on_target.is_some()
         && callback.effects.chance_band.is_some()
         && shared().is_ok_and(|rows| rows.contains(callback))
-}
-
-pub fn registered_transition(transition: &super::QuestTransition) -> bool {
-    transition.effects.is_empty()
-        && shared().is_ok_and(|rows| {
-            rows.iter().any(|row| {
-                row.key == transition.key
-                    && super::primary_transition(row).is_ok_and(|expected| expected == *transition)
-            })
-        })
 }

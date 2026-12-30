@@ -103,7 +103,6 @@ impl Callback {
         self.has_personal_state()
             || self.shared_encounter_offering().is_some()
             || self.effects.shared_ritual.is_some()
-            || super::tool_outcomes::registered_callback(self)
             || super::super::dreamer_fire_bug::shared_input(self)
             || super::super::dreamer_carrot::shared_input(self)
             || super::super::world_contributions::pump_coal(self).is_some()
