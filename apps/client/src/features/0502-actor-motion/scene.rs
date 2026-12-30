@@ -106,11 +106,13 @@ impl Scene {
     }
 
     /// The creature that still walks off `tile` in the drawn picture. Three quarters into the
-    /// step it counts for its new tile only, as in OTClient's `getTopCreature`.
-    pub(crate) fn actor_leaving(&self, tile: TileCoord) -> Option<EntityRef> {
+    /// step it counts for its new tile only, as in OTClient's `getTopCreature`. The creatures of
+    /// the other drawn floors walk over tiles with the same numbers.
+    pub(crate) fn actor_leaving(&self, tile: TileCoord, floor: i16) -> Option<EntityRef> {
         self.actor_clocks
             .entries
             .iter()
+            .filter(|(_, clock)| clock.position.floor == floor)
             .find_map(|(entity, clock)| {
                 let elapsed = self.actor_clocks.now.saturating_duration_since(clock.since);
                 clock

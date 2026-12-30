@@ -175,6 +175,23 @@ impl HostOwner {
             return;
         }
         let (routed, open) = self.settings.input_in_context(&controls, chat);
+        if let Some(play) = &mut self.play {
+            // A key that the player bound to a direction goes up as that direction's key.
+            let released: Vec<_> = routed
+                .iter()
+                .filter(|event| {
+                    matches!(
+                        event,
+                        NormalizedInputEvent::Key {
+                            state: oteryn_input_actions::ButtonState::Released,
+                            ..
+                        }
+                    )
+                })
+                .cloned()
+                .collect();
+            play.view.observe_arrow_releases(&released);
+        }
         let mut clicks = self.controls.mouse.route(&routed);
         let released = self.controls.plain.route(&routed);
         let spells = self.controls.spells.route(&routed);
@@ -445,6 +462,7 @@ impl HostOwner {
         let talk = classic || self.settings.preferences.controls.talk_on_right_click;
         clicks.extend(released.map(|release| release.click));
         for click in clicks {
+            play.view.drop_replaced_walks(&play.link);
             if (click.secondary || look) && play.view.secondary_click_cancels_targeting(&play.link)
             {
                 continue;
@@ -483,11 +501,10 @@ impl HostOwner {
                 (scheme, click.secondary),
                 (MouseScheme::Classic, true) | (MouseScheme::LeftSmart, false)
             );
-            if plain
-                && direct
-                && !aiming
-                && let Some(standing) = play.view.pressed_creature()
-            {
+            let pressed = (plain && direct && !aiming)
+                .then(|| play.view.pressed_creature())
+                .flatten();
+            if let Some(standing) = pressed.and_then(|target| play.view.creature_tile(target)) {
                 tile = standing;
             }
             if plain && click.secondary && talk && play.view.greet_click(tile, &play.link) {
@@ -508,6 +525,11 @@ impl HostOwner {
                 continue;
             }
             if click.secondary && play.view.gameplay_secondary_click(&play.link) {
+                continue;
+            }
+            if let Some(target) = pressed
+                && play.view.click_pressed_creature(target, tile, &play.link)
+            {
                 continue;
             }
             if direct && play.view.direct_click(tile, &play.link, scheme) {

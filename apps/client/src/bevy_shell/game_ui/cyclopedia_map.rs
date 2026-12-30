@@ -511,7 +511,10 @@ fn clicked(
         return;
     }
     match event.button {
-        PointerButton::Primary => play.view.map_walk(at),
+        PointerButton::Primary => {
+            play.view.drop_replaced_walks(&play.link);
+            play.view.map_walk(at);
+        }
         PointerButton::Secondary => {
             if let Some(binding) = play.view.minimap_marker_edit_binding(at) {
                 play.view.request_minimap_marker_edit(at, binding);

@@ -195,6 +195,16 @@ impl PlayView {
 }
 
 impl PlayView {
+    /// Forgets the walks that wait here when the player attacked or used something after them.
+    /// A new click on the world or a map calls it first, so that only older walks end.
+    pub(crate) fn drop_replaced_walks(&mut self, link: &PlayLink) {
+        if std::mem::take(&mut lock(&link.mailbox).held_walks_replaced) {
+            self.steps.long_walk = None;
+            self.inputs
+                .retain(|input| !matches!(input, Input::TargetWalk(_)));
+        }
+    }
+
     pub(in crate::play) fn walk_to(&mut self, tile: TileCoord) {
         self.steps.wanted = None;
         self.steps.long_walk = None;
@@ -218,6 +228,7 @@ impl PlayView {
 
     /// Follows the click walk to its end; a long one gets its next piece here.
     pub(in crate::play) fn follow_target_walk(&mut self, link: &PlayLink) {
+        self.drop_replaced_walks(link);
         let own = ActorPosition {
             x: self.own.x,
             y: self.own.y,

@@ -3,7 +3,7 @@ use crate::play::{PlayLink, PlayView, mailbox::lock};
 use oteryn_client_runtime::server_mechanic::ServerMechanicCommand;
 use oteryn_input_actions::{ButtonState, Modifiers, MouseButton, NormalizedInputEvent};
 use oteryn_renderer::{BatchError, TileCoord};
-use oteryn_session::{ActorPosition, EntityKind, creature_push::CreaturePushIntent};
+use oteryn_session::{ActorPosition, EntityKind, EntityRef, creature_push::CreaturePushIntent};
 
 impl PlayView {
     pub fn world_pointer_input(
@@ -170,13 +170,41 @@ impl PlayView {
 }
 
 impl PlayView {
-    /// Where the creature under the last pressed button stands now. The player and the creature
-    /// can have walked on before the button goes up.
+    /// The creature under the last pressed button.
     #[cfg(bevy_shell)]
-    pub(crate) fn pressed_creature(&mut self) -> Option<TileCoord> {
-        let target = self.creature_drag.pressed.take()?;
+    pub(crate) fn pressed_creature(&mut self) -> Option<EntityRef> {
+        self.creature_drag.pressed.take()
+    }
+
+    /// Where the creature stands now. The player and the creature can have walked on before the
+    /// button goes up.
+    #[cfg(bevy_shell)]
+    pub(crate) fn creature_tile(&self, target: EntityRef) -> Option<TileCoord> {
         self.context_creature_position(target)
             .map(|position| TileCoord::new(position.x, position.y))
+    }
+
+    /// The click that went down on `target` attacks it or stops the attack, never another
+    /// creature: true when nothing else may come of the click. After `target` has gone, the
+    /// click is only for the things on `tile`, such as its corpse.
+    #[cfg(bevy_shell)]
+    pub(crate) fn click_pressed_creature(
+        &self,
+        target: EntityRef,
+        tile: TileCoord,
+        link: &PlayLink,
+    ) -> bool {
+        if self.creature_tile(target).is_none() {
+            return self.attack_target(tile, link).is_some();
+        }
+        if !self.gameplay_input_blocked(link) {
+            let attacking = lock(&link.mailbox)
+                .battle
+                .shown()
+                .is_some_and(|state| state.target == Some(target));
+            link.request_context_combat(target, attacking);
+        }
+        true
     }
 
     /// The held primary button starts no attack or push when it goes up.

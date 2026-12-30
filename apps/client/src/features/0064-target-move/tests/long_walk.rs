@@ -198,3 +198,21 @@ fn a_long_walk_goes_around_tiles_that_cannot_be_walked_on() -> TestResult {
     assert_eq!(walk.sent()?, [(112, 201)]);
     Ok(())
 }
+
+/// The search for the way of a far click takes several frames; an attack meanwhile ends it.
+#[test]
+fn an_attack_ends_a_long_walk_that_still_looks_for_its_way() -> TestResult {
+    let mut walk = Walk::new(100..=140)?;
+    let attack = crate::combat_input::CombatCommand::Attack(oteryn_session::EntityRef {
+        identity: [4; 16],
+        generation: 8,
+    });
+    walk.view.click(TileCoord::new(140, 200))?;
+    walk.link.request_combat(attack);
+    assert_eq!(walk.sent()?, [], "the walk went out after the attack");
+    assert!(walk.view.steps.long_walk.is_none());
+    // The next click walks again.
+    walk.view.click(TileCoord::new(140, 200))?;
+    assert_eq!(walk.sent()?, [(112, 200)]);
+    Ok(())
+}

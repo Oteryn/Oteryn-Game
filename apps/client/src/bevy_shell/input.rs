@@ -311,7 +311,12 @@ fn chat_takes(owner: &HostOwner, event: &NormalizedInputEvent) -> bool {
                 .is_some_and(|play| play.link.chat_panel().console.dialog.open);
     }
     match code.get() {
-        79..=82 => !(plain || control),
+        // Shift with Up and Down is the chat's own history; Alt is free for turning.
+        79..=82 => {
+            let turning = *modifiers == Modifiers::one(Modifier::Alt)
+                && owner.settings.preferences.rotation_modifier == "ALT";
+            !(plain || control || turning)
+        }
         // Ctrl+A clears the field, Ctrl+C, X and V use the clipboard.
         4 | 6 | 25 | 27 if control => true,
         58..=69 | 104..=115 => false,
