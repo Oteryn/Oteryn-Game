@@ -1191,6 +1191,69 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
         "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 19
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/memory-stone-start-field-course",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 23,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 0,
+          "maximum": 44,
+          "set": 39,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 39
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/memory_stone_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "set": 38,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Recover a memory stone from the ruins northwest of Edron."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 20,
+          "maximum": 20
+        }
       ]
     },
     {
@@ -1761,6 +1824,67 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
         "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 19
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/rune-writings-start-field-course",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 25,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 0,
+          "maximum": 44,
+          "set": 42,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 42
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "set": 38,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4842",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take a tracing of the ancient runes underneath Banuta."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 20,
+          "maximum": 20
+        }
       ]
     },
     {
@@ -3446,6 +3570,69 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
         "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 19
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/memory-stone-start-field-course",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 23,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 0,
+          "maximum": 44,
+          "set": 39,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 39
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/memory_stone_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "set": 38,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Recover a memory stone from the ruins northwest of Edron."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 20,
+          "maximum": 20
+        }
       ]
     },
     {
@@ -4016,6 +4203,67 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
         "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 19
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/rune-writings-start-field-course",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 25,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 0,
+          "maximum": 44,
+          "set": 42,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 42
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "set": 38,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4842",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take a tracing of the ancient runes underneath Banuta."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 20,
+          "maximum": 20
+        }
       ]
     },
     {
@@ -4627,11 +4875,13 @@
         "You collect the sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_ectoplasm_container.lua:13-20"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_ectoplasm_container.lua:13-20",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "corpse_target": {
         "appearance": 4094,
-        "maximum_age_ms": 310000
+        "maximum_age_ms": 310000,
+        "minimum_age_ms": 10000
       }
     }
   ],

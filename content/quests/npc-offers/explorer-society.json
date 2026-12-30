@@ -527,6 +527,59 @@
       ],
       "reply": [
         "Will you take on memory stone?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 19
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "memory stone"
+      ],
+      "topic": 0,
+      "next_topic": 23,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 0,
+          "maximum": 44,
+          "set": 39
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 39
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/memory_stone_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "set": 38,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Will you take on memory stone?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 20,
+          "maximum": 20
+        }
       ]
     },
     {
@@ -1057,6 +1110,53 @@
       ],
       "reply": [
         "Will you take on rune writings?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 19
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "rune writings"
+      ],
+      "topic": 0,
+      "next_topic": 25,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 0,
+          "maximum": 44,
+          "set": 42
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 42
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "set": 38,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Will you take on rune writings?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 20,
+          "maximum": 20
+        }
       ]
     },
     {

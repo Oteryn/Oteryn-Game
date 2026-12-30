@@ -2823,6 +2823,7 @@ mod lane_counter_tests {
         callback.take.clear();
         callback.corpse_target = Some(CorpseTarget {
             appearance: 8133,
+            minimum_age_ms: None,
             maximum_age_ms: 310_000,
             transform: None,
             advance_decay: false,

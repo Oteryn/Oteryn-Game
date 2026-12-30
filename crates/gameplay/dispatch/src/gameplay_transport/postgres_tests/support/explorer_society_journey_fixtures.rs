@@ -42,6 +42,8 @@ const BUTTERFLY: Position = position(32580, 32731, -7);
 const BELLS: Position = position(32548, 32836, -7);
 const URN: Position = position(32957, 32834, -8);
 const POETRY: Position = position(32704, 31605, -14);
+const MEMORY: Position = position(33152, 31640, -11);
+const RUNES: Position = position(32754, 32559, -9);
 const RACE: &str = "oteryn:creature.purple_butterfly";
 const ITEMS: [u16; 10] = [4834, 4837, 4844, 4845, 4847, 4863, 4864, 4867, 4868, 4872];
 
@@ -55,7 +57,8 @@ pub(super) fn world(
     let dive = calassa_dive()?.teleport.ok_or("Calassa landing")?;
     let east = CALASSA_APPROACHES[1];
     let mut patches = [
-        ANGUS, UZGOD, MAX, dive, BROOCH, ICE, SECOND_ICE, BUTTERFLY, BELLS, URN, POETRY,
+        ANGUS, UZGOD, MAX, dive, BROOCH, ICE, SECOND_ICE, BUTTERFLY, BELLS, URN, POETRY, MEMORY,
+        RUNES,
     ]
     .map(|p| (p.x - 3, p.y - 3, p.x + 3, p.y + 3, p.floor))
     .to_vec();
@@ -71,7 +74,7 @@ pub(super) fn world(
     super::questpc8_native_slice::world_with_production_items(
         native,
         &patches,
-        &[4992, 4378],
+        &[4094, 4992, 4378],
         TilePos {
             x: START.x,
             y: START.y,
@@ -133,7 +136,10 @@ pub(super) async fn relocate(
 ) -> TestResult {
     // Between distant map crops, arrange the approach only. All local movement,
     // interactions and persistent quest changes use their gameplay callers.
-    let _lane = owner.optional_spell_lane_permit().await.ok_or("movement lane")?;
+    let _lane = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("movement lane")?;
     let map = owner.bundle_map().ok_or("bundle")?;
     let mut runtime = owner.runtime.lock().await;
     let actor = session.runtime_actor.ok_or("player")?;
@@ -154,7 +160,10 @@ pub(super) async fn relocate(
     Ok(())
 }
 
-pub(super) async fn npc(owner: &ComposedFreshAdmission<'_, '_, '_>, key: &str) -> TestResult<EntityRef> {
+pub(super) async fn npc(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    key: &str,
+) -> TestResult<EntityRef> {
     let runtime = owner.runtime.lock().await;
     let npc = runtime
         .visible_entities()
@@ -586,7 +595,8 @@ async fn dive_at_calassa(
     relocate(owner, session, west).await?;
     step(owner, session, StepDirection::South, west).await?;
     let mut mint_ordinal = 90100;
-    super::qengine_voucher_stories_fixtures::mint(owner, session, helmet, 1, &mut mint_ordinal).await?;
+    super::qengine_voucher_stories_fixtures::mint(owner, session, helmet, 1, &mut mint_ordinal)
+        .await?;
     relocate(owner, session, east).await?;
     step(owner, session, StepDirection::South, east).await?;
 
@@ -611,19 +621,29 @@ async fn dive_at_calassa(
         },
     )
     .await;
-    assert!(matches!(result, EquipmentMoveResult::Committed), "{result:?}");
+    assert!(
+        matches!(result, EquipmentMoveResult::Committed),
+        "{result:?}"
+    );
     step(owner, session, StepDirection::South, landing).await?;
 
     let map = owner.bundle_map().ok_or("Calassa map")?;
     let effects = map.facts.movement_effects_since(0);
-    let refusal = dive.effects.failure_teleport_effect.ok_or("refusal effect")?;
+    let refusal = dive
+        .effects
+        .failure_teleport_effect
+        .ok_or("refusal effect")?;
     for at in [west, east] {
         let origin = TilePos {
             x: at.x,
             y: at.y,
             floor: at.floor,
         };
-        assert!(effects.iter().any(|&(_, pos, effect)| pos == origin && effect == refusal));
+        assert!(
+            effects
+                .iter()
+                .any(|&(_, pos, effect)| pos == origin && effect == refusal)
+        );
     }
     let landing = TilePos {
         x: landing.x,
@@ -634,7 +654,11 @@ async fn dive_at_calassa(
         dive.effects.magic.as_ref().ok_or("splash effect")?.effect,
         dive.effects.teleport_effect.ok_or("landing effect")?,
     ] {
-        assert!(effects.iter().any(|&(_, pos, effect)| pos == landing && effect == expected));
+        assert!(
+            effects
+                .iter()
+                .any(|&(_, pos, effect)| pos == landing && effect == expected)
+        );
     }
     Ok(())
 }
@@ -763,27 +787,56 @@ pub(super) async fn exercise(
     let original_deadline: i64 = sqlx::query_scalar(
         "SELECT expires_at_unix_ms FROM game_spell_item_temporal_schedules
          WHERE definition_production_key='oteryn:item.tibia.i4837'",
-    ).fetch_one(&h.pool).await?;
+    )
+    .fetch_one(&h.pool)
+    .await?;
     let mut predecessor = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *predecessor).await?;
-    let removed = sqlx::query("DELETE FROM game_spell_item_temporal_schedules
-                                WHERE definition_production_key='oteryn:item.tibia.i4837'")
-        .execute(&mut *predecessor).await?;
-    assert_eq!(removed.rows_affected(), 1, "the predecessor only retained the original mint");
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *predecessor)
+        .await?;
+    let removed = sqlx::query(
+        "DELETE FROM game_spell_item_temporal_schedules
+                                WHERE definition_production_key='oteryn:item.tibia.i4837'",
+    )
+    .execute(&mut *predecessor)
+    .await?;
+    assert_eq!(
+        removed.rows_affected(),
+        1,
+        "the predecessor only retained the original mint"
+    );
     predecessor.commit().await?;
-    let migration = include_str!(concat!(env!("CARGO_MANIFEST_DIR"),
-        "/../../../apps/game-server/migrations/3131_explorer_ice_sample_deadline.sql"));
-    let backfill = migration.split_once("-- Carry forward live samples").ok_or("legacy backfill")?.1
-        .split_once("-- Retire due icicles").ok_or("backfill boundary")?.0;
-    let start = backfill.find("INSERT INTO game_spell_item_temporal_schedules")
+    let migration = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../apps/game-server/migrations/3131_explorer_ice_sample_deadline.sql"
+    ));
+    let backfill = migration
+        .split_once("-- Carry forward live samples")
+        .ok_or("legacy backfill")?
+        .1
+        .split_once("-- Retire due icicles")
+        .ok_or("backfill boundary")?
+        .0;
+    let start = backfill
+        .find("INSERT INTO game_spell_item_temporal_schedules")
         .ok_or("backfill statement")?;
-    assert_eq!(sqlx::raw_sql(&backfill[start..])
-        .execute(&h.pool).await?.rows_affected(), 1);
+    assert_eq!(
+        sqlx::raw_sql(&backfill[start..])
+            .execute(&h.pool)
+            .await?
+            .rows_affected(),
+        1
+    );
     let restored: i64 = sqlx::query_scalar(
         "SELECT expires_at_unix_ms FROM game_spell_item_temporal_schedules
          WHERE definition_production_key='oteryn:item.tibia.i4837'",
-    ).fetch_one(&h.pool).await?;
-    assert_eq!(restored, original_deadline, "the upgrade keeps the original mint clock");
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        restored, original_deadline,
+        "the upgrade keeps the original mint clock"
+    );
 
     // Advance the test sample beyond its absolute deadline, keeping it carried.
     let mut tx = h.pool.begin().await?;
@@ -804,7 +857,12 @@ pub(super) async fn exercise(
         talk(owner, session, angus, "ice delivery").await?,
         NpcIntentDisposition::Rejected
     );
-    owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .next_item_deadline_pass_us = 0;
     owner.drain_source_item_deadlines().await;
     state(h, 7, Some((ice, 7)), &[4872]).await?;
     assert_eq!(
@@ -812,22 +870,47 @@ pub(super) async fn exercise(
         NpcIntentDisposition::Ok
     );
     state(h, 6, Some((ice, 6)), &[4872]).await?;
-    relocate(owner, session, position(SECOND_ICE.x - 1, SECOND_ICE.y, SECOND_ICE.floor)).await?;
+    relocate(
+        owner,
+        session,
+        position(SECOND_ICE.x - 1, SECOND_ICE.y, SECOND_ICE.floor),
+    )
+    .await?;
     tool_use(owner, session, 4872, Some(SECOND_ICE)).await?;
     state(h, 7, Some((ice, 7)), &[4837, 4872]).await?;
     relocate(owner, session, angus_side).await?;
     // Wednesday is an independent quest prerequisite. The Explorer sample is earned above.
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
-        h, owner, session, &[("oteryn:quest-progress/chosen/travelling-trader/stage".into(), 7)], 223,
-    ).await?;
-    owner.refresh_quest_session(session.game_session_id, false).await;
+        h,
+        owner,
+        session,
+        &[(
+            "oteryn:quest-progress/chosen/travelling-trader/stage".into(),
+            7,
+        )],
+        223,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(session.game_session_id, false)
+        .await;
     let ice_report = session.continuity.next_command_id + 1;
     assert_eq!(
         talk(owner, session, angus, "ice delivery").await?,
         NpcIntentDisposition::Ok
     );
-    let again = wire(owner, session, ice_report, 7, talk_payload(angus, "ice delivery")?).await?;
-    assert_eq!(decode_npc_intent_result(&again).map_err(debug)?, NpcIntentDisposition::Ok);
+    let again = wire(
+        owner,
+        session,
+        ice_report,
+        7,
+        talk_payload(angus, "ice delivery")?,
+    )
+    .await?;
+    assert_eq!(
+        decode_npc_intent_result(&again).map_err(debug)?,
+        NpcIntentDisposition::Ok
+    );
     let awards: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/just_in_time'",
     ).fetch_one(&h.pool).await?;
@@ -860,7 +943,11 @@ pub(super) async fn exercise(
          FROM game_quest_corpse_samples s JOIN game_item_instances i ON i.item_instance_id=s.corpse_item
          WHERE s.transition_key='oteryn:quest-reward/explorer-society/prepare-butterfly'",
     ).fetch_one(&h.pool).await?;
-    assert_eq!(consumed_corpse, (2, 0, false), "another field-course player cannot reuse that corpse");
+    assert_eq!(
+        consumed_corpse,
+        (2, 0, false),
+        "another field-course player cannot reuse that corpse"
+    );
     relocate(owner, session, angus_side).await?;
     assert_eq!(
         talk(owner, session, angus, "butterfly hunt").await?,
@@ -973,5 +1060,100 @@ pub(super) async fn exercise(
         conversation(owner, session, angus, &["hi", "memory stone", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
-    state(h, 20, Some(("the_memory_stone", 39)), &[4872, 9605]).await
+    state(h, 20, Some(("the_memory_stone", 39)), &[4872, 9605]).await?;
+    relocate(owner, session, position(33150, 31640, -11)).await?;
+    door(owner, session, position(33151, 31640, -11)).await?;
+    assert_eq!(
+        map_use(owner, session, MEMORY).await?,
+        UseDisposition::Committed
+    );
+    relocate(owner, session, angus_side).await?;
+    for name in ["memory stone", "rune writings"] {
+        assert_eq!(
+            conversation(owner, session, angus, &["hi", name, "yes"]).await?,
+            NpcIntentDisposition::Ok
+        );
+    }
+    relocate(owner, session, position(32753, 32560, -9)).await?;
+    tool_use(owner, session, 4842, Some(RUNES)).await?;
+    relocate(owner, session, angus_side).await?;
+    assert_eq!(
+        conversation(owner, session, angus, &["hi", "rune writings", "yes"]).await?,
+        NpcIntentDisposition::Ok
+    );
+    assert_eq!(
+        conversation(owner, session, angus, &["hi", "mission", "yes", "yes"]).await?,
+        NpcIntentDisposition::Ok
+    );
+    relocate(
+        owner,
+        session,
+        position(BUTTERFLY.x - 1, BUTTERFLY.y, BUTTERFLY.floor),
+    )
+    .await?;
+    super::questpc7_goblin_fixtures::stalker_death(
+        owner,
+        session,
+        "oteryn:creature.ghost",
+        BUTTERFLY,
+        90003,
+    )
+    .await?;
+    let index = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .ok_or("item index")?;
+    let flask = index
+        .definition_ref("Item", "oteryn:item.tibia.i4852", "definition-r1")
+        .ok_or("container")?;
+    let ghost = index
+        .definition_ref("Item", "oteryn:item.tibia.i4094", "definition-r1")
+        .ok_or("remains")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(NonZeroU64::MIN)),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    for age in [0_i64, 10_000] {
+        // Move the fixture mint clock, keeping the native corpse and death provenance intact.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let rows=sqlx::query("UPDATE game_item_mint_receipts m SET materialized_at=floor(extract(epoch FROM statement_timestamp())*1000)::bigint-$1 FROM game_corpse_source_races r WHERE m.item_instance_id=r.item_instance_id AND r.mint_transaction_id=m.transaction_id AND r.race_key='oteryn:creature.ghost'").bind(age).execute(&mut *tx).await?;
+        assert_eq!(rows.rows_affected(), 1);
+        tx.commit().await?;
+        allow_next_action(owner)?;
+        let cmd = session.continuity.next_command_id;
+        let (next, result, actual) = super::rust_lottery_fixtures::exchange(
+            owner,
+            *session,
+            cmd,
+            &payload,
+            Some(flask),
+            Some(ghost),
+        )
+        .await?;
+        *session = next;
+        if age == 0 {
+            assert_ne!(result, UseDisposition::Committed);
+            assert_eq!(super::m39_bone_journey_fixtures::carried(h, 4852).await?, 1);
+            assert_eq!(super::m39_bone_journey_fixtures::carried(h, 4853).await?, 0);
+        } else {
+            assert_eq!(result, UseDisposition::Committed);
+            let replay = wire(owner, session, cmd, 2, actual).await?;
+            assert_eq!(decode_use_result(&replay).map_err(debug)?, result);
+            assert_eq!(super::m39_bone_journey_fixtures::carried(h, 4852).await?, 0);
+            assert_eq!(super::m39_bone_journey_fixtures::carried(h, 4853).await?, 1);
+        }
+    }
+    relocate(owner, session, angus_side).await?;
+    assert_eq!(
+        conversation(owner, session, angus, &["hi", "mission", "yes"]).await?,
+        NpcIntentDisposition::Ok
+    );
+    state(h, 20, Some(("the_ectoplasm", 47)), &[4872, 9605]).await
 }
