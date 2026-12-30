@@ -239,6 +239,7 @@ mod dialogue_snapshot;
 pub use dialogue_snapshot::UnissuedTalkRefusal;
 mod endgame;
 mod fire_feathered;
+pub(super) mod greeting_dismissal;
 mod greeting_encounter;
 mod grizzly;
 mod grizzly_shop;

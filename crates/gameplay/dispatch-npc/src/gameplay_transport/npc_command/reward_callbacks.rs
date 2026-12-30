@@ -180,7 +180,7 @@ pub(super) fn needs_quest_clock<H: NpcHost>(
 }
 
 /// The live conditions a question row may ask for. An owner in use admits no such row.
-fn actor_conditions<H: NpcHost>(
+pub(super) fn actor_conditions<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
