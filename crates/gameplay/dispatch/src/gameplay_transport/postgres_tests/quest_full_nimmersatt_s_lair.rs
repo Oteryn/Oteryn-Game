@@ -271,6 +271,15 @@ async fn play(h: &Harness) -> TestResult {
         use_object(&mut owner, &mut a, snow).await?,
         UseDisposition::Rejected
     );
+    // A live handle for the drift cannot stand in for the wall.
+    let mut wrong_target = wall.clone();
+    wrong_target.selector = snow.selector.clone();
+    assert_eq!(
+        use_object(&mut owner, &mut a, &wrong_target).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(carried(&supply.item).await?, i64::from(supply.count));
+    assert_eq!(counter(h, KIND).await?.counts[0], 0);
     let approach = Position {
         y: arrival.y,
         ..at(wall)?
@@ -394,8 +403,15 @@ async fn use_object(
         )),
         ..Default::default()
     };
-    let (next, result, _) = exchange_with_operands(owner, *a, cmd, &payload, operands).await?;
+    let (next, result, actual) = exchange_with_operands(owner, *a, cmd, &payload, operands).await?;
     *a = next;
+    if result == UseDisposition::Committed {
+        // Replay the original handles even when the last hit exhausted the stack.
+        let (after, replay, _) =
+            super::item_craft_fixtures::exchange(owner, *a, cmd, &actual, None).await?;
+        assert_eq!(replay, UseDisposition::Committed);
+        *a = after;
+    }
     Ok(result)
 }
 async fn counter(
