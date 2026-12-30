@@ -326,6 +326,7 @@ async fn conversation(
             }
             let mut result_received = false;
             let mut lines = None;
+            let mut answered = false;
             loop {
                 let frame = match read_frame(&mut client).await {
                     Err(error)
@@ -375,12 +376,16 @@ async fn conversation(
                     let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
                     if delta.domain_id == STATE_DOMAIN_NPC_CONVERSATION {
                         let reply = decode_npc_conversation(delta.payload).map_err(debug)?;
+                        // An NPC without a greeting line opens the talk with an empty reply.
+                        answered = true;
                         if !reply.lines.is_empty() {
                             lines = Some(reply.lines);
                         }
                     }
                 }
-                if result_received && (expected_reply.is_none() || lines.is_some()) {
+                if result_received
+                    && (expected_reply.is_none() || lines.is_some() || (!last && answered))
+                {
                     break;
                 }
             }

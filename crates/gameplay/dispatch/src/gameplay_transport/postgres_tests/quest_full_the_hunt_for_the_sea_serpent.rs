@@ -638,8 +638,7 @@ async fn deliveries(
         owner,
         admitted,
         dock,
-        // Haba is already talking to the player, so another greeting has no answer.
-        &[(next, "bait")],
+        &[(next, "hi"), (next + 1, "bait")],
         "I need all five fish for this delivery.",
     )
     .await?;

@@ -1,21 +1,15 @@
 //! A step onto a tile without anything to meet asks the database nothing, so it is answered while
-//! another owner has the write connection. A step onto a listed tile still asks the store.
+//! another owner has the write connection. `step_ground` covers which tiles are listed, and the
+//! `field_runes` cases cover a World whose listed tiles are read from the store.
 use super::TestResult;
 use super::fixture::{Harness, debug};
 use super::two_player_world_fixtures::{STEP_FIELD, run_two_players_with_reads};
 use crate::durability::observe_passes;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::connection::{AdmittedSession, FreshAdmissionAuthority};
-use crate::map::overlay::TilePos;
-use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::step_ground::StepGround;
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use std::time::Duration;
 
-const FREE: TilePos = TilePos {
-    x: 8,
-    y: 0,
-    floor: -7,
-};
 /// A step that waited for the write connection would take longer.
 const AT_ONCE: Duration = Duration::from_millis(500);
 /// Longer than one step of these players takes.
@@ -113,43 +107,5 @@ async fn exercise(
     let (unlisted, passes) = step(StepDirection::West).await;
     assert_eq!((unlisted?, passes), (StepDisposition::Moved, 0));
     drop(held);
-    // The steps above took longer than the proof of the owner lasts.
-    prove(owner).await?;
-
-    // The next tile to the east is on the list: the step reads it, and with nothing there it commits.
-    let (scope, pin, base) = {
-        let runtime = owner.runtime.lock().await;
-        let pin = runtime.content_pin();
-        (
-            runtime.binding().runtime_scope(),
-            (
-                pin.server_artifact_digest(),
-                pin.frame_binding_digest(),
-                runtime.binding().scope_generation().get(),
-            ),
-            owner
-                .bundle_map()
-                .ok_or("bundle map")?
-                .overlay
-                .base()
-                .digest(),
-        )
-    };
-    ground.keep_step_ground(StepGround {
-        scope,
-        pin,
-        base,
-        epoch: ground.hazard_epoch().ok_or("epoch")?,
-        cells: [(
-            FREE.x.into(),
-            FREE.y.into(),
-            i16::from(FREE.floor).saturating_abs(),
-        )]
-        .into_iter()
-        .collect(),
-    });
-    let (listed, passes) = step(StepDirection::East).await;
-    assert_eq!(listed?, StepDisposition::Moved);
-    assert!(passes > 0, "a listed tile is read from the store");
     Ok(())
 }
