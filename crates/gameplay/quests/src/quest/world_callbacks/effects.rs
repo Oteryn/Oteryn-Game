@@ -1865,13 +1865,14 @@ pub(super) fn valid(callback: &Callback) -> bool {
         !matches!(
             vocation,
             "druid" | "sorcerer" | "paladin" | "knight" | "monk"
-        ) || callback.trigger != Trigger::Use
-            || !callback.requires_world_admission
-            || !(effects.paired_transform.is_some()
-                || callback
-                    .item_on_target
-                    .as_ref()
-                    .is_some_and(|input| input.selected_instance))
+        ) || !(super::vocation_step::valid(callback)
+            || (callback.trigger == Trigger::Use
+                && callback.requires_world_admission
+                && (effects.paired_transform.is_some()
+                    || callback
+                        .item_on_target
+                        .as_ref()
+                        .is_some_and(|input| input.selected_instance))))
     }) {
         return false;
     }
@@ -2243,6 +2244,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                         || (effects.scripted_teleport && callback.teleport != Some(destination))
                         || (!callback.is_read_only()
                             && !personal_portal
+                            && effects.base_vocation.is_none()
                             && !effects.scripted_teleport
                             && !super::character_requirements::marapur_dive(callback)
                             && callback.key != super::super::make_believe::CULT_PORTAL)
