@@ -406,7 +406,7 @@ pub(super) async fn exercise(
     at(owner, a, gate.teleport.ok_or("earned reentry")?).await?;
     assert_eq!(facts(h).await?, earned);
     eprintln!(
-        "QUESTPC7_GRIMVALE_STORY all13 selected stages,35 native kills,5 blossoms,exact trap,amulet,two achievements,completion,replay and earned island travel PASS"
+        "QUESTPC7_GRIMVALE_STORY all 13 selected stages,75 native kills,5 blossoms gathered and 3 delivered,exact trap,amulet,two achievements,completion,replay and earned island travel PASS"
     );
     Ok(())
 }

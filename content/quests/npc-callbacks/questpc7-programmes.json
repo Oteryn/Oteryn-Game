@@ -5336,6 +5336,50 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/questpc7-grimvale-maeryn",
+      "quest": "oteryn:quest.grimvale_quest",
+      "npc": "oteryn:npc.maeryn",
+      "keywords": [
+        "nightshade"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/afflicted",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22082",
+          "count": 3
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You brought some purple nightshade! Thank you. Now we may heal some affected villagers! You have rendered us a great favour, but if you find any more blossoms, don't hesitate to bring them to me."
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": true,
+        "completed_quests": []
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#The_Curse_of_the_Full_Moon"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/questpc7-grimvale-rhargu",
       "quest": "oteryn:quest.grimvale_quest",
       "npc": "oteryn:npc.rhargu",
