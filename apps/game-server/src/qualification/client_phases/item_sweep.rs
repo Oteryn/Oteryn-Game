@@ -760,22 +760,8 @@ impl Sweep<'_> {
         Ok(Granted::Yes)
     }
 
-    /// After a session that the server closed, the next joins are refused for a while. That says
-    /// nothing about the Items of this login, so the join is tried again.
     async fn connect(&self) -> TestResult<DevClientSession> {
-        let mut attempt = 0;
-        loop {
-            attempt += 1;
-            match connect_character(self.clients, 0x15, CHARACTER).await {
-                Err(error) if attempt < 10 && error.to_string().contains("join_snapshot") => {
-                    evidence(&format!(
-                        "item_sweep join refused attempt={attempt} {error}"
-                    ));
-                    tokio::time::sleep(Duration::from_secs(5)).await;
-                }
-                result => return result,
-            }
-        }
+        connect_character(self.clients, 0x15, CHARACTER).await
     }
 
     /// A released character with little health and mana, so that a potion shows its whole effect.

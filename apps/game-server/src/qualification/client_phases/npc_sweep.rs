@@ -822,9 +822,14 @@ impl Fixture<'_> {
     async fn release(&mut self) -> TestResult {
         self.focused = false;
         if let Some(mut client) = self.client.take() {
-            let (result, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
-            if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-                return Err(format!("fixture logout refused: {detail}").into());
+            match fixture_logout_retrying_busy(&mut client).await {
+                Ok((Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted), ..)) => {}
+                Ok((_, detail, _, _)) => {
+                    return Err(format!("fixture logout refused: {detail}").into());
+                }
+                // The step before reported the lost connection. There is nothing left to log out,
+                // and the wait below still proves that the server released the character.
+                Err(error) => evidence(&format!("npc_sweep release after a lost session: {error}")),
             }
         }
         wait_character_released(self.clients, CHARACTER).await
@@ -1045,7 +1050,10 @@ impl Fixture<'_> {
         let client = connect_character(self.clients, 0x72, CHARACTER).await?;
         let observed = tile(client.world_spatial().actor_position)?;
         self.client = Some(client);
-        if observed != at {
+        // The NPC walks: when it stands on the start, the server puts the character beside it.
+        if observed.floor != at.floor
+            || observed.x.abs_diff(at.x).max(observed.y.abs_diff(at.y)) > 1
+        {
             return Err(format!("fixture admission expected {at:?}, got {observed:?}").into());
         }
         self.client
@@ -1481,9 +1489,19 @@ async fn talk(
 }
 
 fn reply_matches(actual: &[String], expected: &[String], player: &str) -> bool {
-    actual.iter().map(String::as_str).eq(expected
-        .iter()
-        .map(|line| oteryn_gameplay_npc::quest_greetings::render_player_name(line, player)))
+    actual.len() == expected.len()
+        && actual.iter().zip(expected).all(|(actual, line)| {
+            let line = oteryn_gameplay_npc::quest_greetings::render_player_name(line, player);
+            match line.split_once("|TRAVELCOST|") {
+                // Crystal fills in the fare; the travel rows check its amount.
+                Some((before, after)) => actual
+                    .strip_prefix(before)
+                    .and_then(|rest| rest.strip_suffix(after))
+                    .and_then(|fare| fare.strip_suffix(" gold"))
+                    .is_some_and(|fare| fare.parse::<u32>().is_ok()),
+                None => *actual == *line,
+            }
+        })
 }
 
 fn check_reply(reply: &NpcConversation, expected: &[String], player: &str) -> TestResult {
@@ -1832,6 +1850,11 @@ mod tests {
         let actual = ["Hello Fixture.".to_owned(), "Have a look.".to_owned()];
         assert!(reply_matches(&actual, &expected, "Fixture"));
         assert!(!reply_matches(&actual[..1], &expected, "Fixture"));
+        let fare = ["Do you seek a passage to Venore for |TRAVELCOST|?".to_owned()];
+        let quoted = |text: &str| reply_matches(&[text.to_owned()], &fare, "Fixture");
+        assert!(quoted("Do you seek a passage to Venore for 150 gold?"));
+        assert!(!quoted("Do you seek a passage to Venore for |TRAVELCOST|?"));
+        assert!(!quoted("Do you seek a passage to Thais for 150 gold?"));
     }
 
     #[test]
