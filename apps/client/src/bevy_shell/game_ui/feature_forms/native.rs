@@ -15,6 +15,7 @@ mod boss_difficulty;
 mod captions;
 mod cooldowns;
 mod exiva;
+mod friends;
 mod hotkeys;
 mod memorial;
 mod podium;
@@ -46,6 +47,7 @@ pub(super) fn window(title: &str) -> Option<&'static Window> {
         ),
         ("Outfit Memorial", &memorial::WINDOW),
         (tr!("Item hotkeys — Ctrl+Shift+E"), &hotkeys::WINDOW),
+        ("Account Friends", &friends::WINDOW),
     ]
     .into_iter()
     .find_map(|(known, window)| (known == title).then_some(window))

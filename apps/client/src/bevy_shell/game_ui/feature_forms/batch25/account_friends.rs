@@ -1,5 +1,5 @@
 //! The Account Friends window: whose friendship is answered, and that closing it answers nothing.
-use super::{button, fill, press, reads, window};
+use super::{button, fits, pick, press, reads, row_reads, window};
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -100,7 +100,8 @@ fn opened(size: [u32; 2]) -> TestResult<Played> {
         })
     })?;
     client.link()?.account_friends_open();
-    reads(client, "#5 Carol — incoming — main: not shared")?;
+    row_reads(client, "Carol", &["Invites you", "not shared"])?;
+    fits(client, 650.)?;
     Ok(played)
 }
 
@@ -126,28 +127,28 @@ fn gone(client: &mut Client, name: &str) -> TestResult {
 }
 
 #[test]
-fn the_typed_handle_is_accepted_and_later_revoked() -> TestResult {
+fn the_picked_account_is_accepted_and_later_revoked() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut played = opened(size)?;
-            fill(&mut played.client, 1, "5")?;
+            pick(&mut played.client, "Carol")?;
             press(&mut played.client, "Accept account friendship")?;
             sent(&mut played, Operation::FriendAccept, 5)?;
             let client = &mut played.client;
-            reads(client, "#5 Carol — friend (group 2) — main: Carol the Main")?;
-            reads(client, "#4 Bob — incoming — main: not shared")?;
+            row_reads(client, "Carol", &["Friend\nFriends\nCarol the Main"])?;
+            row_reads(client, "Bob", &["Invites you", "not shared"])?;
 
             press(client, "Withdraw / revoke")?;
             sent(&mut played, Operation::FriendRevoke, 5)?;
             let client = &mut played.client;
             gone(client, "Carol")?;
-            reads(client, "#4 Bob — incoming")?;
-            // The friendship is gone, so its handle names nobody.
+            row_reads(client, "Bob", &["Invites you"])?;
+            // The friendship is gone, so the last choice names nobody.
             press(client, "Accept account friendship")?;
             sent(&mut played, Operation::FriendAccept, 5)?;
             reads(&mut played.client, "VIP entry was not found")?;
 
-            fill(&mut played.client, 1, "4")?;
+            pick(&mut played.client, "Bob")?;
             press(&mut played.client, "Reject account invitation")?;
             sent(&mut played, Operation::FriendReject, 4)?;
             gone(&mut played.client, "Bob")?;
@@ -161,7 +162,7 @@ fn a_closed_window_answers_nothing_and_the_main_character_is_chosen_by_its_butto
     scenario(|| {
         for size in SIZES {
             let mut played = opened(size)?;
-            fill(&mut played.client, 1, "5")?;
+            pick(&mut played.client, "Carol")?;
             let client = &mut played.client;
             client.option_press("Close", |app| button(app, None))?;
             client.wait("the window closed", |app| window(app).is_none())?;
@@ -170,7 +171,7 @@ fn a_closed_window_answers_nothing_and_the_main_character_is_chosen_by_its_butto
                 Live::play(app).is_some_and(|play| !play.link.vip_panel().pending)
             })?;
             reads(client, "My main character: not selected")?;
-            reads(client, "#5 Carol — incoming — main: not shared")?;
+            row_reads(client, "Carol", &["Invites you", "not shared"])?;
 
             press(client, "Use this character as main")?;
             sent(&mut played, Operation::MainCharacter, 0)?;
