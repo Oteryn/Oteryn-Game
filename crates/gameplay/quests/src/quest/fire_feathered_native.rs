@@ -38,6 +38,8 @@ pub(super) struct Orb {
     pub(super) input: Key,
     consumed: bool,
     requires_premium: bool,
+    #[serde(default)]
+    achievements: Vec<String>,
 }
 
 fn orbs() -> &'static [Orb] {
@@ -58,7 +60,7 @@ pub fn callbacks() -> Vec<Callback> {
         failure_teleport: None,
         item_reward: None,
         reward_bundle: false,
-        achievements: Vec::new(),
+        achievements: orb.achievements.clone(),
         activation: None,
         requirements: None,track_initials: Default::default(),required_completed_quests:Vec::new(),admission: None, requires_premium: orb.requires_premium,actor_kind: Default::default(), opening_only: false, requires_world_admission: false, facing: None, state_ops: Vec::new(), world_requirements: Vec::new(),
         key:orb.key.into(),quest:QUEST.into(),trigger:Trigger::Use,
