@@ -121,6 +121,16 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         .filter_map(|r| r.selector.position)
         .chain(flowers.iter().chain(&repairs).map(|site| site.position))
         .chain([area.min, area.max])
+        .chain(
+            embedded_callbacks()?
+                .iter()
+                .filter(|row| {
+                    recipes
+                        && row.key.starts_with("oteryn:quest-callback/oramond/")
+                        && !row.key.contains("sewer-repair")
+                })
+                .filter_map(|row| row.selector.native.as_ref().map(|site| site.position)),
+        )
     {
         min.floor = min.floor.min(pos.floor);
         min.x = min.x.min(pos.x - 1);
@@ -266,6 +276,22 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
     let a = &mut admitted;
 
     if recipes {
+        let gauge = callback("oramond/indicator-gauge")?
+            .selector
+            .native
+            .ok_or("indicator box")?;
+        approach(o, a, gauge.position).await?;
+        assert_eq!(
+            use_object(o, a, gauge.position, gauge.ordinal).await?,
+            UseDisposition::Committed
+        );
+        let found = instance(h, 21757).await?;
+        assert_eq!(
+            use_object(o, a, gauge.position, gauge.ordinal).await?,
+            UseDisposition::Rejected
+        );
+        assert_eq!(instance(h, 21757).await?, found);
+        assert_eq!(carried(h, 21757).await?, 1);
         return carried_recipes(o, a, h).await;
     }
     let [chavis, doubleday, jacob, barnabas] = install(

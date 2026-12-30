@@ -1527,6 +1527,9 @@ fn load_callback_documents(
     callbacks.extend(parse(arbaziloth::DOCUMENT)?);
     callbacks.extend(parse(shared_offerings::DOCUMENT)?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/oramond-machines.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/oramond-native-roots.json"
     ))?);
     callbacks.extend(parse(include_str!(
