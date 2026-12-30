@@ -192,6 +192,7 @@ pub mod ground_add;
 mod ground_stack;
 mod guarded_routes;
 mod harm;
+pub(super) use harm::separate_bands;
 pub use harm::{ChanceBand, Harm, HarmElement, LifeShare, PlayerVitals};
 #[cfg(test)]
 mod harm_tests;
@@ -223,6 +224,7 @@ mod puzzle_tests;
 mod quarry_survey_tests;
 mod questpc7_compat;
 mod random_outcome;
+pub(super) mod tool_outcomes;
 pub use random_outcome::RandomOutcome;
 mod remove_item;
 pub use remove_item::remove_item_transform;

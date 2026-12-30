@@ -103,7 +103,7 @@ impl ChanceBand {
 }
 
 /// Rows of one source share a selector when one draw can never choose both.
-pub(super) fn separate_bands(left: &Callback, right: &Callback) -> bool {
+pub(in crate::quest) fn separate_bands(left: &Callback, right: &Callback) -> bool {
     left.trigger == Trigger::Use
         && right.trigger == Trigger::Use
         && left

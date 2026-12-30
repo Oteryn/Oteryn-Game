@@ -2419,6 +2419,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 &mut selected,
                 (command.game_session_id, command.command_id),
                 resolved.placement_key,
+                #[cfg(any(test, feature = "test-support"))]
+                self.states
+                    .quest_callbacks
+                    .fixture_outcome_roll
+                    .swap(0, std::sync::atomic::Ordering::Relaxed),
             );
             if selected.is_empty() {
                 return Some(refusal::unstarted_use(command.command_id));

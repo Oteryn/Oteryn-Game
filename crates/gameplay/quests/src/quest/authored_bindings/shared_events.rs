@@ -206,6 +206,7 @@ impl Row for Callback {
     }
     fn shares_event(&self, other: &Self) -> bool {
         world_callbacks::shares_event(self, other)
+            && !(self.quest == other.quest && world_callbacks::separate_bands(self, other))
     }
 }
 

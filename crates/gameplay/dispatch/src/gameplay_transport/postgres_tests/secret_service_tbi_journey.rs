@@ -383,6 +383,51 @@ async fn exercise(
                         at,
                         callback.selector.appearance.ok_or("tool target")?,
                     )?;
+                    if let Some(band) = callback.effects.chance_band {
+                        owner
+                            .states
+                            .quest_callbacks
+                            .fixture_outcome_roll
+                            .store(band.from, std::sync::atomic::Ordering::Relaxed);
+                        if stage.key != "s2" {
+                            let before = health(owner, admitted).await?;
+                            use_item(owner, admitted, &tool.item, Some(target.clone())).await?;
+                            assert_eq!(
+                                health(owner, admitted).await?,
+                                before - if band.from == 1 { 5 } else { 0 }
+                            );
+                            if band.from <= 2 {
+                                held[0] = 0;
+                            }
+                            assert_progress(owner, admitted, h, phase, &held).await?;
+                            self::target(
+                                owner,
+                                at,
+                                callback.selector.appearance.ok_or("unlit yard")?,
+                            )?;
+                            if held[0] == 0 {
+                                input_item(
+                                    owner,
+                                    owner
+                                        .current_quest_fence(admitted.game_session_id)
+                                        .await
+                                        .map_err(debug)?
+                                        .ok_or("item fence")?
+                                        .item_fence(),
+                                    &Offering {
+                                        position: at,
+                                        item: tool.item.clone(),
+                                        count: 1,
+                                    },
+                                    50 + u64::from(band.from),
+                                    true,
+                                )
+                                .await?;
+                                held[0] = 1;
+                            }
+                            continue;
+                        }
+                    }
                     use_item(owner, admitted, &tool.item, Some(target)).await?;
                     if !tool.reusable {
                         change(&mut held, &tool.item, -1)?;
@@ -1062,4 +1107,21 @@ async fn loot_beard(
     let reply = decode_collect_reply(&bytes).map_err(debug)?;
     assert_eq!((reply.status, reply.moved), (BossRewardStatus::Ok, 1));
     Ok(())
+}
+
+async fn health(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult<u32> {
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    Ok(states
+        .get(
+            &runtime,
+            admitted.runtime_actor.ok_or("actor")?,
+            admitted.game_session_id,
+        )
+        .ok_or("player")?
+        .vitals()
+        .health)
 }
