@@ -859,6 +859,7 @@ async fn release_the_captured_fairies(
             UseDisposition::Committed
         );
         assert_eq!(quantity(h, SWORD).await?, 1);
+        assert_eq!(object_target(owner, site, 1)?.expected_revision, 1);
         let command = 2650 + u64::try_from(index)?;
         assert_eq!(
             use_site(owner, admitted, site, command).await?,
@@ -869,6 +870,7 @@ async fn release_the_captured_fairies(
             i64::try_from(index)? + 1
         );
         if index == 0 {
+            assert_eq!(object_target(owner, site, 1)?.expected_revision, 2);
             let free_fairy = owner
                 .active_generation
                 .and_then(|generation| generation.native_gameplay())
@@ -920,7 +922,7 @@ async fn release_the_captured_fairies(
             assert_eq!(map.facts.expire_movement_items(due - 1), 0);
             assert_eq!(map.facts.expire_movement_items(due), 1);
             assert_eq!(appearance()?, 25796);
-            assert_eq!(object_target(owner, site, 1)?.expected_revision, 2);
+            assert_eq!(object_target(owner, site, 1)?.expected_revision, 3);
             let before = owner.bundle_map().ok_or("fairy map")?
                 .facts.movement_effects_since(0).last().map_or(0, |(sequence, ..)| *sequence);
             assert_eq!(
@@ -931,7 +933,7 @@ async fn release_the_captured_fairies(
                 .facts.movement_effects_since(before).into_iter()
                 .filter_map(|(_, at, cue)| (at == position).then_some(cue)).collect();
             assert_eq!(repeated, [170]);
-            assert_eq!(object_target(owner, site, 1)?.expected_revision, 2);
+            assert_eq!(object_target(owner, site, 1)?.expected_revision, 3);
             assert_eq!(progress(owner, admitted, authority, FAIRIES).await?, 1);
         }
     }
