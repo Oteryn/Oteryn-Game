@@ -508,7 +508,11 @@ async fn voting_board(
                 .disposition,
             expected
         );
-        let lines = o.states.chat.drain(a.game_session_id);
+        let mut lines = Vec::new();
+        while let Some(line) = o.states.chat.next_line(a.game_session_id, true, None) {
+            lines.push(line);
+            o.states.chat.delivered(a.game_session_id);
+        }
         let messages: Vec<_> = lines
             .iter()
             .filter_map(|line| match line {
