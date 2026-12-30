@@ -228,12 +228,15 @@ fn a_refused_step_returns_to_the_tile_it_started_from() -> TestResult {
                     near(at, from),
                     "{disposition:?}: the player must be back at {from:?}, not at {at:?}"
                 );
-                assert!(
-                    client
-                        .own_frames(&art)
-                        .iter()
-                        .any(|frame| *frame < standing),
-                    "{disposition:?}: the player must stand"
+                // `Creature::terminateWalk` puts the feet down one server beat later.
+                let stands = client
+                    .own_frames(&art)
+                    .iter()
+                    .any(|frame| *frame < standing);
+                assert_eq!(
+                    stands,
+                    elapsed >= 250,
+                    "{disposition:?}: the feet of the player {elapsed} ms after the key"
                 );
             }
             // The next step starts in real time, never before a frame that is already drawn.

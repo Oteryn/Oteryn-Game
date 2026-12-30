@@ -187,10 +187,12 @@ fn container_geometry_rejects_recycled_views_and_bounds_row_controls() -> TestRe
 fn a_container_window_moves_below_another_and_keeps_its_place_when_saved() -> TestResult {
     scenario(|| {
         let mut client = client(BAG_A)?;
-        client.drag(
+        // The window in the hand lies over the place where it is dropped.
+        client.hold_drag(
             ("the title of bag A", |app| title(app, 0)),
             ("the lower edge of bag B", |app| edge(app, 1)),
         )?;
+        client.drop_held()?;
         client.wait("bag A below bag B", |app| {
             matches!((spot(app, 0), spot(app, 1)), (Some(a), Some(b)) if a.0 == b.0 && a.1 > b.1)
         })?;

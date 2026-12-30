@@ -247,7 +247,7 @@ fn global_chat_chords_are_the_default_hotkeys_and_conflict_with_nothing()
 fn lens_key(link: &crate::play::PlayLink, play: &crate::play::PlayView) -> bool {
     use oteryn_input_actions::{Modifier, Modifiers, NormalizedInputEvent};
     let mut settings = bare();
-    let mut event = press(15, true, true);
+    let mut event = press(10, true, true);
     if let NormalizedInputEvent::Key { modifiers, .. } = &mut event {
         *modifiers = Modifiers::one(Modifier::Control)
             .with(Modifier::Alt)
@@ -291,7 +291,7 @@ fn global_chat_chords_drive_channels_the_list_and_the_lens()
         assert!(fire(chat_on, 43, true, false));
         assert_eq!(current(), first);
     }
-    // Ctrl+O lists the channels, Ctrl+Alt+Shift+L toggles the lens, Ctrl+E closes the current channel.
+    // Ctrl+O lists the channels, Ctrl+Alt+Shift+G toggles the lens, Ctrl+E closes the current channel.
     assert!(fire(false, 18, false, true));
     assert!(lock(&link.mailbox).chat.console.dialog.open);
     for active in [true, false] {
