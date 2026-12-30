@@ -20,6 +20,16 @@ fn scorpion_exit_requires_current_boss_death_postgres() -> TestResult {
         "oteryn:quest.the_secret_library_quest",
         vec![(portal.x, portal.y), (33101, 32381)],
         async move |j| {
+            super::questpc7_native_deaths_fixtures::prepare_native_hunter(&j.owner, &j.admitted)
+                .await?;
+            assert!(
+                j.owner
+                    .refresh_source_party_presence(
+                        j.admitted.runtime_actor.ok_or("hunter")?,
+                        j.admitted.game_session_id
+                    )
+                    .await
+            );
             super::questpc8_secret_library_fixtures::raise_level(&j.owner, &j.admitted, 250, 201)
                 .await?;
             j.seat(beside(portal)).await?;
