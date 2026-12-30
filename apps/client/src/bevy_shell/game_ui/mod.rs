@@ -196,6 +196,7 @@ pub(crate) fn lifecycle_app(
     modal::install(&mut app);
     if journal {
         app.add_message::<bevy::input::keyboard::KeyboardInput>();
+        parts::install(&mut app);
         self::journal::install(&mut app);
     } else {
         store_inbox::install(&mut app);

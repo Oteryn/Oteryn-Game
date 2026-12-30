@@ -611,11 +611,6 @@ fn private_message_received_before_activity_presentation_opens_unread_tab() -> R
             .console
             .filters
             .auto_private_tabs = true;
-        // The presentation applies the player's own choice.
-        let mut preferences = view.preferences().clone();
-        preferences.console.auto_private_tabs = true;
-        view.set_preferences(preferences)
-            .map_err(|error| format!("{error:?}"))?;
         let mut held = Vec::new();
         session_initialize::initialize_admission(&session, &outbox)?;
         assert!(!publish(&mut session, &outbox, &mut held));

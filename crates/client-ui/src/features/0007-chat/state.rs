@@ -574,6 +574,8 @@ impl ChatPanel {
     pub fn follow_handoff(&mut self, old: &Self) {
         self.scope = old.scope.wrapping_add(1);
         self.console.drafts = old.console.drafts;
+        // The player's choice holds for the lines that arrive before the preferences are applied.
+        self.console.filters = old.console.filters;
         if old.draft_discarded() {
             self.feedback.clone_from(&old.feedback);
         }

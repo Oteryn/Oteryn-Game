@@ -154,9 +154,14 @@ fn a_group_menu_edits_and_removes_that_group_and_a_right_click_does_no_more() ->
             )
         );
         client.choose("Remove group Friends")?;
+        // The client reads the list on its own as well.
         let command = client.command("the removal", |command| match command {
             crate::combat_input::PlayCommand::Vip(command) => {
-                oteryn_client_runtime::vip::vip::decode_request(command.kind, &command.payload).ok()
+                oteryn_client_runtime::vip::vip::decode_request(command.kind, &command.payload)
+                    .ok()
+                    .filter(|command| {
+                        command.operation != oteryn_client_runtime::vip::vip::Operation::Query
+                    })
             }
             _ => None,
         })?;

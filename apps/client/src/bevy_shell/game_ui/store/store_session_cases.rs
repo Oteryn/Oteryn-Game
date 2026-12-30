@@ -418,7 +418,7 @@ fn store_filters_survive_paging_and_reset_cursors_when_changed() -> ResultTest {
         );
         app.update();
     }
-    click(&mut app, Kind::Category(2))?;
+    click(&mut app, Kind::Category(1))?;
     let query = browse::Query::decode(&command(&mut rx)?.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         (
@@ -426,7 +426,7 @@ fn store_filters_survive_paging_and_reset_cursors_when_changed() -> ResultTest {
             query.search.as_str(),
             query.cursor.as_str()
         ),
-        ("cosmetics.outfits", "", "")
+        ("cosmetics", "", "")
     );
     reply(
         &outbox,
@@ -695,7 +695,10 @@ fn store_history_tab_queues_its_read_during_admission() -> ResultTest {
     let (mut app, mut rx, outbox) = fixture(250)?;
     outbox.fixture_begin_admission();
     click(&mut app, Kind::History(false))?;
-    assert!(rx.try_recv().is_err(), "History reached the retiring command channel");
+    assert!(
+        rx.try_recv().is_err(),
+        "History reached the retiring command channel"
+    );
     outbox.fixture_finish_admission();
     let sent = command(&mut rx)?;
     assert_eq!((sent.capability, sent.command_type), (285, 501));
