@@ -62,7 +62,7 @@ fn threatened_dreams_delivers_the_presents_and_earns_each_fragment_before_claimi
 }
 
 #[test]
-fn tooth_fairy_trades_the_complete_collection_without_taking_partial_hand_ins() -> TestResult {
+fn tooth_fairy_trades_each_specimen_once_in_any_order() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -1946,7 +1946,7 @@ async fn trade_collected_teeth(
         admitted,
         tooth_fairy,
         2420,
-        "yes",
+        "werewolf",
         NpcIntentDisposition::Rejected,
     )
     .await?;
@@ -1964,10 +1964,32 @@ async fn trade_collected_teeth(
     )
     .await?;
     talk(owner, admitted, tooth_fairy, 2422, "yes").await?;
-    assert_eq!(quantity(h, WHITE_PEARL).await?, 0, "the refused hand-in closes its topic");
-    talk(owner, admitted, tooth_fairy, 2423, "cause").await?;
-    talk(owner, admitted, tooth_fairy, 2424, "yes").await?;
-    talk(owner, admitted, tooth_fairy, 2425, "yes").await?;
+    assert_eq!(quantity(h, WHITE_PEARL).await?, 0, "yes cannot trade unnamed teeth");
+    const TRADES: [(&str, usize); 6] = [
+        ("shark", 1),
+        ("werewolf", 5),
+        ("orc", 0),
+        ("carrion worm", 4),
+        ("behemoth", 3),
+        ("vampire", 2),
+    ];
+    for (n, (keyword, index)) in TRADES.into_iter().enumerate() {
+        let command = 2430 + u64::try_from(n)? * 2;
+        let earned = i64::try_from(n)? + 1;
+        assert_eq!(quantity(h, COLLECTION_TEETH[index]).await?, 1);
+        talk(owner, admitted, tooth_fairy, command, keyword).await?;
+        assert_eq!(quantity(h, COLLECTION_TEETH[index]).await?, 0);
+        assert_eq!(quantity(h, WHITE_PEARL).await?, earned);
+        talk(owner, admitted, tooth_fairy, command + 1, keyword).await?;
+        assert_eq!(quantity(h, WHITE_PEARL).await?, earned);
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
+        )
+        .bind(TOOTHFAIRY_ASSISTANT)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(count, i64::from(n + 1 == TRADES.len()));
+    }
     assert_eq!(quantity(h, WHITE_PEARL).await?, 6, "the complete collection earns six pearls");
     for tooth in COLLECTION_TEETH {
         assert_eq!(quantity(h, tooth).await?, 0);

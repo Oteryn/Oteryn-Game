@@ -1107,7 +1107,7 @@ async fn trade_collected_teeth(
         admitted,
         tooth_fairy,
         2420,
-        "yes",
+        "werewolf",
         NpcIntentDisposition::Rejected,
     )
     .await?;
@@ -1136,11 +1136,33 @@ async fn trade_collected_teeth(
     assert_eq!(
         quantity(h, WHITE_PEARL).await?,
         0,
-        "the refused hand-in closes its topic"
+        "yes cannot trade unnamed teeth"
     );
-    talk(owner, admitted, tooth_fairy, 2423, "cause").await?;
-    talk(owner, admitted, tooth_fairy, 2424, "yes").await?;
-    talk(owner, admitted, tooth_fairy, 2425, "yes").await?;
+    const TRADES: [(&str, usize); 6] = [
+        ("shark", 1),
+        ("werewolf", 5),
+        ("orc", 0),
+        ("carrion worm", 4),
+        ("behemoth", 3),
+        ("vampire", 2),
+    ];
+    for (n, (keyword, index)) in TRADES.into_iter().enumerate() {
+        let command = 2430 + u64::try_from(n)? * 2;
+        let earned = i64::try_from(n)? + 1;
+        assert_eq!(quantity(h, COLLECTION_TEETH[index]).await?, 1);
+        talk(owner, admitted, tooth_fairy, command, keyword).await?;
+        assert_eq!(quantity(h, COLLECTION_TEETH[index]).await?, 0);
+        assert_eq!(quantity(h, WHITE_PEARL).await?, earned);
+        talk(owner, admitted, tooth_fairy, command + 1, keyword).await?;
+        assert_eq!(quantity(h, WHITE_PEARL).await?, earned);
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
+        )
+        .bind(TOOTHFAIRY_ASSISTANT)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(count, i64::from(n + 1 == TRADES.len()));
+    }
     assert_eq!(
         quantity(h, WHITE_PEARL).await?,
         6,
