@@ -23,18 +23,8 @@ pub(super) async fn exercise_source(
         .program("oteryn:quest.in_service_of_yalahar_quest")
         .ok_or("Yalahar source")?;
     // The outfit grants ask for level 80, their mission stage and the finished tenth mission of
-    // Blood Brothers. Seed them while the full catalogue is still installed.
-    super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, authority, 80).await?;
-    // The rules are chosen from the live level, so the earned one has to be installed.
-    let character = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|()| "fence")?
-        .ok_or("fence")?
-        .character_id;
-    owner.states.level_refresh.mark([character]);
-    let actor = admitted.runtime_actor.ok_or("actor")?;
-    Box::pin(owner.refresh_level_up_vitals(actor, admitted.game_session_id)).await;
+    // Blood Brothers. The scenario starts at that level; seed the rest while the full catalogue
+    // is still installed.
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
         h,
         owner,
