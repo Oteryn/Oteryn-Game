@@ -253,6 +253,17 @@ async fn journey(h: &Harness, vocation: &'static str) -> TestResult {
     let map = owner.bundle_map().ok_or("map")?;
     let text = map.facts.base_text(key).ok_or("inscription")?;
     assert_eq!(Some(text), book.success_message.as_deref());
+    let authored: Value = read(
+        "../tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json",
+    )?;
+    let inscription = authored["wiki_items"]
+        .as_array()
+        .ok_or("written placements")?
+        .iter()
+        .find(|row| row["read_callback"] == "isle-of-the-mists-book")
+        .ok_or("book placement")?;
+    assert_eq!(inscription["items"][0]["attrs"]["text"], text);
+    assert!(text.starts_with("... ...ut we have to ... ..."));
     let id = map
         .overlay
         .base()

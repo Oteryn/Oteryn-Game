@@ -270,7 +270,7 @@ mod tests {
                     floor: -7,
                 },
                 2838,
-                "leaving the Isle of the Mists",
+                "leave the Isle of the Mists",
             ),
         ] {
             let row = callbacks.iter().find(|row| row.key == key).ok_or(key)?;

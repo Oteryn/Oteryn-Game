@@ -115,7 +115,7 @@ fn classic_quest_wiki_readables_and_pickups_load_with_source_attributes() -> Tes
             (32855, 32331, 7, 2838),
             (
                 None,
-                Some("Passage across the Plains of Havoc has become too dangerous."),
+                Some("Now that the Plains of Havoc are to dangerous for a safe passage,"),
             ),
         ),
         ((32575, 32197, 14, 3290), (None, None)),
