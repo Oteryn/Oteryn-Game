@@ -9,7 +9,7 @@ pub(super) enum Filter {
     Vocation,
 }
 /// Each selector of the window is as wide as in the reference.
-const WIDTH: f32 = 240.;
+const WIDTH: f32 = 235.;
 
 pub(super) fn selector(
     commands: &mut Commands,

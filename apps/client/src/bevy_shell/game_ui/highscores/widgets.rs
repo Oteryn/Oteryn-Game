@@ -27,6 +27,7 @@ pub(super) fn frame(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
     let frame = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
+            Name::new("highscores.window"),
             TabGroup {
                 order: 3,
                 modal: true,
@@ -38,13 +39,11 @@ pub(super) fn frame(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
                 max_width: percent(96.),
                 max_height: percent(94.),
                 padding: UiRect {
-                    top: px(36.),
-                    bottom: px(14.),
-                    left: px(16.),
-                    right: px(16.),
+                    top: px(29.),
+                    ..px(16.).all()
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
+                row_gap: px(3.),
                 ..default()
             },
         ))
@@ -77,7 +76,7 @@ pub(super) fn body(
             flex_grow: 1.,
             min_height: px(0.),
             flex_direction: FlexDirection::Column,
-            row_gap: px(4.),
+            row_gap: px(3.),
             ..default()
         })
         .id();
@@ -85,13 +84,17 @@ pub(super) fn body(
     let group = commands
         .spawn((
             ChildOf(root),
+            Name::new("highscores.filter"),
             Node {
                 width: percent(100.),
-                height: px(125.),
+                height: px(118.),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(5.),
                 flex_shrink: 0.,
-                padding: UiRect::axes(px(13.), px(0.)),
+                padding: UiRect {
+                    top: px(20.),
+                    ..px(5.).all()
+                },
                 border: px(2.).all(),
                 ..default()
             },
@@ -103,23 +106,12 @@ pub(super) fn body(
             },
         ))
         .id();
-    let heading = label(
+    source::dialog_caption(
         commands,
-        skin,
         group,
         local("Highscores Filter", "Filtry rankingu"),
+        skin.font.clone(),
     );
-    commands.entity(heading).try_insert((
-        TextLayout::justify(Justify::Center),
-        TextColor(Color::srgb_u8(191, 191, 191)),
-        BackgroundColor(Color::srgba_u8(0, 0, 0, 64)),
-        Node {
-            width: percent(100.),
-            height: px(14.),
-            flex_shrink: 0.,
-            ..default()
-        },
-    ));
     let top = filter_row(commands, group);
     field_label(commands, skin, top, local("Game World:", "Świat:"), 82.);
     dropdown::selector(
@@ -131,7 +123,7 @@ pub(super) fn body(
         dropdown::Filter::World,
         &model::world_label(chosen.world, worlds),
     );
-    field_label(commands, skin, top, "BattlEye:", 74.);
+    field_label(commands, skin, top, "BattlEye:", 77.);
     dropdown::selector(
         commands,
         skin,
@@ -178,7 +170,7 @@ pub(super) fn body(
         skin,
         filters,
         local("Category:", "Kategoria:"),
-        74.,
+        77.,
     );
     dropdown::selector(
         commands,
@@ -190,6 +182,14 @@ pub(super) fn body(
         term(category),
     );
     let types = filter_row(commands, group);
+    commands
+        .entity(types)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.width = px(629.);
+            node.margin = UiRect::top(px(5.));
+            node.align_items = AlignItems::FlexStart;
+        });
     field_label(
         commands,
         skin,
@@ -205,11 +205,9 @@ pub(super) fn body(
                 flex_grow: 1.,
                 flex_basis: px(0.),
                 min_width: px(0.),
-                max_height: px(46.),
+                max_height: px(34.),
                 overflow: Overflow::scroll_y(),
                 flex_wrap: FlexWrap::Wrap,
-                column_gap: px(1.),
-                row_gap: px(1.),
                 ..default()
             },
         ))
@@ -221,17 +219,12 @@ pub(super) fn body(
         action,
         Kind::Submit,
         local("Submit", "Szukaj"),
-        70.,
+        CAPTION,
         request_action(chosen, Kind::Submit).is_some(),
     );
     commands.entity(submit).try_insert(Node {
-        width: px(70.),
-        height: px(20.),
-        margin: UiRect::top(px(21.)),
-        flex_shrink: 0.,
-        align_items: AlignItems::Center,
-        justify_content: JustifyContent::Center,
-        ..default()
+        margin: UiRect::top(px(14.)),
+        ..small()
     });
     if panel.catalogue_selected {
         use oteryn_client_runtime::highscores::catalogue::WorldType;
@@ -265,8 +258,8 @@ pub(super) fn body(
             }
             // Keep the existing Activate binding: world types are exclusive.
             commands.entity(choice).try_insert(Node {
-                width: px(150.),
-                height: px(20.),
+                width: px(153.),
+                height: px(17.),
                 padding: UiRect::left(px(21.)),
                 flex_shrink: 0.,
                 align_items: AlignItems::Center,
@@ -283,7 +276,7 @@ pub(super) fn body(
                 }),
                 Node {
                     position_type: PositionType::Absolute,
-                    top: px(4.),
+                    top: px(2.),
                     left: px(4.),
                     width: px(12.),
                     height: px(12.),
@@ -304,14 +297,20 @@ pub(super) fn body(
         );
     }
     let results = commands
-        .spawn((Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            flex_grow: 1.,
-            min_height: px(0.),
-            flex_basis: px(0.),
-            ..default()
-        },))
+        .spawn((
+            Name::new("highscores.table"),
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_grow: 1.,
+                min_height: px(0.),
+                flex_basis: px(0.),
+                margin: px(2.).vertical(),
+                border: px(1.).all(),
+                ..default()
+            },
+            BorderColor::all(Color::BLACK),
+        ))
         .id();
     commands.entity(root).add_child(results);
     table_heading(commands, skin.font.clone(), results);
@@ -326,10 +325,8 @@ pub(super) fn body(
                 min_height: px(0.),
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,
-                border: px(1.).all(),
                 ..default()
             },
-            BorderColor::all(Color::BLACK),
         ))
         .id();
     commands.entity(results).add_child(scroll);
@@ -383,29 +380,14 @@ pub(super) fn body(
     let paging = commands
         .spawn((
             ChildOf(root),
+            Name::new("highscores.paging"),
             Node {
                 width: percent(100.),
-                margin: UiRect {
-                    top: px(8.),
-                    bottom: px(5.),
-                    ..default()
-                },
+                column_gap: px(5.),
                 align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
                 flex_shrink: 0.,
                 height: px(20.),
-                ..default()
-            },
-        ))
-        .id();
-    let left = commands
-        .spawn((
-            ChildOf(paging),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                column_gap: px(2.),
-                justify_content: JustifyContent::FlexEnd,
                 ..default()
             },
         ))
@@ -413,7 +395,7 @@ pub(super) fn body(
     button(
         commands,
         skin,
-        left,
+        paging,
         action,
         Kind::Own,
         local("Own rank", "Moja pozycja"),
@@ -424,11 +406,11 @@ pub(super) fn body(
         button(
             commands,
             skin,
-            left,
+            paging,
             action,
             kind,
             caption,
-            18.,
+            20.,
             request_action(panel, kind).is_some(),
         );
     }
@@ -441,43 +423,29 @@ pub(super) fn body(
     commands.entity(page).try_insert((
         TextLayout::justify(Justify::Center),
         Node {
-            width: px(90.),
+            width: px(80.),
             flex_shrink: 0.,
             ..default()
         },
     ));
-    let right = commands
-        .spawn((
-            ChildOf(paging),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                column_gap: px(2.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
-        .id();
     for (kind, caption) in [(Kind::Next, ">"), (Kind::Last, ">|")] {
         button(
             commands,
             skin,
-            right,
+            paging,
             action,
             kind,
             caption,
-            18.,
+            20.,
             request_action(panel, kind).is_some(),
         );
     }
-    let updated = label(commands, skin, right, &updated_text(panel, now));
+    let updated = label(commands, skin, paging, &updated_text(panel, now));
     commands.entity(updated).try_insert((
         Updated,
         TextColor(Color::srgb_u8(191, 191, 191)),
         Node {
-            margin: UiRect::left(px(7.)),
-            min_width: px(0.),
+            min_width: px(200.),
             ..default()
         },
     ));
@@ -486,7 +454,8 @@ pub(super) fn body(
         Node {
             width: percent(100.),
             height: px(2.),
-            margin: UiRect::bottom(px(4.)),
+            // Tibia leaves an empty line of 4 between the groove and the buttons.
+            margin: UiRect::bottom(px(7.)),
             border: UiRect::bottom(px(1.)),
             flex_shrink: 0.,
             ..default()
@@ -498,6 +467,7 @@ pub(super) fn body(
     let footer = commands
         .spawn((
             ChildOf(root),
+            Name::new("highscores.footer"),
             Node {
                 width: percent(100.),
                 justify_content: JustifyContent::FlexEnd,
@@ -506,17 +476,32 @@ pub(super) fn body(
             },
         ))
         .id();
-    button(
+    let close = button(
         commands,
         skin,
         footer,
         action,
         Kind::Close,
         local("Close", "Zamknij"),
-        60.,
+        CAPTION,
         true,
     );
+    commands.entity(close).try_insert(small());
     root
+}
+/// The width a caption may take in a button that grows with it.
+const CAPTION: f32 = 100.;
+/// Tibia's small button: 43 wide, wider only for a longer caption.
+fn small() -> Node {
+    Node {
+        min_width: px(43.),
+        height: px(20.),
+        padding: px(4.).horizontal(),
+        flex_shrink: 0.,
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..default()
+    }
 }
 #[cfg(test)]
 pub(super) fn table(
@@ -569,7 +554,7 @@ fn table_heading(commands: &mut Commands, font: Handle<Font>, parent: Entity) {
         .map(String::from),
         Color::srgba_u8(223, 223, 223, 170),
         Color::srgba_u8(45, 45, 45, 74),
-        20.,
+        true,
     );
 }
 fn table_body(
@@ -587,11 +572,11 @@ fn table_body(
             row.cells,
             row.color,
             row.background,
-            ROW_HEIGHT,
+            false,
         );
     }
 }
-pub(super) const COLUMNS: [f32; 6] = [44., 228., 116., 85., 50., 143.];
+pub(super) const COLUMNS: [f32; 6] = [42., 227., 118., 86., 42., 151.];
 
 fn cells(
     commands: &mut Commands,
@@ -600,13 +585,13 @@ fn cells(
     values: [String; 6],
     color: Color,
     background: Color,
-    height: f32,
+    heading: bool,
 ) {
     let row = commands
         .spawn((
             Node {
                 width: percent(100.),
-                height: px(height),
+                height: px(ROW_HEIGHT),
                 align_items: AlignItems::Stretch,
                 flex_shrink: 0.,
                 ..default()
@@ -615,7 +600,6 @@ fn cells(
         ))
         .id();
     commands.entity(parent).add_child(row);
-    let heading = height != ROW_HEIGHT;
     for (i, (value, width)) in values.into_iter().zip(COLUMNS).enumerate() {
         let cell = commands
             .spawn(source::text(value, ranking_font(font.clone())))
@@ -645,7 +629,7 @@ fn cells(
                     overflow: Overflow::clip(),
                     padding: UiRect::axes(
                         px(if matches!(i, 0 | 1 | 5) { 4. } else { 0. }),
-                        px(if heading { 2. } else { 1. }),
+                        px(if heading { 0. } else { 1. }),
                     ),
                     flex_shrink: 0.,
                     ..default()
@@ -675,7 +659,7 @@ fn field_label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str
         TextColor(Color::srgb_u8(191, 191, 191)),
         Node {
             width: px(width),
-            padding: UiRect::left(px(if width == 74. { 12. } else { 0. })),
+            padding: UiRect::left(px(if width == 77. { 13. } else { 2. })),
             min_width: px(0.),
             ..default()
         },

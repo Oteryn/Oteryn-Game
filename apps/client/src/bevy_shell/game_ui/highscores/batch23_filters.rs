@@ -55,7 +55,7 @@ fn row(rank: u32) -> HighscoreRow {
 
 /// Page `asked.page` of a stored list, as `highscore_snapshot/reply.rs` of the durability crate
 /// answers a query with details. The asking character is the 57th.
-fn answer(asked: HighscoresQuery) -> Option<Vec<u8>> {
+pub(super) fn answer(asked: HighscoresQuery) -> Option<Vec<u8>> {
     let mut world = [4; 16];
     world[6] = 0x70;
     world[8] = 0x80;
@@ -112,7 +112,7 @@ fn line(app: &mut App, name: &str) -> Vec<Color> {
 }
 
 /// The window shows the settled answer to this filter and page.
-fn settled(app: &App, category: u32, vocation: u32, page: u32) -> bool {
+pub(super) fn settled(app: &App, category: u32, vocation: u32, page: u32) -> bool {
     Live::play(app).is_some_and(|play| {
         let panel = play.link.highscores_panel();
         !panel.pending

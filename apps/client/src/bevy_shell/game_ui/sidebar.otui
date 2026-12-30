@@ -168,7 +168,7 @@ NewMainWindow
   size: 1000 645
 NewMainWindow
   id: highscores
-  size: 698 590
+  size: 700 566
 NewMainWindow
   id: proficiency
   size: 1000 572

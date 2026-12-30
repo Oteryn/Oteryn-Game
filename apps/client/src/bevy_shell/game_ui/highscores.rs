@@ -2,6 +2,8 @@
 #[cfg(test)]
 mod batch23_filters;
 mod dropdown;
+#[cfg(test)]
+mod layout_tests;
 use oteryn_client_runtime::highscores::catalogue::BattlEyeStatus as Protection;
 #[cfg(test)]
 #[path = "../../features/0009-highscores/tests/e2e_s11.rs"]
