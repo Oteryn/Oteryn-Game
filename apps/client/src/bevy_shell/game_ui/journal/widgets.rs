@@ -101,7 +101,6 @@ pub(super) fn build(
         .id();
     commands.entity(left).add_child(hint);
     let missions = scroll(commands, right, false, 1);
-    heading(commands, skin, right, "Journal entry");
     let description = scroll(commands, right, true, 2);
     let detail = commands
         .spawn((
@@ -227,8 +226,10 @@ fn pane(
 }
 /// A button whose caption shows its current choice.
 fn option(commands: &mut Commands, skin: &Skins, parent: Entity, key: Key, kind: Kind) {
-    let button = action(commands, skin, parent, key, kind, "", 154.);
-    if matches!(kind, Kind::Sort) {
+    let sort = matches!(kind, Kind::Sort);
+    let width = if sort { 200. } else { 154. };
+    let button = action(commands, skin, parent, key, kind, "", width);
+    if sort {
         commands.entity(button).observe(sort_menu);
     }
     commands.spawn((
@@ -251,22 +252,6 @@ fn separator(commands: &mut Commands, parent: Entity) {
         crate::bevy_shell::local_art::skin::Dress::Groove,
         ChildOf(parent),
     ));
-}
-fn heading(c: &mut Commands, skin: &Skins, parent: Entity, title: &str) {
-    let title = c
-        .spawn(source::text(
-            labels::caption(title),
-            source::font(skin.font.clone(), false),
-        ))
-        .try_insert((
-            TextColor(Color::srgb_u8(218, 201, 156)),
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
-    c.entity(parent).add_child(title);
 }
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
     let row = commands
