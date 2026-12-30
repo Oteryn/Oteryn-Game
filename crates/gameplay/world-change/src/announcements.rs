@@ -1,4 +1,5 @@
 //! Which World changes the World Board and the Towncryer can announce by key.
+use crate::counter::{CounterKind, CounterState};
 use crate::daily::{DailyWorldChanges, NIGHTMARE_LAYERS};
 use crate::owner::{encounters, is_active};
 use crate::{recipes, seasonal};
@@ -28,10 +29,29 @@ pub fn is_live(key: &str) -> bool {
     key == "fury_gates" || seasonal::KEYS.contains(&key)
 }
 
+/// A slash followed by a canonical decimal stage selects a projected World counter.
+fn population(key: &str) -> Option<(CounterKind, u8)> {
+    let (name, number) = key.split_once('/')?;
+    let kind = CounterKind::from_key(name)?;
+    let stage: u8 = number.parse().ok()?;
+    if number != stage.to_string() {
+        return None;
+    }
+    let mut state = CounterState::new(kind, 1, false);
+    state.stage = stage;
+    state.validate(kind).ok()?;
+    Some((kind, stage))
+}
+
 /// Whether the saved day announces `key`. A Nightmare Isles key names one of its variants.
 pub fn on_day(day: &DailyWorldChanges, key: &str) -> bool {
     if NIGHTMARE_LAYERS.contains(&key) {
         return day.reset_epoch != 0 && day.nightmare_isles == key;
+    }
+    if let Some((kind, stage)) = population(key) {
+        return day.reset_epoch != 0
+            && day.counter_enabled(kind)
+            && day.counter_stages[kind.index()] == stage;
     }
     is_active(day, key)
 }
@@ -43,6 +63,7 @@ pub fn valid(texts: &Texts, max_bytes: usize) -> bool {
             && text.len() <= max_bytes
             && !text.contains(|c: char| c.is_control() || matches!(c, '{' | '}'))
             && (is_live(key)
+                || population(key).is_some()
                 || DAY_KEYS.contains(&key.as_str())
                 || NIGHTMARE_LAYERS.contains(&key.as_str())
                 || encounters::definitions()
@@ -99,6 +120,8 @@ mod tests {
         for (key, text) in [
             ("nightmare_isle/thais", "Hear ye!"),
             ("steamship", "Hear ye!"),
+            ("poacher_caves/01", "Hear ye!"),
+            ("poacher_caves/4", "Hear ye!"),
             ("nomads", " "),
             ("nomads", "Hear ye!!"),
             ("nomads", "a{b}"),
