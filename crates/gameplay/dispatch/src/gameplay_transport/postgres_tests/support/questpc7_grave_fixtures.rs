@@ -473,7 +473,22 @@ pub(super) async fn exercise(
                 .await?
                 .is_none()
         );
+        let before: i64 = sqlx::query_scalar(
+            "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint",
+        )
+        .fetch_one(&h.pool)
+        .await?;
         pull_boss_lever(owner, a, &rows, "count_vlarkorth").await?;
+        let deadlines: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT available_at, floor(extract(epoch FROM clock_timestamp())*1000)::bigint
+             FROM game_character_boss_cooldowns JOIN game_source_boss_admissions
+             USING (boss_key, admission) WHERE boss_key = 'oteryn:boss.count_vlarkorth'",
+        )
+        .fetch_all(&h.pool)
+        .await?;
+        assert_eq!(deadlines.len(), 1, "one paid entry despite replay");
+        let (deadline, after) = deadlines[0];
+        assert!((before..=after).contains(&(deadline - 72_000_000)));
         assert_at(owner, a, pad.to).await?;
         return no_rewards(h).await;
     }
