@@ -107,6 +107,7 @@ pub(super) async fn relog_and_verify(
         );
     }
     rewards(owner, member, pool, fence.character_id.as_bytes()).await?;
+    journal(owner, member, 4, 4).await?;
     eprintln!("POSTGRES_CASE_COMPLETED elvenbane_full_journey");
     Ok(())
 }
