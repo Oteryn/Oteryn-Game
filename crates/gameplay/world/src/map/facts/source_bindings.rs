@@ -6,7 +6,7 @@ oteryn_gameplay_world_change::content_constants! {
     draconia: [(u16,u16,i8,u16); 6],
     gate: (u16,u16,i8,u16),
     gate_action: u16,
-    level_gates: [(u16,u16,i8,u16,u16); 2],
+    level_gates: [(u16,u16,i8,u16,u16,u16); 2],
 }
 
 use super::{Attrs, TilePos};
@@ -84,10 +84,12 @@ pub(super) fn apply(position: TilePos, appearance: u16, house: u32, attrs: &mut 
         attrs.action.get_or_insert(FACTS.gate_action);
     }
     // Fandom Mal'ouquah specifies level 30 for both doors. Apply exact
-    // overrides before the donor defaults, preserving any native action.
-    for (x, y, floor, item, action) in FACTS.level_gates {
-        if (position.x, position.y, position.floor, appearance) == (x, y, floor, item) {
-            attrs.action.get_or_insert(action);
+    // overrides to both untagged tiles and the compiler’s donor action.
+    for (x, y, floor, item, donor, action) in FACTS.level_gates {
+        if (position.x, position.y, position.floor, appearance) == (x, y, floor, item)
+            && attrs.action.is_none_or(|existing| existing == donor)
+        {
+            attrs.action = Some(action);
         }
     }
     for binding in &capture.bindings {
@@ -199,6 +201,20 @@ mod tests {
             assert_eq!(untouched.unique, None);
         }
     }
+    #[test]
+    fn level_gate_replaces_only_the_compiled_donor_action() {
+        for (x, y, floor, item, donor, action) in FACTS.level_gates {
+            for (before, after) in [(donor, action), (action, action), (42, 42)] {
+                let mut attrs = Attrs {
+                    action: Some(before),
+                    ..Attrs::default()
+                };
+                apply(TilePos { x, y, floor }, item, 0, &mut attrs);
+                assert_eq!(attrs.action, Some(after));
+            }
+        }
+    }
+
     #[test]
     fn conflicting_native_selector_is_preserved() {
         let mut attrs = Attrs {
