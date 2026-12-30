@@ -299,6 +299,42 @@ pub(super) async fn exercise_curos(
         NpcIntentDisposition::Rejected
     );
     assert_eq!(stage(h, QUESTLINE).await?, None);
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native")?;
+    native
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
+    arrive(
+        owner,
+        admitted,
+        TilePos {
+            x: 33058,
+            y: 31299,
+            floor: -7,
+        },
+    )
+    .await?;
+    super::grizzly_npc_fixtures::questpc8_campaign::hunt(
+        owner,
+        admitted,
+        "oteryn:creature.renegade_orc",
+        1,
+        9801,
+    )
+    .await?;
+    assert_eq!(stage(h, DOOR).await?, None);
+    arrive(
+        owner,
+        admitted,
+        TilePos {
+            x: 33155,
+            y: 31298,
+            floor: -3,
+        },
+    )
+    .await?;
     // Completing the settlement alone must never unlock the rebel mission.
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
         h,
@@ -373,13 +409,6 @@ pub(super) async fn exercise_curos(
         UseDisposition::Committed
     );
 
-    let native = owner
-        .active_generation
-        .and_then(|g| g.native_gameplay())
-        .ok_or("native")?;
-    native
-        .install_companion_policies(&mut *owner.runtime.lock().await)
-        .map_err(debug)?;
     arrive(
         owner,
         admitted,
