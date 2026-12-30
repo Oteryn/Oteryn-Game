@@ -3946,13 +3946,16 @@
       "requirements": {
         "min_level": 0,
         "premium": true,
-        "completed_quests": []
+        "completed_quests": [
+          "oteryn:quest.authored.rathleton_quest"
+        ]
       },
       "item_on_target": null,
       "return_on_failure": false,
       "failure_message": null,
       "success_message": "You have earned access to this investigation route. Defeat ten hostile Glooth Golems, then Professor Maxxen.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
         "content/world/placements/region-z14-x131-y124.b3:1#selected-physical-dungeon:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
       ]
@@ -4010,13 +4013,16 @@
       "requirements": {
         "min_level": 0,
         "premium": true,
-        "completed_quests": []
+        "completed_quests": [
+          "oteryn:quest.authored.rathleton_quest"
+        ]
       },
       "item_on_target": null,
       "return_on_failure": false,
       "failure_message": null,
       "success_message": "You opened the Maxxen's chest.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
         "content/world/placements/region-z14-x131-y124.b3:1#selected-physical-dungeon:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:4-11",
@@ -4083,6 +4089,7 @@
       "offerings": [],
       "return_on_failure": false,
       "sources": [
+        "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_deep_terror.lua:1",
         "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a",
         "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#A_voice_in_the_darkness",
@@ -4091,7 +4098,9 @@
       "requirements": {
         "min_level": 0,
         "premium": true,
-        "completed_quests": []
+        "completed_quests": [
+          "oteryn:quest.authored.rathleton_quest"
+        ]
       },
       "success_message": "Activate eight machines to open the Deep Terror chamber.",
       "teleport": {
@@ -7487,6 +7496,7 @@
       "offerings": [],
       "return_on_failure": false,
       "sources": [
+        "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:1",
         "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
       ],
@@ -7497,7 +7507,9 @@
       "requirements": {
         "min_level": 0,
         "premium": true,
-        "completed_quests": []
+        "completed_quests": [
+          "oteryn:quest.authored.rathleton_quest"
+        ]
       },
       "item_reward": {
         "item": "oteryn:item.tibia.i21897",
