@@ -1751,6 +1751,13 @@ pub(super) async fn exercise(
         {
             // Palimuth offers the addons to a current Premium account only.
             owner.admit_premium(super::fixture::id(40), admitted.game_session_id);
+            // The offers read the settled Premium activation from memory.
+            assert!(
+                owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
             let mut tx = h.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role = replica")
                 .execute(&mut *tx)
