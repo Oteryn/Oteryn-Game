@@ -6,6 +6,7 @@ pub mod modifiers;
 use crate::durability::tibiadrome as rules;
 #[cfg(any(test, feature = "test-support"))]
 use crate::foundation::ChannelRuntimeV1;
+use crate::foundation::CommandRef;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use crate::foundation::MovementLocalPosition;
@@ -110,6 +111,9 @@ pub struct PendingEntry {
     pub live: Live,
     pub wave: u32,
     pub staged: Instant,
+    /// The Enter and its payload, to read whether it was stored.
+    pub command: CommandRef,
+    pub payload: Vec<u8>,
 }
 
 pub struct Battle {

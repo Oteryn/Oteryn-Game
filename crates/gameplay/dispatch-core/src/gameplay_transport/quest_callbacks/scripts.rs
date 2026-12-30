@@ -210,7 +210,8 @@ impl Scripts {
             locks.push((key, until));
         }
         if self.passed.len() >= MAX_PASSED {
-            self.passed.clear();
+            // Whose row may still commit keeps its turn, or its script would never run.
+            self.passed.retain(|_, passed| !passed.ran);
         }
         self.passed.insert(
             command.game_session_id(),

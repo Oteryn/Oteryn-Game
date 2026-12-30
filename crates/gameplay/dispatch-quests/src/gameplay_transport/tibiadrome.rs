@@ -163,6 +163,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
         let _gate = self.states.tibiadrome.command.lock().await;
+        self.settle_left_drome_entries(admitted.game_session_id)
+            .await?;
         let mut fence = self
             .current_quest_fence(admitted.game_session_id)
             .await
@@ -467,6 +469,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     live,
                     wave: after.wave,
                     staged: Instant::now(),
+                    command,
+                    payload: payload.to_vec(),
                 },
             );
         }
@@ -872,24 +876,61 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
 }
 
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
-    /// Finishes this session's entry that an earlier command could not, and forgets entries of
-    /// others that ended without one.
+    /// Finishes the entries that others left behind: `session` waits for the hall, and their
+    /// owners may never send another command. Only the stored record tells whether an Enter was
+    /// accepted, so an entry that cannot be read stays.
+    pub async fn settle_left_drome_entries(&self, session: GameSessionId) -> Option<()> {
+        let left: Vec<_> = {
+            let runtime = self.runtime.lock().await;
+            let mut pending = self.states.tibiadrome.pending.lock().ok()?;
+            pending.retain(|owner, entry| {
+                *owner == session
+                    || runtime
+                        .player_control_facts(entry.live.actor, *owner)
+                        .is_ok()
+            });
+            let kept = Duration::from_secs(u64::from(rules::PREPARATION_SECONDS));
+            pending
+                .iter()
+                .filter(|(owner, entry)| **owner != session && entry.staged.elapsed() >= kept)
+                .map(|(owner, entry)| {
+                    (*owner, entry.live.run, entry.command, entry.payload.clone())
+                })
+                .collect()
+        };
+        for (owner, run, command, payload) in left {
+            let Ok(Some(mut fence)) = self.current_quest_fence(owner).await else {
+                continue;
+            };
+            let stored = {
+                let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+                let Ok(revision) = slot.cursor(self.root, self.character).await else {
+                    continue;
+                };
+                fence.expected_character_revision = revision;
+                self.root
+                    .read_tibiadrome(self.character, self.holder, fence, command, &payload)
+                    .await
+            };
+            let Ok(stored) = stored else { continue };
+            if stored.state.active && stored.state.run == run {
+                // A busy owner or a player who is gone ends nothing here.
+                let _ = self.try_install_drome_entry(owner).await;
+            } else {
+                self.drop_pending_drome_entry(owner)?;
+            }
+        }
+        Some(())
+    }
+
+    /// Finishes this session's entry that an earlier command could not.
     async fn settle_pending_drome_entry(
         &self,
         session: GameSessionId,
         stored: &Record,
     ) -> Option<()> {
         let accepted = {
-            let runtime = self.runtime.lock().await;
-            let mut pending = self.states.tibiadrome.pending.lock().ok()?;
-            let kept = Duration::from_secs(u64::from(rules::PREPARATION_SECONDS));
-            pending.retain(|owner, entry| {
-                *owner == session
-                    || (entry.staged.elapsed() < kept
-                        && runtime
-                            .player_control_facts(entry.live.actor, *owner)
-                            .is_ok())
-            });
+            let pending = self.states.tibiadrome.pending.lock().ok()?;
             let Some(entry) = pending.get(&session) else {
                 return Some(());
             };
@@ -951,8 +992,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let _ = runtime.set_tibiadrome(actor, false);
             return Some(false);
         }
-        battle.wave = entry.wave;
-        battle.completed = entry.wave.saturating_sub(1);
+        // The lowest start of all who enter counts, but only until the first wave. A late entry
+        // joins the battle where it is.
+        if battle.preparing && battle.clears == 0 && battle.opponents.is_empty() {
+            battle.wave = battle.wave.min(entry.wave);
+            battle.completed = battle.wave.saturating_sub(1);
+        }
         drop(battle);
         state.drome_practice = true;
         live.insert(session, pending.remove(&session)?.live);

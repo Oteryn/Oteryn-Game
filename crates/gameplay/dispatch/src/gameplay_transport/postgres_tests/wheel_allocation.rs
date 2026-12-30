@@ -697,6 +697,17 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
                 assert_eq!(next.wheel_gift_save(now, true), Some((generation, reloaded)),
                     "a cooldown refusal preserves the loaded generation and remaining time");
             }
+            if gift_remaining.is_some() {
+                const STORED: &str = "SELECT revision FROM game_character_wheel_gift_state WHERE character_id=encode($1,'hex')::uuid";
+                let stored: i64 = sqlx::query_scalar(STORED)
+                    .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
+                restarted.open_list(true).await.ok_or("the list")?;
+                restarted.states.journal.get().ok_or("the open list")?.drop_play_for_test(session);
+                assert!(restarted.save_wheel_gift(deps.actor, session, true).await);
+                let after: i64 = sqlx::query_scalar(STORED)
+                    .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
+                assert_eq!(after, stored, "the cooldown of dropped play is not stored");
+            }
             let (final_vessels, final_revision) = match transition {
                 WheelExtensionCase::Socket | WheelExtensionCase::Gift => {
                     (vessels, 1)
