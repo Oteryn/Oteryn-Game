@@ -20,7 +20,7 @@ use oteryn_protocol_oteryn::world_object::{
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
-#[path = "new_frontier_prison.rs"]
+#[path = "new_frontier_journey/prison.rs"]
 mod prison;
 
 pub(super) const NAME: &str = "authored-new-frontier";

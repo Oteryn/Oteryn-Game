@@ -11,6 +11,9 @@ use oteryn_gameplay_quests::quest::{
 
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
+#[path = "m44_source_lifecycle/uneasy_route.rs"]
+mod uneasy_route;
+
 pub(super) const AT: Position = Position {
     x: 33155,
     y: 31297,
@@ -42,6 +45,66 @@ pub(super) fn world(
         crops.push(NativeCrop {
             bytes: include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z05-x129-y122.b3"
+            )),
+            region: (5, 129, 122),
+            bounds: (33029, 31273, 33033, 31277),
+            start: (33155, 31298),
+            expected: vec![],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z07-x129-y122.b3"
+            )),
+            region: (7, 129, 122),
+            bounds: (33173, 31303, 33177, 31307),
+            start: (33155, 31298),
+            expected: vec![],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z06-x129-y122.b3"
+            )),
+            region: (6, 129, 122),
+            bounds: (33172, 31303, 33176, 31307),
+            start: (33155, 31298),
+            expected: vec![],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z05-x129-y122.b3"
+            )),
+            region: (5, 129, 122),
+            bounds: (33171, 31303, 33175, 31307),
+            start: (33155, 31298),
+            expected: vec![],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z10-x129-y122.b3"
+            )),
+            region: (10, 129, 122),
+            bounds: (33156, 31300, 33160, 31304),
+            start: (33155, 31298),
+            expected: vec![],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z09-x129-y122.b3"
+            )),
+            region: (9, 129, 122),
+            bounds: (33156, 31299, 33160, 31303),
+            start: (33155, 31298),
+            expected: vec![],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
                 "/../../../content/world/placements/region-z07-x129-y122.b3"
             )),
             region: (7, 129, 122),
@@ -54,7 +117,11 @@ pub(super) fn world(
             }],
         });
     }
-    let appearances: &[u16] = if curos { &[10187, 6259] } else { &[10187] };
+    let appearances: &[u16] = if curos {
+        &[10187, 6259, 3145, 3146]
+    } else {
+        &[10187]
+    };
     native_scene_with_appearances(native, crops, &[], appearances)
 }
 
@@ -384,6 +451,7 @@ pub(super) async fn exercise_curos(
         NpcIntentDisposition::Rejected
     );
 
+    uneasy_route::breach(owner, admitted).await?;
     arrive(
         owner,
         admitted,
@@ -451,6 +519,7 @@ pub(super) async fn exercise_curos(
         NpcIntentDisposition::Ok
     );
     assert_eq!(stage(h, QUESTLINE).await?, Some(3));
+    uneasy_route::ascend(owner, admitted).await?;
     let ball = object_target(
         owner,
         TilePos {
