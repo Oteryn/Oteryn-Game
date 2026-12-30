@@ -399,9 +399,10 @@ async fn reach_coffin(
     // Below deck, go around the bloodstains and use the coffin from the east.
     for (direction, count, destination) in [
         // Fandom Plate Armor Quest/Spoiler: descend before crossing the gangplank.
-        (North, 1, (33330, 32173, 6)),
-        (North, 1, (33330, 32172, 6)),
-        (West, 6, (33324, 32172, 6)),
+        (North, 1, (33330, 32174, 6)),
+        (West, 1, (33329, 32174, 6)),
+        (North, 2, (33329, 32172, 6)),
+        (West, 5, (33324, 32172, 6)),
         (South, 1, (33324, 32173, 6)),
         (South, 9, (33324, 32182, 6)),
         (West, 3, (33321, 32182, 6)),
