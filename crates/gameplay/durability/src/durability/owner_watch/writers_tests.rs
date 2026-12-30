@@ -156,7 +156,6 @@ const REVIEWED: &[(&str, &str, usize)] = &[
     ("dawnport_departure.rs", EQUIPMENT, 1),
     ("dawnport_departure.rs", SLOTS, 1),
     ("dawnport_departure.rs", NESTED, 1),
-    ("dawnport_departure.rs", INSTANCES, 1),
     ("imbuement.rs", IMBUEMENT_CHECKPOINTS, 1),
     ("item_loop_move/floor_transform/expiry.rs", EQUIPMENT, 1),
     ("item_loop_move/floor_transform/expiry.rs", INSTANCES, 1),

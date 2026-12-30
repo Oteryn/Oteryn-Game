@@ -12,7 +12,7 @@ use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use std::time::Duration;
 
 const FREE: TilePos = TilePos {
-    x: 7,
+    x: 8,
     y: 0,
     floor: -7,
 };
@@ -114,7 +114,7 @@ async fn exercise(
     assert_eq!((unlisted?, passes), (StepDisposition::Moved, 0));
     drop(held);
 
-    // The start tile is on the list: the step reads it, and with nothing there it commits.
+    // The next tile to the east is on the list: the step reads it, and with nothing there it commits.
     let (scope, pin, base) = {
         let runtime = owner.runtime.lock().await;
         let pin = runtime.content_pin();
@@ -146,7 +146,7 @@ async fn exercise(
         .into_iter()
         .collect(),
     });
-    let (listed, passes) = step(StepDirection::West).await;
+    let (listed, passes) = step(StepDirection::East).await;
     assert_eq!(listed?, StepDisposition::Moved);
     assert!(passes > 0, "a listed tile is read from the store");
     Ok(())

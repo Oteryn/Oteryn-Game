@@ -443,11 +443,17 @@ async fn play(
                     .and_then(|offer| offer["reply"][0].as_str())
                     .ok_or("Thanita reply")?;
                 let id = a.continuity.next_command_id;
+                let greeted = [(id, "hi"), (id + 1, word)];
                 super::grizzly_npc_fixtures::wire::talk_with_final_reply(
                     o,
                     a,
                     thanita,
-                    &[(id, "hi"), (id + 1, word)],
+                    // Thanita greets once; she keeps talking for the second word.
+                    if word == "zao" {
+                        &greeted
+                    } else {
+                        &[(id, word)]
+                    },
                     reply,
                 )
                 .await?;

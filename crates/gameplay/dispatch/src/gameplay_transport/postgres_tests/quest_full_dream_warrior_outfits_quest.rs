@@ -5,12 +5,12 @@ use super::{
     classic_quest_native_fixtures::{use_object, use_tool, walkable},
     classic_quests_fixtures::{install_positions, talk, talk_expecting},
     creature_death_fixtures::death,
+    encounter_victory_fixtures::victory,
     fixture::{Harness, debug, id},
     kill_reward_e2e_fixtures::scenario_thread,
     prepare_current_session,
     qengine_voucher_stories_fixtures::{mask, mint_at, quantity},
     quest_collect_owed_fixtures::track,
-    quest_full_fiend_slayer_outfits_quest::victory,
 };
 use crate::foundation::{ChannelContentPin, WorldId};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;

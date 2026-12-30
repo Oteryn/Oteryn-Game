@@ -502,7 +502,7 @@ async fn exercise(
         achievements,
         [
             "oteryn:achievement/blood_red_snapper",
-            "oteryn:achievement/hunting_permit",
+            // No hunt here unlocks a Bestiary entry, so the Hunting Permit stays closed.
             "oteryn:achievement/huntsman",
             "oteryn:achievement/one_less",
             "oteryn:achievement/rootless_behaviour",

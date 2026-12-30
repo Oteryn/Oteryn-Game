@@ -613,6 +613,12 @@ pub fn load_ai_content() {
 }
 
 impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
+    /// Names the earlier work that took this turn, for a source death that stays queued.
+    async fn source_death_waits(&self, work: &'static str) -> Result<(), KillDrainError> {
+        self.states.spell_states.lock().await.source_death_stop = Some(work);
+        Ok(())
+    }
+
     pub async fn drain_monster_melee_with_permit(
         &self,
         permit: crate::durability::spell_owner_commit::SpellLanePermit,
@@ -631,17 +637,17 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
         #[cfg(any(test, feature = "test-support"))]
         trace.set("ai_cloak_permit");
         if !self.host.drain_cloak_blood_with_permit(&permit).await? {
-            return Ok(());
+            return self.source_death_waits("cloak_blood").await;
         }
         #[cfg(any(test, feature = "test-support"))]
         trace.set("ai_uncredited");
         if self.drain_uncredited_herald_defeat().await
             || self.host.uncredited_source_corpse_worked(&permit).await?
         {
-            return Ok(());
+            return self.source_death_waits("uncredited_corpse").await;
         }
         if !Box::pin(self.host.drain_herald_floor_reset(&permit)).await {
-            return Ok(());
+            return self.source_death_waits("herald_floor").await;
         }
         let monster_room = self.host.monster_ai_room();
         if let Some(room) = monster_room
@@ -651,7 +657,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             )
             .await
         {
-            return Ok(());
+            return self.source_death_waits("herald_fire").await;
         }
         #[cfg(any(test, feature = "test-support"))]
         trace.set("ai_step_due");
@@ -660,17 +666,17 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             .selected_creature_source_step_worked(&permit, now.get())
             .await?
         {
-            return Ok(());
+            return self.source_death_waits("creature_step").await;
         }
         #[cfg(any(test, feature = "test-support"))]
         trace.set("ai_spite_due");
         if !spite_step_allows_cycle(self.drive_spite_global_due(&permit, now.get()).await) {
-            return Ok(());
+            return self.source_death_waits("spite_step").await;
         }
         #[cfg(any(test, feature = "test-support"))]
         trace.set("ai_item_expiry");
         if !self.drain_w01_death_item_expiry(&permit, now.get()).await? {
-            return Ok(());
+            return self.source_death_waits("item_expiry").await;
         }
         self.host.gc_shared_rotten_areas(now.get());
         #[cfg(any(test, feature = "test-support"))]
@@ -680,13 +686,13 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             .drain_detached_malice_before_source_death(&permit, now.get())
             .await?
         {
-            return Ok(());
+            return self.source_death_waits("malice").await;
         }
         if self
             .drain_detached_rotten_before_source_death(&permit, now.get())
             .await?
         {
-            return Ok(());
+            return self.source_death_waits("rotten").await;
         }
         #[cfg(any(test, feature = "test-support"))]
         trace.set("ai_primal_core");
@@ -728,7 +734,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             .drain_selected_primal_source_work(&permit, now.get())
             .await?
         {
-            return Ok(());
+            return self.source_death_waits("primal").await;
         }
         #[cfg(any(test, feature = "test-support"))]
         trace.set("ai_source_casts");

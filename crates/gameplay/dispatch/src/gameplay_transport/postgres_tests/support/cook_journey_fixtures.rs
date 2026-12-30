@@ -457,7 +457,7 @@ pub(super) async fn exercise(
     talk(owner, admitted, draccoon, 501, "mission").await?;
     assert_eq!(stage(h, STORY).await?, Some(5));
     // Fryclops burns for up to 240 health a hit: the bait needs a level that survives the lure.
-    super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, owner.character, 200)
+    super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, owner.character, 2000)
         .await?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
@@ -529,6 +529,15 @@ pub(super) async fn exercise(
     assert!(
         reached_basket,
         "the live rival follows the player into the basket"
+    );
+    assert!(
+        !owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .is_dead(admitted.runtime_actor.ok_or("Cook actor")?),
+        "the bait survives the lure"
     );
     arrive(owner, admitted, tile(position(32348, 31594, -6))).await?;
     assert_eq!(
