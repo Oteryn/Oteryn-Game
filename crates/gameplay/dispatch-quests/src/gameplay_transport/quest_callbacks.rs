@@ -2690,6 +2690,21 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 return Some(refusal::unstarted_use(command.command_id));
             }
         }
+        if let [left, right] = selected.as_slice()
+            && let Some((discovery, ordinary)) =
+                world_callbacks::route_achievement::pair(left, right)
+        {
+            // Execution rechecks the chosen route under the map lock.
+            selected = vec![if discovery
+                .world_requirements
+                .iter()
+                .all(|r| visible_base_appearance(map, tile(r.position), r.appearance, true))
+            {
+                discovery
+            } else {
+                ordinary
+            }];
+        }
         let mut selection_permit = None;
         let mut selection_deadline = None;
         if let [first, second] = selected.as_slice()

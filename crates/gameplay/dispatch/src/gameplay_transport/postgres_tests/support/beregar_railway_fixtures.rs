@@ -3,8 +3,8 @@ use super::fixture::{Harness, debug};
 use super::l6_world_pickups_fixtures::{
     ExpectedTeleport, NativeCrop, native_scene_with_appearances,
 };
-use super::quest_world_callbacks_fixtures::{input_item, local, wire};
 use super::quest_world_callbacks_fixtures;
+use super::quest_world_callbacks_fixtures::{input_item, local, wire};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::foundation::{CharacterId, CharacterLease};
@@ -18,14 +18,14 @@ use oteryn_protocol_oteryn::npc_service::{
 use oteryn_protocol_oteryn::quest_log::{
     QuestLogQuery, QuestLogView, decode_quest_log, encode_quest_log_query,
 };
-use oteryn_protocol_oteryn::world_spatial::{StepDirection, encode_step_intent};
-use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
-use std::time::Duration;
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
     encode_item_use_intent, encode_use_intent,
 };
+use oteryn_protocol_oteryn::world_spatial::{StepDirection, encode_step_intent};
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::num::NonZeroU64;
+use std::time::Duration;
 
 pub(super) async fn exercise_foundation(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -226,6 +226,33 @@ pub(super) fn world(
                 (32582, 31487, 32617, 31518)
             ),
             crop!(
+                "region-z10-x127-y122.b3",
+                10,
+                122,
+                (32619, 31402, 32624, 31406)
+            ),
+            crop!(
+                "region-z14-x127-y122.b3",
+                14,
+                122,
+                (32547, 31436, 32552, 31440)
+            ),
+            NativeCrop {
+                region: (5, 128, 125),
+                ..crop!(
+                    "region-z05-x128-y125.b3",
+                    5,
+                    125,
+                    (32918, 32067, 32923, 32070)
+                )
+            },
+            crop!(
+                "region-z09-x127-y122.b3",
+                9,
+                122,
+                (32590, 31443, 32596, 31448)
+            ),
+            crop!(
                 "region-z15-x127-y123.b3",
                 15,
                 123,
@@ -294,11 +321,7 @@ impl Journey<'_, '_, '_, '_> {
     async fn place_at(&self, position: Position) -> TestResult {
         // Between cropped locations the fixture stages ordinary travel. Every quest
         // translation (lift, dungeon, arena and reward room) is driven by STEP.
-        let _permit = self
-            .owner
-            .spell_lane_permit()
-            .await
-            .map_err(debug)?;
+        let _permit = self.owner.spell_lane_permit().await.map_err(debug)?;
         let actor = self.admitted.runtime_actor.ok_or("Beregar player")?;
         let mut runtime = self.owner.runtime.lock().await;
         let current = runtime.read_actor_position(actor).map_err(debug)?;
@@ -416,8 +439,7 @@ impl Journey<'_, '_, '_, '_> {
         let result = self
             .send(2, encode_use_intent(&target).map_err(debug)?)
             .await?;
-        decode_use_result(&result)
-            .map_err(debug)
+        decode_use_result(&result).map_err(debug)
     }
 
     async fn log(&mut self, completed: bool) -> TestResult {
@@ -430,6 +452,84 @@ impl Journey<'_, '_, '_, '_> {
             entries.iter().any(
                 |entry| entry.quest_index == self.journal_index && entry.completed == completed
             )
+        );
+        Ok(())
+    }
+
+    async fn purchase(
+        &mut self,
+        npc: EntityRef,
+        key: &str,
+        item: u16,
+        price: u32,
+        quantity: u32,
+        allowed: bool,
+    ) -> TestResult {
+        use oteryn_protocol_oteryn::npc_service::{self as wire, NpcTradeSide};
+        let purchase = {
+            let book = self
+                .owner
+                .states
+                .chat
+                .npc_talk()
+                .ok_or("Beregar shop book")?;
+            let entry = book.get(key).ok_or("merchant")?;
+            let runtime = self.owner.runtime.lock().await;
+            let index = crate::gameplay_transport::item_ref_admission::pinned_index(
+                &runtime,
+                self.owner.active_generation,
+            )
+            .ok_or("shop item index")?;
+            let (slot, (offer, _)) =
+                oteryn_gameplay_npc::npc_command::projected(entry.offers(), index)
+                    .enumerate()
+                    .find(|(_, (offer, source))| {
+                        offer.side == NpcTradeSide::Buy
+                            && source.item.key == format!("oteryn:item.tibia.i{item}")
+                    })
+                    .ok_or_else(|| format!("missing native shop item {item}"))?;
+            assert_eq!(offer.unit_price, price);
+            wire::encode_npc_trade_intent(&wire::NpcTradeIntent {
+                npc_actor: npc,
+                catalogue_revision: book.catalogue_revision(),
+                offer_index: u32::try_from(slot)?,
+                side: NpcTradeSide::Buy,
+                quantity,
+                expected_unit_price: price,
+            })
+            .map_err(debug)?
+        };
+        let id = self.admitted.continuity.next_command_id;
+        let talk = |text: &str| {
+            encode_npc_talk_intent(&NpcTalkIntent {
+                npc_actor: npc,
+                text: text.into(),
+            })
+            .map_err(debug)
+        };
+        let replies = quest_world_callbacks_fixtures::wire_npc_commands(
+            self.owner,
+            self.admitted,
+            vec![
+                (id, wire::COMMAND_TYPE_NPC_TALK_INTENT, talk("hi")?),
+                (id + 1, wire::COMMAND_TYPE_NPC_TALK_INTENT, talk("trade")?),
+                (id + 2, wire::COMMAND_TYPE_NPC_TRADE_INTENT, purchase),
+            ],
+        )
+        .await?;
+        assert_eq!(replies.len(), 3);
+        for response in &replies[..2] {
+            assert_eq!(
+                decode_npc_intent_result(response).map_err(debug)?,
+                NpcIntentDisposition::Ok,
+                "{key} opens shop"
+            );
+        }
+        let result = decode_npc_intent_result(&replies[2]).map_err(debug)?;
+        assert_eq!(
+            result == NpcIntentDisposition::Ok,
+            allowed,
+            "{key} item {item}: {result:?}"
         );
         Ok(())
     }
@@ -562,11 +662,24 @@ pub(super) async fn exercise(
         "oteryn:npc.frafnar",
         "oteryn:npc.bolfona",
         "oteryn:npc.pythius_the_rotten",
+        "oteryn:npc.harog",
+        "oteryn:npc.boozer",
     ];
-    assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
-    let catalogue = owner.quest_catalogue.as_ref().ok_or("Beregar quest catalogue")?;
+    assert!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
+    let catalogue = owner
+        .quest_catalogue
+        .as_ref()
+        .ok_or("Beregar quest catalogue")?;
     let rules = oteryn_gameplay_quests::quest::npc_rules::NpcRuleCatalog::runtime()?;
-    assert!(rules.admitted_for_npc(keys[0], catalogue)?.is_some(), "Xorlosh's source programme");
+    assert!(
+        rules.admitted_for_npc(keys[0], catalogue)?.is_some(),
+        "Xorlosh's source programme"
+    );
     // A Channel installs the native creature policies at boot. Without them the boss room
     // cannot spawn Pythius and its entrance returns the challenger.
     owner
@@ -575,14 +688,23 @@ pub(super) async fn exercise(
         .ok_or("Beregar creature policies")?
         .install_companion_policies(&mut *owner.runtime.lock().await)
         .map_err(debug)?;
-    let [xorlosh, nokmir, rehal, grombur, frafnar, bolfona, pythius] =
-        super::classic_quests_fixtures::install_positions(
-            owner,
-            admitted,
-            keys,
-            source_contacts(keys)?,
-        )
-        .await?;
+    let [
+        xorlosh,
+        nokmir,
+        rehal,
+        grombur,
+        frafnar,
+        bolfona,
+        pythius,
+        harog,
+        boozer,
+    ] = super::classic_quests_fixtures::install_positions(
+        owner,
+        admitted,
+        keys,
+        source_contacts(keys)?,
+    )
+    .await?;
     super::qd_world_fixtures::select_talk_capabilities(
         owner,
         admitted,
@@ -594,9 +716,16 @@ pub(super) async fn exercise(
         .await
         .map_err(|()| "Beregar fence")?
         .ok_or("Beregar fence")?;
-    for (index, (item, count)) in [(8775, 3), (8019, 1), (8774, 1), (2903, 1), (3456, 1)]
-        .into_iter()
-        .enumerate()
+    for (index, (item, count)) in [
+        (8775, 3),
+        (8019, 1),
+        (2903, 1),
+        (3456, 1),
+        (3035, 90),
+        (3031, 50),
+    ]
+    .into_iter()
+    .enumerate()
     {
         input_item(
             owner,
@@ -680,9 +809,62 @@ pub(super) async fn exercise(
         .talk(rehal, &["hail emperor", "nokmir", "bye"])
         .await?;
     journey.state("justice_for_all", 5, &[(8777, 0)]).await?;
+    let shelf = at(32621, 31404, -10);
+    let chest = at(32549, 31437, -14);
+    journey.place_at(at(32621, 31405, -10)).await?;
+    assert_ne!(
+        journey.use_object(shelf, 1).await?,
+        UseDisposition::Committed
+    );
+    journey.place_at(at(32550, 31438, -14)).await?;
+    assert_ne!(
+        journey.use_object(chest, 2).await?,
+        UseDisposition::Committed
+    );
+    journey
+        .state("justice_for_all", 5, &[(2832, 0), (9027, 0)])
+        .await?;
+    journey.place_at(at(32593, 31445, -9)).await?;
+    journey.purchase(harog, keys[7], 9016, 50, 1, false).await?;
+    journey
+        .purchase(harog, keys[7], 9115, 500, 1, false)
+        .await?;
+    journey
+        .state(
+            "justice_for_all",
+            5,
+            &[(9016, 0), (9115, 0), (3035, 90), (3031, 50)],
+        )
+        .await?;
     journey.place_at(at(32607, 31491, -14)).await?;
     journey.talk(nokmir, &["hi", "mission", "bye"]).await?;
     journey.state("justice_for_all", 6, &[(8777, 0)]).await?;
+    journey.place_at(at(32593, 31445, -9)).await?;
+    journey.purchase(harog, keys[7], 9016, 50, 1, true).await?;
+    journey
+        .purchase(harog, keys[7], 9115, 500, 1, false)
+        .await?;
+    journey
+        .state("justice_for_all", 6, &[(9016, 1), (9115, 0)])
+        .await?;
+    journey.place_at(at(32582, 31402, -8)).await?;
+    journey
+        .talk(rehal, &["hail emperor", "mission", "yes", "bye"])
+        .await?;
+    journey.state("royal_rescue", 1, &[(9115, 0)]).await?;
+    journey.place_at(at(32621, 31405, -10)).await?;
+    let guide = journey.use_object(shelf, 1).await?;
+    assert_ne!(
+        journey.use_object(shelf, 1).await?,
+        UseDisposition::Committed
+    );
+    journey.place_at(at(32593, 31445, -9)).await?;
+    for _ in 0..2 {
+        journey.purchase(harog, keys[7], 9115, 500, 1, true).await?;
+    }
+    journey
+        .state("royal_rescue", 1, &[(9115, 2), (3035, 80)])
+        .await?;
     // The tile south of Frafnar contains a solid item. Talk from the east.
     journey.place_at(at(32586, 31500, -14)).await?;
     journey
@@ -705,9 +887,58 @@ pub(super) async fn exercise(
     journey
         .state("sweet_as_chocolate_cake", 3, &[(8019, 0)])
         .await?;
+    journey.place_at(at(32550, 31438, -14)).await?;
+    let crystal = journey.use_object(chest, 2).await?;
+    assert_ne!(
+        journey.use_object(chest, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        (guide, crystal),
+        (UseDisposition::Committed, UseDisposition::Committed)
+    );
+    journey
+        .state("sweet_as_chocolate_cake", 3, &[(2832, 1), (9027, 1)])
+        .await?;
+    let guide_text: String = sqlx::query_scalar("SELECT t.text FROM game_item_texts t JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key='oteryn:item.tibia.i2832' AND i.lifecycle=1").fetch_one(&harness.pool).await?;
+    assert!(
+        guide_text.starts_with("Tunnelling guide") && guide_text.ends_with("Gromward Hammerfist")
+    );
     journey.place_at(at(32609, 31514, -14)).await?;
     journey.talk(grombur, &["hi", "mission", "yes"]).await?;
+    journey.place_at(at(32919, 32068, -5)).await?;
+    journey
+        .purchase(boozer, keys[8], 8774, 3000, 1, false)
+        .await?;
+    journey
+        .state("the_good_guard", 1, &[(8774, 0), (3035, 80)])
+        .await?;
+    // Only the external Tibia Tales prerequisite is imported.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        harness,
+        journey.owner,
+        journey.admitted,
+        &[(
+            "oteryn:quest-progress/quest/u8_1/tibia_tales/ultimate_booze_quest".into(),
+            3,
+        )],
+        97,
+    )
+    .await?;
+    journey.owner.admit_quest_session(journey.admitted).await;
+    journey
+        .purchase(boozer, keys[8], 8774, 3000, 2, false)
+        .await?;
+    journey
+        .purchase(boozer, keys[8], 8774, 3000, 1, true)
+        .await?;
+    journey.owner.admit_quest_session(journey.admitted).await;
+    journey
+        .purchase(boozer, keys[8], 8774, 3000, 1, false)
+        .await?;
+    journey.state("the_good_guard", 1, &[(3035, 50)]).await?;
     journey.state("the_good_guard", 1, &[(8774, 1)]).await?;
+    journey.place_at(at(32609, 31514, -14)).await?;
     journey.talk(grombur, &["hi", "mission", "bye"]).await?;
     journey.state("the_good_guard", 2, &[(8774, 0)]).await?;
     journey.place_at(at(32590, 31407, -15)).await?;
@@ -779,7 +1010,12 @@ pub(super) async fn exercise(
         "first Pythius pick use: {route}"
     );
     assert!(
-        journey.owner.bundle_map().ok_or("Beregar map")?.facts.base_hidden(key),
+        journey
+            .owner
+            .bundle_map()
+            .ok_or("Beregar map")?
+            .facts
+            .base_hidden(key),
         "the first successful pick use removes its target"
     );
     journey
@@ -819,7 +1055,17 @@ pub(super) async fn exercise(
         .step(StepDirection::West, at(32560, 31404, -15))
         .await?;
     journey.state("pythius_fight", 1, &[(9019, 0)]).await?;
+    journey.state("pythius_defeated", 0, &[(7349, 0)]).await?;
     journey.defeat_pythius().await?;
+    for _ in 0..2 {
+        journey
+            .owner
+            .drain_kill_rewards(journey.admitted.game_session_id)
+            .await;
+        journey
+            .state("pythius_defeated", 1, &[(7349, 1), (9019, 0)])
+            .await?;
+    }
     assert_eq!(journey.position().await?, local(at(32577, 31403, -15)));
     journey.state("pythius_defeated", 1, &[(9019, 0)]).await?;
     // The restored target admits the next opening through the same pick use.

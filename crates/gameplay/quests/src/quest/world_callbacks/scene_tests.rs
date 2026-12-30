@@ -284,6 +284,26 @@ fn beregar_fenced_scenes_load_with_material_debits_and_exact_native_selectors() 
         unfenced.requires_world_admission = false;
         assert!(!effects::valid(&unfenced));
     }
+    for key in ["/load", "/unload", "/ignite"] {
+        let tool = find(key)?;
+        assert!(tool.requires_world_admission && tool.requires_durable_commit());
+        assert!(gated_binding(tool)?.is_some());
+    }
+    let mut pump = find("/pump")?.clone();
+    let machine = pump
+        .effects
+        .scene
+        .as_mut()
+        .and_then(|s| s.machine.as_mut())
+        .ok_or("pump")?;
+    let stage = machine
+        .targets
+        .iter_mut()
+        .find(|t| !t.actions.is_empty())
+        .ok_or("engine")?;
+    // No stage may have two successors, even on a repeated footstep.
+    stage.actions.push(stage.actions[0]);
+    assert!(!effects::valid(&pump));
     let collapse = find("bridge-crossing")?;
     let evacuation = &collapse
         .effects

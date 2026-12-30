@@ -1209,6 +1209,9 @@ impl PreparedSceneClose {
             if let Some(changed) = self.staged.changed.get(key) {
                 states.changed.insert(*key, *changed);
             }
+            if let Some(action) = self.staged.actions.get(key) {
+                states.actions.insert(*key, *action);
+            }
             if self.staged.hidden.contains(key) {
                 states.hidden.insert(*key);
             } else {
@@ -1897,6 +1900,7 @@ impl BundleFacts {
         }
         let edit = if remove {
             QuestSceneMutation::RemoveCreated {
+                alternate: None,
                 position,
                 appearance,
                 allow_missing: true,
@@ -4200,6 +4204,7 @@ impl BundleFacts {
 #[derive(Clone, Debug)]
 pub enum QuestSceneMutation {
     RemoveCreated {
+        alternate: Option<u64>,
         position: TilePos,
         appearance: u16,
         allow_missing: bool,
@@ -4215,6 +4220,7 @@ pub enum QuestSceneMutation {
         revision: u64,
     },
     Replace {
+        action: Option<Option<u16>>,
         key: u64,
         revision: u64,
         facts: EntryFacts,
@@ -4286,7 +4292,11 @@ fn project_scene(
                 revision,
                 facts,
                 passable,
+                action,
             } => {
+                if let Some(next) = action {
+                    states.actions.insert(*key, *next);
+                }
                 states.changed.insert(*key, (revision + 1, *facts));
                 states.passable.insert(*key, *passable);
             }
@@ -4294,8 +4304,14 @@ fn project_scene(
                 position,
                 appearance,
                 allow_missing,
+                alternate,
             } => {
-                let identity = (*position, owner, *appearance);
+                let mut identity = (*position, owner, *appearance);
+                if let Some(other) = alternate
+                    && !states.scene_items.contains_key(&identity)
+                {
+                    identity.1 = *other;
+                }
                 let Some((id, _)) = states.scene_items.remove(&identity) else {
                     if *allow_missing {
                         continue;
@@ -4498,6 +4514,7 @@ mod primal_pod_removal_tests {
             reuse_existing: false,
         };
         let remove = QuestSceneMutation::RemoveCreated {
+            alternate: None,
             position,
             appearance: facts.appearance_id,
             allow_missing: false,
