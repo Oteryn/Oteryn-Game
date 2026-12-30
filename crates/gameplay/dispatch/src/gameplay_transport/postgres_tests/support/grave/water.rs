@@ -42,6 +42,51 @@ pub(super) async fn exercise(
     );
     assert_eq!(value(owner, a, track).await?, 2);
     assert_eq!(value(owner, a, QUESTLINE).await?, 1);
+    let basement = callback(rows, "survey-5")?;
+    let target = basement.selector.position.ok_or("basement")?;
+    let art = basement.selector.appearance.ok_or("basement grave")?;
+    let approach = Position {
+        x: target.x + 1,
+        ..target
+    };
+    let go = super::super::quest_world_callbacks_fixtures::local;
+    move_ritual_player(owner, a, go(approach)).await?;
+    let ank = "oteryn:quest-progress/quest/u12_20/grave_danger/graves/ankrahmun";
+    assert_ne!(
+        use_site_tool(owner, a, target, art, 31612).await?.0,
+        UseDisposition::Committed
+    );
+    assert_eq!(value(owner, a, ank).await?, 1);
+    let spawn = Position {
+        x: 33394,
+        y: 32674,
+        floor: -4,
+    };
+    move_ritual_player(owner, a, go(Position { x: 33393, ..spawn })).await?;
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    owner.refresh_quest_session(a.game_session_id, true).await;
+    assert!(owner.refresh_quest_guardians(a.game_session_id).await);
+    let gaffir = guardian(owner, spawn).await?.ok_or("Gaffir")?;
+    super::super::questpc7_native_deaths_fixtures::lethal_creature(
+        owner,
+        a,
+        gaffir,
+        21001,
+        "oteryn:creature.gaffir",
+    )
+    .await?;
+    owner.refresh_quest_session(a.game_session_id, true).await;
+    move_ritual_player(owner, a, go(approach)).await?;
+    assert_eq!(
+        use_site_tool(owner, a, target, art, 31612).await?.0,
+        UseDisposition::Committed
+    );
+    assert_eq!(value(owner, a, ank).await?, 2);
+    assert_ne!(
+        use_site_tool(owner, a, target, art, 31612).await?.0,
+        UseDisposition::Committed
+    );
+    assert_eq!(carried(h, 31612).await?, 1);
     Ok(())
 }
 

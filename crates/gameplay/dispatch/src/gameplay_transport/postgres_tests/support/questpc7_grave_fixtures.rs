@@ -136,6 +136,9 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
             );
         }
     }
+    for x in 33393..=33395 {
+        cells.insert((x, 32674, -4), 100);
+    }
     for o in oteryn_gameplay_quests::quest::death_objectives::load()
         .map_err(debug)?
         .iter()
