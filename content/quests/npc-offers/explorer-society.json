@@ -1525,6 +1525,468 @@
         "Would you be willing to go on a special mission in an underwater ice cave? It's pretty risky, I know. ...",
         "However, I think you have just what it takes! Do you agree?"
       ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "preserve": true,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 0,
+          "maximum": 7,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 5,
+          "maximum": 26,
+          "preserve": true,
+          "set": 5
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are the butterfly hunt, plant collection and ice delivery."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "preserve": true,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "preserve": true,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 0,
+          "maximum": 16,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 5,
+          "maximum": 26,
+          "preserve": true,
+          "set": 5
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are the butterfly hunt, plant collection and ice delivery."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "preserve": true,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "preserve": true,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "preserve": true,
+          "set": 17
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 0,
+          "maximum": 25,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 5,
+          "maximum": 26,
+          "preserve": true,
+          "set": 5
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are the butterfly hunt, plant collection and ice delivery."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "preserve": true,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "preserve": true,
+          "set": 17
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "preserve": true,
+          "set": 26
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 0,
+          "maximum": 28,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 26,
+          "maximum": 35,
+          "preserve": true,
+          "set": 26
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are lizard urn, bonelord secrets and orc powder."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "preserve": true,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "preserve": true,
+          "set": 17
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "preserve": true,
+          "set": 26
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "preserve": true,
+          "set": 29
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 0,
+          "maximum": 31,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 26,
+          "maximum": 35,
+          "preserve": true,
+          "set": 26
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are lizard urn, bonelord secrets and orc powder."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "preserve": true,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "preserve": true,
+          "set": 17
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "preserve": true,
+          "set": 26
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "preserve": true,
+          "set": 29
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "preserve": true,
+          "set": 32
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 0,
+          "maximum": 34,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 26,
+          "maximum": 35,
+          "preserve": true,
+          "set": 26
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are lizard urn, bonelord secrets and orc powder."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "preserve": true,
+          "set": 29
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "preserve": true,
+          "set": 32
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "preserve": true,
+          "set": 35
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 0,
+          "maximum": 37,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 35,
+          "maximum": 44,
+          "preserve": true,
+          "set": 35
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are elven poetry, memory stone and rune writings."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "preserve": true,
+          "set": 29
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "preserve": true,
+          "set": 32
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "preserve": true,
+          "set": 35
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "preserve": true,
+          "set": 38
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 0,
+          "maximum": 40,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 35,
+          "maximum": 44,
+          "preserve": true,
+          "set": 35
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are elven poetry, memory stone and rune writings."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "preserve": true,
+          "set": 29
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "preserve": true,
+          "set": 32
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "preserve": true,
+          "set": 35
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "preserve": true,
+          "set": 38
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 41,
+          "maximum": 41,
+          "preserve": true,
+          "set": 41
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
+          "minimum": 0,
+          "maximum": 43,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 35,
+          "maximum": 44,
+          "preserve": true,
+          "set": 35
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are elven poetry, memory stone and rune writings."
+      ]
     }
   ]
 }

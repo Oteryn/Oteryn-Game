@@ -102,6 +102,13 @@ fn explorer_society_mine_pickaxe_to_novice_slice() -> TestResult {
                     assert_eq!(carried(h, 4845).await?, 0);
                     assert_eq!(stage(h, joining).await?, Some(5));
                     assert_eq!(stage(h, line).await?, Some(5));
+                    let menu = talk(owner, player, angus, 9, "mission").await?;
+                    assert_eq!(
+                        menu,
+                        [
+                            "The missions available for your rank are the butterfly hunt, plant collection and ice delivery."
+                        ]
+                    );
                     talk(owner, player, angus, 10, "ice delivery").await?;
                     talk(owner, player, angus, 11, "yes").await?;
                     assert_eq!(stage(h, ice).await?, Some(6));
@@ -186,6 +193,8 @@ fn explorer_society_mine_pickaxe_to_novice_slice() -> TestResult {
                     for tool in [4867, 4863, 4872] {
                         assert_eq!(carried(h, tool).await?, 1);
                     }
+                    assert_eq!(talk(owner, player, angus, 23, "mission").await?, menu);
+                    assert_eq!(stage(h, line).await?, Some(18));
                     eprintln!(
                         "POSTGRES_EXECUTED mine pickaxe, Novice, plant gate, single ice pick, Ratha 250 gp, hammer and refused skull replay"
                     );
