@@ -44,7 +44,7 @@ async fn journey(h: &Harness) -> TestResult {
         "../../../../../../content/encounters/mini-world-changes/index.json"
     ))?;
     let dialogue: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../content/npcs/banking-dialogue.json"
+        "../../../../../../content/npcs/bank-robbery-dialogue.json"
     ))?;
     let cities = bank_robbery::cities()?;
     let profile: serde_json::Value = serde_json::from_str(include_str!(
@@ -219,7 +219,8 @@ async fn journey(h: &Harness) -> TestResult {
             announced(true).await?;
 
             owner.clock_origin -= Duration::from_secs(2);
-            let clue = &dialogue[format!("bank_robbery_{}", city.key)];
+            let replies = &dialogue[&city.key];
+            let clue = &replies["clue"];
             let hi = talk(&owner, &deps, npc, base + 1, "hi").await?;
             assert_eq!(line(&hi), clue.as_str().ok_or("city clue")?);
             let closed = talk(&owner, &deps, npc, base + 2, "balance").await?;
@@ -292,10 +293,10 @@ async fn journey(h: &Harness) -> TestResult {
 
             owner.clock_origin -= Duration::from_secs(2);
             let prompt = talk(&owner, &deps, npc, base + 6, "hi").await?;
-            assert_eq!(line(&prompt), dialogue["bank_robbery_recognition"]);
+            assert_eq!(line(&prompt), replies["recognition"]);
             let paid = talk(&owner, &deps, npc, base + 7, "yes").await?;
             assert!(paid.inventory_changed, "{}", line(&paid));
-            assert_eq!(line(&paid), dialogue["bank_robbery_paid"]);
+            assert_eq!(line(&paid), replies["paid"]);
             let state: (i16, i16) = sqlx::query_as(
                 "SELECT o.state, i.lifecycle FROM game_bank_robbery_bags b
           JOIN game_bank_robbery_occurrences o USING(world_id,reset_epoch)
@@ -312,7 +313,7 @@ async fn journey(h: &Harness) -> TestResult {
             let replay = dispatch_talk(&owner, &deps, npc, base + 8, "yes").await?;
             assert!(!replay.inventory_changed);
             let reopened = talk(&owner, &deps, npc, base + 9, "hi").await?;
-            assert_eq!(line(&reopened), dialogue["bank_robbery_reopened"]);
+            assert_eq!(line(&reopened), replies["reopened"]);
             owner.clock_origin -= Duration::from_secs(2);
             let open = talk(&owner, &deps, npc, base + 10, "balance").await?;
             assert!(line(&open).contains("account balance"), "{}", line(&open));
