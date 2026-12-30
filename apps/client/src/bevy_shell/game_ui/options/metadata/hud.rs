@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) const HUD: [Row; 49] = [
+pub(super) const HUD: [Row; 48] = [
     check!(
         "hud.conditions_bar_all",
         "Show Conditions in Status Bar",
@@ -195,14 +195,6 @@ pub(super) const HUD: [Row; 49] = [
         100,
         u8,
         arcs.opacity
-    ),
-    number!(
-        "hud.boss_opacity",
-        "Boss Area Opacity (%)",
-        0,
-        100,
-        u8,
-        boss_area_opacity
     ),
     check!(
         "hud.resource_values",

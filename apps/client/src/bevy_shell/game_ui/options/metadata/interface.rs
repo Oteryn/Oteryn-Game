@@ -1,5 +1,5 @@
 use super::*;
-pub(super) const MAIN: [Row; 13] = [
+pub(super) const MAIN: [Row; 15] = [
     Row {
         id: "interface.animated_cursor",
         label: "Animate Game Cursor",
@@ -88,6 +88,20 @@ pub(super) const MAIN: [Row; 13] = [
         "Show Crosshair Cursor",
         cursor_crosshair
     ),
+    check!(
+        "action_bars.cooldown_bar",
+        "Show Cooldown Bar",
+        action_bar.cooldown_bar_enabled
+    ),
+    Row {
+        id: "game_window.loot_style",
+        label: "Colourise Loot Value",
+        editor: Editor::Choice {
+            read: |p| usize::from(p.game_window.loot_style),
+            write: |p, v| p.game_window.loot_style = v as u8,
+            values: &["None", "Frames", "Corners"],
+        },
+    },
 ];
 pub(super) const CONSOLE: [Row; 19] = [
     check!(
@@ -156,7 +170,7 @@ pub(super) const CONSOLE: [Row; 19] = [
         console.line_limit
     ),
 ];
-pub(super) const GAME_WINDOW: [Row; 21] = [
+pub(super) const GAME_WINDOW: [Row; 20] = [
     check!(
         "game_window.own_spells",
         "Show Own Spells",
@@ -241,15 +255,6 @@ pub(super) const GAME_WINDOW: [Row; 21] = [
         u16,
         game_window.upper_pane_height
     ),
-    Row {
-        id: "game_window.loot_style",
-        label: "Colourise Loot Value",
-        editor: Editor::Choice {
-            read: |p| usize::from(p.game_window.loot_style),
-            write: |p, v| p.game_window.loot_style = v as u8,
-            values: &["None", "Frames", "Corners"],
-        },
-    },
     check!(
         "game_window.offline_training",
         "Show Offline Training Messages",
@@ -306,7 +311,7 @@ macro_rules! lock_side {
         }
     };
 }
-pub(super) const ACTION_BARS: [Row; 27] = [
+pub(super) const ACTION_BARS: [Row; 26] = [
     lock_side!("action_bars.bottom_lock", "Lock all bottom bars", Bottom),
     check!(
         "action_bars.cooldown_numbers",
@@ -343,11 +348,6 @@ pub(super) const ACTION_BARS: [Row; 27] = [
             write: |p, enabled| p.action_bar.three_rows = enabled,
         },
     },
-    check!(
-        "action_bars.cooldown_bar",
-        "Show Cooldown Bar",
-        action_bar.cooldown_bar_enabled
-    ),
     check!(
         "action_bars.labels",
         "Show Action Labels",

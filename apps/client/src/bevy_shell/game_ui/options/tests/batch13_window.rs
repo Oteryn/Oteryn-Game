@@ -76,14 +76,14 @@ fn a_change_takes_effect_at_once_and_stays_after_cancel() -> TestResult {
     })
 }
 
-/// The last list of a long page opens at the lower edge of the page; each of its entries has to
+/// A list opens below its row, also where that is under the lower edge of the page; each of its entries has to
 /// be within the player's reach there.
 #[test]
 fn a_list_at_the_lower_edge_of_the_page_lets_the_player_pick_its_last_entry() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut client = Client::new(size, |_, _| Ok(()))?;
-            client.open_options(&["options.advanced", INTERFACE, "options.page.GameWindow"])?;
+            client.open_options(&["options.advanced", INTERFACE])?;
             for (index, caption) in [(2, "Corners"), (0, "None"), (1, "Frames")] {
                 client.option_click("game_window.loot_style")?;
                 client.option_click(&format!("game_window.loot_style.{index}"))?;

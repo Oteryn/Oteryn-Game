@@ -15,21 +15,39 @@ pub(super) const SIDES: [(&str, [usize; 3]); 3] = [
 pub(super) struct ClearBar(pub usize);
 
 pub(super) fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
+    let block = widgets::block(commands, parent, skins, false);
     for (side, rows) in SIDES {
-        section::label(
-            commands,
-            parent,
-            skins,
-            &format!("Clear {side} Action Bars"),
-        );
-        let bar = section::bar(commands, parent);
+        let bar = commands
+            .spawn((
+                Node {
+                    height: px(25.),
+                    align_items: AlignItems::Center,
+                    column_gap: px(10.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+                ChildOf(block),
+            ))
+            .id();
+        commands.spawn((
+            source::text(
+                format!("Clear {side} Action Bars:"),
+                source::font(skins.font.clone(), false),
+            ),
+            Node {
+                width: px(142.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(bar),
+        ));
         for (number, row) in rows.into_iter().enumerate() {
             let button = section::action(
                 commands,
                 bar,
                 skins,
                 &format!("Bar {}", number + 1),
-                80.,
+                43.,
                 &format!("action_bars.clear_{}_{}", side.to_lowercase(), number + 1),
                 false,
             );

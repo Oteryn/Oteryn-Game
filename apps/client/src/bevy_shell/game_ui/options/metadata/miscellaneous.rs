@@ -5,7 +5,7 @@ pub(in super::super) const LOGIN_CHOICES: [&str; 3] = [
     "misc.remember_device",
     "misc.quick_login",
 ];
-pub(super) const MAIN: [Row; 9] = [
+pub(super) const MAIN: [Row; 11] = [
     Row {
         id: "misc.character_sort_column",
         label: "Character List Sort Column",
@@ -65,8 +65,18 @@ pub(super) const MAIN: [Row; 9] = [
         "Optimise Connection Stability",
         optimise_connection
     ),
+    check!(
+        "gameplay.confirm_stow",
+        "Ask Before Stowing Container Content",
+        gameplay.confirm_stow_container
+    ),
+    check!(
+        "gameplay.warn_recursive_sort",
+        "Warn Before Sorting Recursively",
+        gameplay.warn_recursive_sort
+    ),
 ];
-pub(super) const GAMEPLAY: [Row; 8] = [
+pub(super) const GAMEPLAY: [Row; 6] = [
     check!(
         "gameplay.allow_inspection",
         "Allow Everyone to Inspect My Character",
@@ -92,11 +102,6 @@ pub(super) const GAMEPLAY: [Row; 8] = [
         gameplay.sort_recursive
     ),
     check!(
-        "gameplay.warn_recursive_sort",
-        "Warn Before Sorting Recursively",
-        gameplay.warn_recursive_sort
-    ),
-    check!(
         "gameplay.inspect",
         "Show Inspection Actions in Context Menu",
         gameplay.inspect_context_menu
@@ -110,10 +115,5 @@ pub(super) const GAMEPLAY: [Row; 8] = [
         "gameplay.secondary_loot",
         "Secondary Click Loots Nearby",
         gameplay.secondary_click_loots_nearby
-    ),
-    check!(
-        "gameplay.confirm_stow",
-        "Ask Before Stowing Container Content",
-        gameplay.confirm_stow_container
     ),
 ];

@@ -196,7 +196,8 @@ fn real_font_checkbox_labels_use_available_width_in_the_standard_options_dialog(
         );
         assert_eq!(
             row_size.y,
-            if id == "options.advanced" { 16. } else { 22. },
+            // V-Sync stands in one block with the frame limit.
+            if id == "graphics.vsync" { 20. } else { 22. },
             "{id}: source row height differs: {row_size:?}"
         );
         assert!(
@@ -264,6 +265,13 @@ fn graphics_control_help_opens_and_closes_without_editing_preferences() -> TestR
         "graphics.indoor",
         "graphics.separator",
     ] {
+        if id == "graphics.ambient" {
+            // The light has its rows on the Effects page.
+            let effects = row(&mut app, "options.page.Effects")?;
+            app.world_mut()
+                .trigger(bevy::ui_widgets::Activate { entity: effects });
+            app.update();
+        }
         let button = row(&mut app, &format!("{id}.help"))?;
         assert!(
             app.world().get::<TabIndex>(button).is_some(),

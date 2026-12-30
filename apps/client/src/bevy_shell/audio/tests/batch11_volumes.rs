@@ -97,12 +97,16 @@ fn each_volume_slider_turns_down_its_own_sounds_only() -> TestResult {
         apply(&mut client, &mut player, &events, step)?;
 
         for (index, slider) in SLIDERS.into_iter().enumerate() {
+            if slider == "sound.ui" {
+                client.option_click("options.page.UiSounds")?;
+            }
             client.option_slide(slider, 1.)?;
             assert_eq!(client.option_number(slider)?, 0, "{slider}");
             expected[index] = 0.;
             apply(&mut client, &mut player, &events, (slider, expected))?;
         }
 
+        client.option_click("options.page.Sound")?;
         client.option_slide("sound.master", 1.)?;
         apply(&mut client, &mut player, &events, ("sound.master", [0.; 6]))
     })

@@ -20,12 +20,22 @@ const OTHER: &[&str] = &[
     "hud.npc_icons",
 ];
 const ARCS: &[&str] = &[
+    "hud.health_circle",
     "hud.health_arc",
     "hud.mana_arc",
     "hud.experience_arc",
     "hud.skill_arc",
-    "hud.health_circle",
 ];
+const ARC_LOOK: &[&str] = &[
+    "hud.arc_preset",
+    "hud.arc_distance",
+    "hud.arc_opacity",
+    "hud.arc_size",
+    "hud.arc_width",
+    "hud.arc_height",
+];
+/// These two follow the conditions, before the rows that only this page has.
+const STATUS_BARS: &[&str] = &["hud.status_bars", "hud.classic_status_bars"];
 const HEADERS: &[&str] = &["hud.conditions_hud_all", "hud.conditions_bar_all"];
 
 fn compact_check(
@@ -57,8 +67,9 @@ fn compact_check(
         row.value(draft) == Value::Check(true),
     );
     let mut node = source::checkbox_row(false);
-    node.padding.left = px(if indent { 16. } else { 0. });
+    node.padding.left = px(if indent { 17. } else { 0. });
     node.width = percent(100.);
+    node.min_height = px(19.);
     commands.entity(entity).try_insert(node);
     if !row.enabled(draft) {
         commands
@@ -75,7 +86,7 @@ pub(super) fn build(
     checks: &CheckSkins,
     draft: &ReferencePreferences,
 ) {
-    for groups in [[OWN, OTHER], [&ARCS[..3], &ARCS[3..]]] {
+    for groups in [[OWN, OTHER], [ARCS, ARC_LOOK]] {
         let pair = commands
             .spawn((
                 source::frame(skins.inset.clone(), [1.; 4]),
@@ -115,17 +126,19 @@ pub(super) fn build(
                 .id();
             commands.entity(pair).add_child(column);
             for (index, id) in group.iter().enumerate() {
-                if let Some(row) = metadata::find(Page::Hud, id) {
-                    let check = compact_check(
-                        commands,
-                        skins,
-                        checks,
-                        draft,
-                        row,
-                        index > 0 && !ARCS.contains(id),
-                    );
-                    commands.entity(column).add_child(check);
-                }
+                let Some(row) = metadata::find(Page::Hud, id) else {
+                    continue;
+                };
+                let entity = if matches!(row.editor, Editor::Check { .. }) {
+                    compact_check(commands, skins, checks, draft, row, index > 0)
+                } else {
+                    let look = rows::Look {
+                        choice: 128.,
+                        ..default()
+                    };
+                    spawn_row(commands, skins, checks, &row, draft, look)
+                };
+                commands.entity(column).add_child(entity);
             }
         }
     }
@@ -135,15 +148,27 @@ pub(super) fn build(
         .map(|row| compact_check(commands, skins, checks, draft, row, false))
         .collect::<Vec<_>>();
     conditions::build(commands, parent, skins, checks, draft, &headers);
-    for row in metadata::rows(Page::Hud) {
-        if [OWN, OTHER, ARCS, HEADERS]
+    let bars = STATUS_BARS
+        .iter()
+        .filter_map(|id| metadata::find(Page::Hud, id));
+    let others = metadata::rows(Page::Hud).iter().copied().filter(|row| {
+        ![OWN, OTHER, ARCS, ARC_LOOK, HEADERS, STATUS_BARS]
             .iter()
             .any(|ids| ids.contains(&row.id))
-        {
-            continue;
-        }
-        let entity = spawn_row(commands, skins, checks, row, draft);
-        commands.entity(parent).add_child(entity);
+    });
+    for row in bars.chain(others) {
+        let list = matches!(row.editor, Editor::Choice { .. });
+        let look = rows::Look {
+            height: if list { 20. } else { 22. },
+            ..default()
+        };
+        let entity = spawn_row(commands, skins, checks, &row, draft, look);
+        let place = if list {
+            parent
+        } else {
+            block(commands, parent, skins, true)
+        };
+        commands.entity(place).add_child(entity);
     }
     order::build(commands, parent, skins, draft);
 }

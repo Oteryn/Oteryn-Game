@@ -621,6 +621,7 @@ mod batch19_keys_transfer;
 mod batch20_pacing;
 mod batch29_every_row;
 mod batch34_theme;
+mod options_look;
 mod sound;
 
 #[test]

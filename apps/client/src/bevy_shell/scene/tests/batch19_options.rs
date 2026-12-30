@@ -189,7 +189,7 @@ fn the_ambient_slider_lights_up_a_night_scene() -> TestResult {
             let mut client = Client::new(size, |owner, _| on_a_roof(owner, night()))?;
             let dark = light(&mut client, NEAR)?;
             assert!(dark < 0.5, "{size:?}: a night of {dark}");
-            client.open_options(&["options.advanced", GRAPHICS])?;
+            client.open_options(&["options.advanced", GRAPHICS, "options.page.Effects"])?;
             let mut previous = dark;
             for full in [false, true] {
                 client.option_slide(AMBIENT, if full { -1. } else { -0.6 })?;
@@ -218,7 +218,7 @@ fn the_floor_dimming_slider_darkens_only_the_floor_below() -> TestResult {
             wait_for_light(&mut client, BELOW, 0.3)?;
             let near = light(&mut client, NEAR)?;
             assert!(near > 0.99, "{size:?}: the own floor starts at {near}");
-            client.open_options(&["options.advanced", GRAPHICS])?;
+            client.open_options(&["options.advanced", GRAPHICS, "options.page.Effects"])?;
             client.option_slide(DIMMING, 0.25)?;
             let shadow = f32::from(client.option_number(DIMMING)?) / 100.;
             assert!(shadow < 0.6, "{size:?}: the slider stays at {shadow}");

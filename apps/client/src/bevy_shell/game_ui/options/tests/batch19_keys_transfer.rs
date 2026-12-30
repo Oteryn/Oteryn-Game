@@ -86,7 +86,7 @@ const FIVE: [(&str, &str); 5] = [
     (CONTROLS, "controls.move_whole_stack"),
     (INTERFACE, "interface.highlight_mouse_target"),
     (INTERFACE, "interface.expiry_containers"),
-    ("options.page.Graphics", AMBIENT),
+    ("options.page.Effects", AMBIENT),
 ];
 
 /// What the row shows: the number of a slider, the caption of a list or the tick of a check box.
@@ -104,10 +104,18 @@ fn reads(client: &mut Client, id: &str) -> TestResult<String> {
     Ok(caption.unwrap_or_else(|| world.get::<Checked>(control).is_some().to_string()))
 }
 
+/// The navigation shows the Effects page only while its category is open.
+fn open(client: &mut Client, page: &str) -> TestResult {
+    if page == "options.page.Effects" {
+        client.option_click("options.page.Graphics")?;
+    }
+    client.option_click(page)
+}
+
 fn all_five(client: &mut Client) -> TestResult<Vec<String>> {
     let mut seen = Vec::new();
     for (page, id) in FIVE {
-        client.option_click(page)?;
+        open(client, page)?;
         seen.push(reads(client, id)?);
     }
     Ok(seen)
@@ -116,7 +124,7 @@ fn all_five(client: &mut Client) -> TestResult<Vec<String>> {
 /// Picks the entry of the list, turns each check box over, moves the slider and applies it.
 fn change_all(client: &mut Client, entry: usize, slide: f32) -> TestResult {
     for (page, id) in FIVE {
-        client.option_click(page)?;
+        open(client, page)?;
         if id == AMBIENT {
             client.option_slide(id, slide)?;
             continue;

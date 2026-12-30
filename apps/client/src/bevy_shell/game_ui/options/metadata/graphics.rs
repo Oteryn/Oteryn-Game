@@ -11,7 +11,7 @@ fn pacing(p: &mut Preferences, edit: impl FnOnce(&mut PerformanceSettings)) {
     p.frames = performance.into();
     p.performance = performance;
 }
-pub(super) const MAIN: [Row; 16] = [
+pub(super) const MAIN: [Row; 13] = [
     check!(
         "graphics.fullscreen",
         "Show in Fullscreen",
@@ -41,30 +41,6 @@ pub(super) const MAIN: [Row; 16] = [
             max: 180,
         },
     },
-    number!(
-        "graphics.ambient",
-        "Minimum Ambient Brightness (%)",
-        0,
-        100,
-        u8,
-        graphics.ambient
-    ),
-    number!(
-        "graphics.indoor",
-        "Indoor Dimming (%)",
-        0,
-        100,
-        u8,
-        graphics.indoor
-    ),
-    number!(
-        "graphics.separator",
-        "Lower-Floor Dimming (%)",
-        0,
-        100,
-        u8,
-        graphics.separator
-    ),
     check!(
         "graphics.even_scaling",
         "Scale Only by Even Multiples",
@@ -167,7 +143,7 @@ pub(super) const MAIN: [Row; 16] = [
         },
     },
 ];
-pub(super) const EFFECTS: [Row; 8] = [
+pub(super) const EFFECTS: [Row; 12] = [
     check!("effects.enabled", "Show Effects", show_effects),
     check!("effects.lights", "Show Lights", show_lights),
     check!("effects.harmony", "Show Harmony Effects", show_harmony),
@@ -203,6 +179,38 @@ pub(super) const EFFECTS: [Row; 8] = [
         100,
         u8,
         graphics.cloud
+    ),
+    number!(
+        "graphics.ambient",
+        "Minimum Ambient Brightness (%)",
+        0,
+        100,
+        u8,
+        graphics.ambient
+    ),
+    number!(
+        "graphics.separator",
+        "Lower-Floor Dimming (%)",
+        0,
+        100,
+        u8,
+        graphics.separator
+    ),
+    number!(
+        "graphics.indoor",
+        "Indoor Dimming (%)",
+        0,
+        100,
+        u8,
+        graphics.indoor
+    ),
+    number!(
+        "hud.boss_opacity",
+        "Boss Area Opacity (%)",
+        0,
+        100,
+        u8,
+        boss_area_opacity
     ),
 ];
 

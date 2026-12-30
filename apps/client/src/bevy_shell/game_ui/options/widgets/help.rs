@@ -23,7 +23,7 @@ pub(super) fn wrap(commands: &mut Commands, skins: &Skins, field: Row, editor: E
             width: percent(100.),
             flex_shrink: 0.,
             column_gap: px(5.),
-            grid_template_columns: vec![GridTrack::flex(1.), GridTrack::px(22.)],
+            grid_template_columns: vec![GridTrack::flex(1.), GridTrack::px(12.)],
             align_items: AlignItems::Center,
             ..default()
         })
@@ -46,14 +46,7 @@ pub(super) fn wrap(commands: &mut Commands, skins: &Skins, field: Row, editor: E
         ))
         .try_insert(TextLayout::default())
         .id();
-    let button = button(
-        commands,
-        skins,
-        "?",
-        22.,
-        Control::Help,
-        &format!("{}.help", field.id),
-    );
+    let button = sign(commands, &format!("{}.help", field.id));
     commands
         .entity(button)
         .try_insert(Help(detail))
@@ -61,6 +54,46 @@ pub(super) fn wrap(commands: &mut Commands, skins: &Skins, field: Row, editor: E
     commands.entity(line).add_children(&[editor, button]);
     commands.entity(container).add_children(&[line, detail]);
     container
+}
+
+/// The round sign at the right end of a row, 12 pixels wide, with an "i" in it.
+fn sign(commands: &mut Commands, id: &str) -> Entity {
+    let ink = Color::srgb_u8(192, 192, 192);
+    let sign = commands
+        .spawn((
+            bevy::ui_widgets::Button,
+            bevy::picking::hover::Hovered::default(),
+            TabIndex(0),
+            Control::Help,
+            Name::new(id.to_owned()),
+            Node {
+                width: px(12.),
+                height: px(12.),
+                border: px(1.).all(),
+                border_radius: BorderRadius::MAX,
+                flex_shrink: 0.,
+                ..default()
+            },
+            BorderColor::all(ink),
+            BackgroundColor(Color::srgb_u8(56, 56, 56)),
+        ))
+        .id();
+    for (top, height) in [(1., 1.), (3., 5.)] {
+        crate::bevy_shell::game_ui::parts::mark(
+            commands,
+            sign,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(4.),
+                top: px(top),
+                width: px(2.),
+                height: px(height),
+                ..default()
+            },
+            ink,
+        );
+    }
+    sign
 }
 
 fn activate(

@@ -87,6 +87,8 @@ enum Control {
     Advanced,
     Check(&'static str),
     Number(&'static str),
+    /// One step of a slider, up or down.
+    Step(&'static str, bool),
     Choice(&'static str),
     Select(&'static str, usize),
     Help,
@@ -198,6 +200,20 @@ fn activate(
             let generation = owner.generation();
             commands::edit(&mut owner, generation, state.page, id, Value::Choice(index));
             state.choice = None;
+        }
+        Control::Step(id, up) => {
+            let value = owner
+                .preferences_draft()
+                .and_then(|draft| Some(metadata::find(state.page, id)?.value(draft)));
+            if let Some(Value::Number(value)) = value {
+                let next = if up {
+                    value.saturating_add(1)
+                } else {
+                    value.saturating_sub(1)
+                };
+                let generation = owner.generation();
+                commands::edit(&mut owner, generation, state.page, id, Value::Number(next));
+            }
         }
         Control::Reset => {
             let defaults = crate::play::ReferencePreferences::default();

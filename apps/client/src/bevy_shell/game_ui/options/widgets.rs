@@ -1,6 +1,7 @@
 use super::*;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::ui_widgets::ScrollArea;
+mod blocks;
 mod help;
 mod hud;
 mod layout;
@@ -8,6 +9,7 @@ mod layout;
 mod layout_tests;
 mod polish;
 mod rows;
+pub(super) use layout::block;
 pub(super) use polish::caption as localized;
 mod symbols;
 
@@ -110,7 +112,7 @@ pub(super) fn setup(
                 min_height: px(0.),
                 flex_shrink: 0.,
                 flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
+                row_gap: px(10.),
                 ..default()
             },
         ))
@@ -141,7 +143,7 @@ pub(super) fn setup(
                 flex_grow: 1.,
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
+                row_gap: px(5.),
                 ..default()
             },
         ))
@@ -158,7 +160,7 @@ pub(super) fn setup(
         &mut commands,
         &skins,
         localized("Reset"),
-        50.,
+        footer_width(localized("Reset")),
         Control::Reset,
         "options.reset",
     );
@@ -182,7 +184,7 @@ pub(super) fn setup(
     let footer = commands
         .spawn(Node {
             width: percent(100.),
-            min_height: px(20.),
+            min_height: px(22.),
             flex_shrink: 0.,
             column_gap: px(5.),
             align_items: AlignItems::Center,
@@ -195,9 +197,14 @@ pub(super) fn setup(
         &check_skins,
         (localized("Show Advanced Options"), "options.advanced"),
         Control::Advanced,
-        false,
+        true,
         state.advanced,
     );
+    let label = localized("Show Advanced Options").chars().count() as f32;
+    let mut node = source::checkbox_row(true);
+    node.width = px((26. + 6.65 * label).ceil());
+    node.margin.right = Val::Auto;
+    commands.entity(advanced).try_insert(node);
     commands.entity(footer).add_child(advanced);
     for (caption, control, id) in [
         ("OK", Control::Ok, "options.ok"),
@@ -208,11 +215,7 @@ pub(super) fn setup(
             &mut commands,
             &skins,
             localized(caption),
-            if localized(caption).len() > 7 {
-                66.
-            } else {
-                50.
-            },
+            footer_width(localized(caption)),
             control,
             id,
         );
@@ -228,12 +231,21 @@ pub(super) fn setup(
                 ..default()
             },
             BackgroundColor(Color::srgb(0.13, 0.13, 0.13)),
+            crate::bevy_shell::local_art::skin::Dress::Groove,
         ))
         .id();
     commands
         .entity(panel)
         .add_children(&[body, feedback, line, footer]);
     commands.insert_resource(check_skins);
+}
+/// The buttons below the page are 43 pixels wide; a longer translation takes more.
+fn footer_width(caption: &str) -> f32 {
+    if caption.chars().count() > 6 {
+        66.
+    } else {
+        43.
+    }
 }
 /// One accordion category: its own button, and its other pages only while one of them is open.
 /// The open page has a right arrow, a closed category with more pages a down arrow.
@@ -246,22 +258,26 @@ pub(super) fn category(
     advanced: bool,
 ) {
     let expanded = pages.contains(&current);
+    let shown = if expanded { pages.len() } else { 1 };
+    let [dark, light] = [23, 119].map(|grey| Color::srgb_u8(grey, grey, grey));
     let group = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            ..default()
-        })
+        .spawn((
+            source::navigation_group(shown),
+            BorderColor {
+                top: dark,
+                left: dark,
+                bottom: light,
+                right: light,
+            },
+        ))
         .id();
     commands.entity(parent).add_child(group);
-    let shown = if expanded { pages.len() } else { 1 };
     for &page in pages.iter().take(shown) {
         let entity = button(
             commands,
             skins,
             localized(page.label(advanced)),
-            115.,
+            113.,
             Control::Page(page),
             &format!("options.page.{page:?}"),
         );
@@ -440,20 +456,6 @@ pub(super) fn page(
     if page == Page::CustomHotkeys {
         super::super::hotkeys::build(commands, parent, skins);
     }
-    if page == Page::Graphics {
-        commands.spawn((
-            GraphicsStatus,
-            Name::new("graphics.current"),
-            source::text("Bevy", source::font(skins.font.clone(), false)),
-            Node {
-                width: percent(100.),
-                min_height: px(20.),
-                flex_shrink: 0.,
-                ..default()
-            },
-            ChildOf(parent),
-        ));
-    }
     layout::build(commands, parent, skins, checks, draft, page);
     match page {
         Page::Interface => {
@@ -461,7 +463,6 @@ pub(super) fn page(
             super::language::build(commands, parent, skins, draft);
         }
         Page::Screenshots => super::screenshots::build(commands, parent, skins, draft),
-        Page::ActionBars => super::bar_clear::build(commands, parent, skins),
         _ => {}
     }
 }
@@ -472,22 +473,30 @@ fn spawn_row(
     checks: &CheckSkins,
     row: &metadata::Row,
     draft: &crate::play::ReferencePreferences,
+    look: rows::Look,
 ) -> Entity {
     let entity = match row.editor {
-        Editor::Check { .. } => checkbox(
-            commands,
-            skins,
-            checks,
-            (localized(row.label), row.id),
-            Control::Check(row.id),
-            true,
-            row.value(draft) == Value::Check(true),
-        ),
+        Editor::Check { .. } => {
+            let entity = checkbox(
+                commands,
+                skins,
+                checks,
+                (localized(row.label), row.id),
+                Control::Check(row.id),
+                false,
+                row.value(draft) == Value::Check(true),
+            );
+            let mut node = source::checkbox_row(false);
+            node.width = percent(100.);
+            node.min_height = px(look.height);
+            commands.entity(entity).try_insert(node);
+            entity
+        }
         Editor::Number { read, min, max, .. } => {
-            rows::number(commands, skins, *row, min, max, read(draft))
+            rows::number(commands, skins, *row, [min, max], read(draft), look)
         }
         Editor::Choice { read, values, .. } => {
-            rows::choice(commands, skins, *row, values, read(draft))
+            rows::choice(commands, skins, *row, values, read(draft), look)
         }
     };
     if !row.enabled(draft) {

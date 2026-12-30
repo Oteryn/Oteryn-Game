@@ -1,5 +1,5 @@
 use super::*;
-pub(super) const MAIN: [Row; 8] = [
+pub(super) const MAIN: [Row; 9] = [
     check!("sound.anthem", "Play the Anthem", audio.anthem),
     Row {
         id: "sound.enabled",
@@ -49,13 +49,11 @@ pub(super) const MAIN: [Row; 8] = [
         u8,
         audio.channel_volumes[2]
     ),
-    number!(
-        "sound.ui",
-        "UI Volume (%)",
-        0,
-        100,
-        u8,
-        audio.channel_volumes[3]
+    check!("ui_sound.eating", "Eating Sounds", audio.eating),
+    check!(
+        "ui_sound.move_item",
+        "Item Movement Sounds",
+        audio.move_item
     ),
 ];
 pub(super) const BATTLE: [Row; 18] = [
@@ -159,15 +157,9 @@ pub(super) const BATTLE: [Row; 18] = [
         audio.battle_filters[2][2]
     ),
 ];
-pub(super) const UI: [Row; 14] = [
-    check!("ui_sound.eating", "Eating Sounds", audio.eating),
+pub(super) const UI: [Row; 13] = [
     check!("ui_sound.global", "Global Messages", audio.global),
     check!("ui_sound.guild", "Guild Messages", audio.guild),
-    check!(
-        "ui_sound.move_item",
-        "Item Movement Sounds",
-        audio.move_item
-    ),
     check!("ui_sound.npc", "NPC Messages", audio.npc),
     check!(
         "ui_sound.party_messages",
@@ -194,4 +186,12 @@ pub(super) const UI: [Row; 14] = [
     ),
     check!("ui_sound.vip", "VIP Sounds", audio.ui_sounds[2]),
     check!("ui_sound.chat", "Chat Sounds", audio.ui_sounds[3]),
+    number!(
+        "sound.ui",
+        "UI Volume (%)",
+        0,
+        100,
+        u8,
+        audio.channel_volumes[3]
+    ),
 ];

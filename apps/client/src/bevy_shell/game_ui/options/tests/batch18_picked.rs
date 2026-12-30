@@ -107,11 +107,7 @@ fn each_loot_style_marks_the_valuable_items_in_the_colour_of_their_value() -> Te
                 price,
             ));
         }
-        client.open_options(&[
-            "options.advanced",
-            "options.page.Interface",
-            "options.page.GameWindow",
-        ])?;
+        client.open_options(&["options.advanced", "options.page.Interface"])?;
         client.close_options()?;
         for (style, marked) in [(0, 0), (1, 1), (2, 4), (0, 0)] {
             client.open_options(&[

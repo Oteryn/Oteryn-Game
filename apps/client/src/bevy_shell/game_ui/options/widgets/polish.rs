@@ -348,6 +348,7 @@ pub(crate) fn caption(source: &'static str) -> &'static str {
         "Show HUD for Other Creatures" => "Pokaż HUD innych stworzeń",
         "Show in HUD" => "Pokaż w HUD",
         "Show in Bar" => "Pokaż na pasku",
+        "Spell Effect Opacity" => "Krycie efektów zaklęć",
         "Show Bars" => "Pokaż paski",
         "Show Name" => "Pokaż imię",
         "Show Marks" => "Pokaż oznaczenia",

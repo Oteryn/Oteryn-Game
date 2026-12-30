@@ -1,41 +1,115 @@
+//! The slider and the list of an option page.
 use super::*;
+use crate::bevy_shell::local_art::{controls::STEPS, skin::Dress};
+use bevy::ui::{MaxTrackSizingFunction, MinTrackSizingFunction};
 use bevy::ui_widgets::{Slider, SliderRange, SliderStep, SliderThumb, SliderValue};
-fn row(commands: &mut Commands, skins: &Skins, label: &str) -> Entity {
+
+/// A slider is 175 pixels long with its steps of 12 pixels at both ends.
+const TRAVEL: f32 = 151.;
+const STEP: f32 = 12.;
+
+/// The least height of a row, the column of its caption and the width of a list.
+#[derive(Clone, Copy)]
+pub(super) struct Look {
+    pub height: f32,
+    pub caption: Val,
+    pub choice: f32,
+}
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            height: 20.,
+            caption: Val::Auto,
+            choice: 150.,
+        }
+    }
+}
+
+fn cell(column: i16, node: Node) -> Node {
+    Node {
+        grid_column: GridPlacement::start(column),
+        grid_row: GridPlacement::start(1),
+        ..node
+    }
+}
+
+fn row(
+    commands: &mut Commands,
+    skins: &Skins,
+    label: &str,
+    look: Look,
+    columns: Vec<RepeatedGridTrack>,
+) -> Entity {
     let entity = commands
         .spawn(Node {
+            display: Display::Grid,
             width: percent(100.),
-            min_height: px(22.),
+            min_height: px(look.height),
             flex_shrink: 0.,
-            column_gap: px(5.),
+            grid_template_columns: columns,
             align_items: AlignItems::Center,
-            flex_wrap: FlexWrap::Wrap,
             ..default()
         })
         .id();
     let text = commands
-        .spawn(source::text(label, source::font(skins.font.clone(), false)))
+        .spawn(source::text(
+            format!("{label}:"),
+            source::font(skins.font.clone(), false),
+        ))
         .try_insert((
             TextLayout::default(),
-            Node {
-                flex_grow: 1.,
-                min_width: px(80.),
-                flex_basis: px(160.),
-                ..default()
-            },
+            cell(
+                1,
+                Node {
+                    width: look.caption,
+                    min_width: px(0.),
+                    margin: UiRect::right(px(5.)),
+                    ..default()
+                },
+            ),
         ))
         .id();
     commands.entity(entity).add_child(text);
     entity
 }
+
+/// The caption without its unit, and the unit, which follows the number.
+pub(super) fn unit(label: &str) -> (&str, &'static str) {
+    for (end, unit) in [(" (%)", "%"), (" (ms)", "ms"), (" (px)", "px")] {
+        if let Some(label) = label.strip_suffix(end) {
+            return (label, unit);
+        }
+    }
+    (label, "")
+}
+
 pub(super) fn number(
     commands: &mut Commands,
     skins: &Skins,
     field: Row,
-    min: u16,
-    max: u16,
+    [min, max]: [u16; 2],
     value: u16,
+    look: Look,
 ) -> Entity {
-    let row = row(commands, skins, localized(field.label));
+    let (label, unit) = unit(localized(field.label));
+    let row = row(
+        commands,
+        skins,
+        label,
+        look,
+        vec![
+            GridTrack::auto(),
+            GridTrack::auto(),
+            GridTrack::auto(),
+            GridTrack::flex(1.),
+            GridTrack::px(STEP),
+            GridTrack::minmax(
+                MinTrackSizingFunction::Px(46.),
+                MaxTrackSizingFunction::Px(TRAVEL),
+            ),
+            GridTrack::px(STEP),
+        ],
+    );
     let slider = commands
         .spawn((
             Slider::default(),
@@ -46,13 +120,13 @@ pub(super) fn number(
             Name::new(field.id),
             TabIndex(0),
             source::frame(skins.inset.clone(), [1.; 4]),
-            Node {
-                width: px(175.),
-                min_width: px(70.),
-                height: px(16.),
-                flex_shrink: 1.,
-                ..default()
-            },
+            cell(
+                6,
+                Node {
+                    height: px(STEP),
+                    ..default()
+                },
+            ),
         ))
         .observe(slide)
         .id();
@@ -62,7 +136,7 @@ pub(super) fn number(
             Node {
                 position_type: PositionType::Absolute,
                 left: px(0.),
-                right: px(8.),
+                right: px(STEP),
                 height: percent(100.),
                 ..default()
             },
@@ -81,7 +155,7 @@ pub(super) fn number(
                         .clamp(0., 1.)
                         * 100.,
                 ),
-                width: px(8.),
+                width: px(STEP),
                 height: percent(100.),
                 ..default()
             },
@@ -89,36 +163,93 @@ pub(super) fn number(
         .id();
     commands.entity(travel).add_child(thumb);
     commands.entity(slider).add_child(travel);
+    for (up, column) in [(false, 5), (true, 7)] {
+        let step = button(
+            commands,
+            skins,
+            if up { ">" } else { "<" },
+            STEP,
+            Control::Step(field.id, up),
+            &format!("{}.{}", field.id, if up { "more" } else { "less" }),
+        );
+        commands.entity(step).try_insert((
+            STEPS[usize::from(up)],
+            // The arrow keys move the slider itself.
+            TabIndex(-1),
+            cell(
+                column,
+                Node {
+                    width: px(STEP),
+                    height: px(STEP),
+                    border: px(1.).all(),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
+        ));
+        commands.entity(row).add_child(step);
+    }
+    if !unit.is_empty() {
+        commands.spawn((
+            source::text(unit, source::font(skins.font.clone(), false)),
+            cell(
+                3,
+                Node {
+                    margin: UiRect::left(px(3.)),
+                    ..default()
+                },
+            ),
+            ChildOf(row),
+        ));
+    }
     let label = commands
         .spawn((
             NumberCaption(field.id),
             source::text(value.to_string(), source::font(skins.font.clone(), false)),
-            Node {
-                width: px(34.),
-                flex_shrink: 0.,
-                ..default()
-            },
+            cell(2, Node::default()),
         ))
         .id();
     commands.entity(row).add_children(&[slider, label]);
     row
 }
+
 pub(super) fn choice(
     commands: &mut Commands,
     skins: &Skins,
     field: Row,
     values: &[&'static str],
     value: usize,
+    look: Look,
 ) -> Entity {
-    let row = row(commands, skins, localized(field.label));
+    // The longest entry stays clear of the arrow at the right end.
+    let width = values
+        .iter()
+        .map(|value| 30. + 7. * localized(value).chars().count() as f32)
+        .fold(look.choice, f32::max);
+    let row = row(
+        commands,
+        skins,
+        localized(field.label),
+        look,
+        vec![GridTrack::auto(), GridTrack::auto(), GridTrack::flex(1.)],
+    );
     let editor = button(
         commands,
         skins,
         "",
-        175.,
+        width,
         Control::Choice(field.id),
         field.id,
     );
+    commands
+        .entity(editor)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.grid_column = GridPlacement::start(2);
+            node.grid_row = GridPlacement::start(1);
+        });
+    crate::bevy_shell::game_ui::parts::arrow(commands, editor, false);
     let caption = commands
         .spawn((
             ChoiceCaption(field.id),
@@ -128,7 +259,10 @@ pub(super) fn choice(
             ),
         ))
         .id();
-    commands.entity(editor).add_child(caption);
+    commands
+        .entity(editor)
+        .add_child(caption)
+        .try_insert(Dress::DropDown);
     let popup = commands
         .spawn((
             ChoicePopup(field.id),
@@ -137,9 +271,8 @@ pub(super) fn choice(
             Node {
                 // Keep the choices inside the scrollable layout. Absolute popups
                 // were painted behind the next framed row in the classic theme.
-                width: percent(100.),
-                align_items: AlignItems::FlexEnd,
-                flex_shrink: 0.,
+                grid_column: GridPlacement::start(2),
+                grid_row: GridPlacement::start(2),
                 display: Display::None,
                 flex_direction: FlexDirection::Column,
                 ..default()
@@ -152,7 +285,7 @@ pub(super) fn choice(
             commands,
             skins,
             localized(label),
-            175.,
+            width,
             Control::Select(field.id, index),
             &format!("{}.{}", field.id, index),
         );
