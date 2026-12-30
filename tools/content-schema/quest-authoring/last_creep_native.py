@@ -105,11 +105,12 @@ def prize_dialogue():
                  box, 'Thanks little hero for trying so hard. In the name of Lord Kurik here is your reward!',
                  completes=True, achievement='oteryn:achievement/master_shapeshifter',
                  failure_reply=['Claim the ring in the safe room before requesting your prize.']),
-        callback('open-box', ['open trial prize'], [{**track(11, 1, 1), 'preserve': True}], reward(3178, 4),
+        callback('open-box', ['open trial prize'], [], reward(3178, 4),
                  'You open the trial prize box.',
                  **{'take': [box], 'carried_item': box['item'], 'carried_exchange': True,
                     'sources': [*sources, 'https://tibia.fandom.com/wiki/Reward_Box'],
-                    'repeatable': True, 'per_occurrence_mint': True, 'uniform_rewards': True,
+                    'requires': [{'track': track(11, 1, 1)['track'], 'minimum': 1, 'maximum': 1}],
+                    'repeatable': True, 'uniform_rewards': True,
                     'weighted_rewards': [
                         {'chance': 1, 'reward': reward(3178, count)} for count in range(5, 17)
                     ] + [{'chance': 1, 'reward': reward(3053)}]}),
