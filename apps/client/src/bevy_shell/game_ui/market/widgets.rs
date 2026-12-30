@@ -24,20 +24,17 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
                 modal: true,
             },
             crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
-            // Tibia Global market: 1000 wide over a 600px content area.
+            // Tibia Global market: 1000 wide over a 600px content area. At 1024 it still fits.
             crate::bevy_shell::ui::window_layout::window(
                 "market",
                 Node {
-                    max_width: percent(96.),
+                    max_width: percent(100.),
                     max_height: percent(94.),
                     padding: UiRect {
-                        top: px(24.),
-                        bottom: px(10.),
-                        left: px(10.),
-                        right: px(10.),
+                        top: px(29.),
+                        ..px(16.).all()
                     },
                     flex_direction: FlexDirection::Column,
-                    row_gap: px(8.),
                     ..default()
                 },
             ),
@@ -58,7 +55,7 @@ pub(super) fn render(
     state: &State,
     drafts: &mut Drafts,
 ) -> (Entity, Option<Entity>) {
-    let root = column(commands, frame, percent(100.));
+    let root = spaced(commands, frame, percent(100.), 10.);
     let mut search = None;
     if panel.view == MarketView::Browse {
         let content = commands
@@ -74,19 +71,20 @@ pub(super) fn render(
                 ChildOf(root),
             ))
             .id();
-        let left = column(commands, content, px(170.));
+        let left = spaced(commands, content, px(160.), 5.);
         search = Some(catalogue(commands, skin, left, key, panel, state, drafts));
-        let right = column(commands, content, Val::Auto);
+        let right = spaced(commands, content, Val::Auto, 10.);
         if state.details_tab && panel.book_definition().is_some() {
             details(commands, skin, right, panel, state);
         } else {
             offers::browse(commands, skin, right, panel, state, drafts);
         }
     } else {
-        let content = column(commands, root, percent(100.));
+        let content = spaced(commands, root, percent(100.), 10.);
         offers::personal(commands, skin, content, panel, state, drafts);
     }
     messages(commands, skin, root, panel);
+    separator(commands, root, 0.);
     footer(commands, skin, root, key, panel, state, drafts);
     (root, search)
 }
@@ -207,7 +205,7 @@ fn footer(
             key,
             (*kind, *name),
             title,
-            90.,
+            75.,
         );
         check(commands, page, checked);
         enable(
@@ -269,7 +267,12 @@ fn catalogue(
         &state.categories,
     );
     filters(commands, skin, left, key, panel, filter, drafts);
-    label(commands, skin, left, "Items:");
+    let items = label(commands, skin, left, "Items:");
+    commands.entity(items).try_insert(Node {
+        margin: UiRect::top(px(3.)),
+        flex_shrink: 0.,
+        ..default()
+    });
     let open = state
         .selected
         .as_ref()
@@ -287,7 +290,7 @@ fn catalogue(
         .filter_map(|index| state.wares.get(*index))
         .map(|ware| (ware.definition, ware.depot_units))
         .collect();
-    let items = column(commands, left, percent(100.));
+    let items = spaced(commands, left, percent(100.), 4.);
     tables::list(
         commands,
         drafts,
@@ -300,8 +303,11 @@ fn catalogue(
     if listed.is_empty() && panel.details.pending.is_none() && panel.hand_pending.is_none() {
         label(commands, skin, left, "No items found");
     }
-    let chosen = line(commands, left);
     let ware = state.selected.as_ref();
+    // The original names the chosen item in the list only; here the server may keep it open
+    // while the list shows others.
+    let title = line(commands, left);
+    let chosen = line(commands, left);
     parts::tile(
         commands,
         skin,
@@ -316,14 +322,15 @@ fn catalogue(
         Some(definition) => ware.map_or_else(|| state.name(definition), |ware| ware.name.as_str()),
         None => term("Select an item"),
     };
-    let title = tables::text(commands, skin, chosen, name, None);
+    let title = tables::text(commands, skin, title, name, None);
     commands.entity(title).try_insert((
         Name::new("market.selected"),
         TextLayout::default(),
         tables::column(100., true),
     ));
-    label(commands, skin, left, "Search:");
-    let row = line(commands, left);
+    let field = spaced(commands, chosen, Val::Auto, 5.);
+    label(commands, skin, field, "Search:");
+    let row = line(commands, field);
     let search = drafts.keep(
         commands,
         row,
@@ -335,7 +342,7 @@ fn catalogue(
                 row,
                 SearchSpec {
                     text: &filter.search,
-                    width: px(148.),
+                    width: percent(100.),
                     max: 80,
                     // Each search asks the server; the typing rests a moment first.
                     rest: Duration::from_millis(350),
@@ -343,12 +350,22 @@ fn catalogue(
             );
             commands
                 .entity(entity)
-                .try_insert((Search, Name::new("market.search")))
+                .try_insert((
+                    Search,
+                    Name::new("market.search"),
+                    Node {
+                        width: percent(100.),
+                        height: px(16.),
+                        // The clear button lies inside the field, at its right end.
+                        padding: UiRect::new(px(4.), px(17.), px(1.), px(1.)),
+                        ..default()
+                    },
+                ))
                 .observe(typed);
             entity
         },
     );
-    button(
+    let clear = button(
         commands,
         skin,
         row,
@@ -356,8 +373,18 @@ fn catalogue(
         key,
         (Kind::ClearSearch, "market.search.clear"),
         "X",
-        18.,
+        14.,
     );
+    commands.entity(clear).try_insert(Node {
+        position_type: PositionType::Absolute,
+        right: px(1.),
+        top: px(1.),
+        width: px(14.),
+        height: px(14.),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        ..default()
+    });
     search
 }
 
@@ -410,8 +437,14 @@ fn filters(
             key,
             (kind, name),
             title,
-            38.,
+            0.,
         );
+        // Four equal buttons over the 160 pixels of the column.
+        commands.entity(toggle).try_insert(Node {
+            flex_basis: px(0.),
+            flex_grow: 1.,
+            ..button_node(0.)
+        });
         check(commands, toggle, checked);
         enable(commands, toggle, usable);
     }
@@ -423,7 +456,7 @@ fn filters(
         .chain((1..=4).map(|class| format!("{} {class}", term("Class"))))
         .collect();
     let entity = drafts.keep(commands, boxes, DraftRole::Class, |commands| {
-        let entity = parts::combo(commands, skin, boxes, classes, class, 82.);
+        let entity = parts::combo(commands, skin, boxes, classes, class, 77.);
         commands
             .entity(entity)
             .try_insert(Name::new("market.filter.class"))
@@ -437,7 +470,7 @@ fn filters(
             .chain((0..=10).map(|tier| format!("{} {tier}", term("Tier"))))
             .collect();
         let entity = drafts.keep(commands, boxes, DraftRole::Tier, |commands| {
-            let entity = parts::combo(commands, skin, boxes, tiers, tier, 82.);
+            let entity = parts::combo(commands, skin, boxes, tiers, tier, 78.);
             commands
                 .entity(entity)
                 .try_insert(Name::new("market.filter.tier"))
@@ -641,8 +674,22 @@ fn pair(commands: &mut Commands, skin: &Skins, parent: Entity, name: &str, value
         .try_insert((TextLayout::default(), tables::column(300., true)));
 }
 
-/// A column that shares the height its parent has left.
-pub(super) fn column(commands: &mut Commands, parent: Entity, width: Val) -> Entity {
+/// A button at least this wide; a longer translation widens it.
+pub(super) fn button_node(width: f32) -> Node {
+    Node {
+        min_width: px(width),
+        height: px(20.),
+        padding: px(3.).horizontal(),
+        border: px(1.).all(),
+        flex_shrink: 0.,
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
+/// A column that shares the height its parent has left, with this much between its parts.
+pub(super) fn spaced(commands: &mut Commands, parent: Entity, width: Val, gap: f32) -> Entity {
     commands
         .spawn((
             Node {
@@ -656,7 +703,7 @@ pub(super) fn column(commands: &mut Commands, parent: Entity, width: Val) -> Ent
                 min_width: px(0.),
                 min_height: px(0.),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
+                row_gap: px(gap),
                 ..default()
             },
             ChildOf(parent),
@@ -676,6 +723,23 @@ pub(super) fn line(commands: &mut Commands, parent: Entity) -> Entity {
             ChildOf(parent),
         ))
         .id()
+}
+/// The two-pixel line between the parts of a window; `margin` adds to the gap above and below.
+pub(super) fn separator(commands: &mut Commands, parent: Entity, margin: f32) {
+    commands.spawn((
+        Node {
+            width: percent(100.),
+            height: px(2.),
+            margin: px(margin).vertical(),
+            border: UiRect::bottom(px(1.)),
+            flex_shrink: 0.,
+            ..default()
+        },
+        BackgroundColor(Color::srgb_u8(32, 32, 32)),
+        BorderColor::all(Color::srgb_u8(105, 105, 105)),
+        crate::bevy_shell::local_art::skin::Dress::Groove,
+        ChildOf(parent),
+    ));
 }
 /// Pushes what follows in a line to its right end.
 pub(super) fn gap(commands: &mut Commands, parent: Entity) {
@@ -711,6 +775,7 @@ pub(super) fn button(
                 Name::new(name),
                 ChildOf(parent),
             ))
+            .try_insert(button_node(width))
             .observe(activate)
             .id()
     });

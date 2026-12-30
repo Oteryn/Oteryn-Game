@@ -57,7 +57,7 @@ fn answers(live: &mut Live, what: &str, query: &Query, reply: &Reply) -> TestRes
 }
 
 /// The window opens with the first page of the whole catalogue.
-fn open(size: [u32; 2]) -> TestResult<Live> {
+pub(super) fn open(size: [u32; 2]) -> TestResult<Live> {
     let mut live = Live::opened_by(size, "shell.market", &[CAPABILITY_MARKET_V1], &[])?;
     answers(
         &mut live,

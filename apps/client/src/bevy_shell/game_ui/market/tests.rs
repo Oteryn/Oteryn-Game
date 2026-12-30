@@ -572,6 +572,7 @@ mod batch26_coins;
 mod batch7_trading;
 mod coins;
 mod confirmed_values;
+mod layout;
 mod lifecycle;
 
 mod offers;
@@ -621,7 +622,7 @@ fn market_window_has_global_geometry_bottom_row_and_category_icon_slots() -> Tes
                 .get::<Children>(button)?
                 .iter()
                 .find_map(|child| world.get::<Text>(child))?;
-            Some((caption.0.clone(), world.get::<Node>(button)?.width))
+            Some((caption.0.clone(), world.get::<Node>(button)?.min_width))
         })
         .collect();
     assert_eq!(
@@ -629,9 +630,9 @@ fn market_window_has_global_geometry_bottom_row_and_category_icon_slots() -> Tes
         [
             ("Gold: ?", 130.),
             ("Coin Market", 90.),
-            ("Offers", 90.),
-            ("Details", 90.),
-            ("My Offers", 90.),
+            ("Offers", 75.),
+            ("Details", 75.),
+            ("My Offers", 75.),
             ("Close", 75.),
         ]
         .map(|(caption, width)| (caption.to_owned(), px(width)))

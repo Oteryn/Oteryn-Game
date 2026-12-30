@@ -1,7 +1,7 @@
 use super::super::{
     super::{hud::grouped, parts},
     tables::{self, Table},
-    widgets::{button as navigation, column, gap, label, line, term},
+    widgets::{button as navigation, button_node, gap, label, line, separator, spaced, term},
 };
 use super::*;
 use bevy::{
@@ -29,7 +29,8 @@ pub(in super::super) fn browse(
         return;
     };
     for (side, title) in ["Sell Offers:", "Buy Offers:"].into_iter().enumerate() {
-        let head = line(commands, parent);
+        let section = spaced(commands, parent, percent(100.), 5.);
+        let head = line(commands, section);
         label(commands, skin, head, title);
         gap(commands, head);
         let chosen = state.chosen(panel, side);
@@ -44,7 +45,8 @@ pub(in super::super) fn browse(
                     grouped(price.saturating_mul(u64::from(amount)))
                 )
             });
-            let holder = holder(commands, head, 300.);
+            label(commands, skin, head, "Amount:");
+            let holder = holder(commands, head, 430.);
             let entity = drafts.keep(
                 commands,
                 holder,
@@ -64,7 +66,17 @@ pub(in super::super) fn browse(
                     );
                     commands
                         .entity(entity)
-                        .try_insert((Name::new(NAMES[2][side]), Quantity::Accept(side)))
+                        .try_insert((
+                            Name::new(NAMES[2][side]),
+                            Quantity::Accept(side),
+                            // The total stands beside the slider.
+                            Node {
+                                width: percent(100.),
+                                align_items: AlignItems::Center,
+                                column_gap: px(15.),
+                                ..default()
+                            },
+                        ))
                         .observe(change_amount);
                     entity
                 },
@@ -75,6 +87,7 @@ pub(in super::super) fn browse(
                 .and_modify(move |mut amount| {
                     amount.limit(maximum.min(1), maximum, value, sum);
                 });
+            parts::icon(commands, skin, head, COIN, 9.);
         }
         control(
             commands,
@@ -86,9 +99,10 @@ pub(in super::super) fn browse(
                 operation: Operation::Accept(side),
             },
             "Accept",
+            43.,
             DraftRole::Offer(NAMES[0][side], chosen.as_ref().map(|(_, row)| row.offer)),
         );
-        table(commands, skin, parent, panel, state, drafts, side);
+        table(commands, skin, section, panel, state, drafts, side);
     }
     form(commands, skin, parent, key, state, drafts);
 }
@@ -105,18 +119,14 @@ pub(in super::super) fn personal(
     let Some(key) = state.key else {
         return;
     };
-    label(
-        commands,
-        skin,
-        parent,
-        if panel.view == MarketView::Own {
-            "My Offers"
-        } else {
-            "Offer History"
-        },
-    );
     for (side, title) in ["Sell Offers", "Buy Offers"].into_iter().enumerate() {
         let head = line(commands, parent);
+        commands
+            .entity(head)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.min_height = px(20.);
+            });
         let count = state.rows(panel, side).len();
         label(commands, skin, head, &format!("{} ({count}):", term(title)));
         gap(commands, head);
@@ -132,6 +142,7 @@ pub(in super::super) fn personal(
                     operation: Operation::Cancel(side),
                 },
                 "Cancel Offer",
+                64.,
                 DraftRole::Offer(NAMES[1][side], offer),
             );
         }
@@ -151,8 +162,16 @@ fn table(
     let Some(key) = state.key else {
         return;
     };
-    let frame = column(commands, parent, percent(100.));
+    let frame = spaced(commands, parent, percent(100.), 0.);
     let headings = line(commands, frame);
+    commands
+        .entity(headings)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.column_gap = px(0.);
+            // The rows end at the scroll bar.
+            node.padding = UiRect::right(px(12.));
+        });
     let names: [&[&'static str; 5]; 2] = [
         &["sell.0", "sell.1", "sell.2", "sell.3", "sell.4"],
         &["buy.0", "buy.1", "buy.2", "buy.3", "buy.4"],
@@ -169,9 +188,15 @@ fn table(
             *width,
         );
         commands.entity(heading).try_insert(Node {
-            height: px(17.),
+            height: px(16.),
             border: px(1.).all(),
+            padding: tables::CELL,
             align_items: AlignItems::Center,
+            justify_content: if tables::number(*column) {
+                JustifyContent::FlexEnd
+            } else {
+                JustifyContent::FlexStart
+            },
             ..tables::column(*width, index == 0)
         });
     }
@@ -213,20 +238,32 @@ fn form(
     drafts: &mut Drafts,
 ) {
     let sell = selling(state);
-    let area = commands
+    let form = commands
         .spawn((
+            Name::new("market.create"),
             Node {
                 width: percent(100.),
                 flex_shrink: 0.,
-                column_gap: px(16.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5.),
                 ..default()
             },
             ChildOf(parent),
         ))
         .id();
-    let left = column(commands, area, px(360.));
-    let types = line(commands, left);
-    label(commands, skin, types, "Create Offer:");
+    label(commands, skin, form, "Create Offer:");
+    let area = commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                column_gap: px(15.),
+                ..default()
+            },
+            ChildOf(form),
+        ))
+        .id();
+    let types = part(commands, area, Val::Auto);
     for (side, caption, name) in [
         (true, "Sell", "market.create.sell"),
         (false, "Buy", "market.create.buy"),
@@ -260,10 +297,12 @@ fn form(
         ));
         tables::text(commands, skin, radio, term(caption), None);
     }
-    let amounts = line(commands, left);
-    let caption = label(commands, skin, amounts, "Amount:");
-    commands.entity(caption).try_insert(fixed(80.));
-    let holder = holder(commands, amounts, 270.);
+    gap(commands, area);
+    let middle = part(commands, area, px(361.));
+    let amounts = line(commands, middle);
+    caption(commands, skin, amounts, "Amount:");
+    // The slider is 150 wide; the steps and the field stand beside it.
+    let holder = holder(commands, amounts, 266.);
     drafts.keep(
         commands,
         holder,
@@ -283,35 +322,34 @@ fn form(
             );
             commands
                 .entity(entity)
-                .try_insert((Name::new("market.create.amount"), Quantity::Create))
+                .try_insert((
+                    Name::new("market.create.amount"),
+                    Quantity::Create,
+                    // Its total is empty and takes no line.
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ))
                 .observe(change_amount);
             entity
         },
     );
-    let prices = line(commands, left);
-    let caption = label(
+    let prices = line(commands, middle);
+    caption(
         commands,
         skin,
         prices,
         if sell { "Piece Price:" } else { "Price:" },
     );
-    commands.entity(caption).try_insert(fixed(80.));
     drafts.keep(
         commands,
         prices,
         DraftRole::Price(state.form_epoch),
         |commands| price(commands, skin, prices),
     );
-    drafts.keep(commands, left, DraftRole::Anonymous, |commands| {
-        let entity = parts::check_box(commands, skin, left, term("Anonymous"), state.anonymous);
-        commands
-            .entity(entity)
-            .try_insert(Name::new("market.create.anonymous"))
-            .observe(change_anonymity);
-        entity
-    });
 
-    let right = column(commands, area, Val::Auto);
+    let right = part(commands, area, px(200.));
     for (title, preview, name) in [
         (
             if sell { "Gross Profit:" } else { "Price:" },
@@ -329,19 +367,37 @@ fn form(
             "market.create.total",
         ),
     ] {
+        if matches!(preview, Preview::Total) {
+            separator(commands, right, -3.);
+        }
         sum(commands, skin, right, title, (preview, Name::new(name)));
     }
+    let end = line(commands, form);
+    let notes = part(commands, end, px(0.));
+    commands
+        .entity(notes)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.flex_grow = 1.;
+            node.row_gap = px(0.);
+        });
     for (preview, ink) in [
         (Preview::Hint, None),
         (Preview::Warning, Some(Color::srgb(1., 0.3, 0.3))),
     ] {
-        let value = tables::text(commands, skin, right, "", ink);
+        let value = tables::text(commands, skin, notes, "", ink);
         commands
             .entity(value)
             .try_insert((preview, TextLayout::default()));
     }
-    let end = line(commands, right);
-    gap(commands, end);
+    drafts.keep(commands, end, DraftRole::Anonymous, |commands| {
+        let entity = parts::check_box(commands, skin, end, term("Anonymous"), state.anonymous);
+        commands
+            .entity(entity)
+            .try_insert(Name::new("market.create.anonymous"))
+            .observe(change_anonymity);
+        entity
+    });
     control(
         commands,
         skin,
@@ -352,8 +408,32 @@ fn form(
             operation: Operation::Create,
         },
         "Create",
+        43.,
         DraftRole::Button("market.create.confirm"),
     );
+}
+
+/// A column of the form, as high as its lines.
+fn part(commands: &mut Commands, parent: Entity, width: Val) -> Entity {
+    commands
+        .spawn((
+            Node {
+                width,
+                min_width: px(0.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5.),
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id()
+}
+/// The caption before a field of the form ends where the field starts.
+fn caption(commands: &mut Commands, skin: &Skins, parent: Entity, title: &str) {
+    let caption = label(commands, skin, parent, title);
+    commands
+        .entity(caption)
+        .try_insert((TextLayout::justify(Justify::Right), fixed(90.)));
 }
 
 const COIN: parts::LocalPicture = parts::LocalPicture::whole("images/icon-goldcoin.png", 9, 9);
@@ -368,9 +448,15 @@ fn sum(
 ) -> Entity {
     let sums = line(commands, parent);
     let caption = label(commands, skin, sums, title);
-    commands.entity(caption).try_insert(fixed(90.));
+    commands
+        .entity(caption)
+        .try_insert((TextLayout::justify(Justify::Right), fixed(82.)));
     let value = tables::text(commands, skin, sums, "0", None);
-    commands.entity(value).try_insert(preview);
+    commands.entity(value).try_insert((
+        preview,
+        TextLayout::justify(Justify::Right),
+        tables::column(0., true),
+    ));
     parts::icon(commands, skin, sums, COIN, 9.);
     sums
 }
@@ -383,12 +469,14 @@ fn fixed(width: f32) -> Node {
     }
 }
 
-/// The amount control takes the width of its parent.
+/// The amount control takes the width of its parent, and less where the window is narrow.
 fn holder(commands: &mut Commands, parent: Entity, width: f32) -> Entity {
     commands
         .spawn((
             Node {
                 flex_direction: FlexDirection::Column,
+                flex_shrink: 1.,
+                min_width: px(0.),
                 ..fixed(width)
             },
             ChildOf(parent),
@@ -412,8 +500,8 @@ fn price(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
             TextCursorStyle::default(),
             TabIndex(0),
             Node {
-                height: px(20.),
-                padding: UiRect::axes(px(4.), px(3.)),
+                height: px(16.),
+                padding: UiRect::axes(px(4.), px(1.)),
                 ..fixed(150.)
             },
             source::frame(skin.inset.clone(), [1.; 4]),
@@ -422,6 +510,8 @@ fn price(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
         .id()
 }
 
+// The parent, the action, its caption, width and role differ for every button.
+#[allow(clippy::too_many_arguments)]
 fn control(
     commands: &mut Commands,
     skin: &Skins,
@@ -429,6 +519,7 @@ fn control(
     drafts: &mut Drafts,
     control: Control,
     caption: &str,
+    width: f32,
     role: DraftRole,
 ) {
     let (DraftRole::Button(name) | DraftRole::Offer(name, _)) = role else {
@@ -437,11 +528,12 @@ fn control(
     let entity = drafts.keep(commands, parent, role, |commands| {
         let entity = commands
             .spawn((
-                source::button(skin.buttons.clone(), 80.),
+                source::button(skin.buttons.clone(), width),
                 Name::new(name),
                 InteractionDisabled,
                 ChildOf(parent),
             ))
+            .try_insert(button_node(width))
             .observe(activate)
             .id();
         commands.spawn((

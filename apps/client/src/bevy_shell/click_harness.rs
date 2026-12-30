@@ -26,6 +26,7 @@ mod player_input;
 pub(in crate::bevy_shell) mod player_keys;
 mod pointer;
 mod tests;
+pub(in crate::bevy_shell) mod window_sizes;
 mod world;
 
 pub(in crate::bevy_shell) use player_input::{actor, show_actors};

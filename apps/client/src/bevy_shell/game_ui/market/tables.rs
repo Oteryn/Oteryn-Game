@@ -27,28 +27,42 @@ pub(super) enum Table {
     Offers(usize),
 }
 
-/// The columns with their widths; the first one takes the rest of the table.
+/// The columns with their widths; the first one takes the rest of the table. The original gives a
+/// price 85 pixels and the state 70, beside the end date that our server does not send; ours are
+/// wider so that high prices and the Polish states are not cut off.
 pub(super) fn columns(view: MarketView) -> &'static [(usize, &'static str, f32)] {
     match view {
         MarketView::Browse => &[
-            (AMOUNT, "Amount", 200.),
-            (PRICE, "Piece Price", 200.),
-            (TOTAL, "Total Price", 200.),
+            (AMOUNT, "Amount", 130.),
+            (PRICE, "Piece Price", 130.),
+            (TOTAL, "Total Price", 130.),
         ],
         MarketView::Own => &[
-            (NAME, "Item Name", 500.),
-            (AMOUNT, "Amount", 80.),
-            (PRICE, "Piece Price", 130.),
-            (TOTAL, "Total Price", 150.),
+            (NAME, "Item Name", 100.),
+            (AMOUNT, "Amount", 60.),
+            (PRICE, "Piece Price", 110.),
+            (TOTAL, "Total Price", 110.),
         ],
         MarketView::History => &[
-            (NAME, "Item Name", 430.),
-            (AMOUNT, "Amount", 80.),
-            (PRICE, "Piece Price", 130.),
-            (TOTAL, "Total Price", 150.),
+            (NAME, "Item Name", 100.),
+            (AMOUNT, "Amount", 60.),
+            (PRICE, "Piece Price", 110.),
+            (TOTAL, "Total Price", 110.),
             (STATUS, "Status", 90.),
         ],
     }
+}
+
+/// Two pixels before the text of a cell and five behind it.
+pub(super) const CELL: UiRect = UiRect {
+    left: Val::Px(2.),
+    right: Val::Px(5.),
+    top: Val::ZERO,
+    bottom: Val::ZERO,
+};
+/// Whether the column holds numbers, which stand at its right end.
+pub(super) fn number(column: usize) -> bool {
+    matches!(column, AMOUNT | PRICE | TOTAL)
 }
 
 pub(super) fn column(width: f32, first: bool) -> Node {
@@ -243,8 +257,13 @@ fn offer(commands: &mut Commands, skin: &Skins, state: &mut State, event: &FillC
             _ => widgets::term(status(row.state)).to_owned(),
         };
         let id = text(commands, skin, event.cell, &value, ink);
+        if number(*column) {
+            commands
+                .entity(id)
+                .try_insert(TextLayout::justify(Justify::Right));
+        }
         commands.entity(id).try_insert(Node {
-            padding: UiRect::left(px(4.)),
+            padding: CELL,
             ..self::column(*width, index == 0)
         });
     }
