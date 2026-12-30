@@ -20,6 +20,9 @@ use oteryn_protocol_oteryn::world_object::{
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
+#[path = "new_frontier_prison.rs"]
+mod prison;
+
 pub(super) const NAME: &str = "authored-new-frontier";
 pub(super) const BAIT_RECOVERY: &str = "authored-new-frontier-bait-recovery";
 pub(super) const POLISHER_RETRY: &str = "authored-new-frontier-polisher-retry";
@@ -33,7 +36,7 @@ const TREES: [Position; 3] = [
     pos(32474, 31947, 7),
     pos(32458, 31997, 7),
 ];
-const CONTACTS: [(&str, Position, Position); 10] = [
+const CONTACTS: [(&str, Position, Position); 12] = [
     ("ongulf", pos(33024, 31539, 12), pos(33024, 31538, 12)),
     ("melfar", pos(32522, 31966, 7), pos(32521, 31966, 7)),
     ("lazaran", pos(32992, 31471, 3), pos(32992, 31472, 3)),
@@ -44,6 +47,8 @@ const CONTACTS: [(&str, Position, Position); 10] = [
     ("king_tibianus", pos(32311, 32172, 6), pos(32311, 32173, 6)),
     ("leeland", pos(32882, 32082, 5), pos(32882, 32083, 5)),
     ("curos", pos(33174, 31394, 7), pos(33174, 31395, 7)),
+    HORIZON_CONTACTS[1],
+    HORIZON_CONTACTS[3],
 ];
 // Mission 8: Ztiss's offer in the Zao prison. Mission 10: Chrak in Zao, the Ongulf report,
 // then Chemar's carpet route to Farmine and Cael's later Tomes of Knowledge.
@@ -275,6 +280,8 @@ pub(super) async fn exercise(
         king,
         leeland,
         curos,
+        chrak,
+        ztiss,
     ] = super::classic_quests_fixtures::install_positions(
         owner,
         a,
@@ -568,7 +575,9 @@ pub(super) async fn exercise(
     travel_to(owner, a, CONTACTS[0].2).await?;
     say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
     state(h, 20, ("mission06", 5), 0).await?;
-    Ok(())
+    say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
+    state(h, 21, ("mission07_1", 1), 0).await?;
+    prison::escape(owner, a, h, ztiss, chrak).await
 }
 
 /// Only the Mission 9 predecessor counters use fixture privileges; every Mission 10
@@ -621,7 +630,7 @@ async fn horizons(
     )
     .await?;
     // Missions 6 and 7 end in the Zao prison at questline 23; Ztiss's deal closes Mission 8.
-    seed(h, &[("questline", 23)]).await?;
+    seed(h, &[("questline", 23), ("mission08", 1)]).await?;
     travel_to(owner, a, HORIZON_CONTACTS[3].2).await?;
     say(
         owner,
@@ -844,6 +853,34 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
     // Half-open source rectangles keep only the encounter objects and walkable approaches.
     let crops = vec![
         crop!(
+            "region-z10-x129-y122.b3",
+            (10, 129, 122),
+            (33162, 31251, 33172, 31259),
+            (33163, 31257),
+            vec![]
+        ),
+        crop!(
+            "region-z11-x129-y122.b3",
+            (11, 129, 122),
+            (33163, 31245, 33172, 31255),
+            (33170, 31253),
+            vec![]
+        ),
+        crop!(
+            "region-z06-x129-y122.b3",
+            (6, 129, 122),
+            (33144, 31247, 33146, 31248),
+            (33145, 31247),
+            vec![]
+        ),
+        crop!(
+            "region-z02-x129-y121.b3",
+            (2, 129, 121),
+            (33056, 31018, 33058, 31021),
+            (33057, 31020),
+            vec![]
+        ),
+        crop!(
             "region-z06-x129-y122.b3",
             (6, 129, 122),
             (33145, 31412, 33148, 31416),
@@ -1000,7 +1037,7 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
         crop!(
             "region-z02-x129-y121.b3",
             (2, 129, 121),
-            (33078, 31022, 33079, 31024),
+            (33077, 31017, 33082, 31024),
             (33078, 31023),
             vec![]
         ),
@@ -1014,7 +1051,7 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
         crop!(
             "region-z11-x129-y121.b3",
             (11, 129, 121),
-            (33170, 31230, 33171, 31232),
+            (33162, 31226, 33171, 31231),
             (33170, 31230),
             vec![]
         ),
