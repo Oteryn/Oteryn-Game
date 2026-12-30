@@ -12,27 +12,39 @@
     "y": 31576,
     "z": 7
   },
-  "medusa": {
-    "claim": "oteryn:reward-claim.quest.u7_3.the_medusa_quest",
-    "items": [
-      3436,
-      3567,
-      3324
-    ],
-    "appearance": 1983,
-    "position": {
-      "x": 33049,
-      "y": 32399,
-      "z": 10
-    },
-    "unique_id": 6183,
-    "container": 2853,
-    "text_length": 70,
-    "text_digest": "3d95b7c96da6a14a36118fbbd5a8397239e7e3cc9931c5f60f65d136bd72ff27",
-    "line": 2017,
-    "capacity": 8,
-    "storage": "Storage.Quest.U7_3.TheMedusaQuest"
-  },
+  "unresolved_carriers": [
+    {
+      "claim": "oteryn:reward-claim.quest.u7_3.the_medusa_quest",
+      "items": [
+        [
+          3436,
+          1
+        ],
+        [
+          3567,
+          1
+        ],
+        [
+          3324,
+          1
+        ]
+      ],
+      "appearance": 1983,
+      "position": {
+        "x": 33049,
+        "y": 32399,
+        "z": 10
+      },
+      "unique_id": 6183,
+      "container": 2853,
+      "text_length": 70,
+      "text_digest": "3d95b7c96da6a14a36118fbbd5a8397239e7e3cc9931c5f60f65d136bd72ff27",
+      "line": 2017,
+      "capacity": 8,
+      "storage": "Storage.Quest.U7_3.TheMedusaQuest",
+      "difference": "CRYSTAL_MEDUSA_WITHOUT_CANARY_TEXT"
+    }
+  ],
   "annihilator_ids": [
     6085,
     6086,
