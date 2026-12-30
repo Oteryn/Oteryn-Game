@@ -103,7 +103,7 @@ pub(super) async fn trade_intent(
     })
 }
 
-async fn sell(
+pub(super) async fn sell(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     intent: oteryn_protocol_oteryn::npc_service::NpcTradeIntent,
@@ -210,12 +210,12 @@ async fn stage(h: &Harness) -> TestResult<i64> {
         .bind(id(41).as_slice()).bind(STAGE).fetch_one(&h.pool).await?)
 }
 
-async fn quantity(h: &Harness, item: u32) -> TestResult<i64> {
+pub(super) async fn quantity(h: &Harness, item: u32) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT COALESCE(sum(i.quantity),0)::bigint FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.definition_production_key=$3 AND i.lifecycle=1")
         .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(format!("oteryn:item.tibia.i{item}")).fetch_one(&h.pool).await?)
 }
 
-async fn gold(h: &Harness) -> TestResult<i64> {
+pub(super) async fn gold(h: &Harness) -> TestResult<i64> {
     Ok(quantity(h, 3031).await?
         + 100 * quantity(h, 3035).await?
         + 10_000 * quantity(h, 3043).await?)
@@ -229,7 +229,7 @@ async fn fee_count(h: &Harness) -> TestResult<i64> {
     )
 }
 
-async fn command(
+pub(super) async fn command(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     number: u64,

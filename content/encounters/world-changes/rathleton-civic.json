@@ -1,6 +1,12 @@
 {
   "key": "rathleton",
-  "period_seconds": 1209600,
+  "period_days": 14,
+  "anchor_unix_day": 18827,
+  "calendar_sources": [
+    "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler",
+    "https://tibia.fandom.com/wiki/Tibiadrome/Rotation",
+    "https://tibia.fandom.com/wiki/Server_Save"
+  ],
   "quest": "oteryn:quest.authored.rathleton_quest",
   "npc": "oteryn:npc.marvin",
   "rights": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
