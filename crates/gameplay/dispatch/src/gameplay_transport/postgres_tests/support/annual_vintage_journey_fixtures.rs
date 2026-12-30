@@ -1,7 +1,7 @@
 use super::classic_quests_fixtures::{install_published, talk, talk_expecting};
 use super::fixture::{Harness, debug};
 use super::m39_bone_journey_fixtures::{carried, stage};
-use super::quest_world_callbacks_fixtures::{native_journal_description, wire};
+use super::quest_world_callbacks_fixtures::{native_journal_description_and_resume, wire};
 use super::questpc8_authored_programmes_fixtures::{object_target, step};
 use super::questpc8_mystery_geometry_fixtures::arrive;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
@@ -302,9 +302,9 @@ pub(super) async fn exercise(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
-    let journal = native_journal_description(
+    let journal = native_journal_description_and_resume(
         owner,
-        *admitted,
+        admitted,
         "Annual Autumn Vintage",
         "The winterberry vintage",
         true,
