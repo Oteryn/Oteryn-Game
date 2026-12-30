@@ -18,14 +18,26 @@ fn buddel_postgres_dispatch_quest_guards_and_paid_helheim_arrival() -> TestResul
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Buddel PostgreSQL thread panicked")??;
     Ok(())
 }
 
-fn scenario() -> TestResult {
-    run(async |admin| {
+#[test]
+fn buddel_ring_decline_and_replay() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "buddel-ring",
+        256 << 20,
+        || scenario(true),
+    )
+}
+
+fn scenario(ring: bool) -> TestResult {
+    run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "buddel_travel", true, false).await?;
         prepare_current_session(&h).await?;
@@ -118,8 +130,11 @@ fn scenario() -> TestResult {
                 generation: actor.actor_local_generation(),
             }
         };
-        super::item_look_fixtures::seed_main_backpack(&h, &[("oteryn:item.tibia.i3031", 100)])
-            .await?;
+        let mut entries = vec![("oteryn:item.tibia.i3031", 100)];
+        if ring {
+            entries.extend([("oteryn:item.tibia.i3097", 1); 2]);
+        }
+        super::item_look_fixtures::seed_main_backpack(&h, &entries).await?;
         assert!(owner.ensure_source_map_initialized().await);
         talk(&owner, &deps, npc, 1, "hi").await?;
         let mut command = 2;
@@ -152,6 +167,74 @@ fn scenario() -> TestResult {
 
         seed_questlines(&h, 8, 30).await?;
         owner.clock_origin -= std::time::Duration::from_secs(1);
+        if ring {
+            for destination in ["okolnir", "helheim"] {
+                let offer = talk(&owner, &deps, npc, command, destination).await?;
+                assert!(
+                    offer
+                        .conversation
+                        .ok_or("ring offer")?
+                        .lines
+                        .join(" ")
+                        .contains("nice ring")
+                );
+                command += 1;
+                let cash = talk(&owner, &deps, npc, command, "no").await?;
+                let price = cash.conversation.ok_or("cash offer")?.lines.join(" ");
+                assert!(
+                    price.contains("50 gold") && price.contains(destination),
+                    "{price}"
+                );
+                command += 1;
+                let decline = talk(&owner, &deps, npc, command, "no").await?;
+                assert!(
+                    decline
+                        .conversation
+                        .ok_or("decline")?
+                        .lines
+                        .join(" ")
+                        .contains("experience")
+                );
+                command += 1;
+                assert_eq!(rings(&h).await?, 2);
+                owner.clock_origin -= std::time::Duration::from_secs(1);
+            }
+            let _ = talk(&owner, &deps, npc, command, "helheim").await?;
+            seed_questlines(&h, 7, 30).await?;
+            assert!(
+                !talk(&owner, &deps, npc, command + 1, "yes")
+                    .await?
+                    .inventory_changed
+            );
+            assert_eq!(rings(&h).await?, 2);
+            seed_questlines(&h, 8, 30).await?;
+            owner.clock_origin -= std::time::Duration::from_secs(1);
+            let _ = talk(&owner, &deps, npc, command + 2, "helheim").await?;
+            assert!(
+                talk(&owner, &deps, npc, command + 3, "yes")
+                    .await?
+                    .inventory_changed
+            );
+            super::npc_paid_travel_fixtures::dispatch_talk(&owner, &deps, npc, command + 3, "yes")
+                .await?;
+            assert_eq!(rings(&h).await?, 1);
+            assert_eq!(carried_gold(&h).await?, 100);
+            let position = deps
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(deps.actor)
+                .map_err(debug)?
+                .position();
+            assert_eq!((position.x, position.y, position.floor), (32462, 31174, 7));
+            let receipts: Vec<i64> = sqlx::query_scalar("SELECT fare_gold_units FROM game_newhaven_travel_receipts WHERE arrived_at IS NOT NULL").fetch_all(&h.pool).await?;
+            assert_eq!(receipts, [0]);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return Ok(());
+        }
         let quote = talk(&owner, &deps, npc, command, "helheim").await?;
         let lines = quote.conversation.ok_or("Buddel quote")?.lines.join(" ");
         assert!(lines.contains("50 gold"), "Buddel quote: {lines}");
@@ -243,4 +326,8 @@ async fn carried_gold(h: &Harness) -> TestResult<i64> {
          JOIN game_item_instances i USING(item_instance_id)
          WHERE e.character_id=encode($1,'hex')::uuid AND i.definition_production_key='oteryn:item.tibia.i3031'",
     ).bind(id(41).as_slice()).fetch_one(&h.pool).await?)
+}
+
+async fn rings(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar("SELECT count(*) FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key='oteryn:item.tibia.i3097' AND i.lifecycle=1").fetch_one(&h.pool).await?)
 }
