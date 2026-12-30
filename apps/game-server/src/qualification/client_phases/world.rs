@@ -23,6 +23,8 @@ mod creature_sweep;
 mod look_sweep;
 #[path = "interaction_sweep.rs"]
 mod interaction_sweep;
+#[path = "seen.rs"]
+mod seen;
 #[path = "item_sweep.rs"]
 mod item_sweep;
 #[path = "mp/mount.rs"]
@@ -214,6 +216,13 @@ include!("full_row_a18_mount.rs");
 include!("full_row_a19_mount.rs");
 include!("full_row_a20_mount.rs");
 include!("full_row_a21_mount.rs");
+include!("full_row_a22_mount.rs");
+include!("full_row_a23_mount.rs");
+include!("full_row_a24_mount.rs");
+include!("full_row_a25_mount.rs");
+include!("full_row_a26_mount.rs");
+include!("full_row_a27_mount.rs");
+include!("full_row_a28_mount.rs");
 include!("full_row_a12_mount.rs");
 include!("full_row_a10_mount.rs");
 include!("full_row_a03_mount.rs");
@@ -3915,6 +3924,55 @@ pub(super) async fn journeys(
             if e2e_row_selected(327) {
                 verdict::indexed("A21.full", async {
                     full_row_a21::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(328) {
+                verdict::indexed("A22.full", async {
+                    full_row_a22::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(329) {
+                verdict::indexed("A23.full", async {
+                    full_row_a23::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(330) {
+                verdict::indexed("A24.full", async {
+                    full_row_a24::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(331) {
+                verdict::indexed("A25.full", async {
+                    full_row_a25::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(332) {
+                verdict::indexed("A26.full", async {
+                    full_row_a26::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(333) {
+                verdict::indexed("A27.full", async {
+                    full_row_a27::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(334) {
+                verdict::indexed("A28.full", async {
+                    full_row_a28::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;

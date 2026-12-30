@@ -89,6 +89,13 @@
     ["A19", "Refused pushes, floor changes seen by others and a new walk order"],
     ["A20", "Equipped torch light, the Perfect Shot label and mount glow in the desktop scene"],
     ["A21", "Every equipment slot off, refused, on and kept, and steady, long and clicked walks"],
+    ["A22", "Creatures and NPCs turn, appear, wander, flee and die as in Crystal"],
+    ["A23", "Every item USE shows the words, effects and refusals of Crystal"],
+    ["A24", "Doors, keys, tools and travel show the words and effects of Crystal"],
+    ["A25", "Advance, refusal and combat messages and damage colours"],
+    ["A26", "Every spell and rune shows the effects, missiles and refusals of Crystal"],
+    ["A27", "Item behaviours no other row checks: look, trade, containers, throw, forge"],
+    ["A28", "World behaviours no other row checks: depots, stairs, houses, zones"],
     ["A14", "House auction, rent, completed transfer and hireling"],
     ["A15", "Token exchange, weight limit, full backpack, postman and a crowded NPC"],
     ["A16", "Store goods, full Store Inbox, XP boost, coin gift and coin sell offer"]
