@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, sync::LazyLock};
 #[serde(deny_unknown_fields)]
 pub struct Messages {
     pub empty: String,
+    pub found: Option<String>,
     full: Option<String>,
     heavy: Option<String>,
 }

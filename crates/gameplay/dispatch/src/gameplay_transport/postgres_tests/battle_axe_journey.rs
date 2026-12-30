@@ -283,6 +283,10 @@ async fn journey(h: &Harness) -> TestResult {
         step(&mut owner, &mut admitted, direction).await?;
     }
     snapshot(h, &owner, &admitted, (&log, journal_index), reward_key, 0).await?;
+    owner
+        .states
+        .chat
+        .admit(admitted.game_session_id, "Explorer", owner.owner_now());
     let chest = target(&owner, bone_pile)?;
     assert_eq!(
         super::annihilator_route_fixtures::use_target(&mut owner, &mut admitted, &chest).await?,
@@ -298,6 +302,7 @@ async fn journey(h: &Harness) -> TestResult {
     )
     .await?;
 
+    let found = owner.states.chat.drain(admitted.game_session_id);
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(Duration::from_secs(120))
@@ -367,6 +372,10 @@ async fn journey(h: &Harness) -> TestResult {
         reward_count,
     )
     .await?;
+    owner
+        .states
+        .chat
+        .admit(admitted.game_session_id, "Explorer", owner.owner_now());
     let chest = target(&owner, bone_pile)?;
     assert_eq!(
         super::annihilator_route_fixtures::use_target(&mut owner, &mut admitted, &chest).await?,
@@ -382,6 +391,19 @@ async fn journey(h: &Harness) -> TestResult {
         reward_count,
     )
     .await?;
+    assert_eq!(
+        [found, owner.states.chat.drain(session)],
+        [
+            "You have found a battle axe.",
+            "The pile of bones is empty."
+        ]
+        .map(
+            |text| vec![oteryn_protocol_oteryn::chat::ChatLine::Private {
+                speaker_name: "Game".into(),
+                text: text.into()
+            }]
+        )
+    );
     assert_completed_log_line(&owner, &admitted, journal_index).await
 }
 

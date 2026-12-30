@@ -1,4 +1,8 @@
 {
+  "oteryn:reward-claim.kv.battleaxe": {
+    "found": "You have found a battle axe.",
+    "empty": "The pile of bones is empty."
+  },
   "oteryn:quest-callback/qc-rapier-chest": {
     "empty": "It is empty.",
     "full": "You have found a rapier, but you have no room to take it.",
