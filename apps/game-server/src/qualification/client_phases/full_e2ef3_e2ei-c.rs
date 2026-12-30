@@ -1583,6 +1583,14 @@ async fn quiver(
     }
     shop_quiver(live, hunt.world, npcs, [quiver, arrow]).await?;
     use oteryn_dev_client::client_runtime::hotkey_equip::equip_definition;
+    // The key takes a worn quiver off, so one worn since admission goes first.
+    if equipped_quiver(live, quiver).is_some() {
+        let reply = equip_definition(live.session_mut(), quiver).await?;
+        if reply != ItemMoveOutcome::Moved {
+            return Err(format!("worn quiver 35562 take-off reply={reply:?}").into());
+        }
+        settle(live, |live| Ok(equipped_quiver(live, quiver).is_none())).await?;
+    }
     let reply = equip_definition(live.session_mut(), quiver).await?;
     if reply != ItemMoveOutcome::Moved {
         return Err(format!("quiver 35562 equip reply={reply:?}").into());
