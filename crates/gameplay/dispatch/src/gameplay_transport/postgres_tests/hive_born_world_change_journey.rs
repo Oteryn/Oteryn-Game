@@ -82,9 +82,15 @@ async fn play(h: &Harness) -> TestResult {
     let native = generation.native_gameplay().ok_or("native gameplay")?;
 
     let callbacks = world_callbacks::load()?;
-    let cell = callbacks.iter().find(|row| row.key == "oteryn:quest-callback/hive-cell/east-1").ok_or("missing weekly cell")?;
+    let cell = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-callback/hive-cell/east-1")
+        .ok_or("missing weekly cell")?;
     let cell_position = cell.selector.position.ok_or("cell position")?;
-    let approach = Position { x: cell_position.x - 1, ..cell_position };
+    let approach = Position {
+        x: cell_position.x - 1,
+        ..cell_position
+    };
     let checkpoint = |name| {
         callbacks
             .iter()
@@ -313,7 +319,10 @@ async fn play(h: &Harness) -> TestResult {
     talk(&mut owner, &mut a, orockle, &["hi", "permit"]).await?;
     assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
     move_actor(&owner, deps.actor, local(approach)).await?;
-    assert_eq!(use_gate(&mut owner, &mut a, cell).await?, UseDisposition::Rejected);
+    assert_eq!(
+        use_gate(&mut owner, &mut a, cell).await?,
+        UseDisposition::Rejected
+    );
     move_actor(&owner, deps.actor, local(east_approach)).await?;
     assert_eq!(
         use_gate(&mut owner, &mut a, east_gate).await?,
@@ -362,7 +371,10 @@ async fn play(h: &Harness) -> TestResult {
     journal(&owner, &mut a, journal_index, None).await?;
 
     move_actor(&owner, deps.actor, local(approach)).await?;
-    assert_eq!(use_gate(&mut owner, &mut a, cell).await?, UseDisposition::Committed);
+    assert_eq!(
+        use_gate(&mut owner, &mut a, cell).await?,
+        UseDisposition::Committed
+    );
     // Seat at the approaches between disconnected parts of the World crop. The doors,
     // their spatial effects, and the checkpoint steps themselves go through dispatch.
     move_actor(&owner, deps.actor, local(east_approach)).await?;
@@ -435,7 +447,10 @@ async fn play(h: &Harness) -> TestResult {
         assert_eq!(position(&owner, player).await?, local(inside));
     }
     move_actor(&owner, player, local(approach)).await?;
-    assert_eq!(use_gate(&mut owner, &mut a, cell).await?, UseDisposition::Rejected);
+    assert_eq!(
+        use_gate(&mut owner, &mut a, cell).await?,
+        UseDisposition::Rejected
+    );
     move_actor(&owner, player, local(start)).await?;
     let minted: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i14172'").fetch_one(&h.pool).await?;
     assert_eq!(minted, 1);

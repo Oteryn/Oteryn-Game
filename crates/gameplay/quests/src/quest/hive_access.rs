@@ -32,6 +32,8 @@ facts! {
     SECOND_REQUIRED: i64,
     THIRD_KEY: text,
     THIRD_REQUIRED: i64,
+    EAST_CELL: text,
+    WEST_CELL: text,
     EAST_KEY: text,
     EAST_REQUIRED: u8,
     WEST_KEY: text,
@@ -119,6 +121,8 @@ pub fn gate(key: &str) -> Option<&'static Gate> {
 /// Inner journal checkpoints observe the same stage and scent as their gates.
 pub fn checkpoint_stage(key: &str) -> Option<u8> {
     match key {
+        _ if key.starts_with(EAST_CELL) => Some(EAST_REQUIRED),
+        _ if key.starts_with(WEST_CELL) => Some(WEST_REQUIRED),
         EAST_KEY => Some(EAST_REQUIRED),
         WEST_KEY => Some(WEST_REQUIRED),
         _ => None,
