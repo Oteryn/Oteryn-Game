@@ -217,6 +217,7 @@
               "return_on_failure": false,
               "sources": [
                 "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:0d99400856ac123a5ffc28cc6bbebe584bc500195bf3531a55535689129304eb",
                 "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774",
                 "https://tibia.fandom.com/wiki/Sugar",
                 "content/world/placements/region-z08-x127-y123.b3"
@@ -271,6 +272,7 @@
               "return_on_failure": false,
               "sources": [
                 "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:0d99400856ac123a5ffc28cc6bbebe584bc500195bf3531a55535689129304eb",
                 "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774",
                 "https://tibia.fandom.com/wiki/Sugar",
                 "content/world/placements/region-z08-x127-y123.b3"
@@ -325,6 +327,7 @@
               "return_on_failure": false,
               "sources": [
                 "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:0d99400856ac123a5ffc28cc6bbebe584bc500195bf3531a55535689129304eb",
                 "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774",
                 "https://tibia.fandom.com/wiki/Sugar",
                 "content/world/placements/region-z08-x127-y123.b3"
@@ -379,6 +382,7 @@
               "return_on_failure": false,
               "sources": [
                 "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:0d99400856ac123a5ffc28cc6bbebe584bc500195bf3531a55535689129304eb",
                 "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774",
                 "https://tibia.fandom.com/wiki/Sugar",
                 "content/world/placements/region-z08-x127-y123.b3"

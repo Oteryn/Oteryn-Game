@@ -72,7 +72,7 @@ def extend_annual_vintage(quest):
     for index, (x, y, appearance) in enumerate(SUGAR_PLANTS, 1):
         sugar = site(f"sugar-{index}", "use", x, y, appearance, 1, [dict(gate("s1", 1, 1, 1), preserve=False)])
         sugar["selector"] = {"native": sugar["selector"]["native"]}
-        sugar["sources"] = [SOURCES[0], WIKI, SUGAR_WIKI, SOURCE_REGION]
+        sugar["sources"] = [*SOURCES[:2], WIKI, SUGAR_WIKI, SOURCE_REGION]
         sugar["effects"] = {
             "item_reward": {"item": SUGAR, "count": 1, "contents": [], "additional": []},
             "item_reward_per_use": True,

@@ -2652,10 +2652,9 @@
                   },
                   {
                     "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_door",
-                    "minimum": 1,
-                    "maximum": 0,
-                    "set": 1,
-                    "preserve": true
+                    "minimum": 0,
+                    "maximum": 1,
+                    "set": 1
                   },
                   {
                     "track": "oteryn:quest-progress/quest/u7_6/explorer_society/crown_backpack_due",
@@ -2715,10 +2714,9 @@
                   },
                   {
                     "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_door",
-                    "minimum": 1,
-                    "maximum": 0,
-                    "set": 1,
-                    "preserve": true
+                    "minimum": 0,
+                    "maximum": 1,
+                    "set": 1
                   },
                   {
                     "track": "oteryn:quest-progress/quest/u7_6/explorer_society/crown_backpack_due",
