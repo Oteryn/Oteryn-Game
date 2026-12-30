@@ -1,10 +1,6 @@
 {
   "gnomadness_ripptor": "oteryn:quest-reward/gnomadness-ripptor",
   "commission_seconds": 72000,
-  "alliance_start": "oteryn:quest-reward/l2-alliance-start",
-  "settlement_access": "oteryn:quest-progress/quest/u8_54/the_new_frontier/settlement_access",
-  "frontier_mission": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission06",
-  "settlement_granted": 1,
   "jorge": "oteryn:npc.jorge",
   "exchange_topic": 101,
   "token_topic": 1,
