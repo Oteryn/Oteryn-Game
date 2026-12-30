@@ -149,6 +149,7 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     j.use_at(hole, 0, UseDisposition::NothingToUse).await?;
     j.checkpoint(false).await?;
     destroy_field(j, hole).await?;
+    j.expect_tools(&[("oteryn:item.tibia.i3003", 1), (RUNE, 2)]);
     j.checkpoint(false).await?;
     j.use_at(hole, 0, UseDisposition::Committed).await?;
     j.checkpoint(true).await?;
