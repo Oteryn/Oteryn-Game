@@ -7,8 +7,20 @@ impl Finale {
         std::mem::take(&mut self.messages)
     }
 
+    // Both brothers share one prerequisite, so they open a single wing.
+    fn wing(&self) -> usize {
+        let gates = [
+            FACTS.the_spellstealer.1,
+            FACTS.the_scion_of_havoc.1,
+            FACTS.brother_chill.1,
+            FACTS.the_devourer_of_secrets.1,
+            FACTS.scourge_after,
+        ];
+        gates.iter().take_while(|&&gate| gate < self.gate).count()
+    }
+
     pub(super) fn raid_started(&mut self) {
-        let wing = self.gate.count_ones() as usize;
+        let wing = self.wing();
         self.messages.push(FACTS.raids[wing]);
     }
 
@@ -61,8 +73,7 @@ impl Finale {
                 phase.spawn_role(runtime, index, at, &[], None, &map_admits)?;
             }
         }
-        self.messages
-            .push(FACTS.breaches[self.gate.count_ones() as usize]);
+        self.messages.push(FACTS.breaches[self.wing()]);
         Ok(())
     }
 }
