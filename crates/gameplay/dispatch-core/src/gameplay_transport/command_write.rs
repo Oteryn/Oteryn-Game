@@ -398,7 +398,22 @@ pub async fn test_use_cursor_read<F: Future>(read: F) -> F::Output {
 mod park_tests {
     use super::park_cancelled_preparation;
     use crate::durability::{DurabilityError, SqlxFailureClass};
-    use crate::gameplay_transport::detect_parked_command;
+    use crate::gameplay_transport::{
+        HolderBusy, detect_parked_command, forget_parking, park_command,
+    };
+
+    #[tokio::test]
+    async fn a_committed_answer_outlives_the_refusal_of_its_follow_up() {
+        let answer = |settled: bool| async move {
+            park_command(HolderBusy::deadline());
+            if settled {
+                forget_parking();
+            }
+            7
+        };
+        assert!(matches!(detect_parked_command(answer(true)).await, Ok(7)));
+        assert!(detect_parked_command(answer(false)).await.is_err());
+    }
 
     #[tokio::test]
     async fn only_a_cancelled_preparation_is_parked() {
