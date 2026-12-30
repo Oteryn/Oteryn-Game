@@ -75,7 +75,17 @@ pub(super) async fn exercise(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
-    let [npc] = super::classic_quests_fixtures::install(owner, admitted, [NPC]).await?;
+    let [npc, thanita] =
+        super::classic_quests_fixtures::install(owner, admitted, [NPC, "oteryn:npc.thanita"])
+            .await?;
+    // A legacy stage-four save has no personal answer yet. Recover it from Thanita.
+    super::classic_quests_fixtures::talk(owner, admitted, thanita, 9002, "hi").await?;
+    let lines =
+        super::classic_quests_fixtures::talk(owner, admitted, thanita, 9003, "mission").await?;
+    let answer = ["massacre", "doom", "slaughter", "bunny slippers"]
+        .into_iter()
+        .find(|word| lines.iter().any(|line| line.contains(word)))
+        .ok_or("personal password")?;
     // The callback value is only the existing wire driver's word sequence.
     // The runtime selects the real native source programme, not this fixture.
     let mut conversation = oteryn_gameplay_quests::quest::reward_callbacks::load()?
@@ -84,7 +94,7 @@ pub(super) async fn exercise(
         .ok_or("wire driver")?;
     conversation.key = "oteryn:quest-reward/m09-tower".into();
     conversation.npc = NPC.into();
-    conversation.keywords = vec!["password".into()];
+    conversation.keywords = vec![answer.into()];
     let (result, _, command) =
         super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, &conversation, false).await?;
     let received:Vec<(String,i64)>=sqlx::query_as("SELECT definition_production_key,sum(quantity)::bigint FROM game_item_instances WHERE definition_production_key IN ('oteryn:item.tibia.i762','oteryn:item.tibia.i774','oteryn:item.tibia.i763','oteryn:item.tibia.i761') AND lifecycle=1 GROUP BY definition_production_key ORDER BY definition_production_key")
@@ -135,7 +145,7 @@ pub(super) async fn exercise(
             oteryn_protocol_oteryn::npc_service::encode_npc_talk_intent(
                 &oteryn_protocol_oteryn::npc_service::NpcTalkIntent {
                     npc_actor: npc,
-                    text: "password".into(),
+                    text: answer.into(),
                 },
             )
             .map_err(debug)?,

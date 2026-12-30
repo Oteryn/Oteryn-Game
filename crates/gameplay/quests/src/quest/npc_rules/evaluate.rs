@@ -465,6 +465,18 @@ fn plan_inner(
             {
                 continue;
             }
+            if let Some(super::Answer::Check { track }) = &rule.answer {
+                let index = state
+                    .track(track)?
+                    .checked_sub(1)
+                    .and_then(|v| usize::try_from(v).ok());
+                if !index
+                    .and_then(|i| rule.keywords.get(i))
+                    .is_some_and(|answer| answer.eq_ignore_ascii_case(input.message))
+                {
+                    continue;
+                }
+            }
             let mut eligible = true;
             for guard in &rule.guards {
                 let cellar_inventory_guard = allow_teleport

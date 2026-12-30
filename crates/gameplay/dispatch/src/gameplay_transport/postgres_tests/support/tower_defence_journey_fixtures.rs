@@ -177,13 +177,61 @@ pub(super) async fn exercise(
     travel(owner, admitted, THANITA_STAND).await?;
     talk(owner, admitted, thanita, 608, "hi").await?;
     let lines = talk(owner, admitted, thanita, 609, "mission").await?;
-    assert!(lines.iter().any(|line| line.contains("password*")));
+    assert!(!lines.iter().any(|line| line.contains("password*")));
+    let answers = ["massacre", "doom", "slaughter", "bunny slippers"];
+    let selected = progress(
+        owner,
+        admitted,
+        authority,
+        "oteryn:quest-progress/quest/u8_1/tower_defence_quest/password",
+    )
+    .await?;
+    let index = usize::try_from(selected.checked_sub(1).ok_or("password index")?)?;
+    let password = *answers.get(index).ok_or("assigned password")?;
+    assert!(lines.iter().any(|line| line.contains(password)));
+    let copy = owner
+        .root
+        .read_character_quest_state(authority, admitted.item_fence.ok_or("fence")?.character_id)
+        .await
+        .map_err(debug)?;
+    let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(debug)?;
+    let log =
+        oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?.content;
+    let index_in_log = log
+        .active()
+        .quests()
+        .iter()
+        .position(|q| q.key == "oteryn:quest.tower_defence_quest")
+        .ok_or("journal")?;
+    let line = log
+        .line(&copy, u32::try_from(index_in_log)?)
+        .ok_or("password entry")?;
+    assert!(
+        line.missions
+            .iter()
+            .any(|m| m.name == "Password from Thanita" && m.text == password)
+    );
+    let replay = talk(owner, admitted, thanita, 609, "mission").await?;
+    // A repeated command must leave the same journal answer and stage.
+    assert!(replay.is_empty());
+    let reread = owner
+        .root
+        .read_character_quest_state(authority, admitted.item_fence.ok_or("fence")?.character_id)
+        .await
+        .map_err(debug)?;
+    assert_eq!(Some(line), log.line(&reread, u32::try_from(index_in_log)?));
     assert_eq!(progress(owner, admitted, authority, TRACK).await?, 4);
 
     travel(owner, admitted, START).await?;
-    for (id, words) in [(610, "hail general"), (611, "mission"), (612, "password")] {
+    for (id, words) in [(610, "hail general"), (611, "mission")] {
         talk(owner, admitted, bunny, id, words).await?;
     }
+    let wrong = answers[(index + 1) % answers.len()];
+    super::qengine_rewards_fixtures::talk_outcome(owner, admitted, bunny, 612, wrong).await?;
+    assert_eq!(progress(owner, admitted, authority, TRACK).await?, 4);
+    talk(owner, admitted, bunny, 613, "mission").await?;
+    talk(owner, admitted, bunny, 614, password).await?;
     assert_eq!(progress(owner, admitted, authority, TRACK).await?, 5);
     let arrows: Vec<(String, i64)> = sqlx::query_as(
         "SELECT definition_production_key, sum(quantity)::bigint FROM game_item_instances WHERE lifecycle=1 AND definition_production_key IN ('oteryn:item.tibia.i761','oteryn:item.tibia.i762','oteryn:item.tibia.i763','oteryn:item.tibia.i774') GROUP BY definition_production_key ORDER BY definition_production_key",
