@@ -321,6 +321,10 @@ fn a_refused_private_line_does_not_return_to_local_chat() -> TestResult {
                 live.client.click("Local Chat", |app| tab(app, &LOCAL))?;
             }
             refuse(&mut live, id)?;
+            // The text field takes an edit over with one of the next frames.
+            for _ in 0..3 {
+                live.client.app.update();
+            }
             let text = composer(&mut live.client.app).map(|(_, text)| text);
             assert_eq!(text.as_deref(), Some(if stays { "secret" } else { "" }));
         }
