@@ -373,19 +373,15 @@ fn boss_rewards_key_browses_the_typed_death_and_shows_the_server_rows() -> TestR
     app.update();
     let shown = app
         .world_mut()
-        .query_filtered::<&Text, With<Summary>>()
+        .query::<&Text>()
         .iter(app.world())
-        .any(|text| text.0.contains("#4: item 700 x3") && text.0.contains(&"09".repeat(16)));
+        .map(|text| text.0.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let shown =
+        native::listed(&app).contains("#4: item 700 x3") && shown.contains(&"09".repeat(16));
     assert!(shown, "the browsed rewards are not shown");
-    for (field, mut text) in app
-        .world_mut()
-        .query::<(&Field, &mut EditableText)>()
-        .iter_mut(app.world_mut())
-    {
-        if field.0 == 1 {
-            *text = EditableText::new("4");
-        }
-    }
+    native::pick(&mut app, 1, "4");
     click(&mut app, Some(1))?;
     let PlayCommand::BossRewards(BossRewardsCommand::Take(take)) = commands.try_recv()? else {
         return Err("boss reward take missing".into());
@@ -418,7 +414,7 @@ fn boss_rewards_key_browses_the_typed_death_and_shows_the_server_rows() -> TestR
     app.update();
     assert!(
         app.world_mut()
-            .query_filtered::<&Text, With<Summary>>()
+            .query::<&Text>()
             .iter(app.world())
             .any(|text| text.0.contains("Moved 2. 0 remaining."))
     );
@@ -432,11 +428,13 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
         BossRewardsCommand, BossRewardsReply, BossRewardsResponse, CommandStatus, boss_rewards,
     };
     let summary = |app: &mut App| -> String {
-        app.world_mut()
-            .query_filtered::<&Text, With<Summary>>()
+        let texts: String = app
+            .world_mut()
+            .query::<&Text>()
             .iter(app.world())
-            .map(|text| text.0.clone())
-            .collect()
+            .map(|text| format!("{}\n", text.0))
+            .collect();
+        texts + &native::listed(app)
     };
     let (mut app, mut commands, outbox) = fixture()?;
     press(
@@ -452,8 +450,6 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
     {
         if field.0 == 0 {
             *text = EditableText::new("09".repeat(16));
-        } else if field.0 == 1 {
-            *text = EditableText::new("4");
         }
     }
     while commands.try_recv().is_ok() {}
@@ -478,6 +474,7 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
     });
     app.update();
     assert!(summary(&mut app).contains("#4: Silver sword x3"));
+    native::pick(&mut app, 1, "4");
     click(&mut app, Some(1))?;
     let PlayCommand::BossRewards(BossRewardsCommand::Take(take)) = commands.try_recv()? else {
         return Err("boss reward take missing".into());
@@ -498,7 +495,7 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
         !shown.contains("#4: Silver sword x3"),
         "the collected reward is still listed: {shown}"
     );
-    assert!(shown.contains("Enter the server death id, then browse"));
+    assert!(shown.contains("Choose a boss, or type the death id and browse"));
     assert!(shown.contains("Moved 1. 0 remaining."), "{shown}");
     Ok(())
 }

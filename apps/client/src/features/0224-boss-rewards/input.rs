@@ -14,7 +14,16 @@ impl PlayLink {
         if !oteryn_client_ui::boss_rewards::open_key(events) {
             return false;
         }
-        lock(&self.mailbox).boss_rewards.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.boss_rewards.open = true;
+        // The window lists the bosses whose rewards wait for the player.
+        if mailbox.boss_encounter.selected && !mailbox.boss_encounter.pending {
+            crate::play::feature_0117_boss_encounter::input::enqueue(
+                &mut mailbox,
+                &self.commands,
+                oteryn_client_ui::boss_encounter::Intent::Rewards,
+            );
+        }
         true
     }
 }

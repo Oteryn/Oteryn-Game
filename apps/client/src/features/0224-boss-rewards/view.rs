@@ -28,7 +28,13 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
         title: tr!("Boss rewards"),
         labels: &["Death id (32 hex digits)", "Reward ordinal"],
         buttons: if has_next {
-            &["Browse", "Take item", "Collect group", "Collect all", "Next"]
+            &[
+                "Browse",
+                "Take item",
+                "Collect group",
+                "Collect all",
+                "Next",
+            ]
         } else {
             &["Browse", "Take item", "Collect group", "Collect all"]
         },
@@ -38,7 +44,15 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 panel.open && !mailbox.boss_rewards_shutdown,
                 panel.pending,
                 vec![
-                    panel.death.iter().map(|byte| format!("{byte:02x}")).collect(),
+                    if panel.death == [0; 16] {
+                        String::new()
+                    } else {
+                        panel
+                            .death
+                            .iter()
+                            .map(|byte| format!("{byte:02x}"))
+                            .collect()
+                    },
                     panel.selected_ordinal.to_string(),
                 ],
                 panel_text(panel),

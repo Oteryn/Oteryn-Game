@@ -73,7 +73,7 @@ pub(super) fn boost_content(link: &PlayLink) -> Content {
     let rows = cards.into_iter().map(|card| Row {
         id: card.kind.into(),
         cells: vec![format!("{}: {}", card.kind, card.name)],
-        picture: Picture::Creature(card.key),
+        picture: boss_picture(&card.key),
         ..default()
     });
     Content {

@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 mod animus;
 mod arena;
+mod boss_rewards;
 mod events;
 mod guild;
 mod hireling;
@@ -68,6 +69,7 @@ pub(super) enum Kind {
     Boost,
     Arena,
     Animus,
+    BossRewards,
 }
 
 impl Kind {
@@ -81,6 +83,7 @@ impl Kind {
             title if title == tr!("Daily boost (Ctrl+Alt+Shift+D)") => Self::Boost,
             title if title == tr!("Arenas — Ctrl+Shift+Z") => Self::Arena,
             title if title == tr!("Animus Mastery — Ctrl+Alt+Shift+A") => Self::Animus,
+            title if title == tr!("Boss rewards") => Self::BossRewards,
             "Raid schedule" => Self::Raids,
             "Guild bank" => Self::Bank,
             "Guild wars" => Self::Wars,
@@ -96,7 +99,7 @@ impl Kind {
             Self::Guild | Self::Bank | Self::Wars | Self::Guildhall => GUILD_TABS,
             Self::MoveOut | Self::Transfer => HOUSE_TABS,
             Self::Raids | Self::Event | Self::Boost => EVENT_TABS,
-            Self::Hirelings | Self::Banker | Self::Arena | Self::Animus => &[],
+            Self::Hirelings | Self::Banker | Self::Arena | Self::Animus | Self::BossRewards => &[],
         }
     }
 
@@ -115,6 +118,7 @@ impl Kind {
             Self::Boost => events::boost(body),
             Self::Arena => arena::body(body),
             Self::Animus => animus::body(body),
+            Self::BossRewards => boss_rewards::body(body),
         }
     }
 
@@ -133,6 +137,7 @@ impl Kind {
             Self::Boost => events::boost_content(link),
             Self::Arena => arena::content(link),
             Self::Animus => animus::content(link),
+            Self::BossRewards => boss_rewards::content(link),
         }
     }
 
@@ -146,7 +151,11 @@ impl Kind {
 
     /// The button a choice in this list stands for: the window presses it itself.
     fn presses(self, slot: usize) -> Option<usize> {
-        (self == Self::Hirelings && slot == hireling::HIRELINGS).then_some(hireling::SELECT)
+        match self {
+            Self::Hirelings if slot == hireling::HIRELINGS => Some(hireling::SELECT),
+            Self::BossRewards if slot == boss_rewards::BOSSES => Some(boss_rewards::BROWSE),
+            _ => None,
+        }
     }
 
     /// Whether the choices are a draft of the values the session holds, so that new values of
@@ -173,6 +182,14 @@ pub(super) fn caption(title: &'static str) -> &'static str {
         Some(_) => tr(title),
         None => title,
     }
+}
+
+/// The picture of a boss: a boss room shows the creature of the same name.
+fn boss_picture(key: &str) -> Picture {
+    Picture::Creature(
+        key.strip_prefix("oteryn:boss.")
+            .map_or_else(|| key.to_owned(), |name| format!("oteryn:creature.{name}")),
+    )
 }
 
 /// What a chosen row of a list or selector is good for.
@@ -480,6 +497,15 @@ fn switched(
     window.order.retain(|at| *at != index);
     window.order.push(index);
     play.link.feature_form_close(here);
+}
+
+/// The rows of every list for a test, one line for each, also where they are out of view.
+#[cfg(test)]
+pub(super) fn listed(app: &App) -> String {
+    let lists = &app.world().resource::<Native>().content.lists;
+    let rows = lists.iter().flat_map(|list| &list.rows);
+    let lines: Vec<String> = rows.map(|row| row.cells.join(" ")).collect();
+    lines.join("\n")
 }
 
 /// The choice of a test: the row whose value the form's field of this number would carry.
