@@ -311,6 +311,28 @@ async fn scenario(h: &Harness) -> TestResult {
     say(o, a, doubleday, 168, &["yes", "bye"]).await?;
     assert_eq!(track(h, &votes).await?, 2);
 
+    // Reporting allows another probe immediately, even during replacement cooldown.
+    say(o, a, doubleday, 170, &["hi", "probe", "yes", "bye"]).await?;
+    let replacement = instance(h, 21208).await?;
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let fence = a.item_fence.ok_or("fence")?;
+    let wrong = drop_target(o, a).await?;
+    assert_eq!(
+        move_item(o, actor, fence, 174, replacement, wrong).await,
+        LoopMoveResult::Committed
+    );
+    let retired: bool = sqlx::query_scalar(
+        "SELECT lifecycle=2 AND quantity=0 FROM game_item_instances
+         WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(replacement.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(retired);
+    assert_eq!(track(h, &mission).await?, 1);
+    assert_eq!(carried(h, 21301).await?, 0);
+    assert_eq!(track(h, &votes).await?, 2);
+
     let sewer = oramond("the_ancient_sewers/mission");
     say(o, a, jacob, 180, &["hi", "mission", "yes", "bye"]).await?;
     assert_eq!(track(h, &sewer).await?, 1);
