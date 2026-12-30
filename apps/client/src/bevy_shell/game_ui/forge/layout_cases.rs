@@ -40,6 +40,13 @@ fn at(
     ))
 }
 
+/// Whether a visible text of the window reads so.
+fn says(client: &mut Client, wanted: &str) -> bool {
+    crate::bevy_shell::game_ui::live_client_tests::batch17_script::visible_texts(&mut client.app)
+        .iter()
+        .any(|text| text == wanted)
+}
+
 fn open_tab(client: &mut Client, tab: Tab) -> TestResult {
     client.click(tab.label(), |app| button_captioned(app, tab.label()))?;
     client.wait("the tab", |app| {
@@ -67,6 +74,15 @@ fn the_tabs_have_the_places_of_the_original() -> TestResult {
                 ("forge.description", [16., 308., 468., 75.]),
             ];
             parts(client, &boxes)?;
+            // Without a choice the page says what it is for and its button is faint.
+            for name in ["0/1", "50%"] {
+                assert!(says(client, name), "{name}");
+            }
+            assert!(says(
+                client,
+                "Select an item to fuse. You need a second item of the same kind and tier, which will be consumed."
+            ));
+            client.shown("the faint button", |app| named(app, "forge.faint"))?;
             let first = at(client, outer, cell(pair::Role::Fuse, 0))?;
             assert_eq!(first.min, Vec2::new(24., 93.));
             let submit = at(client, outer, control(Kind::Submit))?;
@@ -92,8 +108,23 @@ fn the_tabs_have_the_places_of_the_original() -> TestResult {
                 assert!((button.height() - 66.).abs() <= 1., "{button:?}");
             }
 
+            // Each number of a result has its resource behind it.
+            for text in [
+                "Generate 3",
+                "Generate 1",
+                "Raise limit from",
+                "100",
+                "to 120",
+            ] {
+                assert!(says(client, text), "{text}");
+            }
+
             open_tab(client, Tab::History)?;
             parts(client, &[("forge.history", [16., 70., 468., 288.])])?;
+            client.shown("the line between captions", |app| {
+                named(app, "forge.column")
+            })?;
+            assert!(!says(client, "1/1"), "one page needs no number");
             parts(client, &common)?;
         }
         Ok(())

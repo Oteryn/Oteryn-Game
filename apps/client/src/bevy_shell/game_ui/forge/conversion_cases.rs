@@ -41,7 +41,8 @@ fn the_dust_limit_is_sold_only_after_its_price_is_shown() -> TestResult {
             assert!(dark(&mut live.client.app), "the price is unknown");
 
             browse(&mut live, Vec::new(), resources(0, 100, 0))?;
-            live.reads("Raise limit from\n100 to 120", window)?;
+            live.reads("Raise limit from", window)?;
+            live.reads("to 120", window)?;
             assert!(!dark(&mut live.client.app));
             live.client.click("the raise", control(raise))?;
             let (_, payload) = live.request(COMMAND_TYPE_ITEM_FORGE)?;

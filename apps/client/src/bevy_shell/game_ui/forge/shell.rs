@@ -26,7 +26,8 @@ pub(super) const THREE: Sign = Sign {
     width: Some(15.),
     ..Sign::new("images/icon_3arrows.png", 15, 7)
 };
-const QUESTION: LocalPicture = LocalPicture::whole("images/icon-questionmark.png", 8, 21);
+pub(super) const QUESTION: LocalPicture =
+    LocalPicture::whole("images/icon-questionmark.png", 8, 21);
 
 /// The picture of a tab, before its name.
 fn tab_picture(tab: Tab) -> Picture {
@@ -472,7 +473,7 @@ impl Window {
             };
             let number = |value: Option<u64>| value.map_or("-".into(), grouped);
             let dust = match (balance.dust, balance.limit) {
-                (Some(dust), Some(limit)) => format!("{dust} / {limit}"),
+                (Some(dust), Some(limit)) => format!("{dust}/{limit}"),
                 _ => "-".into(),
             };
             for (picture, text, width, red, hint) in [
@@ -748,6 +749,7 @@ pub(super) fn description(
 pub(super) fn described(draw: &Draw) -> String {
     match &draw.panel.resource_dialog.content {
         Some(Content::Effects(effects)) => wording::effects(effects),
+        _ if draw.state.hint.is_empty() => pair::purpose(draw).into(),
         _ => draw.state.hint.clone(),
     }
 }

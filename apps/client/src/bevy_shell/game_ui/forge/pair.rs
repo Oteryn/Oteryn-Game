@@ -3,8 +3,8 @@
 use super::{
     parts::{Cells, FillCell, ListSpec, Tile, check_box, list, tile},
     shell::{
-        GOOD, MAIN, SHORT, THREE, amount, boxed, button, described, description, draw_arrow, group,
-        hint, hover, label, place, plate, pointer, tier,
+        GOOD, MAIN, QUESTION, SHORT, THREE, amount, boxed, button, described, description,
+        draw_arrow, group, hint, hover, label, place, plate, pointer, tier,
     },
     wording::{CORE, DUST, GOLD, Slot, grouped},
     *,
@@ -158,32 +158,17 @@ pub(super) struct View {
     about: Region<String>,
 }
 
-fn grid(commands: &mut Commands, draw: &Draw, parent: Entity, role: Role) -> (Entity, Role) {
-    let holder = group(
-        commands,
-        parent,
-        Node {
-            width: px(165.),
-            height: percent(100.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
-    );
-    let stacks = offered(draw.state, draw.panel, role);
-    let spec = ListSpec {
-        cells: Cells::Tiles(Vec2::splat(37.)),
-        count: stacks.len(),
-        selected: chosen(&stacks, draw.panel, role),
-        remember: None,
-    };
-    let entity = list(commands, holder, spec);
-    commands
-        .entity(entity)
-        .try_insert(Grid { role, stacks })
-        .observe(fill)
-        .observe(choose);
-    let text = match (role, convergence(draw.panel.operation)) {
+/// What the open page is for, while the pointer has not been over a part of it.
+pub(super) fn purpose(draw: &Draw) -> &'static str {
+    let converging = convergence(draw.panel.operation);
+    match draw.state.tab {
+        Tab::Fusion => about(Role::Fuse, converging),
+        Tab::Transfer => about(Role::Donor, converging),
+        Tab::Conversion | Tab::History => "",
+    }
+}
+fn about(role: Role, converging: bool) -> &'static str {
+    match (role, converging) {
         (Role::Fuse, false) => {
             tr!(
                 "Select an item to fuse. You need a second item of the same kind and tier, which will be consumed."
@@ -210,7 +195,79 @@ fn grid(commands: &mut Commands, draw: &Draw, parent: Entity, role: Role) -> (En
             )
         }
         (Role::Receiver, _) => tr!("Select the item to which you want to transfer the tier."),
+    }
+}
+
+/// The item an attempt gives, or a question mark without a frame.
+fn faced(commands: &mut Commands, skins: &Skins, parent: Entity, slot: Option<&Slot>, size: f32) {
+    if slot.is_some() {
+        place(commands, skins, parent, slot, size, None);
+    } else {
+        unknown(commands, skins, parent, size);
+    }
+}
+fn unknown(commands: &mut Commands, skins: &Skins, parent: Entity, size: f32) -> Entity {
+    let holder = group(
+        commands,
+        parent,
+        Node {
+            width: px(size + 2.),
+            height: px(size + 2.),
+            flex_shrink: 0.,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+    );
+    let picture = Picture::Local(QUESTION, Box::new(Picture::Unknown));
+    parts::picture(commands, skins, holder, &picture, size);
+    holder
+}
+/// The pictures of a button that cannot be pressed are faint.
+pub(super) fn faint(commands: &mut Commands, button: Entity) {
+    commands.spawn((
+        Name::new("forge.faint"),
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(0.),
+            top: px(0.),
+            width: percent(100.),
+            height: percent(100.),
+            ..default()
+        },
+        BackgroundColor(Color::srgba_u8(75, 75, 75, 170)),
+        bevy::picking::Pickable::IGNORE,
+        ZIndex(4),
+        ChildOf(button),
+    ));
+}
+
+fn grid(commands: &mut Commands, draw: &Draw, parent: Entity, role: Role) -> (Entity, Role) {
+    let holder = group(
+        commands,
+        parent,
+        Node {
+            width: px(165.),
+            height: percent(100.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            ..default()
+        },
+    );
+    let stacks = offered(draw.state, draw.panel, role);
+    let spec = ListSpec {
+        cells: Cells::Tiles(Vec2::splat(37.)),
+        count: stacks.len(),
+        selected: chosen(&stacks, draw.panel, role),
+        remember: None,
     };
+    let entity = list(commands, holder, spec);
+    commands
+        .entity(entity)
+        .try_insert(Grid { role, stacks })
+        .observe(fill)
+        .observe(choose);
+    let text = about(role, convergence(draw.panel.operation));
     hint(commands, entity, text);
     (entity, role)
 }
@@ -382,7 +439,11 @@ impl View {
             let holder = region.entity;
             region.show(commands, forged.clone(), |commands, slot| {
                 let kind = slot.is_some().then_some(Kind::Effects);
-                let entity = place(commands, skins, holder, slot.as_ref(), 64., kind);
+                let entity = if slot.is_some() {
+                    place(commands, skins, holder, slot.as_ref(), 64., kind)
+                } else {
+                    unknown(commands, skins, holder, 64.)
+                };
                 hint(
                     commands,
                     entity,
@@ -420,9 +481,12 @@ impl View {
                 .entity(entity)
                 .entry::<Node>()
                 .and_modify(|mut node| node.column_gap = px(8.));
-            place(commands, skins, entity, shown.from.as_ref(), 34., None);
+            faced(commands, skins, entity, shown.from.as_ref(), 34.);
             draw_arrow(commands, entity, true, THREE);
-            place(commands, skins, entity, shown.to.as_ref(), 34., None);
+            faced(commands, skins, entity, shown.to.as_ref(), 34.);
+            if !shown.enabled {
+                faint(commands, entity);
+            }
             hint(
                 commands,
                 entity,
@@ -523,7 +587,7 @@ impl View {
                     commands,
                     shown.consumed.as_ref().map(|(slot, _)| slot),
                     None,
-                    format!("{count} / 1"),
+                    format!("{count}/1"),
                     count == 0,
                     about,
                 );

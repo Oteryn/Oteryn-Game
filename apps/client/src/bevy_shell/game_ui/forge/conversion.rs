@@ -235,12 +235,22 @@ impl View {
                     let picture = Slot::resource(given).picture;
                     parts::picture(commands, skins, button, &picture, 48.);
                 }
-                let text = label(commands, skins, holder, offer.result.clone(), None);
-                commands
-                    .entity(text)
-                    .try_insert(TextLayout::justify(Justify::Center))
-                    .entry::<Node>()
-                    .and_modify(|mut node| node.margin.top = px(-5.));
+                if !(*ready && offer.possible()) {
+                    super::pair::faint(commands, button);
+                }
+                let text = group(
+                    commands,
+                    holder,
+                    Node {
+                        margin: UiRect::top(px(-5.)),
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                );
+                for line in offer.result.lines() {
+                    result(commands, skins, text, line, given);
+                }
             });
         }
         let about = self
@@ -250,6 +260,34 @@ impl View {
         about.show(commands, described(draw), |commands, text| {
             label(commands, skins, area, text.clone(), None);
         });
+    }
+}
+
+/// A line of what a conversion gives, with the picture of the resource after each number.
+fn result(commands: &mut Commands, skins: &Skins, parent: Entity, line: &str, given: u16) {
+    let row = group(
+        commands,
+        parent,
+        Node {
+            column_gap: px(3.),
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    );
+    let mut words = String::new();
+    for word in line.split_whitespace() {
+        if !words.is_empty() {
+            words.push(' ');
+        }
+        words.push_str(word);
+        if word.chars().all(|sign| sign.is_ascii_digit()) {
+            label(commands, skins, row, std::mem::take(&mut words), None);
+            let picture = Slot::resource(given).picture;
+            parts::picture(commands, skins, row, &picture, 12.);
+        }
+    }
+    if !words.is_empty() {
+        label(commands, skins, row, words, None);
     }
 }
 

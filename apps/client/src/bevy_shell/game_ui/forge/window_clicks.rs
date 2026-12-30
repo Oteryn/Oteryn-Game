@@ -236,7 +236,8 @@ fn a_click_converts_dust_at_once() -> TestResult {
         for size in SIZES {
             let mut live = opened(size)?;
             show_tab(&mut live, Tab::Conversion)?;
-            live.reads("Raise limit from\n100 to 120", window)?;
+            live.reads("Raise limit from", window)?;
+            live.reads("to 120", window)?;
             // Fifty slivers make a core; the player has none.
             let cores = control(Kind::Convert(Operation::SliversToCores))(&mut live.client.app)
                 .ok_or("the button of the cores")?;
@@ -266,7 +267,7 @@ fn a_click_converts_dust_at_once() -> TestResult {
                 ..resources(30_000, 40, 2)
             };
             browse(&mut live, Vec::new(), left)?;
-            live.reads("40 / 100", window)?;
+            live.reads("40/100", window)?;
             live.client.wait("the dark button", |app| {
                 control(dust)(app)
                     .is_some_and(|button| app.world().get::<InteractionDisabled>(button).is_some())

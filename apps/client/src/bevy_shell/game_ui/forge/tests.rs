@@ -760,7 +760,7 @@ fn forge_queries_and_displays_current_dust() -> Result<(), Error> {
         },
     );
     app.update();
-    assert!(has_text(&mut app, "37 / 110"));
+    assert!(has_text(&mut app, "37/110"));
     Ok(())
 }
 
@@ -818,7 +818,7 @@ fn forge_selection_shows_candidate_and_quote_balances() -> Result<(), Error> {
     )?;
     app.update();
     // Gold in the bank counts only where it can be spent.
-    for text in ["101", "33 / 144", "5", "6"] {
+    for text in ["101", "33/144", "5", "6"] {
         assert!(reads(&mut app, text), "{text}");
     }
 
@@ -829,7 +829,7 @@ fn forge_selection_shows_candidate_and_quote_balances() -> Result<(), Error> {
     };
     apply_preview(&outbox, commands.try_recv()?, wire::Payload::Quote(quote))?;
     app.update();
-    for text in ["303", "33 / 144", "5", "7"] {
+    for text in ["303", "33/144", "5", "7"] {
         assert!(reads(&mut app, text), "{text}");
     }
     Ok(())

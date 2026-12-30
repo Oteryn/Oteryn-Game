@@ -11,6 +11,8 @@ const HEAD: f32 = 16.;
 /// The table with its frame, above the row of page buttons.
 const TABLE: f32 = 288.;
 const ROW: f32 = 30.;
+/// The line between two captions.
+const SHADE: Color = Color::srgb_u8(112, 112, 112);
 /// The server sends no date, so OTClient's first column is left out.
 const COLUMNS: [(&str, f32); 3] = [("Action", 110.), ("Result", 70.), ("Details", 286.)];
 
@@ -98,8 +100,15 @@ impl View {
                 line
             };
             let head = line(commands, HEAD, Color::srgb_u8(54, 54, 54));
-            for (name, width) in COLUMNS {
+            for (index, (name, width)) in COLUMNS.into_iter().enumerate() {
                 let field = cell(commands, head, width);
+                if index > 0 {
+                    commands
+                        .entity(field)
+                        .try_insert((Name::new("forge.column"), BorderColor::all(SHADE)))
+                        .entry::<Node>()
+                        .and_modify(|mut node| node.border.left = px(1.));
+                }
                 label(
                     commands,
                     skins,
@@ -181,8 +190,11 @@ impl View {
                     true,
                 );
             }
-            let text = format!("{}/{}", shown.page + 1, shown.last + 1);
-            label(commands, skins, bar, text, None);
+            // A single page is not numbered.
+            if shown.last > 0 {
+                let text = format!("{}/{}", shown.page + 1, shown.last + 1);
+                label(commands, skins, bar, text, None);
+            }
             let right = side(commands);
             if shown.page < shown.last {
                 let kind = Kind::HistoryPage(shown.page + 1);
