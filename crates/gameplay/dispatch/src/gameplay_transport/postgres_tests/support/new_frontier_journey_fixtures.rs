@@ -73,11 +73,9 @@ const fn pos(x: u16, y: u16, z: i8) -> Position {
 }
 
 async fn track(h: &Harness, suffix: &str) -> TestResult<i64> {
-    Ok(
-        super::m39_bone_journey_fixtures::stage(h, &format!("{TRACK}{suffix}"))
-            .await?
-            .unwrap_or(0),
-    )
+    Ok(sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
+        .bind(id(41).as_slice()).bind(format!("{TRACK}{suffix}"))
+        .fetch_optional(&h.pool).await?.unwrap_or(0))
 }
 
 async fn state(h: &Harness, phase: i64, stage: (&str, i64), bait: i64) -> TestResult {
@@ -575,7 +573,16 @@ pub(super) async fn exercise(
     travel_to(owner, a, CONTACTS[0].2).await?;
     say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
     state(h, 20, ("mission06", 5), 0).await?;
+    let sealed = pos(33170, 31260, 10);
+    travel_to(owner, a, pos(33170, 31261, 10)).await?;
+    use_object(owner, a, sealed, 1, UseDisposition::Locked).await?;
+    travel_to(owner, a, CONTACTS[0].2).await?;
     say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
+    travel_to(owner, a, pos(33170, 31261, 10)).await?;
+    use_object(owner, a, sealed, 1, Committed).await?;
+    at(owner, a, sealed).await?;
+    step(owner, a, a.continuity.next_command_id, StepDirection::North).await?;
+    at(owner, a, pos(33170, 31259, 10)).await?;
     state(h, 21, ("mission07_1", 1), 0).await?;
     prison::escape(owner, a, h, ztiss, chrak).await
 }
@@ -614,12 +621,65 @@ async fn horizons_state(
     Ok(())
 }
 
+pub(super) async fn arena_reports(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let [chrak, ongulf] = super::classic_quests_fixtures::install_positions(
+        owner,
+        a,
+        ["oteryn:npc.chrak", "oteryn:npc.ongulf"],
+        [HORIZON_CONTACTS[1].1, HORIZON_CONTACTS[0].1],
+    )
+    .await?;
+    super::qd_world_fixtures::select_talk_capabilities(
+        owner,
+        a,
+        &[3, 4, 6, 11, 13, 15, 16, 17, 18],
+    )?;
+    report_victory(owner, a, h, chrak, ongulf).await
+}
+
+async fn report_victory(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+    chrak: EntityRef,
+    ongulf: EntityRef,
+) -> TestResult {
+    use NpcIntentDisposition::{Ok as Spoken, Rejected};
+    horizons_state(h, 27, 2, 0, 0).await?;
+    let xp = experience(h).await?;
+
+    // Ongulf has nothing for questline 27; the report needs Chrak's word first.
+    travel_to(owner, a, HORIZON_CONTACTS[0].2).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
+    horizons_state(h, 27, 2, 0, 0).await?;
+
+    travel_to(owner, a, HORIZON_CONTACTS[1].2).await?;
+    say(owner, a, chrak, &["hi", "mission"], Spoken).await?;
+    horizons_state(h, 28, 3, 1, 0).await?;
+    say(owner, a, chrak, &["hi", "mission"], Rejected).await?;
+    horizons_state(h, 28, 3, 1, 0).await?;
+
+    travel_to(owner, a, HORIZON_CONTACTS[0].2).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
+    horizons_state(h, 29, 3, 2, 1).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
+    horizons_state(h, 29, 3, 2, 1).await?;
+    // The settlement report already paid the 8000 experience the source grants here.
+    assert_eq!(experience(h).await?, xp);
+
+    Ok(())
+}
+
 async fn horizons(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    use NpcIntentDisposition::{Ok as Spoken, Rejected};
+    use NpcIntentDisposition::Ok as Spoken;
     use oteryn_protocol_oteryn::npc_service::NpcConversationState;
     let names = HORIZON_CONTACTS.map(|(name, _, _)| format!("oteryn:npc.{name}"));
     let [ongulf, chrak, chemar, ztiss, cael] = super::classic_quests_fixtures::install_positions(
@@ -644,27 +704,7 @@ async fn horizons(
     horizons_state(h, 24, 1, 0, 0).await?;
     // The arena fight of Mission 9 is not driven here: seed its won state.
     seed(h, &[("questline", 27), ("mission09_1", 2)]).await?;
-    horizons_state(h, 27, 2, 0, 0).await?;
-    let xp = experience(h).await?;
-
-    // Ongulf has nothing for questline 27; the report needs Chrak's word first.
-    travel_to(owner, a, HORIZON_CONTACTS[0].2).await?;
-    say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
-    horizons_state(h, 27, 2, 0, 0).await?;
-
-    travel_to(owner, a, HORIZON_CONTACTS[1].2).await?;
-    say(owner, a, chrak, &["hi", "mission"], Spoken).await?;
-    horizons_state(h, 28, 3, 1, 0).await?;
-    say(owner, a, chrak, &["hi", "mission"], Rejected).await?;
-    horizons_state(h, 28, 3, 1, 0).await?;
-
-    travel_to(owner, a, HORIZON_CONTACTS[0].2).await?;
-    say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
-    horizons_state(h, 29, 3, 2, 1).await?;
-    say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
-    horizons_state(h, 29, 3, 2, 1).await?;
-    // The settlement report already paid the 8000 experience the source grants here.
-    assert_eq!(experience(h).await?, xp);
+    report_victory(owner, a, h, chrak, ongulf).await?;
 
     // The Zao carpet route opens on mission10_1 = 2.
     travel_to(owner, a, HORIZON_CONTACTS[2].2).await?;
@@ -751,7 +791,7 @@ async fn carry(h: &Harness, item: u32) -> TestResult {
 
 async fn experience(h: &Harness) -> TestResult<i64> {
     Ok(
-        sqlx::query_scalar("SELECT total_experience::bigint FROM game_character_progression_state")
+        sqlx::query_scalar("SELECT total_experience::bigint FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice())
             .fetch_one(&h.pool)
             .await?,
     )
@@ -855,7 +895,7 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
         crop!(
             "region-z10-x129-y122.b3",
             (10, 129, 122),
-            (33162, 31251, 33172, 31259),
+            (33162, 31251, 33172, 31262),
             (33163, 31257),
             vec![]
         ),

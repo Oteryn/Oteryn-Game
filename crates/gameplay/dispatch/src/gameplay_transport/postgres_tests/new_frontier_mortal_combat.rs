@@ -63,6 +63,19 @@ fn arena_world(
                 (start.x, start.y)
             ),
             crop!(
+                2,
+                "region-z02-x129-y121.b3",
+                (33077, 31021, 33079, 31024),
+                (33078, 31023)
+            ),
+            NativeCrop {
+                bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content/world/placements/region-z12-x129-y123.b3")),
+                region: (12,129,123),
+                bounds: (33024,31538,33025,31540),
+                start: (33024,31538),
+                expected: Vec::new(),
+            },
+            crop!(
                 3,
                 "region-z03-x129-y121.b3",
                 (33053, 31024, 33074, 31045),
@@ -153,7 +166,7 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
             .iter()
             .map(|wave| wave.monsters.len())
             .sum::<usize>()
-        + room.players.len();
+        + room.players.len() + 2;
     let mut deps = Dependencies::with_content_and_capacity(
         pin.clone(),
         arena_room.clone(),
@@ -576,6 +589,7 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
     let outfits: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key='oteryn:outfit.warmaster/quest-grant/0'")
         .fetch_one(&h.pool).await?;
     assert_eq!(outfits, 1);
+    super::new_frontier_journey_fixtures::arena_reports(&mut owner,&mut admitted,&h).await?;
     drop(owner);
     drop(authority);
     drop(seal);
