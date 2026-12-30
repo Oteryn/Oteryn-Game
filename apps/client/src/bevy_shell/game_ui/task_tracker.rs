@@ -338,6 +338,11 @@ fn project(
             ))
             .observe(control)
             .id();
+        if kind == Destination::Close {
+            commands
+                .entity(control)
+                .try_insert(super::hud_panes::room::DockClose);
+        }
         let text = commands
             .spawn(source::button_caption(caption, skins.font.clone()))
             .id();

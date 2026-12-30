@@ -512,10 +512,16 @@ fn text(
 }
 
 fn button(commands: &mut Commands, skins: &Skins, parent: Entity, control: Control, label: &str) {
+    let close = matches!(control.action, Action::Close);
     let button = commands
         .spawn((source::button(skins.buttons.clone(), 18.), control))
         .observe(menu::activate)
         .id();
+    if close {
+        commands
+            .entity(button)
+            .try_insert(super::hud_panes::room::DockClose);
+    }
     commands.entity(button).try_insert(Node {
         width: px(18.),
         min_height: px(18.),

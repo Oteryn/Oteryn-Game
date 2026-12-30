@@ -262,6 +262,11 @@ fn project(
                 ))
                 .observe(activate)
                 .id();
+            if matches!(kind, Control::Close) {
+                commands
+                    .entity(entity)
+                    .try_insert(super::super::hud_panes::room::DockClose);
+            }
             commands
                 .entity(entity)
                 .entry::<Node>()

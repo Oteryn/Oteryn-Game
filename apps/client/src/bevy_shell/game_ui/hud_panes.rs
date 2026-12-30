@@ -29,6 +29,7 @@ pub(super) mod context_menu;
 mod dock;
 pub(in crate::bevy_shell) mod float;
 mod heights;
+pub(super) mod room;
 pub(super) mod scroll;
 mod widget;
 
@@ -308,6 +309,7 @@ pub(super) fn install(app: &mut App) {
                     project,
                     float::project,
                     containers::locks,
+                    room::fit,
                 )
                     .chain(),
                 float::escape,

@@ -499,6 +499,9 @@ pub(super) fn build(
                 tool,
                 reset: false,
             });
+            commands
+                .entity(button)
+                .try_insert(super::super::hud_panes::room::DockClose);
         } else if index == 0 {
             commands
                 .entity(button)

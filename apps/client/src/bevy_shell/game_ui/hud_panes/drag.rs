@@ -80,7 +80,7 @@ impl Widget {
     /// The least and the greatest content height a player can drag to
     /// (`setContentMinimumHeight` and `setContentMaximumHeight`): the skills end with their last
     /// row.
-    fn limits(self, content: Option<f32>) -> (f32, f32) {
+    pub(super) fn limits(self, content: Option<f32>) -> (f32, f32) {
         let low = match self {
             Self::BattleList | Self::Skills => 80.,
             Self::Containers | Self::Container(_) | Self::Vip | Self::AnalyticsSelector => {

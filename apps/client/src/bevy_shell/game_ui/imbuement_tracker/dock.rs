@@ -222,11 +222,14 @@ pub(super) fn header(
             button.try_insert(toggle).observe(toggle_panel);
         } else {
             button
-                .try_insert(Control {
-                    generation,
-                    serial,
-                    kind: Kind::Close,
-                })
+                .try_insert((
+                    super::super::hud_panes::room::DockClose,
+                    Control {
+                        generation,
+                        serial,
+                        kind: Kind::Close,
+                    },
+                ))
                 .observe(activate);
         }
         let id = button.id();
