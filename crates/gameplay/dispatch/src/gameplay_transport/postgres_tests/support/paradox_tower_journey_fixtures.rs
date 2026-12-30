@@ -196,8 +196,12 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
     });
     crops.push(crop(
         7,
-        (32494, 31887, 32502, 31890),
-        vec![expected(KEY, vec![103, 4585, 3634])],
+        (32494, 31887, 32503, 31891),
+        vec![
+            expected(KEY, vec![103, 4585, 3634]),
+            expected(pos(32497, 31888, -7), vec![353]),
+            expected(pos(32502, 31890, -7), vec![103, 4596]),
+        ],
     ));
     native_scene_with_appearances(
         native,
