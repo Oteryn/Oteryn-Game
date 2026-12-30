@@ -132,13 +132,13 @@ NewMainWindow
   size: 700 425
 NewMainWindow
   id: rewardWall
-  size: 832 522
+  size: 832 331
   Panel
     id: dailyRewardsPanel
     size: 800 133
     Panel
       id: reward1
-      size: 71 96
+      size: 71 84
       Button
         id: rewardButton1
         size: 66 66

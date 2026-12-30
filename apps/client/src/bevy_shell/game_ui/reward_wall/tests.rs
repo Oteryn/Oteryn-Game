@@ -189,7 +189,7 @@ fn reward_wall_shortcut() -> TestResult {
         PlayCommand::DailyReward(oteryn_client_runtime::daily_reward::DailyRewardCommand::Query)
     ));
     app.update();
-    assert!(texts(&mut app).contains("Daily Reward"));
+    assert!(texts(&mut app).contains("Reward Wall"));
     click(&mut app, Kind::Close)?;
     assert_eq!(
         app.world_mut()

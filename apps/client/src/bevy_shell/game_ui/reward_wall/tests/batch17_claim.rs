@@ -120,7 +120,7 @@ fn a_day_is_previewed_and_the_reward_is_claimed_once() -> TestResult {
 }
 
 #[test]
-fn the_reward_wall_has_the_width_and_columns_of_the_original() -> TestResult {
+fn the_reward_wall_has_the_sizes_of_the_original() -> TestResult {
     scenario(|| {
         for size in SCREENS {
             let mut wall = DailyRewardWall {
@@ -137,21 +137,26 @@ fn the_reward_wall_has_the_width_and_columns_of_the_original() -> TestResult {
             played.open("rewards")?;
             played.reads("Day 2 - today")?;
             let client = &mut played.client;
-            let window = client.measures("reward_wall.window", 832., 522.)?;
-            let days = client.part("reward_wall.days")?;
-            assert!((days.width() - 542.).abs() <= 1., "{size:?} {days:?}");
+            let window = client.measures("reward_wall.window", 832., 331.)?;
+            let days = client.measures("reward_wall.days", 518., 249.)?;
             assert!((days.min.x - window.min.x - 16.).abs() <= 1., "{size:?}");
             assert!((days.min.y - window.min.y - 29.).abs() <= 1., "{size:?}");
-            let streak = client.part("reward_wall.streak")?;
-            assert!((streak.width() - 248.).abs() <= 1., "{size:?} {streak:?}");
-            assert!((streak.min.x - days.max.x - 10.).abs() <= 1., "{size:?}");
-            // Seven cells of 66 pixels on a pitch of 71 stand in the middle of their group.
-            let mut edge = days.min.x + 25.;
+            let streak = client.measures("reward_wall.streak", 248., 249.)?;
+            assert!((streak.min.x - days.max.x - 34.).abs() <= 1., "{size:?}");
+            assert!((streak.min.y - days.min.y).abs() <= 1., "{size:?}");
+            // Seven cells of 66 pixels on a pitch of 71 stand in the middle of their panel.
+            let mut edge = days.min.x + 13.;
             for day in 1..=7 {
-                let cell = client.measures(&format!("reward_wall.free.{day}"), 66., 39.)?;
+                let cell = client.measures(&format!("reward_wall.free.{day}"), 66., 33.)?;
                 assert!((cell.min.x - edge).abs() <= 1., "{size:?} {day}: {cell:?}");
                 edge += 71.;
+                let below = client.measures(&format!("reward_wall.premium.{day}"), 66., 33.)?;
+                assert!((below.min.y - cell.max.y).abs() <= 1., "{size:?} {day}");
             }
+            let claim = client.measures("reward_wall.claim", 66., 20.)?;
+            let today = client.part("reward_wall.premium.2")?;
+            assert!((claim.min.y - today.max.y - 5.).abs() <= 1., "{size:?}");
+            client.measures("reward_wall.premium_offers", 128., 37.)?;
             let footer = client.measures("reward_wall.footer", 800., 27.)?;
             assert!((window.max.y - footer.max.y - 16.).abs() <= 1., "{size:?}");
             client.texts_fit("reward_wall.window")?;

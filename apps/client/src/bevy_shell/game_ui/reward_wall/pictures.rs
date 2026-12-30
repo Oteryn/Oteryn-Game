@@ -6,7 +6,6 @@ use super::{
     },
     *,
 };
-use oteryn_client_ui::daily_reward::CYCLE_DAYS;
 use oteryn_client_ui_bevy as source;
 
 /// Where a day of the cycle stands for the player.
@@ -87,19 +86,22 @@ pub(super) fn summary(
         .id()
 }
 
-/// The name of a day, after the mark of what became of it, and the arrow to the next day.
+/// The field below a reward with the name of its day; a mark says what became of the day.
 pub(super) fn day(
     commands: &mut Commands,
     skin: &Skins,
     column: Entity,
-    (number, caption): (u8, &str),
+    caption: &str,
     (stage, today): (Option<Stage>, bool),
 ) {
-    let line = commands
+    let field = commands
         .spawn((
             Pickable::IGNORE,
+            source::frame(skin.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),
+                height: px(20.),
+                margin: UiRect::top(px(5.)),
                 flex_shrink: 0.,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
@@ -108,46 +110,44 @@ pub(super) fn day(
             ChildOf(column),
         ))
         .id();
-    let mark = match stage {
-        Some(Stage::Collected) => Some(LocalPicture::whole(
-            "images/dailyreward/icon-checkmark.png",
-            26,
-            13,
-        )),
-        Some(Stage::Locked) => Some(LocalPicture::whole("images/icon-lock-red.png", 11, 12)),
-        Some(Stage::Today) | None => None,
-    };
-    if let Some(mark) = mark {
-        let mark = parts::exact(commands, skin, line, mark);
+    if stage == Some(Stage::Locked) {
+        let lock = LocalPicture::whole("images/icon-lock-red.png", 11, 12);
+        let lock = parts::exact(commands, skin, field, lock);
         commands
-            .entity(mark)
+            .entity(lock)
             .entry::<Node>()
             .and_modify(|mut node| node.margin = UiRect::right(px(3.)));
     }
     let mut text = commands.spawn((
         source::text(caption, source::font(skin.font.clone(), false)),
-        ChildOf(line),
+        ChildOf(field),
     ));
     if today {
         text.try_insert(TextColor(Color::srgb_u8(242, 205, 127)));
     }
-    if number < CYCLE_DAYS {
-        let file = if stage == Some(Stage::Collected) {
-            "images/dailyreward/icon-rewardarrow-active.png"
-        } else {
-            "images/dailyreward/icon-rewardarrow-inactive.png"
-        };
-        let arrow = parts::exact(commands, skin, column, LocalPicture::whole(file, 5, 7));
-        commands
-            .entity(arrow)
-            .entry::<Node>()
-            .and_modify(|mut node| {
-                // Between the two rows of rewards, in the gap before the next day.
-                node.position_type = PositionType::Absolute;
-                node.left = px(otui::REWARD_CELL + (otui::REWARD_GAP - 5.) / 2.);
-                node.top = px(16. + otui::REWARD_TIER - 3.5);
-            });
+    let text = text.id();
+    if stage == Some(Stage::Collected) {
+        let check = LocalPicture::whole("images/dailyreward/icon-checkmark.png", 26, 13);
+        parts::over(commands, field, check, text, 26.);
     }
+}
+
+/// The arrow from a day to the next one, in the gap between their rewards.
+pub(super) fn next(commands: &mut Commands, skin: &Skins, column: Entity, passed: bool) {
+    let file = if passed {
+        "images/dailyreward/icon-rewardarrow-active.png"
+    } else {
+        "images/dailyreward/icon-rewardarrow-inactive.png"
+    };
+    let arrow = parts::exact(commands, skin, column, LocalPicture::whole(file, 5, 7));
+    commands
+        .entity(arrow)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.position_type = PositionType::Absolute;
+            node.left = px(otui::REWARD_CELL + (otui::REWARD_GAP - 5.) / 2.);
+            node.top = px(otui::REWARD_TIER - 3.5);
+        });
 }
 
 /// The way from the last day back to the first, lit when the player has just come that way.
