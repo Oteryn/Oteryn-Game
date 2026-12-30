@@ -1288,7 +1288,6 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/classic-quest-rewards.json"),
     include_str!("../../../../../content/quests/npc-callbacks/classic-quests.json"),
     include_str!("../../../../../content/quests/npc-callbacks/fibula.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/fire-feathered.json"),
     include_str!("../../../../../content/quests/npc-callbacks/frosty-sleighs.json"),
     include_str!("../../../../../content/quests/npc-callbacks/gnome-dailies.json"),
     include_str!("../../../../../content/quests/npc-callbacks/hunting-tasks.json"),
@@ -1691,8 +1690,6 @@ pub fn offered_rows(catalogue: &QuestStateCatalogue) -> Result<Vec<&RewardCallba
                 && catalogue.transition(&callback.key).is_some()
                 // The placed Guardian dialogue selects its own hand-in after all three orbs.
                 && callback.key != super::fire_feathered_native::CLAIM
-                // Only the Guardian at the altar can select the orb report.
-                && callback.key != super::fire_feathered_native::FIRST_REPORT
                 && !phantom_army_source_only(&callback.key)
                 && !superseded_arito_offer(&callback.key)
                 && super::authored_bindings::personal_event_offered(callback)
