@@ -1,5 +1,5 @@
 //! Free character, travel between the two cauldrons, purchased ingredients and
-//! event clock prepared. The historical ground offering is disabled by the writer.
+//! event time prepared for the journey.
 use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult,
     fixture::{Harness, debug, id},
