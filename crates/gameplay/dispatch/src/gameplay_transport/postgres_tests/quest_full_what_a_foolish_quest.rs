@@ -632,7 +632,10 @@ async fn exercise(
         );
     }
     // Qualify for GCTS first, so only the cargo can refuse the paid step.
-    super::questpc6_fibula_route_fixtures::level(owner, a, 80).await?;
+    let current_level:i64 = sqlx::query_scalar("SELECT level::bigint FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+    if current_level < 80 {
+        super::questpc6_fibula_route_fixtures::level(owner, a, 80).await?;
+    }
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
         h,
         owner,
