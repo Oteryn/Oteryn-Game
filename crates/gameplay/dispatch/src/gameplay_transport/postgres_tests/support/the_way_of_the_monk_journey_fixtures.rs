@@ -425,7 +425,13 @@ impl Journey<'_, '_, '_> {
             self.owner.logout_session(old).await,
             LogoutReply::Result(LogoutResult::Accepted)
         );
-        let session = super::full_world_support::relogin(self.h).await?;
+        let successor = if old.game_session_id.as_bytes() == &id(110) {
+            id(111)
+        } else {
+            id(110)
+        };
+        let session =
+            super::full_world_support::relogin_as(self.h, id(41), id(40), successor).await?;
         assert_ne!(session, old.game_session_id);
         let current = store.current_session(session).await?;
         assert_eq!(
