@@ -2,15 +2,20 @@
 use super::*;
 use oteryn_client_ui::exiva_settings::ExivaPanel;
 
-pub(super) const WIDTH: f32 = 450.;
-pub(super) const FOOTER: &[usize] = &[0];
+pub(super) static WINDOW: Window = Window {
+    width: 450.,
+    footer: &[0],
+    model: |link, _, _| model(&link.exiva_panel()),
+    build,
+    adjust: None,
+};
 /// The first of the five permission buttons; their order is the order of the server's bits.
 const FIRST_MODE: usize = 3;
 const EVERYONE: usize = 0;
 const PLAYERS: usize = 1;
 const GROUPS_ONLY: usize = 5;
 
-pub(super) fn model(panel: &ExivaPanel) -> Model {
+fn model(panel: &ExivaPanel) -> Model {
     let status = if !panel.selected {
         tr!("Exiva settings unavailable in this session").into()
     } else if let Some(error) = panel.error {
@@ -44,7 +49,7 @@ pub(super) fn model(panel: &ExivaPanel) -> Model {
                 .enumerate()
                 .map(|(index, (_, name))| Row {
                     key: name.clone(),
-                    value: (index + 1).to_string(),
+                    values: vec![(1, (index + 1).to_string())],
                     cells: vec![name.clone()],
                     ..default()
                 })
@@ -54,8 +59,9 @@ pub(super) fn model(panel: &ExivaPanel) -> Model {
     }
 }
 
-pub(super) fn build(body: &mut Body, page: Entity) {
+fn build(body: &mut Body, page: Entity) {
     if body.layout.buttons.len() <= FIRST_MODE {
+        body.status(page, 28.);
         return;
     }
     body.check(page, FIRST_MODE, EVERYONE, true);
@@ -76,7 +82,6 @@ pub(super) fn build(body: &mut Body, page: Entity) {
     body.live(players, 0);
     let rows = Rows {
         list: 0,
-        field: 1,
         columns: &[0.],
         icon: 0.,
     };
@@ -92,4 +97,5 @@ pub(super) fn build(body: &mut Body, page: Entity) {
     );
     body.button(edit, Some(1));
     body.button(edit, Some(2));
+    body.status(page, 28.);
 }

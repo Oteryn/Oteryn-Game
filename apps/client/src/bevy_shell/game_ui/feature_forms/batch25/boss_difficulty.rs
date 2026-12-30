@@ -1,6 +1,6 @@
 //! The Boss difficulty window: the typed difficulty is previewed and started for the boss the
 //! server opened, and the window shows the difficulty and the bonus the server confirms.
-use super::{fill, id, press, reads};
+use super::{fill, fits, id, press, press_own, reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::{
@@ -165,7 +165,18 @@ fn another_difficulty_is_previewed_and_started_as_far_as_it_is_unlocked() -> Tes
                 "Bad luck bonus: +20.0%\nKills without drop: 2",
             )?;
 
-            fill(&mut played.client, 2, "6")?;
+            fits(&mut played.client, 840.)?;
+            for text in [
+                "Mimar Haffar",
+                "Personal highest\n3",
+                "Bad luck bonus\n+20.0%",
+            ] {
+                reads(&mut played.client, text)?;
+            }
+
+            fill(&mut played.client, 2, "4")?;
+            press_own(&mut played.client, "+")?;
+            press_own(&mut played.client, "+")?;
             press(&mut played.client, "Preview")?;
             sent(
                 &mut played,

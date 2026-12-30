@@ -95,6 +95,28 @@ fn captioned(app: &mut App, caption: &str) -> Option<Entity> {
         .find(|button| texts(world, *button) == caption)
 }
 
+/// Clicks the window's own small button that reads this; it sends nothing.
+fn press_own(client: &mut Client, caption: &str) -> TestResult {
+    client.option_press(caption, |app| {
+        let root = window(app)?;
+        let world = app.world_mut();
+        let buttons: Vec<Entity> = world
+            .query_filtered::<Entity, (With<bevy::ui_widgets::Button>, Without<Control>)>()
+            .iter(world)
+            .collect();
+        buttons.into_iter().find(|button| {
+            let mut above = Some(*button);
+            while let Some(entity) = above {
+                if entity == root {
+                    return texts(world, *button) == caption;
+                }
+                above = world.get::<ChildOf>(entity).map(ChildOf::parent);
+            }
+            false
+        })
+    })
+}
+
 /// Clicks the button of the shown form that reads this.
 fn press(client: &mut Client, caption: &str) -> TestResult {
     client.option_press(caption, |app| captioned(app, caption))
@@ -128,6 +150,16 @@ fn row(app: &mut App, part: &str) -> Option<Entity> {
 /// Clicks the row that reads this.
 fn pick(client: &mut Client, part: &str) -> TestResult {
     client.option_press(part, |app| row(app, part))
+}
+
+/// Waits until the row of this name shows these cells.
+fn row_reads(client: &mut Client, name: &str, cells: &[&str]) -> TestResult {
+    client.wait(&format!("{name}: {cells:?}"), |app| {
+        row(app, name).is_some_and(|row| {
+            let shown = texts(app.world(), row);
+            cells.iter().all(|cell| shown.contains(cell))
+        })
+    })
 }
 
 /// The shown window lies inside the client, and none of its buttons is cut.

@@ -11,45 +11,33 @@ use bevy::{
 };
 use std::collections::BTreeMap;
 
+mod boss_difficulty;
+mod captions;
 mod exiva;
+use captions::caption;
+pub(super) use captions::title;
 
-/// The forms that have a body of their own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Kind {
-    Exiva,
+/// One form's own body.
+pub(super) struct Window {
+    pub width: f32,
+    /// The form's buttons at the right end of the window's last line, before Close.
+    footer: &'static [usize],
+    model: fn(&PlayLink, &FormView, &Held) -> Model,
+    build: fn(&mut Body, Entity),
+    /// Fits the collected values to the request of one button.
+    adjust: Option<fn(usize, &mut Values)>,
 }
 
-impl Kind {
-    pub(super) fn of(title: &str) -> Option<Self> {
-        [(tr!("Exiva permissions"), Self::Exiva)]
-            .into_iter()
-            .find_map(|(known, kind)| (known == title).then_some(kind))
-    }
+type Values = BTreeMap<usize, String>;
 
-    pub(super) fn width(self) -> f32 {
-        match self {
-            Self::Exiva => exiva::WIDTH,
-        }
-    }
-
-    /// The form's buttons at the right end of the window's last line, before Close.
-    fn footer(self) -> &'static [usize] {
-        match self {
-            Self::Exiva => exiva::FOOTER,
-        }
-    }
-
-    fn model(self, link: &PlayLink) -> Model {
-        match self {
-            Self::Exiva => exiva::model(&link.exiva_panel()),
-        }
-    }
-
-    fn build(self, body: &mut Body, page: Entity) {
-        match self {
-            Self::Exiva => exiva::build(body, page),
-        }
-    }
+/// The body of the form with this title, if it has one.
+pub(super) fn window(title: &str) -> Option<&'static Window> {
+    [
+        (tr!("Exiva permissions"), &exiva::WINDOW),
+        (tr!("Boss difficulty"), &boss_difficulty::WINDOW),
+    ]
+    .into_iter()
+    .find_map(|(known, window)| (known == title).then_some(window))
 }
 
 /// The space between the window's edge and its content, below the caption.
@@ -70,13 +58,29 @@ pub(super) fn local(en: &'static str, pl: &'static str) -> &'static str {
     }
 }
 
-/// A row of a list. `key` finds the picked row again after new data, `value` goes to the form.
+/// A readable name for the last part of a content key.
+fn named(key: &str) -> String {
+    let last = key.rsplit([':', '.']).next().unwrap_or(key);
+    let words: Vec<String> = last
+        .split('_')
+        .filter_map(|word| {
+            let mut letters = word.chars();
+            let first = letters.next()?;
+            Some(first.to_uppercase().chain(letters).collect())
+        })
+        .collect();
+    words.join(" ")
+}
+
+/// A row of a list. `key` finds the picked row again after new data.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Row {
     pub key: String,
-    pub value: String,
+    /// The form values the row stands for, by field number.
+    pub values: Vec<(usize, String)>,
     pub picture: Option<Picture>,
     pub cells: Vec<String>,
+    pub ink: Option<Color>,
     /// The session's own choice, used until the player picks another row.
     pub chosen: bool,
 }
@@ -87,14 +91,48 @@ pub(super) struct Model {
     pub status: String,
     pub texts: Vec<String>,
     pub marks: Vec<bool>,
+    pub pictures: Vec<Picture>,
     pub lists: Vec<Vec<Row>>,
+    /// Form values the window knows by itself; a pick or a choice replaces them.
+    pub values: Vec<(usize, String)>,
+    /// What a `Choice` sets: a field number and its new value.
+    pub choices: Vec<(usize, String)>,
+    /// The lowest and the highest number of the small up and down buttons.
+    pub limits: [i32; 2],
 }
 
-/// What a list shows and which form value its picked row gives.
+/// What the player chose and has not sent yet.
+#[derive(Default)]
+pub(super) struct Held {
+    /// The key of the picked row by list number.
+    picks: BTreeMap<usize, String>,
+    /// Chosen values by field number.
+    drafts: Values,
+}
+
+impl Held {
+    /// The value of a field as the next request would send it.
+    fn value<'a>(&'a self, view: &'a FormView, field: usize) -> &'a str {
+        self.drafts
+            .get(&field)
+            .or_else(|| view.fields.get(field))
+            .map_or("", String::as_str)
+    }
+
+    /// The row of this list that counts now: the player's, else the session's.
+    fn row<'a>(&self, list: usize, rows: &'a [Row]) -> Option<(usize, &'a Row)> {
+        let rows = || rows.iter().enumerate();
+        self.picks
+            .get(&list)
+            .and_then(|key| rows().find(|(_, row)| row.key == *key))
+            .or_else(|| rows().find(|(_, row)| row.chosen))
+    }
+}
+
+/// Which list of the model a list shows, and how.
 #[derive(Component, Clone, Copy)]
 pub(super) struct Rows {
     pub list: usize,
-    pub field: usize,
     /// The width of each cell; zero takes the rest of the row.
     pub columns: &'static [f32],
     /// The edge of a row's picture.
@@ -104,9 +142,23 @@ pub(super) struct Rows {
 #[derive(Component)]
 pub(super) struct LiveText(usize);
 #[derive(Component)]
-pub(super) struct LiveMark {
+pub(super) struct LiveMark(usize);
+/// A row or button that is `Checked` while this mark is on.
+#[derive(Component)]
+pub(super) struct LiveOn(usize);
+#[derive(Component)]
+pub(super) struct LivePicture {
     index: usize,
-    row: Entity,
+    size: f32,
+}
+/// Sets a value of the next request without sending anything.
+#[derive(Component)]
+struct Choice(usize);
+/// Counts the number in a field up or down.
+#[derive(Component)]
+struct Step {
+    field: usize,
+    by: i32,
 }
 /// The second choice of a pair that one form button switches; it acts only while it is off.
 #[derive(Component)]
@@ -119,37 +171,54 @@ struct Echo {
 pub(super) struct State {
     model: Option<Model>,
     drawn: Option<(Entity, Model)>,
-    /// The picked row of each form value: its list and key.
-    picks: BTreeMap<usize, (usize, String)>,
+    held: Held,
 }
 
 impl State {
     /// Reads the shown form's values and puts its status in place of the technical text.
     pub(super) fn read(&mut self, link: &PlayLink, view: &mut FormView) {
-        self.model = Kind::of(view.title).map(|kind| kind.model(link));
+        self.model = window(view.title).map(|window| (window.model)(link, view, &self.held));
         if let Some(model) = &self.model {
             view.text.clone_from(&model.status);
         }
     }
 
-    /// Adds the picked rows to the values of a request.
-    pub(super) fn fill(&self, root: Entity, values: &mut [String]) {
+    /// Adds the picked rows and the choices to the values of a request.
+    pub(super) fn fill(&self, shown: &Shown, action: usize, values: &mut [String]) {
         let Some((drawn, model)) = &self.drawn else {
             return;
         };
-        if *drawn != root {
+        let Some(window) = window(shown.layout.title).filter(|_| *drawn == shown.root) else {
             return;
-        }
-        for (field, (list, key)) in &self.picks {
-            if let Some(row) = model
-                .lists
-                .get(*list)
-                .and_then(|rows| rows.iter().find(|row| row.key == *key))
-                && let Some(value) = values.get_mut(*field)
-            {
-                value.clone_from(&row.value);
+        };
+        let mut chosen: Values = model.values.iter().cloned().collect();
+        for (list, rows) in model.lists.iter().enumerate() {
+            if let Some((_, row)) = self.held.row(list, rows) {
+                chosen.extend(row.values.iter().cloned());
             }
         }
+        for (field, value) in &self.held.drafts {
+            chosen.insert(*field, value.clone());
+        }
+        if let Some(adjust) = window.adjust {
+            adjust(action, &mut chosen);
+        }
+        for (field, value) in chosen {
+            if let Some(slot) = values.get_mut(field) {
+                *slot = value;
+            }
+        }
+    }
+
+    /// The session holds the choices now, and the pressed button may have changed them.
+    pub(super) fn sent(&mut self) {
+        self.held.drafts.clear();
+    }
+
+    /// Chooses a value that has no text field, as the test of a form's rules needs it.
+    #[cfg(test)]
+    pub(super) fn draft(&mut self, field: usize, value: &str) {
+        self.held.drafts.insert(field, value.into());
     }
 }
 
@@ -157,6 +226,8 @@ impl State {
 pub(super) struct Live<'w, 's> {
     texts: Query<'w, 's, (&'static LiveText, &'static mut Text)>,
     marks: Query<'w, 's, (&'static LiveMark, &'static mut ImageNode)>,
+    on: Query<'w, 's, (Entity, &'static LiveOn)>,
+    pictures: Query<'w, 's, (Entity, &'static LivePicture)>,
     lists: Query<'w, 's, (&'static Rows, &'static mut List)>,
 }
 
@@ -174,7 +245,7 @@ pub(super) fn update(
     let State {
         model: Some(model),
         drawn,
-        picks,
+        held,
     } = &mut *state
     else {
         return;
@@ -182,7 +253,7 @@ pub(super) fn update(
     let last = match &*drawn {
         Some((shown, last)) if *shown == root => Some(last),
         _ => {
-            picks.clear();
+            *held = Held::default();
             None
         }
     };
@@ -195,16 +266,32 @@ pub(super) fn update(
             value.clone_into(&mut text.0);
         }
     }
+    let is_on = |mark: usize| model.marks.get(mark) == Some(&true);
     for (part, mut image) in &mut live.marks {
-        let on = model.marks.get(part.index).copied().unwrap_or_default();
-        let wanted = if on { &skins.checked } else { &skins.unchecked };
+        let wanted = if is_on(part.0) {
+            &skins.checked
+        } else {
+            &skins.unchecked
+        };
         if image.image != *wanted {
             image.image = wanted.clone();
         }
-        if on {
-            commands.entity(part.row).try_insert(Checked);
+    }
+    for (entity, part) in &live.on {
+        if is_on(part.0) {
+            commands.entity(entity).try_insert(Checked);
         } else {
-            commands.entity(part.row).try_remove::<Checked>();
+            commands.entity(entity).try_remove::<Checked>();
+        }
+    }
+    for (entity, part) in &live.pictures {
+        let wanted = model.pictures.get(part.index);
+        if last.is_some_and(|last| last.pictures.get(part.index) == wanted) {
+            continue;
+        }
+        commands.entity(entity).despawn_children();
+        if let Some(wanted) = wanted {
+            parts::picture(&mut commands, &skins, entity, wanted, part.size);
         }
     }
     for (part, mut list) in &mut live.lists {
@@ -212,15 +299,7 @@ pub(super) fn update(
         if last.is_some_and(|last| last.lists.get(part.list).map(Vec::as_slice) == Some(rows)) {
             continue;
         }
-        let picked = picks.get(&part.field).filter(|(at, _)| *at == part.list);
-        let at = picked.and_then(|(_, key)| rows.iter().position(|row| row.key == *key));
-        if picked.is_some() && at.is_none() {
-            picks.remove(&part.field);
-        }
-        let at = at.or_else(|| rows.iter().position(|row| row.chosen));
-        if let Some(row) = at.and_then(|at| rows.get(at)) {
-            picks.insert(part.field, (part.list, row.key.clone()));
-        }
+        let at = held.row(part.list, rows).map(|(at, _)| at);
         list.show(rows.len(), at);
     }
     *drawn = Some((root, model.clone()));
@@ -276,11 +355,36 @@ fn fill_row(
                 ChildOf(line),
             ))
             .id();
-        commands.spawn((
-            source::text(value, source::font(skins.font.clone(), false)),
-            ChildOf(cell),
-        ));
+        let text = commands
+            .spawn((
+                source::text(value, source::font(skins.font.clone(), false)),
+                ChildOf(cell),
+            ))
+            .id();
+        if let Some(ink) = row.ink {
+            commands.entity(text).try_insert(TextColor(ink));
+        }
     }
+}
+
+/// Puts the value into its text field, or keeps it for the request when it has none.
+fn put(
+    fields: &mut Query<(&Field, &mut EditableText)>,
+    held: &mut Held,
+    field: usize,
+    value: &str,
+) {
+    let Some(mut text) = fields
+        .iter_mut()
+        .find_map(|(at, text)| (at.0 == field).then_some(text))
+    else {
+        held.drafts.insert(field, value.into());
+        return;
+    };
+    text.pending_edits.clear();
+    text.pending_paste = None;
+    text.editor_mut().set_text(value);
+    text.queue_edit(bevy::text::TextEdit::TextEnd(false));
 }
 
 fn pick_row(
@@ -288,6 +392,7 @@ fn pick_row(
     lists: Query<&Rows>,
     guard: ModalGuard,
     mut state: ResMut<State>,
+    mut fields: Query<(&Field, &mut EditableText)>,
 ) {
     let Ok(part) = lists.get(event.source) else {
         return;
@@ -295,14 +400,68 @@ fn pick_row(
     if !guard.allows(event.source) {
         return;
     }
-    let key = state
+    let row = state
         .model
         .as_ref()
-        .and_then(|model| model.lists.get(part.list)?.get(event.value))
-        .map(|row| row.key.clone());
-    if let Some(key) = key {
-        state.picks.insert(part.field, (part.list, key));
+        .and_then(|model| model.lists.get(part.list)?.get(event.value).cloned());
+    let Some(row) = row else {
+        return;
+    };
+    for (field, value) in &row.values {
+        // A later pick replaces an earlier choice of the same value.
+        state.held.drafts.remove(field);
+        if fields.iter().any(|(at, _)| at.0 == *field) {
+            put(&mut fields, &mut state.held, *field, value);
+        }
     }
+    state.held.picks.insert(part.list, row.key);
+}
+
+fn choose(
+    event: On<Activate>,
+    choices: Query<&Choice>,
+    guard: ModalGuard,
+    mut state: ResMut<State>,
+    mut fields: Query<(&Field, &mut EditableText)>,
+) {
+    let Ok(choice) = choices.get(event.entity) else {
+        return;
+    };
+    if !guard.allows(event.entity) {
+        return;
+    }
+    let value = state
+        .model
+        .as_ref()
+        .and_then(|model| model.choices.get(choice.0).cloned());
+    if let Some((field, value)) = value {
+        put(&mut fields, &mut state.held, field, &value);
+    }
+}
+
+fn step(
+    event: On<Activate>,
+    steps: Query<&Step>,
+    guard: ModalGuard,
+    mut state: ResMut<State>,
+    mut fields: Query<(&Field, &mut EditableText)>,
+) {
+    let Ok(step) = steps.get(event.entity) else {
+        return;
+    };
+    let Some([low, high]) = state.model.as_ref().map(|model| model.limits) else {
+        return;
+    };
+    if !guard.allows(event.entity) {
+        return;
+    }
+    let now = fields
+        .iter()
+        .find_map(|(field, text)| (field.0 == step.field).then(|| text.value().to_string()))
+        .and_then(|text| text.trim().parse::<i32>().ok())
+        .unwrap_or(low);
+    let next = now.saturating_add(step.by).min(high).max(low);
+    put(&mut fields, &mut state.held, step.field, &next.to_string());
 }
 
 fn echo(
@@ -336,7 +495,7 @@ fn echo(
 /// The window a body is built for.
 #[derive(Clone, Copy)]
 pub(super) struct Target {
-    pub kind: Kind,
+    pub window: &'static Window,
     pub generation: u64,
     pub root: Entity,
     pub pending: bool,
@@ -348,12 +507,13 @@ pub(super) struct Body<'a, 'w, 's> {
     pub skin: &'a Skins,
     pub target: Target,
     pub layout: &'a Layout,
+    /// The session's answer at the time of building.
+    pub text: &'a str,
 }
 
-pub(super) fn build(mut body: Body, page: Entity, panel: Entity, text: &str) {
-    let kind = body.target.kind;
-    kind.build(&mut body, page);
-    body.status(page, text);
+pub(super) fn build(mut body: Body, page: Entity, panel: Entity) {
+    let window = body.target.window;
+    (window.build)(&mut body, page);
     body.footer(panel);
 }
 
@@ -458,6 +618,48 @@ impl Body<'_, '_, '_> {
         Some(entity)
     }
 
+    /// A small button of the window's own, which sends nothing.
+    fn plain(&mut self, parent: Entity, label: &str) -> Entity {
+        let entity = self
+            .commands
+            .spawn((
+                source::button(self.skin.buttons.clone(), 20.),
+                ChildOf(parent),
+            ))
+            .id();
+        self.commands.spawn((
+            source::button_caption(label, self.skin.font.clone()),
+            ChildOf(entity),
+        ));
+        entity
+    }
+
+    /// A small button that sets the model's choice of this number.
+    pub fn choice(&mut self, parent: Entity, label: &str, choice: usize) -> Entity {
+        let entity = self.plain(parent, label);
+        self.commands
+            .entity(entity)
+            .try_insert(Choice(choice))
+            .observe(choose);
+        entity
+    }
+
+    /// The buttons that count the number of a field down and up.
+    pub fn steps(&mut self, parent: Entity, field: usize) {
+        for (label, by) in [("-", -1), ("+", 1)] {
+            let entity = self.plain(parent, label);
+            self.commands
+                .entity(entity)
+                .try_insert(Step { field, by })
+                .observe(step);
+        }
+    }
+
+    /// Shows the button pressed while this mark is on.
+    pub fn on(&mut self, entity: Entity, mark: usize) {
+        self.commands.entity(entity).try_insert(LiveOn(mark));
+    }
+
     fn marked(&mut self, parent: Entity, label: &str, mark: usize, radio: bool) -> Entity {
         let entity = self
             .commands
@@ -469,19 +671,17 @@ impl Body<'_, '_, '_> {
                 ChildOf(parent),
             ))
             .id();
-        let mark = self
+        self.on(entity, mark);
+        let image = self
             .commands
             .spawn((
                 source::checkbox_indicator(self.skin.unchecked.clone()),
-                LiveMark {
-                    index: mark,
-                    row: entity,
-                },
+                LiveMark(mark),
                 ChildOf(entity),
             ))
             .id();
         if radio {
-            self.commands.entity(mark).try_insert(RadioMark);
+            self.commands.entity(image).try_insert(RadioMark);
         }
         self.label(entity, label);
         entity
@@ -499,6 +699,23 @@ impl Body<'_, '_, '_> {
         let entity = self.marked(parent, caption(label), mark, radio);
         self.control(entity, Some(action));
         Some(entity)
+    }
+
+    /// A check box or radio row that sets the model's choice of this number.
+    pub fn check_choice(
+        &mut self,
+        parent: Entity,
+        label: &str,
+        choice: usize,
+        mark: usize,
+        radio: bool,
+    ) -> Entity {
+        let entity = self.marked(parent, label, mark, radio);
+        self.commands
+            .entity(entity)
+            .try_insert(Choice(choice))
+            .observe(choose);
+        entity
     }
 
     /// The other radio row of a pair that one form button switches.
@@ -579,6 +796,46 @@ impl Body<'_, '_, '_> {
             .try_insert(HoverText(text.into()));
     }
 
+    /// A picture of the model.
+    pub fn picture(&mut self, parent: Entity, index: usize, size: f32) -> Entity {
+        let entity = self.node(
+            parent,
+            Node {
+                width: px(size),
+                height: px(size),
+                flex_shrink: 0.,
+                ..default()
+            },
+        );
+        self.commands
+            .entity(entity)
+            .try_insert((LivePicture { index, size }, Pickable::IGNORE));
+        entity
+    }
+
+    /// A framed part of the window with a caption; returns the column for its content.
+    pub fn panel(&mut self, parent: Entity, width: f32, title: &str) -> Entity {
+        let panel = self.column(parent, width, 0.);
+        self.commands
+            .entity(panel)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.border = px(1.).all();
+                node.padding = px(5.).all();
+            });
+        self.commands.entity(panel).try_insert(BorderColor {
+            top: Color::srgb_u8(105, 105, 105),
+            left: Color::srgb_u8(105, 105, 105),
+            right: Color::srgb_u8(34, 34, 34),
+            bottom: Color::srgb_u8(34, 34, 34),
+        });
+        if !title.is_empty() {
+            self.label(panel, title);
+            self.rule(panel);
+        }
+        panel
+    }
+
     pub fn rule(&mut self, parent: Entity) {
         self.commands.spawn((
             Node {
@@ -594,12 +851,12 @@ impl Body<'_, '_, '_> {
     }
 
     /// The session's answers; a long one scrolls in its own place.
-    fn status(&mut self, parent: Entity, text: &str) {
+    pub fn status(&mut self, parent: Entity, height: f32) {
         let place = self.node(
             parent,
             Node {
                 width: percent(100.),
-                height: px(28.),
+                height: px(height),
                 flex_shrink: 0.,
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,
@@ -607,7 +864,7 @@ impl Body<'_, '_, '_> {
             },
         );
         self.commands.entity(place).try_insert(ScrollArea);
-        let summary = self.label(place, text);
+        let summary = self.label(place, self.text);
         self.commands.entity(summary).try_insert((
             Summary,
             Node {
@@ -626,26 +883,9 @@ impl Body<'_, '_, '_> {
             .entity(footer)
             .entry::<Node>()
             .and_modify(|mut node| node.justify_content = JustifyContent::End);
-        for action in self.target.kind.footer() {
+        for action in self.target.window.footer {
             self.button(footer, Some(*action));
         }
         self.button(footer, None);
     }
-}
-
-/// A form button's caption in the player's language.
-fn caption(label: &'static str) -> &'static str {
-    let polish = match label {
-        "Refresh" => "Odśwież",
-        "Close" => "Zamknij",
-        "Add name" => "Dodaj gracza",
-        "Remove selected" => "Usuń wybranego",
-        "Allow everyone" => "Zezwól wszystkim",
-        "Allow player list" => "Zezwól graczom z listy",
-        "Allow own guild" => "Zezwól własnej gildii",
-        "Allow own party" => "Zezwól własnej drużynie",
-        "Allow VIP list" => "Zezwól graczom z listy VIP",
-        _ => oteryn_client_ui::localization::tr(label),
-    };
-    local(label, polish)
 }

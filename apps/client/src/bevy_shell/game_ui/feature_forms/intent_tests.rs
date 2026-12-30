@@ -22,6 +22,7 @@ mod pointer_tests;
 /// Types `value` into field `index` of the shown form, once the form shows the latest state.
 fn set(app: &mut App, index: usize, value: &str) {
     app.update();
+    let mut typed = false;
     for (field, mut text) in app
         .world_mut()
         .query::<(&Field, &mut EditableText)>()
@@ -29,7 +30,14 @@ fn set(app: &mut App, index: usize, value: &str) {
     {
         if field.0 == index {
             *text = EditableText::new(value);
+            typed = true;
         }
+    }
+    if !typed {
+        // The window's own body offers this value as a list, a mark or a small button.
+        app.world_mut()
+            .resource_mut::<native::State>()
+            .draft(index, value);
     }
 }
 

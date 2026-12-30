@@ -300,7 +300,7 @@ fn finish(
     owner: NonSend<HostOwner>,
     mut state: ResMut<FormWindow>,
     fields: Query<(&Field, &EditableText)>,
-    native: Res<native::State>,
+    mut native: ResMut<native::State>,
 ) {
     let Some((root, action)) = state.request else {
         return;
@@ -345,7 +345,7 @@ fn finish(
     if values.len() < shown.layout.labels.len() {
         values.resize(shown.layout.labels.len(), String::new());
     }
-    native.fill(root, &mut values);
+    native.fill(shown, action, &mut values);
     for (field, text) in &fields {
         if let Some(value) = values.get_mut(field.0) {
             *value = text.value().to_string();
@@ -369,6 +369,7 @@ fn finish(
     }
     if let Some(form) = shown.layout.host.window_form() {
         play.link.feature_form_submit(form, action, values);
+        native.sent();
     } else {
         play.link.embedded_titles_submit(action, values);
     }
@@ -376,7 +377,7 @@ fn finish(
 
 fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, Entity) {
     let communication = title == "Communication lists";
-    let native = native::Kind::of(title);
+    let native = native::window(title);
     let root = commands
         .spawn((
             GameModal,
@@ -404,7 +405,7 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
             source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
             Node {
                 width: px(if let Some(native) = native {
-                    native.width()
+                    native.width
                 } else if title == "Communication lists" {
                     super::otui::COMMUNICATION[0]
                 } else {
@@ -443,6 +444,8 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
     commands.entity(root).add_child(panel);
     let title = if title == "Communication lists" {
         communication_caption("Communication lists")
+    } else if native.is_some() {
+        native::title(title)
     } else {
         title
     };
@@ -494,9 +497,9 @@ fn build(
         build_communication(commands, skin, root, content, generation, layout);
         return (root, panel);
     }
-    if let (Some(kind), Host::Window(_)) = (native::Kind::of(layout.title), layout.host) {
+    if let (Some(window), Host::Window(_)) = (native::window(layout.title), layout.host) {
         let target = native::Target {
-            kind,
+            window,
             generation,
             root,
             pending,
@@ -506,8 +509,9 @@ fn build(
             skin,
             target,
             layout,
+            text,
         };
-        native::build(body, content, panel, text);
+        native::build(body, content, panel);
         return (root, panel);
     }
     let summary = commands
