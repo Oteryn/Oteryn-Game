@@ -1,9 +1,10 @@
 //! The frame of the window: the tabs, the line with the server's word and the resource bar.
 use super::{
-    parts::{HoverText, TabsSpec, Tile, mark, tabs, tile},
+    parts::{HoverText, LocalPicture, TabsSpec, Tile, mark, tabs, tile},
     wording::{CORE, DUST, GOLD, SLIVER, Slot, grouped, status},
     *,
 };
+use crate::bevy_shell::local_art::controls::{BuiltIn, Sign};
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     ui::InteractionDisabled,
@@ -15,6 +16,27 @@ use oteryn_client_ui_bevy as source;
 const MAIN: Vec2 = Vec2::new(465., 320.);
 pub(super) const SHORT: Color = Color::srgb_u8(211, 60, 60);
 pub(super) const GOOD: Color = Color::srgb_u8(68, 173, 37);
+
+const RIGHT: Sign = Sign::new("images/icon-arrow-rightlarge.png", 14, 25);
+const RIGHT_FILLED: Sign = Sign::new("images/icon-arrow-rightlarge-filled.png", 14, 25);
+const DOWN: Sign = Sign::new("images/icon-arrow-downlarge.png", 25, 14);
+/// The three small arrows between the two items of the button.
+pub(super) const THREE: Sign = Sign {
+    width: Some(15.),
+    ..Sign::new("images/icon_3arrows.png", 15, 7)
+};
+const QUESTION: LocalPicture = LocalPicture::whole("images/icon-questionmark.png", 8, 21);
+
+/// The picture of a tab, before its name.
+fn tab_picture(tab: Tab) -> Picture {
+    let picture = match tab {
+        Tab::Fusion => LocalPicture::whole("images/icon-fusion.png", 28, 26),
+        Tab::Transfer => LocalPicture::whole("images/icon-transfer.png", 27, 22),
+        Tab::Conversion => LocalPicture::whole("images/icon-conversion.png", 21, 27),
+        Tab::History => LocalPicture::whole("images/icon-history.png", 28, 23),
+    };
+    Picture::Local(picture, Box::default())
+}
 
 enum Body {
     Pair(Box<pair::View>),
@@ -188,12 +210,12 @@ impl Window {
         self.show_result(commands, draw);
         let bar = self.tabs.entity;
         self.tabs.show(commands, state.tab, |commands, tab| {
-            let entries = Tab::ALL.map(|tab| (Picture::None, tab.label()));
+            let entries = Tab::ALL.map(|tab| (tab_picture(tab), tab.label()));
             let spec = TabsSpec {
                 selected: Tab::ALL.iter().position(|t| t == tab).unwrap_or(0),
                 width: 112.,
                 height: 34.,
-                icon: 0.,
+                icon: 28.,
             };
             let bar = tabs(commands, skins, bar, &entries, spec);
             commands.entity(bar).observe(opened);
@@ -646,7 +668,10 @@ pub(super) fn place(
         skins,
         parent,
         Tile {
-            picture: slot.map_or(Picture::Unknown, |slot| slot.picture.clone()),
+            picture: slot.map_or_else(
+                || Picture::Local(QUESTION, Box::new(Picture::Unknown)),
+                |slot| slot.picture.clone(),
+            ),
             size,
             hover,
             button: kind.is_some(),
@@ -693,10 +718,20 @@ pub(super) fn tier(commands: &mut Commands, skins: &Skins, parent: Entity, tier:
 /// A large arrow to the right; the client's font has none.
 #[derive(Clone, Component, Copy, Debug, PartialEq)]
 pub(super) struct Arrow(pub bool);
+/// An arrow of a running attempt, filled when the attempt has come to it.
 pub(super) fn arrow(commands: &mut Commands, parent: Entity, filled: bool) {
+    let sign = if filled { RIGHT_FILLED } else { RIGHT };
+    draw_arrow(commands, parent, filled, sign);
+}
+/// An arrow that only points the way.
+pub(super) fn pointer(commands: &mut Commands, parent: Entity) {
+    draw_arrow(commands, parent, true, RIGHT);
+}
+pub(super) fn draw_arrow(commands: &mut Commands, parent: Entity, filled: bool, sign: Sign) {
     let holder = commands
         .spawn((
             Arrow(filled),
+            sign,
             Node {
                 width: px(14.),
                 height: px(25.),
@@ -706,6 +741,7 @@ pub(super) fn arrow(commands: &mut Commands, parent: Entity, filled: bool) {
             ChildOf(parent),
         ))
         .id();
+    let shape = shape(commands, holder);
     let color = if filled {
         Color::srgb_u8(210, 205, 193)
     } else {
@@ -715,7 +751,7 @@ pub(super) fn arrow(commands: &mut Commands, parent: Entity, filled: bool) {
         let column = f32::from(column);
         mark(
             commands,
-            holder,
+            shape,
             Node {
                 position_type: PositionType::Absolute,
                 left: px(column),
@@ -727,6 +763,20 @@ pub(super) fn arrow(commands: &mut Commands, parent: Entity, filled: bool) {
             color,
         );
     }
+}
+/// The built-in drawing of an arrow, which the player's own picture replaces.
+fn shape(commands: &mut Commands, holder: Entity) -> Entity {
+    let shape = group(
+        commands,
+        holder,
+        Node {
+            width: percent(100.),
+            height: percent(100.),
+            ..default()
+        },
+    );
+    commands.entity(shape).try_insert(BuiltIn);
+    shape
 }
 /// The arrow from what a conversion costs to what it gives.
 pub(super) fn down(commands: &mut Commands, parent: Entity) {
@@ -740,11 +790,13 @@ pub(super) fn down(commands: &mut Commands, parent: Entity) {
             ..default()
         },
     );
+    commands.entity(holder).try_insert(DOWN);
+    let shape = shape(commands, holder);
     for row in 0_u8..13 {
         let row = f32::from(row);
         mark(
             commands,
-            holder,
+            shape,
             Node {
                 position_type: PositionType::Absolute,
                 left: px(row),
@@ -755,5 +807,58 @@ pub(super) fn down(commands: &mut Commands, parent: Entity) {
             },
             Color::srgb_u8(210, 205, 193),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bevy_shell::local_art::tests::{TestResult, cells, window_app, write};
+
+    #[test]
+    fn arrows_and_empty_places_take_the_players_pictures_only_when_present() -> TestResult {
+        for present in [true, false] {
+            let folder = tempfile::tempdir()?;
+            if present {
+                for art in [
+                    RIGHT.picture,
+                    RIGHT_FILLED.picture,
+                    THREE.picture,
+                    DOWN.picture,
+                    QUESTION.art,
+                ] {
+                    write(folder.path(), art)?;
+                }
+            }
+            let (mut app, skins) = window_app(folder.path());
+            parts::draw_pictures(&mut app);
+            let mut spawn = || app.world_mut().spawn(Node::default()).id();
+            let [still, running, button, below, empty] = std::array::from_fn(|_| spawn());
+            let mut commands = app.world_mut().commands();
+            pointer(&mut commands, still);
+            arrow(&mut commands, running, true);
+            arrow(&mut commands, running, false);
+            draw_arrow(&mut commands, button, true, THREE);
+            down(&mut commands, below);
+            place(&mut commands, &skins, empty, None, 34., None);
+            app.world_mut().flush();
+            app.update();
+            let count = |root, art| cells(&app, root, art).len();
+            let one = usize::from(present);
+            assert_eq!(count(still, RIGHT.picture), one);
+            assert_eq!(count(still, RIGHT_FILLED.picture), 0);
+            assert_eq!(count(running, RIGHT.picture), one);
+            assert_eq!(count(running, RIGHT_FILLED.picture), one);
+            assert_eq!(count(button, THREE.picture), one);
+            assert_eq!(count(below, DOWN.picture), one);
+            assert_eq!(count(empty, QUESTION.art), one);
+            let mut shapes = app.world_mut().query_filtered::<&Node, With<BuiltIn>>();
+            assert!(
+                shapes
+                    .iter(app.world())
+                    .all(|node| (node.display == Display::None) == present)
+            );
+        }
+        Ok(())
     }
 }

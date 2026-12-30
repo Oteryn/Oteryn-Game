@@ -3,8 +3,8 @@
 use super::{
     parts::{Cells, FillCell, ListSpec, Tile, check_box, list, tile},
     shell::{
-        GOOD, SHORT, amount, arrow, boxed, button, described, description, group, hint, hover,
-        label, place, plate, tier,
+        GOOD, SHORT, THREE, amount, boxed, button, described, description, draw_arrow, group, hint,
+        hover, label, place, plate, pointer, tier,
     },
     wording::{CORE, DUST, GOLD, Slot, grouped},
     *,
@@ -254,7 +254,7 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
         },
     );
     for _ in 0..3 {
-        arrow(commands, arrows, true);
+        pointer(commands, arrows);
     }
     let check = check_box(commands, skins, centre, tr!("Convergence"), converging);
     commands.entity(check).observe(converge);
@@ -297,7 +297,7 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
         },
     );
     let options = (fusion && !converging).then(|| Region::new(column(commands, lower, 140.)));
-    arrow(commands, lower, true);
+    pointer(commands, lower);
     let action = column(commands, lower, 128.);
     let about = description(commands, skins, page, 76.);
     View {
@@ -391,7 +391,7 @@ impl View {
                 .entry::<Node>()
                 .and_modify(|mut node| node.column_gap = px(8.));
             place(commands, skins, entity, shown.from.as_ref(), 34., None);
-            arrow(commands, entity, true);
+            draw_arrow(commands, entity, true, THREE);
             place(commands, skins, entity, shown.to.as_ref(), 34., None);
             hint(
                 commands,
