@@ -10,16 +10,12 @@ type SessionBaseline = Mutex<MiscellaneousPreferences>;
 impl SettingsState {
     #[cfg(bevy_shell)]
     pub(crate) fn record_device_opt_out(&self) -> impl FnOnce() -> Result<(), String> + use<> {
-        let path = self
-            .base_path
-            .as_ref()
-            .map(|p| p.with_extension("session-options.json"));
+        let path = self.base_path.as_ref().map(|p| p.with_extension("session-options.json"));
         let epoch = self.remember_epoch.clone();
         move || {
             epoch.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
             if let Some(path) = path {
-                MiscellaneousPreferences::record_opt_out(&path)
-                    .map_err(|error| error.to_string())?;
+                MiscellaneousPreferences::record_opt_out(&path).map_err(|error| error.to_string())?;
             }
             Ok(())
         }

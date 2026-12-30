@@ -149,10 +149,7 @@ mod paging_properties {
                 }
                 assert_eq!(scan.cursor, after);
             }
-            assert!(
-                scan.cursor.is_empty(),
-                "capture did not stop within 64 pages"
-            );
+            assert!(scan.cursor.is_empty(), "capture did not stop within 64 pages");
         }
     }
 }
