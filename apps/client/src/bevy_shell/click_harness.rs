@@ -259,8 +259,19 @@ impl Client {
         (onto, target): (&str, impl Fn(&mut App) -> Option<Entity>),
         watch: impl FnOnce(&mut App) -> TestResult,
     ) -> TestResult {
-        let (_, end) = self.shown(onto, &target)?;
-        let from = self.reach(what, find)?;
+        let deadline = Instant::now() + DEADLINE;
+        let (from, end) = loop {
+            let (_, before) = self.shown(onto, &target)?;
+            let from = self.reach(what, &find)?;
+            // The sidebar can still make room for a window while the pointer goes to the item.
+            let (_, end) = self.shown(onto, &target)?;
+            if before == end {
+                break (from, end);
+            }
+            if Instant::now() >= deadline {
+                return Err(format!("{}: {onto} keeps moving", self.size).into());
+            }
+        };
         let to = end.center().round();
         self.button(ButtonState::Pressed)?;
         for step in 1..=4_u8 {

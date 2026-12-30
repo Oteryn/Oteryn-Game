@@ -42,13 +42,19 @@ fn the_bevel_of_the_window_picture_draws_no_lines_across_the_party() -> TestResu
                 .iter(world)
                 .find_map(|(entity, name)| (name.as_str() == "party.sidebar").then_some(entity))
         })?;
+        let world = client.app.world();
+        // The window may be drawn larger than in its own pixels; edges are rounded to whole ones.
+        let scale = 1.
+            / world
+                .get::<ComputedNode>(root)
+                .ok_or("no window")?
+                .inverse_scale_factor;
         let content = Rect::from_corners(
-            window.min + Vec2::new(BEVEL, TITLE),
-            window.max - Vec2::splat(BEVEL),
+            window.min + Vec2::new(BEVEL, TITLE) * scale,
+            window.max - Vec2::splat(BEVEL) * scale,
         );
         let inner =
             Rect::from_corners(Vec2::new(BEVEL, TITLE), SIZE.as_vec2() - Vec2::splat(BEVEL));
-        let world = client.app.world();
         let mut middle = 0;
         for child in world.get::<Children>(root).ok_or("no content")?.iter() {
             let (Some(image), Some(node), Some(at)) = (
