@@ -280,6 +280,7 @@ pub fn load() -> Result<&'static [DeathObjective], String> {
         for source in [
             include_str!("../../../../../content/quests/authored-death-objectives.json"),
             include_str!("../../../../../content/quests/classic-death-objectives.json"),
+            include_str!("../../../../../content/quests/grave-danger-death-objectives.json"),
             include_str!("../../../../../content/quests/questpc7-death-objectives.json"),
             include_str!("../../../../../content/quests/wrath-payback-death-objectives.json"),
         ] {

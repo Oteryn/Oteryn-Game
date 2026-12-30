@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "objectives": [
+    {
+      "key": "oteryn:quest-death/questpc7-grave-gaffir",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "creature": "oteryn:creature.gaffir",
+      "stage": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/gaffir",
+      "required": 1,
+      "minimum": {
+        "x": 33380,
+        "y": 32658,
+        "floor": -4
+      },
+      "maximum": {
+        "x": 33410,
+        "y": 32688,
+        "floor": -4
+      },
+      "guardian": {
+        "position": {
+          "x": 33394,
+          "y": 32674,
+          "floor": -4
+        },
+        "respawn_ms": 900000
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler#The_Grave_on_an_isle_NE_of_Ankrahmun",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/globalevents_cobra_minis_gaffir.lua",
+        "content/quests/world-callbacks/r4_boss_fights.json:15465-15479"
+      ]
+    }
+  ]
+}

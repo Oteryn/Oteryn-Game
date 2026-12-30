@@ -92,6 +92,12 @@
           "maximum": 1,
           "set": 1,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/gaffir",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
         }
       ],
       "minimum_level": null,
@@ -117,9 +123,15 @@
         "content/world/placements/region-z08-x130-y128.b3:1:sha256:724df7c4659c21072cfc6e6f6a36652c8b326235fb5bcd19f0eb1ba2392084fe",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler#The_Grave_on_an_isle_NE_of_Ankrahmun",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/globalevents_cobra_minis_gaffir.lua",
+        "content/quests/world-callbacks/r4_boss_fights.json:15465-15479"
       ],
-      "requires_world_admission": true
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/gaffir": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/grave-danger/sanctify/kilmaresh",
