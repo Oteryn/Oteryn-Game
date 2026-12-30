@@ -523,11 +523,14 @@ fn open_store(
         play.link.store_open_blessings();
     }
 }
+/// The server's details and the short rules; one of the two shows.
+type DeathText = Or<(With<Details>, With<Rules>)>;
+
 fn toggle_details(
     event: On<Activate>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
-    mut parts: Query<&mut Node, Or<(With<Details>, With<Rules>)>>,
+    mut parts: Query<&mut Node, DeathText>,
 ) {
     if !owner.input_locked() && guard.allows(event.entity) {
         // One of the two shows: the short rules or the server's details.
@@ -572,7 +575,7 @@ fn details_text(keys: &[String]) -> String {
 fn project_details(
     owner: NonSend<HostOwner>,
     mut details: Query<&mut Text, With<Details>>,
-    mut parts: Query<(&mut Node, Has<Details>), Or<(With<Details>, With<Rules>)>>,
+    mut parts: Query<(&mut Node, Has<Details>), DeathText>,
 ) {
     if owner.play.is_none() {
         for (mut node, details) in &mut parts {
