@@ -6,6 +6,7 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::ChatRuntime;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::Effect;
+pub use oteryn_gameplay_items::food_words::food_words;
 use oteryn_gameplay_progression::condition_potions::{ConditionPotion, PotionCondition};
 
 // Crystal src/utils/utils_definitions.hpp:68-70,93, CONST_ME_*.
@@ -103,6 +104,18 @@ pub fn publish(
             .record_item_effect(runtime, actor, at, cue.effect, false);
         states.sounds.record(runtime, actor, at, cue.sound, 0);
     }
+}
+
+/// The cue of a drunk fluid, after its effect was applied.
+pub fn publish_drink(
+    chat: &ChatRuntime,
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    fluid: u8,
+) {
+    publish(chat, runtime, states, actor, session, of_drink(fluid));
 }
 
 #[test]

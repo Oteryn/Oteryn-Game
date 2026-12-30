@@ -22,7 +22,6 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::condition_potions::{
     POTIONS, prepared_potion_conditions, vocation_name,
 };
-use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::cues;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::condition_potions::{
     prepared_conditions, take_fault,
@@ -257,6 +256,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &attempt.request.source_definition,
                         1,
                     );
+                    use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::cues;
                     cues::publish(
                         &self.states.chat,
                         &runtime,
