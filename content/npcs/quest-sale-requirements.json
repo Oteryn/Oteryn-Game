@@ -30,5 +30,20 @@
       "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Commoner_Rank",
       "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alaistar.lua:44-60"
     ]
+  },
+  {
+    "npc": "oteryn:npc.flint",
+    "requirement": {
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "track": "oteryn:quest-progress/rathleton/rank",
+      "initial": 0,
+      "minimum": 2,
+      "maximum": 4
+    },
+    "sources": [
+      "https://tibia.fandom.com/wiki/Flint",
+      "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Inhabitant_Rank",
+      "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/flint.lua"
+    ]
   }
 ]
