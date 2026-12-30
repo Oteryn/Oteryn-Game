@@ -48,7 +48,7 @@ pub(super) fn management(body: &mut Body) {
     let row = body.row(body.panel);
     body.buttons(row, &[7, 8, 9, 10]);
     body.line(body.panel, 3);
-    body.log(1, 96.);
+    body.log(body.panel, 1, 96.);
     let row = body.row(body.panel);
     body.buttons(row, &[4, 11]);
     body.line(body.panel, 2);

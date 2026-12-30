@@ -144,7 +144,7 @@ impl Body<'_, '_, '_> {
     }
 
     /// A session text that scrolls inside this height.
-    pub fn log(&mut self, line: usize, height: f32) {
+    pub fn log(&mut self, parent: Entity, line: usize, height: f32) {
         let frame = self
             .commands
             .spawn((
@@ -156,7 +156,7 @@ impl Body<'_, '_, '_> {
                     ..default()
                 },
                 source::frame(self.skin.inset.clone(), [1.; 4]),
-                ChildOf(self.panel),
+                ChildOf(parent),
             ))
             .id();
         let area = self

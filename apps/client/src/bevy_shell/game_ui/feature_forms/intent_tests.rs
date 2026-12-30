@@ -402,8 +402,8 @@ fn item_hotkey_clear_removes_the_typed_key() -> TestResult {
     Ok(())
 }
 
-/// The Drome buttons send controls 200-204, Buy sends the typed reward and the reward
-/// buttons send the typed rank; out-of-range numbers are refused with feedback, never a panic.
+/// The Drome buttons send controls 200-204, Buy sends the chosen reward and the reward
+/// buttons send the chosen rank; a missing choice is refused with feedback, never a panic.
 #[test]
 fn arena_buttons_map_to_drome_and_reward_actions() -> TestResult {
     use oteryn_protocol_oteryn::arena::{ArenaAction, DromeAction, encode_match_request};
@@ -452,13 +452,13 @@ fn arena_buttons_map_to_drome_and_reward_actions() -> TestResult {
         set(&mut app, 1, reward);
         click(&mut app, Some(16))?;
         assert!(commands.try_recv().is_err(), "reward {reward:?} was bought");
-        assert!(summary(&mut app).contains("Enter a Drome reward number from 1 to 18"));
+        assert!(summary(&mut app).contains("Choose a Drome reward"));
     }
     for rank in ["", "4", "0"] {
         set(&mut app, 0, rank);
         click(&mut app, Some(5))?;
         assert!(commands.try_recv().is_err(), "rank {rank:?} was claimed");
-        assert!(summary(&mut app).contains("Enter a reward rank from 1 to 3"));
+        assert!(summary(&mut app).contains("Choose the rank of the reward"));
     }
     Ok(())
 }

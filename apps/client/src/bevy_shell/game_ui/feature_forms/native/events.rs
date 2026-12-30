@@ -6,7 +6,7 @@ const WIDTH: f32 = 450.;
 
 pub(super) fn raids(body: &mut Body) {
     body.width(WIDTH);
-    body.log(0, 120.);
+    body.log(body.panel, 0, 120.);
     body.line(body.panel, 1);
     // The switch of the announcements exists only where the session has them.
     if body.layout.buttons.len() > 1 {
@@ -33,7 +33,7 @@ pub(super) fn raids_content(link: &PlayLink) -> Content {
 
 pub(super) fn world(body: &mut Body) {
     body.width(WIDTH);
-    body.log(0, 120.);
+    body.log(body.panel, 0, 120.);
     body.line(body.panel, 1);
     body.footer(&[0]);
 }

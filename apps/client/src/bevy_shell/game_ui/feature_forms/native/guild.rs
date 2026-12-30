@@ -52,7 +52,7 @@ pub(super) fn members(body: &mut Body) {
     body.buttons(row, &[9, 7, 8]);
     let row = body.row(body.panel);
     body.buttons(row, &[14, 15, 11]);
-    body.log(3, 72.);
+    body.log(body.panel, 3, 72.);
     let row = body.row(body.panel);
     body.buttons(row, &[12, 13]);
     body.line(body.panel, 4);
@@ -184,7 +184,7 @@ pub(super) fn bank(body: &mut Body) {
     let row = body.row(body.panel);
     body.labelled(row, 1, 120.);
     body.buttons(row, &[1, 2, 4]);
-    body.log(1, 130.);
+    body.log(body.panel, 1, 130.);
     let row = body.row(body.panel);
     body.buttons(row, &[0, 5]);
     body.rule();
