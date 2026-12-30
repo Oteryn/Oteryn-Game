@@ -1,5 +1,7 @@
 //! Server-owned scheduled announcement; the player can observe, never activate it.
 
+mod civic_board;
+
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::EVENT_SOURCES;
@@ -111,11 +113,12 @@ pub async fn use_board(
             .and_then(|revision| items.definition_ref("Item", key, revision))
             == Some(reference)
     };
+    let civic = civic_board::matching(matches_item);
     let is_board = EVENT_SOURCES.boards.into_iter().any(matches_item);
     let memorial = (EVENT_SOURCES.memorial.0..=EVENT_SOURCES.memorial.1)
         .any(|id| matches_item(&format!("oteryn:item.tibia.i{id}")))
         .then_some(EVENT_SOURCES.quest);
-    if (!is_board && memorial.is_none()) || entry.pickupable {
+    if (!is_board && memorial.is_none() && civic.is_none()) || entry.pickupable {
         return None;
     }
     if owner.states.spell_states.lock().await.is_dead(actor)
@@ -160,7 +163,12 @@ pub async fn use_board(
         }) else {
             return Some(UseOutcome::rejected());
         };
-        let lines = if let Some(quest) = memorial {
+        let lines = if let Some(board) = civic {
+            let Some(lines) = board.lines(owner, fence).await else {
+                return Some(UseOutcome::rejected());
+            };
+            lines
+        } else if let Some(quest) = memorial {
             let Ok(names) = owner
                 .root
                 .quest_memorial_names(owner.holder, fence, quest.into())
