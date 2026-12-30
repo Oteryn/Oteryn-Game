@@ -750,6 +750,8 @@ pub(super) fn prepare<H: NpcHost>(
                                             .first_fish
                                             .as_ref()
                                             .is_some_and(|(_, stack)| rule.holds(stack))
+                                    } else if rule.equipped_head {
+                                        facts.equipped.contains(&rule.item)
                                     } else {
                                         rule.holds(&facts.quantities)
                                     }

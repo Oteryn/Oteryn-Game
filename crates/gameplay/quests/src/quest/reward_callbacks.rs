@@ -2011,6 +2011,7 @@ fn append_storkus_dust_deposits(callbacks: &mut Vec<RewardCallback>) -> Result<(
             deposit.take[0].count = count;
             let finished = count == remaining;
             deposit.inventory = vec![InventoryRequirement {
+                equipped_head: false,
                 item: payment.item.clone(),
                 minimum: u32::from(count),
                 maximum: if finished { u32::MAX } else { u32::from(count) },

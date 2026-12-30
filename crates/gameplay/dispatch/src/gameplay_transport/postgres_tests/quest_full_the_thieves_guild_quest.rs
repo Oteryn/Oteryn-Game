@@ -69,6 +69,31 @@ fn npc_cell(npc: &str) -> TestResult<Position> {
 }
 
 async fn exercise(h: &Harness) -> TestResult {
+    route(h, None).await
+}
+
+#[test]
+fn arch_postman_uniform_key() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    for sex in [2i16, 1] {
+        scenario_thread::run_async_with_stack(
+            scenario_thread::LARGE_STACK_BYTES,
+            async move |admin| {
+                let harness =
+                    Harness::create_with_admission_seed(admin, NAME, false, false).await?;
+                scenario_thread::with_fixture(harness, async move |h| route(h, Some(sex)).await)
+                    .await
+            },
+        )?;
+    }
+    Ok(())
+}
+
+const BERTRAM: &str = "oteryn:npc.bertram";
+
+async fn route(h: &Harness, uniform: Option<i16>) -> TestResult {
     prepare_current_session(h).await?;
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
     let catalogue = Arc::new(lowered.catalogue().clone());
@@ -78,6 +103,20 @@ async fn exercise(h: &Harness) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
+    if let Some(sex) = uniform {
+        let mut seed = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *seed)
+            .await?;
+        sqlx::query(
+            "UPDATE game_character_roots SET sex=$1 WHERE character_id=encode($2,'hex')::uuid",
+        )
+        .bind(sex)
+        .bind(id(41).as_slice())
+        .execute(&mut *seed)
+        .await?;
+        seed.commit().await?;
+    }
     let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, active_pin) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -88,7 +127,8 @@ async fn exercise(h: &Harness) -> TestResult {
     let native = generation.native_gameplay().ok_or("native gameplay")?;
 
     let npcs = [
-        AHMET, BERT, CARINA, CHANTALLE, DORIAN, HERBERT, NURIK, OSWALD, PERCYBALD, SNAKE_EYE,
+        AHMET, BERT, BERTRAM, CARINA, CHANTALLE, DORIAN, HERBERT, NURIK, OSWALD, PERCYBALD,
+        SNAKE_EYE,
     ]
     .into_iter()
     .map(|key| Ok((key, npc_cell(key)?)))
@@ -189,7 +229,7 @@ async fn exercise(h: &Harness) -> TestResult {
         pin,
         active_pin.qualified_room().clone(),
         crate::spell::cast::v1_spell_book().map_err(debug)?,
-        12,
+        13,
     )?;
     let room = active_pin
         .qualified_room()
@@ -494,12 +534,66 @@ async fn exercise(h: &Harness) -> TestResult {
     talk(owner, admitted, DORIAN, &["mission"]).await?;
     talk(owner, admitted, CHANTALLE, &["key"]).await?;
     expect(h, 6, &[(7934, 0)]).await?;
-    talk(owner, admitted, HERBERT, &["letter", "gold", "yes"]).await?;
-    expect(h, 6, &[(7940, 1)]).await?;
-    talk(owner, admitted, CARINA, &["precious necklace", "yes"]).await?;
-    expect(h, 6, &[(7940, 0), (7939, 1)]).await?;
-    talk(owner, admitted, CHANTALLE, &["key"]).await?;
-    expect(h, 6, &[(7939, 0), (7934, 1)]).await?;
+    if let Some(sex) = uniform {
+        use crate::gameplay_transport::connection::UseCommand;
+        use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
+        use crate::gameplay_transport::item_view::ItemKey;
+        use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            h,
+            owner,
+            admitted,
+            &[(
+                "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank".into(),
+                5,
+            )],
+            207,
+        )
+        .await?;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
+        let mut ordinal = 90100;
+        super::qengine_voucher_stories_fixtures::mint(owner, admitted, 3576, 1, &mut ordinal)
+            .await?;
+        let (right, wrong) = if sex == 2 {
+            (CHANTALLE, BERTRAM)
+        } else {
+            (BERTRAM, CHANTALLE)
+        };
+        talk(owner, admitted, right, &["key"]).await?;
+        expect(h, 6, &[(3576, 1), (7934, 0)]).await?;
+        let item:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i3576'").fetch_one(&h.pool).await?;
+        let result = crate::gameplay_transport::equipment_move::move_equipment(
+            owner,
+            admitted.runtime_actor.ok_or("player")?,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: ordinal,
+                item_fence: admitted.item_fence,
+            },
+            EquipmentMove::Equip {
+                item: ItemKey::Instance(item.try_into().map_err(|_| "hat")?),
+                to: EquipmentSlot::Head,
+            },
+        )
+        .await;
+        assert!(
+            matches!(result, EquipmentMoveResult::Committed),
+            "{result:?}"
+        );
+        talk(owner, admitted, wrong, &["key"]).await?;
+        expect(h, 6, &[(7934, 0)]).await?;
+        talk(owner, admitted, right, &["key", "key"]).await?;
+        expect(h, 6, &[(7934, 1), (7939, 0)]).await?;
+    } else {
+        talk(owner, admitted, HERBERT, &["letter", "gold", "yes"]).await?;
+        expect(h, 6, &[(7940, 1)]).await?;
+        talk(owner, admitted, CARINA, &["precious necklace", "yes"]).await?;
+        expect(h, 6, &[(7940, 0), (7939, 1)]).await?;
+        talk(owner, admitted, CHANTALLE, &["key"]).await?;
+        expect(h, 6, &[(7939, 0), (7934, 1)]).await?;
+    }
     let (pos, ordinal) = object("fish-room-exit")?;
     use_at(owner, admitted, pos, ordinal, Some(7934)).await?;
     expect(h, 6, &[(7934, 0), (7936, 0)]).await?;
