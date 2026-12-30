@@ -250,16 +250,26 @@ mod tests {
         assert_eq!(step("dungeon", &menu)?.next_topic, Some(menu.clone()));
         assert_eq!(step("bosses", &menu)?.next_topic, Some(menu.clone()));
         let aliases = ALIASES.as_ref().ok_or("voting aliases")?;
+        let ranked = BTreeMap::from([
+            (election.rights.clone(), 1),
+            (election.rank_track.clone(), 4),
+        ]);
+        let choose = |text, topic: &Topic| {
+            select(election, text, topic, &ranked)
+                .and_then(|choice| choice.next_topic)
+                .ok_or("missing voting prompt")
+        };
+        assert_eq!(choose("topic", &Topic::default())?, menu);
+        for (alias, key) in &aliases.topics {
+            assert_eq!(choose(alias, &menu)?, choose(key, &menu)?);
+        }
         for (key, options) in &aliases.choices {
-            let topic = election
-                .topics
-                .iter()
-                .find(|topic| topic.key == *key)
-                .ok_or("topic")?;
-            for choice in options.values() {
-                assert!(topic.choices.contains(choice));
+            let prompt = choose(key, &menu)?;
+            for (alias, name) in options {
+                assert_eq!(choose(alias, &prompt)?, choose(name, &prompt)?);
             }
         }
+        assert!(choose("wrath of evil", &choose("shortcut", &menu)?).is_err());
         let choice = step("shortcut", &menu)?.next_topic.ok_or("choice")?;
         let amount = step("fungi", &choice)?.next_topic.ok_or("amount")?;
         assert!(step("yes", &amount).is_err());
