@@ -1,8 +1,10 @@
 //! Boss lever fights described by content rows: one rule list per fight, run by the
 //! shared encounter owner (Crystal data/libs/functions/boss_lever.lua plus the fight's
 //! own creature scripts).
+mod annex;
 use super::effects::{Encounter, EncounterMonster, EncounterPhase};
 use super::{Callback, Position};
+pub use annex::Annex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
@@ -135,6 +137,8 @@ pub struct BossDay {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct BossFight {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annexes: Vec<Annex>,
     /// Cooldown ledger key, `oteryn:boss.<name>`.
     pub boss_key: String,
     /// The creature the lever names; its quest guardian gives way to this fight.
@@ -947,6 +951,8 @@ impl BossFight {
         // One creature belongs to one entry, or a single death would count twice.
         let mut named = BTreeSet::new();
         monsters.len() <= 16
+            && self.annexes.len() <= monsters.len()
+            && self.annexes.iter().all(|a| a.valid(monsters, in_room))
             && self.native.len() <= 16
             && self.joins.len() <= 16
             && monsters
