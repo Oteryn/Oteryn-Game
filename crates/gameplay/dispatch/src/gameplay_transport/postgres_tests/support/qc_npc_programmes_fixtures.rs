@@ -272,7 +272,7 @@ async fn exercise_conversation(
                 assert_eq!(quantity(h, input).await?, 0);
                 let minted = quantity(h, output).await?;
                 if word == "soul orb" {
-                    assert!(matches!(minted, 200 | 300 | 400));
+                    assert_eq!(minted, 6);
                 } else {
                     assert_eq!(minted, 1);
                 }
