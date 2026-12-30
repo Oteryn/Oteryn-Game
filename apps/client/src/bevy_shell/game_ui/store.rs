@@ -399,7 +399,7 @@ fn project(
 fn activate(
     event: On<Activate>,
     actions: Query<(&Action, Has<InteractionDisabled>)>,
-    fields: Query<(Entity, &Field, &EditableText)>,
+    typed: actions::Typed,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     guard: ModalGuard,
@@ -407,7 +407,7 @@ fn activate(
     if guard.allows(event.entity)
         && let Ok((action, false)) = actions.get(event.entity)
     {
-        actions::submit(&owner, &mut state, *action, event.entity, &fields);
+        actions::submit(&owner, &mut state, *action, event.entity, &typed);
     }
 }
 fn keyboard(
@@ -416,7 +416,7 @@ fn keyboard(
     mut state: ResMut<State>,
     overlays: Query<Entity, With<Overlay>>,
     focus: Res<InputFocus>,
-    fields: Query<(Entity, &Field, &EditableText)>,
+    typed: actions::Typed,
     guard: ModalGuard,
 ) {
     for event in events.read() {
@@ -433,10 +433,11 @@ fn keyboard(
             KeyCode::Escape => {
                 let kind = notices::escape(&state);
                 let values = state.fields.clone();
+                state.pending = None;
                 actions::perform(&owner, &mut state, Action { key, kind }, values);
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {
-                let focused = focus.get().and_then(|id| fields.get(id).ok());
+                let focused = focus.get().and_then(|id| typed.fields.get(id).ok());
                 let Some((entity, field, _)) = focused else {
                     continue;
                 };
@@ -446,7 +447,13 @@ fn keyboard(
                     RECIPIENT => Kind::GiftControl(0),
                     _ => continue,
                 };
-                actions::submit(&owner, &mut state, Action { key, kind }, entity, &fields);
+                let action = Action { key, kind };
+                if field.0 == RECIPIENT {
+                    // Sent at the end of the frame, when the typed amount has arrived too.
+                    state.pending = Some((action, entity));
+                } else {
+                    actions::submit(&owner, &mut state, action, entity, &typed);
+                }
             }
             _ => {}
         }

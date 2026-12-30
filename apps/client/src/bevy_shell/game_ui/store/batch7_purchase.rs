@@ -8,6 +8,8 @@ use oteryn_client_runtime::coin_transfer;
 
 #[path = "batch26_typed.rs"]
 mod batch26_typed;
+#[path = "gift_amount.rs"]
+mod gift_amount;
 
 const STORE: u32 = 154;
 const PURCHASE: u32 = 185;

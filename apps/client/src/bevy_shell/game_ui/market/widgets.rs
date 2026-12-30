@@ -486,10 +486,10 @@ fn pick(commands: &mut Commands, combo: Entity, option: usize) {
         .and_modify(move |mut combo| combo.selected = option);
 }
 
-/// The choices of the check box, the combo boxes and the search act at once.
-fn act(owner: &HostOwner, state: &mut State, kind: Kind, search: &str) {
+/// The choices of the check box and the combo boxes act at once.
+fn act(owner: &HostOwner, state: &mut State, kind: Kind) {
     if let Some(key) = state.key
-        && !actions::perform(owner, state, Action { key, kind }, search)
+        && !actions::perform(owner, state, Action { key, kind }, "")
     {
         state.dirty = true;
     }
@@ -501,7 +501,7 @@ fn class_picked(
     guard: ModalGuard,
 ) {
     if guard.allows(event.source) {
-        act(&owner, &mut state, Kind::Class(event.value), "");
+        act(&owner, &mut state, Kind::Class(event.value));
     }
 }
 fn tier_picked(
@@ -511,7 +511,7 @@ fn tier_picked(
     guard: ModalGuard,
 ) {
     if guard.allows(event.source) {
-        act(&owner, &mut state, Kind::Tier(event.value), "");
+        act(&owner, &mut state, Kind::Tier(event.value));
     }
 }
 fn depot_changed(
@@ -521,7 +521,7 @@ fn depot_changed(
     guard: ModalGuard,
 ) {
     if guard.allows(event.source) {
-        act(&owner, &mut state, Kind::Depot(event.value), "");
+        act(&owner, &mut state, Kind::Depot(event.value));
     }
 }
 fn typed(
@@ -540,8 +540,12 @@ fn typed(
         |filter| filter.search == event.value,
     );
     // Enter has already sent the same text.
-    if !searched && guard.allows(event.source) {
-        act(&owner, &mut state, Kind::Search, &event.value);
+    if !searched
+        && guard.allows(event.source)
+        && let Some(key) = state.key
+    {
+        let kind = Kind::Search;
+        actions::typed(&owner, &mut state, Action { key, kind }, &event.value);
     }
 }
 

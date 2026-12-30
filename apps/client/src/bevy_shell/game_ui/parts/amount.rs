@@ -49,6 +49,22 @@ impl Amount {
     pub fn value(&self) -> u32 {
         self.value
     }
+    /// The field the player types the amount into.
+    #[cfg(test)]
+    pub fn field(&self) -> Entity {
+        self.parts.field
+    }
+    /// The amount the player sees, or `None` while typed digits have not reached it yet: a paste
+    /// or a key can still change the field, and the value follows the field one frame later.
+    pub fn settled(&self, fields: &Query<&EditableText>) -> Option<u32> {
+        fields
+            .get(self.parts.field)
+            .is_ok_and(|field| {
+                !crate::bevy_shell::pending_text::editing(field)
+                    && field.value() == self.typed.as_str()
+            })
+            .then_some(self.value)
+    }
     /// New limits, value and total without an event, for example for another offer.
     pub fn limit(&mut self, min: u32, max: u32, value: u32, total: Total) {
         self.min = min;
@@ -348,6 +364,8 @@ pub(super) fn project(
                 .parse::<u64>()
                 .ok()
                 .map(|number| u32::try_from(number).unwrap_or(u32::MAX));
+            // An emptied field means the minimum, as in OTClient's spin box, never the old amount.
+            let number = number.or_else(|| text.is_empty().then_some(amount.min));
             if amount.typed != text {
                 amount.typed = text;
                 if let Some(value) = number.and_then(|number| amount.set(number)) {
@@ -355,7 +373,8 @@ pub(super) fn project(
                 }
             }
             let stale = if focus.get() == Some(parts.field) {
-                // The player may pause at an empty field or below the minimum.
+                // The player may pause at an empty field or below the minimum; both mean the
+                // minimum.
                 number.is_some_and(|number| {
                     number > amount.max || number.clamp(amount.min, amount.max) != amount.value
                 })

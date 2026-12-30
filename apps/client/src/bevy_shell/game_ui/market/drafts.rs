@@ -15,6 +15,8 @@ pub(super) enum DraftRole {
     CreateAmount(u32),
     Price(u32),
     Button(&'static str),
+    /// A button for one offer: with another offer in its place a press on the way is lost.
+    Offer(&'static str, Option<[u8; 16]>),
 }
 
 #[derive(Component)]

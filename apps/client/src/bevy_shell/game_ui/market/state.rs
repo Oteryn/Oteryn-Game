@@ -75,6 +75,16 @@ impl State {
     /// Takes over the pages of the newest answers. A list stays as it is while it is read again.
     pub fn collect(&mut self, panel: &MarketPanel) {
         let details = &panel.details;
+        // A list that was read again from an earlier page has its later pages to read as well.
+        if let Some(seen) = &self.seen {
+            if panel.page < seen.page {
+                self.asked_personal = 0;
+                self.asked_book = None;
+            }
+            if details.page < seen.details.page {
+                self.asked_items = None;
+            }
+        }
         if !matches!(details.pending, Some(MarketQuery::Catalogue { .. })) {
             if self.filter != details.filter {
                 self.filter = details.filter.clone();

@@ -85,6 +85,7 @@ pub(super) fn changes(
     mut commands: Commands,
     mut fields: Query<(Entity, &EditableText, &mut Search)>,
     time: Res<Time<Real>>,
+    guard: ModalGuard,
 ) {
     for (entity, editor, mut search) in &mut fields {
         if editor.is_composing() {
@@ -95,7 +96,10 @@ pub(super) fn changes(
             search.draft = text;
             search.since = time.elapsed();
         }
-        if search.draft != search.sent && time.elapsed().saturating_sub(search.since) >= search.rest
+        // Behind a menu or a question the window would refuse the text, so it waits here.
+        if search.draft != search.sent
+            && time.elapsed().saturating_sub(search.since) >= search.rest
+            && guard.allows(entity)
         {
             search.sent = search.draft.clone();
             commands.trigger(ValueChange {

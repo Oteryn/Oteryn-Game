@@ -86,7 +86,7 @@ pub(in super::super) fn browse(
                 operation: Operation::Accept(side),
             },
             "Accept",
-            NAMES[0][side],
+            DraftRole::Offer(NAMES[0][side], chosen.as_ref().map(|(_, row)| row.offer)),
         );
         table(commands, skin, parent, panel, state, drafts, side);
     }
@@ -121,6 +121,7 @@ pub(in super::super) fn personal(
         label(commands, skin, head, &format!("{} ({count}):", term(title)));
         gap(commands, head);
         if panel.view == MarketView::Own {
+            let offer = state.chosen(panel, side).map(|(_, row)| row.offer);
             control(
                 commands,
                 skin,
@@ -131,7 +132,7 @@ pub(in super::super) fn personal(
                     operation: Operation::Cancel(side),
                 },
                 "Cancel Offer",
-                NAMES[1][side],
+                DraftRole::Offer(NAMES[1][side], offer),
             );
         }
         table(commands, skin, parent, panel, state, drafts, side);
@@ -356,7 +357,7 @@ fn form(
             operation: Operation::Create,
         },
         "Create",
-        "market.create.confirm",
+        DraftRole::Button("market.create.confirm"),
     );
 }
 
@@ -414,9 +415,12 @@ fn control(
     drafts: &mut Drafts,
     control: Control,
     caption: &str,
-    name: &'static str,
+    role: DraftRole,
 ) {
-    let entity = drafts.keep(commands, parent, DraftRole::Button(name), |commands| {
+    let (DraftRole::Button(name) | DraftRole::Offer(name, _)) = role else {
+        return;
+    };
+    let entity = drafts.keep(commands, parent, role, |commands| {
         let entity = commands
             .spawn((
                 source::button(skin.buttons.clone(), 80.),

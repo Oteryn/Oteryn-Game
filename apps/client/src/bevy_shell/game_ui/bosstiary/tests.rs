@@ -12,6 +12,8 @@ mod batch32_leave;
 mod batch33_tracker;
 #[path = "confirm_cases.rs"]
 mod confirm_cases;
+#[path = "order_cases.rs"]
+mod order_cases;
 #[path = "window_cases.rs"]
 mod window_cases;
 

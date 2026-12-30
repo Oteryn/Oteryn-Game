@@ -896,5 +896,6 @@ mod catalogue_tier;
 mod character_filter;
 mod open_item;
 mod price_warning;
+mod search_filters;
 mod settlement;
 mod small_findings;

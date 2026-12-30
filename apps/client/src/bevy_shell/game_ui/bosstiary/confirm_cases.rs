@@ -6,16 +6,16 @@ use oteryn_client_runtime::boss_encounter::{
     catalogue::{Entry, Page},
 };
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
-type Fixture = (
+pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
+pub(super) type Fixture = (
     App,
     tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     crate::play::Outbox,
 );
 
-const BOSS: &str = "oteryn:creature.test_boss";
+pub(super) const BOSS: &str = "oteryn:creature.test_boss";
 
-fn restored_window() -> Result<Fixture, Box<dyn std::error::Error>> {
+pub(super) fn restored_window() -> Result<Fixture, Box<dyn std::error::Error>> {
     restored_window_after(|_| ())
 }
 
@@ -50,7 +50,7 @@ fn restored_window_after(
     Ok((app, commands, outbox))
 }
 
-fn page() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+pub(super) fn page() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     Ok(Page {
         next: None,
         points: 10,
@@ -107,7 +107,7 @@ fn restored_window_asks_again_after_a_read_in_flight() -> TestResult {
     Ok(())
 }
 
-fn slots(remove_fee: u64) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+pub(super) fn slots(remove_fee: u64) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     Ok(BossSlotReply {
         details: Some(SlotDetails {
             base_bonus: 4,
@@ -128,7 +128,7 @@ fn slots(remove_fee: u64) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
 }
 
 /// A restored window with a boss in slot 1.
-fn selected_slot() -> Result<Fixture, Box<dyn std::error::Error>> {
+pub(super) fn selected_slot() -> Result<Fixture, Box<dyn std::error::Error>> {
     let (mut app, mut commands, outbox) = restored_window()?;
     commands.try_recv()?;
     outbox.bevy_bosstiary_result(&accepted(page()?));
