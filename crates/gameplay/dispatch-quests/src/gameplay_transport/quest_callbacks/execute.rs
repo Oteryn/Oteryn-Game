@@ -3547,9 +3547,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     self.states.loop_ground.invalidate();
                     self.schedule_quest_refresh(session);
                 }
-                Err(ref error) if matches!(error, crate::durability::character_progression::CharacterProgressionError::Unavailable(_)) => {
+                Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(ref error)) => {
                     #[cfg(any(test, feature = "test-support"))]
                     eprintln!("quest callback {} unavailable: {error:?}", callback.key);
+                    crate::gameplay_transport::quest_callbacks::refusal::note_unavailable(
+                        error,
+                        matches!(cause, QuestCause::Step(_)),
+                    );
                     // A storage error can hide a committed receipt; reconcile its original cause.
                     return refused();
                 }

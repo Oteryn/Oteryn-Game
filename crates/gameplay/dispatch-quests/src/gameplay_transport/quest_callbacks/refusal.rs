@@ -29,6 +29,20 @@ pub fn note_unpaid(outcome: &Result<QuestTransitionOutcome, CharacterProgression
     let _ = REFUSED_FOR.try_with(|last| last.replace(Some(cause)));
 }
 
+/// Names the storage error that ended a durable commit. A STEP holds the spell lane, so its
+/// writer has one attempt at the holder. A busy holder keeps the STEP at its quest phase: the
+/// drain waits outside the lane and runs the same STEP again. Without the flag the player stays
+/// on the tile with an unsettled callback.
+pub fn note_unavailable(error: &crate::durability::DurabilityError, step: bool) {
+    use oteryn_gameplay_dispatch_core::gameplay_transport::{
+        durability_error_token, flag_checkout_ref,
+    };
+    let _ = REFUSED_FOR.try_with(|last| last.replace(Some(durability_error_token(error).into())));
+    if step {
+        flag_checkout_ref(error);
+    }
+}
+
 /// The refusal of the calling check.
 #[track_caller]
 pub fn refused() -> UseDisposition {
@@ -123,4 +137,27 @@ pub async fn finish_quest_use(
         ));
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::note_unavailable;
+    use crate::durability::DurabilityError;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::without_holder_wait;
+
+    #[tokio::test]
+    async fn only_a_step_that_met_a_busy_holder_is_run_again() {
+        for (error, step, again) in [
+            (DurabilityError::RootNotReady, true, true),
+            (DurabilityError::RootNotReady, false, false),
+            (DurabilityError::CommitOutcomeUnknown, true, false),
+        ] {
+            let attempt = without_holder_wait(async {
+                note_unavailable(&error, step);
+                Ok(())
+            })
+            .await;
+            assert_eq!(attempt.is_err(), again, "{error:?} step={step}");
+        }
+    }
 }

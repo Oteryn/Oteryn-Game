@@ -117,6 +117,19 @@ BEGIN
   END IF;
 END $$;
 
+-- Retires the items that a Dawnport departure written by this transaction removed. The departure
+-- proof requires their next revision, which the runtime role may not set itself.
+CREATE FUNCTION game_dawnport_items_retire(p_transaction UUID)
+RETURNS VOID LANGUAGE plpgsql VOLATILE SECURITY DEFINER AS $$
+BEGIN
+  UPDATE game_item_instances i SET quantity=0,lifecycle=2,state_revision=i.state_revision+1,
+      last_transaction_id=d.transaction_id
+    FROM game_dawnport_departures d, LATERAL jsonb_array_elements(d.removed) l
+    WHERE d.transaction_id=p_transaction AND d.created_xact_id=pg_current_xact_id()
+      AND i.item_instance_id=(l->'before'->>'item_instance_id')::uuid
+      AND i.last_transaction_id IS DISTINCT FROM d.transaction_id;
+END $$;
+
 -- An ended node registration never becomes current again.
 CREATE FUNCTION game_node_registration_ended(p_node UUID, p_revision NUMERIC)
 RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER AS $$
@@ -140,6 +153,7 @@ BEGIN
         'game_bazaar_inbox_deliver(UUID)',
         'game_bazaar_item_successor(UUID)',
         'game_corpse_skinning_transform(UUID)',
+        'game_dawnport_items_retire(UUID)',
         'game_node_registration_ended(UUID, NUMERIC)'
     ] LOOP
         EXECUTE format('ALTER FUNCTION %s SET search_path=pg_catalog,%I,pg_temp', signature, current_schema());
@@ -147,6 +161,8 @@ BEGIN
         EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO oteryn_game_runtime', signature);
     END LOOP;
 END $$;
+-- The restore command of the control login records the same conflicts.
+GRANT EXECUTE ON FUNCTION game_store_restore_conflict_record(UUID, NUMERIC, UUID) TO oteryn_game_control;
 
 -- These two only check and raise. As the invoker, the first may not call the location check and
 -- the second may not read the Inbox deliveries, so every Bazaar escrow, delivery and return failed.

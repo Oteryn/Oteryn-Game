@@ -80,7 +80,10 @@ pub(super) fn prepare<H: NpcHost>(
     let (service, quest_stage, line) = if let Some((catalogue, callback)) = quest_callback {
         let terms = callback.blessing_purchase.as_ref()?;
         let transition = catalogue.transition(&callback.key)?;
-        if catalogue.evaluate(transition, &quest_tracks?, 0).is_err() {
+        if catalogue
+            .evaluate(transition, quest_tracks.as_deref()?, 0)
+            .is_err()
+        {
             return Some(Step::Reply(LINES.premium_purchase_stop.into()));
         }
         let source = entry

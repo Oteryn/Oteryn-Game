@@ -108,7 +108,9 @@ pub(in super::super) async fn white_raven(
     assert_eq!(white_track(h,"door").await?,1);
     assert_eq!(white_track(h,"diary").await?,1);
     let diary=find("/l2-white-raven-diary")?;
-    assert_eq!(wire_reward(owner,admitted,costello,diary,false).await?.0,NpcIntentDisposition::Rejected);
+    // Without the diary the abbot answers "Uhm, as you wish." and nothing changes.
+    assert_eq!(wire_reward(owner,admitted,costello,diary,false).await?.0,NpcIntentDisposition::Ok);
+    assert_eq!(white_track(h,"diary").await?,1);
     assert_eq!(quantity(h,3214).await?,0);
     relocate(owner,admitted,door_contact).await?;
     use_at(owner,admitted,door,UseDisposition::Committed).await?;

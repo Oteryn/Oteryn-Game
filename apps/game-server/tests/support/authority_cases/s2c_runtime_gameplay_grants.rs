@@ -168,6 +168,7 @@ async fn exercise_grants(h: &Harness) -> TestResult {
             true,
         ),
         ("game_corpse_skinning_transform(uuid)", false),
+        ("game_dawnport_items_retire(uuid)", false),
         ("game_house_bed_sleep_receipted(uuid,numeric)", false),
         ("game_house_tile_items(uuid,text,bytea)", false),
         ("game_house_timed_item_due(uuid,text)", false),
@@ -180,7 +181,7 @@ async fn exercise_grants(h: &Harness) -> TestResult {
         ("game_player_death_container_slot_remove(uuid)", false),
         (
             "game_store_restore_conflict_record(uuid,numeric,uuid)",
-            false,
+            true,
         ),
     ] {
         let executes: (bool, bool, bool) = sqlx::query_as(

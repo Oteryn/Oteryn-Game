@@ -1090,7 +1090,9 @@ fn projected_cast_clock(
         .expires_at_ms
         .checked_sub(spell_ms)
         .filter(|cast_ms| {
-            *cast_ms > 0
+            // Without a server clock only the check above places the cast.
+            frame.server_now_ms != 0
+                && *cast_ms > 0
                 && *cast_ms <= frame.server_now_ms + 1
                 && frame.server_now_ms <= cast_ms + waited_ms + 1
         })

@@ -171,6 +171,9 @@ fn scenario_case(
         classic_native,
         Some(
             "q6-stealth-ring"
+                | "double-hero-journey"
+                | "q3-lone-medusa"
+                | "elephant-tusk-journey"
                 | "q6-studded-legs"
                 | "q6-studded-shield"
                 | "q7-troll-cave"
@@ -2578,6 +2581,8 @@ fn scenario_case(
             "qengine-rewards-feaster-prefix" | "qengine-rewards-feaster-thaian" => Some(250),
             "questpc7-ferumbras" | "qengine-rewards-heart-story" => Some(150),
             "questpc7-grave" => Some(250),
+            // The Yalaharian outfit asks for level 80.
+            _ if name.starts_with("engoutfit-source") => Some(80),
             "questpc7-outfits-formal" => Some(20),
             "questpc7-outfits-fiend" | "questpc7-outfits-inquisition" => Some(250),
             _ if paradox_source_probe => Some(30),
@@ -2984,6 +2989,8 @@ fn scenario_case(
             )
             || name.contains("l6-beggar-")
             || name.contains("l1-yalaharian")
+            // The outfit program reads the latched activation inside its transaction.
+            || name.starts_with("engoutfit-source")
             || name == "npcfix-m38-mistrock"
             || name == "qengine-rewards-m01a-sven"
             || name == super::super::qd_world_fixtures::AHMET

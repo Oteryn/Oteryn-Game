@@ -783,6 +783,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if writes_after_progression(positioned, admitted.first_entry)
                 && self.admit_prey_or_defer(admitted).await.is_err()
             {
+                connection::join_recovery::retain_entry_refusal("prey", "unavailable");
                 admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
             }
         }
@@ -803,6 +804,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .await;
             let Ok(state) = state else {
+                connection::join_recovery::retain_entry_refusal("charm_state", "unavailable");
                 admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
                 return Ok(admitted);
             };
@@ -814,6 +816,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 admitted.game_session_id,
                 state,
             ) {
+                connection::join_recovery::retain_entry_refusal("charm_state", "session_replaced");
                 admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
             }
         }

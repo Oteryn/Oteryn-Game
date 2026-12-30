@@ -97,7 +97,13 @@ async fn party_presence(
     let actor = player.runtime_actor.ok_or("actor")?;
     let session = player.game_session_id;
     // The entry may have projected the presence already; from here on it is current.
-    assert!(owner.refresh_source_party_presence(actor, session).await);
+    // A busy connection leaves it for the next round, as in the node.
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while !owner.refresh_source_party_presence(actor, session).await {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await?;
 
     let held =
         crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;

@@ -69,6 +69,13 @@ pub fn source_house_id(key: &str) -> Option<u32> {
         .map(|house| house.provenance.engine_house.house_id)
         .filter(|id| *id != 0)
 }
+/// The House that owns this source identity: the inverse of [`source_house_id`].
+pub fn source_house_key(id: u32) -> Option<&'static str> {
+    catalogue()?
+        .iter()
+        .find(|house| id != 0 && house.provenance.engine_house.house_id == id)
+        .map(|house| house.identity.key.as_str())
+}
 pub fn entrance(key: &str) -> Option<crate::foundation::LocalPosition> {
     let record = catalogue()?.iter().find(|r| r.identity.key == key)?;
     Some(crate::foundation::LocalPosition {
@@ -257,6 +264,18 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_source_house_id_names_its_own_house() -> Result<(), Box<dyn std::error::Error>> {
+        for record in catalogue().ok_or("missing catalogue")? {
+            let key = record.identity.key.as_str();
+            if let Some(id) = source_house_id(key) {
+                assert_eq!(source_house_key(id), Some(key));
+            }
+        }
+        assert_eq!(source_house_key(0), None);
+        Ok(())
+    }
 
     #[test]
     fn house_details_use_shipped_catalogue_and_global_floor()

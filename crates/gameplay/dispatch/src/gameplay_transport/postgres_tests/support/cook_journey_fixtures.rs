@@ -27,7 +27,8 @@ const FRYCLOPS: &str = "oteryn:creature.fryclops";
 const STORY: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/story";
 const ESSENCES: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/essences";
 const HARP_AT: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/harp-at";
-const BULLTAUR_SURVEY: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/bulltaur-survey";
+const BULLTAUR_SURVEY: &str =
+    "oteryn:quest-progress/authored/20_years_a_cook_quest/bulltaur-survey";
 const EMPTY: u32 = 44527;
 const FILLED: u32 = 44528;
 const AXE: u32 = 44525;
@@ -430,7 +431,11 @@ pub(super) async fn exercise(
         );
         assert_eq!(carried(h, EMPTY).await?, 0);
         assert_eq!(carried(h, FILLED).await?, 1);
-        assert_eq!(ratha_ash(owner)?, dust, "filling the container preserves the ash timer");
+        assert_eq!(
+            ratha_ash(owner)?,
+            dust,
+            "filling the container preserves the ash timer"
+        );
         arrive(owner, admitted, tile(position(33387, 31454, -15))).await?;
         assert_eq!(
             apply_tool(owner, admitted, FILLED, VESSEL).await?,
@@ -456,20 +461,6 @@ pub(super) async fn exercise(
     talk(owner, admitted, draccoon, 500, "hi").await?;
     talk(owner, admitted, draccoon, 501, "mission").await?;
     assert_eq!(stage(h, STORY).await?, Some(5));
-    // Fryclops burns for up to 240 health a hit: the bait needs a level that survives the lure.
-    super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, owner.character, 200)
-        .await?;
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|_| "Cook fence")?
-        .ok_or("Cook fence")?;
-    owner.states.level_refresh.mark([fence.character_id]);
-    Box::pin(owner.refresh_level_up_vitals(
-        admitted.runtime_actor.ok_or("Cook actor")?,
-        admitted.game_session_id,
-    ))
-    .await;
     arrive(owner, admitted, tile(FRYCLOPS_APPROACH)).await?;
     walk(owner, admitted, StepDirection::North).await?;
     assert_eq!(at(owner, admitted).await?, ISLAND_ARRIVAL);
@@ -507,8 +498,17 @@ pub(super) async fn exercise(
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(10))
         .ok_or("Fryclops arrival grace")?;
+    // Fryclops burns for up to 240 health a hit: the bait needs health that survives the lure.
+    // A level refresh the story still owes installs the own health again, so every second sets it.
+    let actor = admitted.runtime_actor.ok_or("Cook actor")?;
+    assert!(
+        !owner.states.spell_states.lock().await.is_dead(actor),
+        "the player reaches the basket alive"
+    );
+    let own_health = bait_health(owner, admitted, (20_000, 20_000)).await?;
     let mut reached_basket = false;
     for _ in 0..8 {
+        bait_health(owner, admitted, (20_000, 20_000)).await?;
         monster_second(owner).await;
         let rival_at = owner
             .runtime
@@ -530,6 +530,11 @@ pub(super) async fn exercise(
         reached_basket,
         "the live rival follows the player into the basket"
     );
+    assert!(
+        !owner.states.spell_states.lock().await.is_dead(actor),
+        "the bait survives the lure"
+    );
+    bait_health(owner, admitted, own_health).await?;
     arrive(owner, admitted, tile(position(32348, 31594, -6))).await?;
     assert_eq!(
         apply_tool(owner, admitted, AXE, CATAPULT).await?,
@@ -561,8 +566,15 @@ pub(super) async fn exercise(
             .any(|line| line.contains("herald"))
     );
     assert_eq!(stage(h, STORY).await?, Some(7));
-    talk_expecting(owner, admitted, draccoon, 602, "mission", NpcIntentDisposition::Rejected)
-        .await?;
+    talk_expecting(
+        owner,
+        admitted,
+        draccoon,
+        602,
+        "mission",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
     let grants: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key = 'oteryn:outfit.draccoon_herald/quest-grant/0'",
     ).fetch_one(&h.pool).await?;
@@ -583,6 +595,24 @@ pub(super) async fn exercise(
     walk(owner, admitted, StepDirection::North).await?;
     assert_eq!(at(owner, admitted).await?, BROOD_ARRIVAL);
     Ok(())
+}
+
+/// Gives the bait this health and maximum and answers what it had before.
+async fn bait_health(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    (health, maximum): (u32, u32),
+) -> TestResult<(u32, u32)> {
+    let actor = admitted.runtime_actor.ok_or("Cook actor")?;
+    let runtime = owner.runtime.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
+    let state = states
+        .get_mut(&runtime, actor, admitted.game_session_id)
+        .ok_or("Cook state")?;
+    let before = (state.health, state.facts.max_health);
+    state.facts.max_health = maximum;
+    state.health = health;
+    Ok(before)
 }
 
 /// The monster turns of one second. The Channel asks several times a second: a turn that finds

@@ -987,6 +987,10 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         crate::gameplay_transport::house_query::entrance(key)
     }
 
+    fn source_house_key(&self, id: u32) -> Option<&'static str> {
+        crate::gameplay_transport::house_query::source_house_key(id)
+    }
+
     async fn present_conditions(
         &self,
         actor: ExactActorRef,

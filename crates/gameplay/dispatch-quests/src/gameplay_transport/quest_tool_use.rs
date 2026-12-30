@@ -21,6 +21,10 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseCommand;
 use oteryn_gameplay_quests::quest::npc_magic;
 use oteryn_protocol_oteryn::world_object::UseIntent;
 
+fn is_carried(target: [u8; 16], mut carried: impl Iterator<Item = [u8; 16]>) -> bool {
+    carried.any(|item| item == target)
+}
+
 /// Crystal TALKTYPE_MONSTER_SAY.
 const MONSTER_SAY: u8 = 36;
 
@@ -704,6 +708,22 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .filter(|c| c.carried_target.is_none() && !c.fresh_corpse)
             .filter(|c| c.corpse_target.is_some() == corpse.is_some())
             .collect::<Vec<_>>();
+        // An item target of the actor's own inventory, such as the stone under a pick, arrives
+        // as `corpse` too. No body lies in a bag, so a row for a body does not claim it.
+        if corpse.is_some_and(|target| {
+            is_carried(
+                target,
+                inventory
+                    .backpack
+                    .iter()
+                    .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
+                    .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
+                    .chain(inventory.equipment.iter())
+                    .map(|item| item.item_instance_id),
+            )
+        }) {
+            bound.clear();
+        }
         let use_selected = || {
             self.use_carried_quest_item_selected(
                 oteryn_gameplay_dispatch_core::gameplay_transport::cosmetic_item_use::QuestItemCommand { actor, command },
@@ -1144,5 +1164,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         self.settle_reward_scripts(scripted, disposition).await;
         Ok(Some(outcome(disposition)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_carried;
+
+    #[test]
+    fn a_stone_in_the_bag_is_no_body_on_the_ground() {
+        let (stone, body) = ([1; 16], [2; 16]);
+        assert!(is_carried(stone, [[3; 16], stone].into_iter()));
+        assert!(!is_carried(body, [[3; 16], stone].into_iter()));
     }
 }

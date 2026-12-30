@@ -14,7 +14,7 @@ use oteryn_gameplay_content::content::{
     blessing_catalogue::BlessingCatalogue,
     npc_catalogue::{quest_access, quest_shops, travel as travel_catalogue},
 };
-use oteryn_gameplay_npc::npc_talk::NpcTalkBook;
+use oteryn_gameplay_npc::npc_talk::{NpcTalkBook, TalkNpc, talk as book_talk};
 use oteryn_protocol_oteryn::npc_service::{
     self as wire, NpcConversation, NpcConversationState, NpcIntentDisposition, NpcTradeSide,
 };
@@ -49,6 +49,30 @@ pub(super) fn greeting(book: &NpcTalkBook, npc: &str) -> &'static str {
                 .find(|word| entry.matches_greeting(word))
         })
         .unwrap_or("hi")
+}
+
+/// The lines of the talk entry for an NPC whose own definition authors no greeting.
+fn unauthored_greeting(book: &NpcTalkBook, npc: &str, word: &str) -> Vec<String> {
+    let position = oteryn_gameplay_foundation::foundation::speech::ChatPosition {
+        x: 0,
+        y: 0,
+        floor: 7,
+    };
+    book.get(npc)
+        .and_then(|entry| {
+            book_talk(
+                position,
+                word,
+                &[TalkNpc {
+                    id: 0_u8,
+                    position,
+                    entry,
+                }],
+                &mut None,
+            )
+        })
+        .map(|reply| reply.into_lines().collect())
+        .unwrap_or_default()
 }
 
 /// A conversation reply that did not arrive in time: it can still be read as the answer to a
@@ -561,6 +585,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
         client: None,
         focused: false,
         greeting: "hi",
+        unauthored: Vec::new(),
     };
     let mut tally = Tally::default();
     let started = std::time::Instant::now();
@@ -571,6 +596,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
             .ok_or("placement NPC definition missing")?;
         let steps = actions(&census, npc);
         fixture.greeting = greeting(&book, key);
+        fixture.unauthored = unauthored_greeting(&book, key, fixture.greeting);
         for (index, placement) in placements.iter().enumerate() {
             verdict::Harness::global().progress("npc-sweep-entry");
             let short = format!("{}.p{index}", token(key.trim_start_matches("oteryn:npc.")));
@@ -620,6 +646,8 @@ struct Fixture<'a> {
     focused: bool,
     /// The greeting of the NPC under test.
     greeting: &'static str,
+    /// Its first reply when the definition authors none.
+    unauthored: Vec<String>,
 }
 
 fn npc_name(npc: &Definition) -> String {
@@ -1002,7 +1030,7 @@ impl Fixture<'_> {
                 rows.emit(row, "blocked", Err(format!("blocked-by-{root}").into()));
                 continue;
             }
-            let result = within_step(self.step(at, actor, &name, action)).await;
+            let result = within_step(self.step(at, actor, action)).await;
             if result
                 .as_ref()
                 .is_err_and(|error| stale_exchange(error.as_ref()))
@@ -1026,13 +1054,7 @@ impl Fixture<'_> {
         }
     }
 
-    async fn step(
-        &mut self,
-        at: TilePos,
-        actor: EntityRef,
-        name: &str,
-        action: &Action<'_>,
-    ) -> TestResult {
+    async fn step(&mut self, at: TilePos, actor: EntityRef, action: &Action<'_>) -> TestResult {
         let clients = self.clients;
         let greeting = self.greeting;
         // A dropped connection must not fail the dialogue steps behind it.
@@ -1052,11 +1074,12 @@ impl Fixture<'_> {
                 if reply.open != Some((actor, NpcConversationState::Open)) {
                     return Err("NPC greeting did not open the expected actor conversation".into());
                 }
-                if expected.is_empty() {
-                    check_reply(&reply, &[format!("Greetings, I am {name}.")], "")?;
+                let expected = if expected.is_empty() {
+                    &self.unauthored
                 } else {
-                    check_reply(&reply, expected, &player_name(clients).await?)?;
-                }
+                    *expected
+                };
+                check_reply(&reply, expected, &player_name(clients).await?)?;
                 self.focused = true;
                 Ok(())
             }

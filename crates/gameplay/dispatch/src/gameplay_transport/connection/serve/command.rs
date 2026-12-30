@@ -703,6 +703,12 @@ where
                 let settled = matches!(&dispatch, Ok(Dispatch::Use(use_outcome))
                     if session.commands.has_proven_item_use(command, use_outcome.disposition));
                 let dispatch = if settled {
+                    if matches!(&dispatch, Ok(Dispatch::Use(use_outcome))
+                        if use_outcome.disposition
+                            == oteryn_protocol_oteryn::world_object::UseDisposition::Committed)
+                    {
+                        oteryn_gameplay_dispatch_core::gameplay_transport::forget_parking();
+                    }
                     dispatch
                 } else {
                     park_refused_route(command, &selected, entered, dispatch)

@@ -58,7 +58,7 @@ const WRITERS: &[(&str, usize, usize, Unsaved)] = &[
     ("consume_transform/cake.rs", 4, 0, Started(&["cake_event.rs"])),
     ("consume_transform_house.rs", 0, 1, Command),
     ("container_sort.rs", 1, 0, Listed),
-    ("dawnport_departure.rs", 4, 0, Started(&["dawnport_departure.rs"])),
+    ("dawnport_departure.rs", 3, 1, Started(&["dawnport_departure.rs"])),
     ("depot_move.rs", 1, 0, Command),
     ("field_removal.rs", 4, 0, Elsewhere),
     ("house_disposition.rs", 0, 1, Elsewhere),

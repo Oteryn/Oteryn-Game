@@ -652,6 +652,21 @@ pub(super) async fn place_released_character(
     write_released_position(clients, index, row, at, purpose).await
 }
 
+async fn has_saved_position(clients: &SeamClients<'_>, index: usize) -> TestResult<bool> {
+    let read = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM game_character_last_positions
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid)",
+        )
+        .bind(clients.characters[index].as_slice())
+        .bind(clients.world.as_slice())
+        .fetch_one(&mut db)
+        .await
+    };
+    Ok(within_fixture_database("saved position read", read).await??)
+}
+
 async fn write_released_position(
     clients: &SeamClients<'_>,
     index: usize,
@@ -937,7 +952,14 @@ pub(super) async fn restore_pending_origin(clients: &SeamClients<'_>, index: usi
     let Some((row, at)) = pending_origins().get(&need).copied() else {
         return Ok(());
     };
-    write_released_position(clients, index, row, at, "restore-start").await?;
+    // A character that never left its first position has no saved one to move.
+    if has_saved_position(clients, index).await? {
+        write_released_position(clients, index, row, at, "restore-start").await?;
+    } else {
+        evidence(&format!(
+            "FIXTURE_PLACEMENT row={row} purpose=restore-start saved=none"
+        ));
+    }
     pending_origins().remove(&need);
     Ok(())
 }

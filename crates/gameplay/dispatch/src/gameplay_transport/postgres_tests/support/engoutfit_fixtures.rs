@@ -1,5 +1,5 @@
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::TestResult;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 pub(super) async fn exercise_source(
     owner: &mut super::ComposedFreshAdmission<'_, '_, '_>,
@@ -14,7 +14,8 @@ pub(super) async fn exercise_source(
     use crate::foundation::{CommandId, CommandRef};
     use oteryn_gameplay_quests::quest::npc_rules::NpcRuleTrigger;
     const TRACK: &str = "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline";
-    let [npc] = super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.palimuth"]).await?;
+    let [npc] =
+        super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.palimuth"]).await?;
     // Establish the encounter prerequisite through the real fenced quest owner.
     let source =
         oteryn_gameplay_quests::quest::npc_rules::NpcRuleCatalog::runtime().map_err(debug)?;
@@ -22,15 +23,18 @@ pub(super) async fn exercise_source(
         .program("oteryn:quest.in_service_of_yalahar_quest")
         .ok_or("Yalahar source")?;
     // The outfit grants ask for level 80, their mission stage and the finished tenth mission of
-    // Blood Brothers. Seed them while the full catalogue is still installed.
-    super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, authority, 80).await?;
+    // Blood Brothers. The scenario starts at that level; seed the rest while the full catalogue
+    // is still installed.
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
         h,
         owner,
         admitted,
         &[
             (TRACK.into(), 52),
-            ("oteryn:quest-progress/quest/u8_4/blood_brothers/mission10".into(), 2),
+            (
+                "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10".into(),
+                2,
+            ),
         ],
         150,
     )
@@ -270,7 +274,9 @@ pub(super) async fn exercise_rock(
     use crate::foundation::{CommandId, CommandRef};
     use oteryn_gameplay_quests::quest::reward_callbacks::ItemAmount;
     const TRACK: &str = "oteryn:quest-progress/rock_steady/collection";
-    let [npc] = super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.rock_steady"]).await?;
+    let [npc] =
+        super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.rock_steady"])
+            .await?;
     super::classic_quests_fixtures::talk(owner, admitted, npc, 2900, "hi").await?;
     super::classic_quests_fixtures::talk(owner, admitted, npc, 2901, "help").await?;
     assert_eq!(

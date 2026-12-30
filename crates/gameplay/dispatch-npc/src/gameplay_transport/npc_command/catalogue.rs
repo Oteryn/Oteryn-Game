@@ -345,7 +345,7 @@ pub(super) fn prepare<H: NpcHost>(
     let mut tracks = {
         let sessions = admission.host.quest_sessions().lock().ok()?;
         let copy = sessions.get(&command.game_session_id)?.copy.as_ref()?;
-        let mut tracks = copy.read_tracks(catalogue)?;
+        let mut tracks = std::sync::Arc::unwrap_or_clone(copy.read_tracks(catalogue)?);
         for (quest, state) in copy.states() {
             if let Some(defaults) = oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
                 catalogue,
