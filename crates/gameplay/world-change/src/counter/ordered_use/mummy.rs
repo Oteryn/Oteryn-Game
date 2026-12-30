@@ -75,6 +75,8 @@ impl Placement {
 #[derive(Deserialize)]
 pub struct Bindings {
     pub premium: bool,
+    pub reward: String,
+    pub reward_homes: Vec<Cell>,
     pub entrances: [Entrance; 2],
     pub jars: [Placement; RULES.steps as usize],
     pub walls: [Placement; 4],

@@ -21,7 +21,10 @@ pub(in crate::node) fn project(
     ordered: State,
 ) -> Result<(), crate::foundation::CarrierError> {
     runtime.install_world_event_leech(day.lightbearer_reward_until_ms)?;
+    use oteryn_gameplay_dispatch::gameplay_transport::world_change_reward::RewardSpawns;
+    let rewards = RewardSpawns::new(runtime, ordered, day.reset_epoch)?;
     if !day.world_counters {
+        runtime.project_world_spawn_cohorts(|base, at, _| rewards.point(base, at))?;
         return Ok(());
     }
     let bindings = counters::bindings()
@@ -79,6 +82,9 @@ pub(in crate::node) fn project(
         }
     }
     runtime.project_world_spawn_cohorts(|base, at, cohort| {
+        if let Some(reward) = rewards.point(base, at) {
+            return Some(reward);
+        }
         if cohort.is_some_and(|(key, _)| key == mummy::KEY) {
             let member = mummy.death((at.x, at.y, at.floor), base)?;
             let creature = profiles

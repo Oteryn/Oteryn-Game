@@ -1257,7 +1257,25 @@ async fn jars(
         .homes()
         .find(|(_, key)| *key == mummy::BOSS)
         .ok_or("boss")?;
-    let actors = cohort(o, mummy::KEY, o.reset_epoch + 1, vec![home]).await?;
+    // Native spawn.x32922_y32741_z11 in spawns-40000-41999.json.
+    let reward = ((32923, 32741, 11), "oteryn:creature.sandstone_scorpion");
+    let actors = cohort(o, mummy::KEY, o.reset_epoch + 1, vec![home, reward]).await?;
+    let visible = async |state, epoch| -> TestResult<bool> {
+        let mut runtime = o.runtime.lock().await;
+        let rewards = crate::gameplay_transport::world_change_reward::RewardSpawns::new(
+            &runtime, state, epoch,
+        )
+        .map_err(debug)?;
+        runtime
+            .project_world_spawn_cohorts(|base, at, _| rewards.point(base, at))
+            .map_err(debug)?;
+        Ok(runtime
+            .spawn_point_creatures()
+            .iter()
+            .any(|(_, at, actor)| (at.x, at.y, at.floor) == reward.0 && actor.is_some()))
+    };
+    assert!(visible(open, o.reset_epoch).await?);
+    assert!(visible(open, o.reset_epoch).await?);
     kill_actor(o, p, actors[0], 30).await?;
     let dead = ordered(o, p, o.reset_epoch).await?;
     assert!(dead.boss_defeated);
@@ -1273,6 +1291,8 @@ async fn jars(
     super::world_journey_day::publish(h, p.world_id, next).await?;
     let fresh = ordered(o, p, next).await?;
     assert_eq!(fresh, Default::default());
+    assert!(!visible(fresh, next).await?);
+    assert!(!visible(fresh, next).await?);
     assert_eq!(entry_credits(h, p).await?, remaining);
     project(fresh, opened + mummy::BARRIER_MS + 1, true, false)?;
     Ok(())
