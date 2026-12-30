@@ -3,6 +3,7 @@ use super::{
     super::{BLESSINGS, Owned, Rules, Slot},
     batch17_ankh::{blessing_server, blessings_asked, toggle},
 };
+use crate::bevy_shell::game_ui::parts::HoverText;
 use crate::bevy_shell::{
     click_harness::{TestResult, options_page::named, scenario},
     game_ui::live_client_tests::{
@@ -11,6 +12,18 @@ use crate::bevy_shell::{
     },
 };
 use bevy::prelude::*;
+
+/// The names that the pointer reads from left to right.
+const ORDER: [&str; 8] = [
+    "Twist of Fate",
+    "The Wisdom of Solitude",
+    "The Spark of the Phoenix",
+    "The Fire of the Suns",
+    "The Spiritual Shielding",
+    "The Embrace of Tibia",
+    "Heart of the Mountain",
+    "Blood of the Mountain",
+];
 
 fn only<C: Component>(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
@@ -51,13 +64,17 @@ fn the_blessings_window_has_the_places_of_the_original() -> TestResult {
                 .query_filtered::<Entity, With<Slot>>()
                 .iter(world)
                 .collect();
-            let mut slots: Vec<Rect> = slots
+            let mut slots: Vec<(Rect, String)> = slots
                 .into_iter()
-                .filter_map(|slot| place(world, slot))
+                .filter_map(|slot| {
+                    let name = world.get::<HoverText>(slot)?.0.clone();
+                    Some((place(world, slot)?, name))
+                })
                 .collect();
-            slots.sort_by(|a, b| a.min.x.total_cmp(&b.min.x));
-            assert_eq!(slots.len(), 8);
-            for (index, slot) in slots.iter().enumerate() {
+            slots.sort_by(|(a, _), (b, _)| a.min.x.total_cmp(&b.min.x));
+            let names: Vec<&str> = slots.iter().map(|(_, name)| name.as_str()).collect();
+            assert_eq!(names, ORDER);
+            for (index, (slot, _)) in slots.iter().enumerate() {
                 assert_eq!(slot.size(), Vec2::splat(66.));
                 let left = 10. + 71. * index as f32;
                 assert_eq!(slot.min - owned.min, Vec2::new(left, 27.));

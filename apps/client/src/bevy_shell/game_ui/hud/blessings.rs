@@ -71,6 +71,17 @@ const STORE: Art = Art::new("images/button-store-small-up.png", 66, 20);
 const WIDTH: f32 = 615.;
 /// The picture of a blessing, its frame of one pixel around it.
 const SLOT: f32 = 64.;
+/// The blessings from left to right, as the original has them.
+const PLACES: [&str; 8] = [
+    "twist_of_fate",
+    "the_wisdom_of_solitude",
+    "the_spark_of_the_phoenix",
+    "the_fire_of_the_suns",
+    "the_spiritual_shielding",
+    "the_embrace_of_tibia",
+    "heart_of_the_mountain",
+    "blood_of_the_mountain",
+];
 /// What stands below the picture: the owned copies or the way to the Store.
 const AMOUNT: Vec2 = Vec2::new(66., 20.);
 /// The highest list of details; the longer text scrolls.
@@ -91,6 +102,11 @@ struct Slot;
 /// The short rules of a death, in the place of the closed details.
 #[derive(Component)]
 struct Rules;
+/// The frame about the promotion; it shows once the server has told it.
+#[derive(Component)]
+struct Promotion;
+#[derive(Component)]
+struct PromotionText;
 #[derive(Component)]
 struct Tooltip;
 #[derive(Component)]
@@ -119,7 +135,10 @@ pub(super) fn spawn(app: &mut App) {
                 .after(super::setup)
                 .after(crate::bevy_shell::ui::setup),
         )
-        .add_systems(Update, (project_details, waiting).after(super::project))
+        .add_systems(
+            Update,
+            (project_details, project_promotion, waiting).after(super::project),
+        )
         .add_systems(
             Update,
             (keyboard, hover, project).chain().after(super::project),
@@ -192,6 +211,23 @@ fn setup(mut commands: Commands, skins: Res<Skins>) {
         .id();
     commands.entity(root).try_insert(Panel(icons));
     wrapped(&mut commands, &skins, owned, "", Waiting);
+    let promotion = section(
+        &mut commands,
+        &skins,
+        window,
+        oteryn_client_ui::tr!("Promotion"),
+    );
+    commands
+        .entity(promotion)
+        .try_insert((Name::new("blessings.promotion"), Promotion))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.display = Display::None;
+            node.min_height = px(74.);
+            node.flex_shrink = 0.;
+            node.justify_content = JustifyContent::Center;
+        });
+    wrapped(&mut commands, &skins, promotion, "", PromotionText);
     let death = section(
         &mut commands,
         &skins,
@@ -322,7 +358,8 @@ fn rules(commands: &mut Commands, skins: &Skins, parent: Entity) {
                 width: percent(100.),
                 flex_direction: FlexDirection::Column,
                 flex_shrink: 0.,
-                row_gap: px(2.),
+                // From one rule to the next 17 pixels.
+                row_gap: px(4.),
                 ..default()
             },
             ChildOf(parent),
@@ -362,7 +399,7 @@ fn rules(commands: &mut Commands, skins: &Skins, parent: Entity) {
     }
 }
 
-/// The Store and the details at the left, Close at the right.
+/// The Store at the left, the details and Close at the right.
 fn footer(commands: &mut Commands, skins: &Skins, window: Entity) {
     let row = commands
         .spawn((
@@ -380,6 +417,13 @@ fn footer(commands: &mut Commands, skins: &Skins, window: Entity) {
     commands
         .entity(store)
         .try_insert(Name::new("blessings.store"));
+    commands.spawn((
+        Node {
+            flex_grow: 1.,
+            ..default()
+        },
+        ChildOf(row),
+    ));
     let holder = commands
         .spawn((
             source::frame(skins.buttons.up.clone(), [1.; 4]),
@@ -410,13 +454,6 @@ fn footer(commands: &mut Commands, skins: &Skins, window: Entity) {
         ))
         .try_insert(Pickable::default())
         .observe(toggle_details);
-    commands.spawn((
-        Node {
-            flex_grow: 1.,
-            ..default()
-        },
-        ChildOf(row),
-    ));
     commands
         .spawn((
             Name::new("blessings.close"),
@@ -615,6 +652,35 @@ fn project_details(
         }
     }
 }
+fn project_promotion(
+    owner: NonSend<HostOwner>,
+    mut frames: Query<&mut Node, With<Promotion>>,
+    mut texts: Query<&mut Text, With<PromotionText>>,
+) {
+    let known = owner.play.as_ref().and_then(|play| {
+        let panel = play.link.blessings_panel();
+        panel.current_details().map(|details| {
+            oteryn_client_ui::cyclopedia_character::promotion_text(&details.forecast, None)
+        })
+    });
+    let display = if known.is_some() {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    for mut node in &mut frames {
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    for mut text in &mut texts {
+        if let Some(known) = &known
+            && text.0 != *known
+        {
+            text.0.clone_from(known);
+        }
+    }
+}
 fn hover(
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
@@ -714,21 +780,23 @@ fn project(
     if new_session || state.snapshot.as_deref() != snapshot || state.copies != copies {
         commands.entity(panel.0).despawn_children();
         if let Some(keys) = snapshot {
-            for ((key, short, _), copies) in BLESSINGS.iter().zip(&copies) {
+            let places = PLACES.iter().filter_map(|place| {
+                BLESSINGS
+                    .iter()
+                    .zip(&copies)
+                    .find(|((key, ..), _)| key == place)
+            });
+            for ((key, short, _), copies) in places {
                 let key = format!("oteryn:blessing.{key}");
-                // Held, and in brackets bought in the Store.
-                let short = copies.map_or_else(
-                    || (*short).to_owned(),
-                    |(held, store)| format!("{short} {held} ({store})"),
-                );
-                icon(
-                    &mut commands,
-                    &skins,
-                    panel.0,
-                    &key,
-                    &short,
-                    keys.contains(&key),
-                );
+                let active = keys.contains(&key);
+                // Held, and in brackets bought in the Store; the field of a held one has
+                // the numbers alone.
+                let text = match copies {
+                    Some((held, store)) if active => format!("{held} ({store})"),
+                    Some((held, store)) => format!("- {short} {held} ({store})"),
+                    None => format!("{} {short}", if active { "+" } else { "-" }),
+                };
+                icon(&mut commands, &skins, panel.0, &key, &text, active);
             }
             // Do not drop a blessing introduced by a newer server/model.
             for key in keys {
@@ -736,7 +804,8 @@ fn project(
                     .iter()
                     .any(|(known, _, _)| key.strip_prefix("oteryn:blessing.") == Some(*known))
                 {
-                    icon(&mut commands, &skins, panel.0, key, &label(key), true);
+                    let text = format!("+ {}", label(key));
+                    icon(&mut commands, &skins, panel.0, key, &text, true);
                 }
             }
         }
@@ -811,7 +880,7 @@ fn icon(
     skins: &Skins,
     parent: Entity,
     key: &str,
-    short: &str,
+    text: &str,
     active: bool,
 ) {
     let cell = commands
@@ -849,6 +918,7 @@ fn icon(
                     min_height: px(AMOUNT.y),
                     padding: UiRect::horizontal(px(4.)),
                     align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
                     ..default()
                 },
                 ChildOf(cell),
@@ -874,10 +944,7 @@ fn icon(
     commands
         .spawn((
             Name::new(key.to_owned()),
-            source::text(
-                format!("{} {short}", if active { "+" } else { "-" }),
-                source::font(skins.font.clone(), false),
-            ),
+            source::text(text, source::font(skins.font.clone(), false)),
             Node {
                 max_width: percent(100.),
                 ..default()

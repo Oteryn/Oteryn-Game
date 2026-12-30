@@ -332,6 +332,12 @@ fn blessings_dialog_server_capture_reaches_ankh_bevy_text() -> TestResult {
         assert!(text.0.contains("Acquired:"));
         assert!(text.0.contains("UTC"));
         assert!(text.0.contains("Backpack, including its contents:"));
+        // The frame between the blessings and the rules tells the promotion alone.
+        let world = app.world_mut();
+        let frame = world.query_filtered::<&Node, With<super::Promotion>>().single(world).map_err(|e| e.to_string())?;
+        assert_eq!((frame.display, frame.min_height), (Display::Flex, px(74.)));
+        let promotion = world.query_filtered::<&Text, With<super::PromotionText>>().single(world).map_err(|e| e.to_string())?;
+        assert!(promotion.0.starts_with("Promotion:"), "{}", promotion.0);
         Ok(())
     })?.join().map_err(|_| "blessings Bevy thread")??;
     Ok(())
@@ -723,7 +729,7 @@ fn blessings_hud_requires_fresh_ownership_after_refresh_refusals() -> TestResult
         ));
         app.update();
         if index < 2 {
-            check_counted(&mut app, ["+ SS 1 (1)", "- TF 0 (0)"], true)?;
+            check_counted(&mut app, ["1 (1)", "- TF 0 (0)"], true)?;
         } else {
             let world = app.world_mut();
             let mut query = world.query::<(&Name, &Text)>();
