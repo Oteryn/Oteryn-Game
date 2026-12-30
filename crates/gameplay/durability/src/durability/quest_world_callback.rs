@@ -14,6 +14,7 @@ pub mod paid_projection;
 #[path = "quest_world_callback/phosphorus_world.rs"]
 pub mod phosphorus_world;
 mod portable_output;
+pub mod projected_barrier;
 mod selected_tool;
 mod skinning;
 mod tool_reads;
@@ -706,7 +707,8 @@ pub(super) async fn consume(
             .is_some_and(|item| item.selected_instance);
     if exact != context.selected_tool.is_some()
         || context.selected_tool.as_ref().is_some_and(|tool| {
-            let wrong_station = tool.projected_source.is_some_and(|key| {
+            let barrier = projected_barrier::is_hit(callback);
+            let wrong_station = tool.projected_source.map_or(barrier, |key| {
                 use oteryn_gameplay_quests::quest::shards_laboratory;
                 use oteryn_gameplay_quests::quest::world_callbacks::{Position, timira_water};
                 oteryn_gameplay_items::event_planting::world_change_item_source(key).is_none_or(
@@ -716,6 +718,9 @@ pub(super) async fn consume(
                             y,
                             floor: -(z as i8),
                         };
+                        if barrier {
+                            return !projected_barrier::matches(callback, at, appearance);
+                        }
                         let sparkle =
                             z == 10 && timira_water::matches_source(callback, at, appearance);
                         !sparkle

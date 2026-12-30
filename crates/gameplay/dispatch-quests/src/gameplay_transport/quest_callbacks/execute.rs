@@ -2858,7 +2858,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             ) = context;
             let context = if let Some((source, intent)) = selected_tool {
                 let projected =
-                    oteryn_gameplay_quests::quest::world_callbacks::timira_water::is_sparkle_callback(callback)
+                    crate::durability::quest_world_callback::projected_barrier::is_hit(callback)
+                        || oteryn_gameplay_quests::quest::world_callbacks::timira_water::is_sparkle_callback(callback)
                         || callback.key
                             == oteryn_gameplay_quests::quest::shards_laboratory::MAGNOLIA_ROPE
                         || oteryn_gameplay_items::event_planting::world_change_item_source(key)

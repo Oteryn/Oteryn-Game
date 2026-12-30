@@ -3,7 +3,9 @@
 
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_revision_sequencer::RevisionSlot;
-use crate::durability::quest_state::{QuestCause, QuestTransitionRequest, SourceStepOccurrence};
+use crate::durability::quest_state::{
+    QuestCause, QuestTransitionOutcome, QuestTransitionRequest, SourceStepOccurrence,
+};
 use crate::foundation::{
     ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
@@ -135,6 +137,16 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 std::sync::Arc::clone(catalogue),
             )
             .await;
+        // Later script steps check the session copy before the periodic refresh.
+        match &outcome {
+            Ok(QuestTransitionOutcome::Committed(receipt)) => {
+                self.apply_committed_quest_copy(session, true, receipt);
+            }
+            Ok(QuestTransitionOutcome::AlreadyCommitted(receipt)) => {
+                self.apply_committed_quest_copy(session, false, receipt);
+            }
+            _ => {}
+        }
         drop(slot);
         // The next talk or step of the player asks the copy: it may not miss the credit for long.
         self.schedule_unread_refresh(session);
