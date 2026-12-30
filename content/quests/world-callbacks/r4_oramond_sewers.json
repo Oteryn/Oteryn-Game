@@ -18,18 +18,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -39,11 +50,13 @@
             "floor": -9
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
     },
@@ -64,18 +77,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -85,11 +109,13 @@
             "floor": -9
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z09-x131-y124.b3:1"
       ]
     },
@@ -110,18 +136,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -131,11 +168,13 @@
             "floor": -9
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z09-x131-y124.b3:1"
       ]
     },
@@ -156,18 +195,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -177,11 +227,13 @@
             "floor": -9
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z09-x131-y124.b3:1"
       ]
     },
@@ -202,18 +254,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -223,11 +286,13 @@
             "floor": -9
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z09-x131-y124.b3:1"
       ]
     },
@@ -248,18 +313,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -269,11 +345,13 @@
             "floor": -9
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z09-x131-y124.b3:1"
       ]
     },
@@ -294,18 +372,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -315,11 +404,13 @@
             "floor": -9
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z09-x131-y124.b3:1"
       ]
     },
@@ -340,18 +431,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -361,11 +463,13 @@
             "floor": -9
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z09-x131-y124.b3:1"
       ]
     },
@@ -386,18 +490,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -407,11 +522,13 @@
             "floor": -9
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z09-x131-y124.b3:1"
       ]
     },
@@ -432,18 +549,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -453,11 +581,13 @@
             "floor": -9
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z09-x131-y125.b3:1"
       ]
     },
@@ -478,18 +608,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -499,11 +640,13 @@
             "floor": -9
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z09-x131-y124.b3:1"
       ]
     },
@@ -524,18 +667,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -545,11 +699,13 @@
             "floor": -9
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z09-x131-y124.b3:1"
       ]
     },
@@ -570,18 +726,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -591,11 +758,13 @@
             "floor": -9
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z09-x131-y124.b3:1"
       ]
     },
@@ -616,18 +785,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -637,11 +817,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x130-y121.b3:1"
       ]
     },
@@ -662,18 +844,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -683,11 +876,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x130-y121.b3:1"
       ]
     },
@@ -708,18 +903,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -729,11 +935,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
     },
@@ -754,18 +962,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -775,11 +994,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
     },
@@ -800,18 +1021,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -821,11 +1053,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     },
@@ -846,18 +1080,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -867,11 +1112,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     },
@@ -892,18 +1139,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -913,11 +1171,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y125.b3:1"
       ]
     },
@@ -938,18 +1198,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -959,11 +1230,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     },
@@ -984,18 +1257,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1005,11 +1289,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     },
@@ -1030,18 +1316,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1051,11 +1348,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     },
@@ -1076,18 +1375,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1097,11 +1407,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     },
@@ -1122,18 +1434,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1143,11 +1466,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     },
@@ -1168,18 +1493,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1189,11 +1525,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     },
@@ -1214,18 +1552,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1235,11 +1584,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     },
@@ -1260,18 +1611,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1281,11 +1643,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     },
@@ -1306,18 +1670,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1327,11 +1702,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     },
@@ -1352,18 +1729,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1373,11 +1761,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y125.b3:1"
       ]
     },
@@ -1398,18 +1788,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1419,11 +1820,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y125.b3:1"
       ]
     },
@@ -1444,18 +1847,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1465,11 +1879,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     },
@@ -1490,18 +1906,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1511,11 +1938,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     },
@@ -1536,18 +1965,29 @@
       },
       "reversible": false,
       "passages": [],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs": 0
+      },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
         {
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "minimum": 1,
-          "maximum": 20,
+          "maximum": 21,
           "set": 1,
-          "increment": true
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1557,11 +1997,13 @@
             "floor": -10
           },
           "effect": 4
-        }
+        },
+        "counter_journal_limit": 21
       },
       "requires_world_admission": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Ancient_Sewers",
         "content/world/placements/region-z10-x131-y124.b3:1"
       ]
     }

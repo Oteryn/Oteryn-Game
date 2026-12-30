@@ -675,7 +675,13 @@ impl QuestStateCatalogue {
                             && transition
                                 .effects
                                 .get(usize::from(kill_counter))
-                                .is_some_and(|counter| counter.effect == QuestEffectKind::Add(1))
+                                .is_some_and(|counter| {
+                                    matches!(
+                                        counter.effect,
+                                        QuestEffectKind::Add(1)
+                                            | QuestEffectKind::AddWithBinding { delta: 1, .. }
+                                    )
+                                })
                     }
                     QuestEffectKind::AdvanceRewardClock { .. } => {
                         matches!(effect.from, QuestComparison::ElapsedAtLeast(1..))
@@ -1068,6 +1074,9 @@ impl QuestStateCatalogue {
                     | QuestEffectKind::RaiseToWithBinding { value, .. } => Some(before.max(value)),
                     QuestEffectKind::Set(value) | QuestEffectKind::SetWithBinding { value, .. } => {
                         Some(spike_visits::record(&effect.track, value))
+                    }
+                    QuestEffectKind::AddWithBinding { delta: 1, .. } => {
+                        world_callbacks::counter_journal::next(transition, &current, effect, before)
                     }
                     QuestEffectKind::Add(delta) | QuestEffectKind::AddWithBinding { delta, .. } => {
                         before.checked_add(delta)

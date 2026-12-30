@@ -24,6 +24,7 @@ type QuestRewardResult<T> =
 
 pub(crate) mod captain_stock;
 mod claim;
+mod single_issue;
 mod twenty_miles_recovery;
 mod weighted_plan;
 mod winterlight_sleighs;
@@ -1251,7 +1252,18 @@ pub(crate) async fn mint_decision(
     } else {
         claim::key(fence.character_id, command, callback_key, claim)?
     };
-    mint_with_source(
+    let timed = reward.item == QUEST_ITEMS.timed_single_issue;
+    if (timed
+        || reward.item == QUEST_ITEMS.fragile_single_issue
+        || QUEST_ITEMS
+            .material_single_issue
+            .contains(&reward.item.as_str()))
+        && (!matches!(claim, QuestMintClaim::WorldUse)
+            || single_issue::already_carried(tx, fence, &reward.item).await?)
+    {
+        return Ok(Err(QuestRefusal::StageMismatch));
+    }
+    let minted = mint_with_source(
         tx,
         tuple,
         node,
@@ -1263,7 +1275,15 @@ pub(crate) async fn mint_decision(
         admission,
         native_claim,
     )
-    .await
+    .await;
+    let minted = match minted? {
+        Ok(minted) => minted,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    if timed {
+        schedule_quest_item_expiry(tx, admission.native, &reward.item, minted).await?;
+    }
+    Ok(Ok(minted))
 }
 
 /// The mint reports one opaque stored-state error. The event names the failed step; only test

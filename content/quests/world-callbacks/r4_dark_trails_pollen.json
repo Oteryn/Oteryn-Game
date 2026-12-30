@@ -33,8 +33,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -47,6 +48,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -83,8 +85,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -97,6 +100,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -133,8 +137,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -147,6 +152,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -183,8 +189,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -197,6 +204,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -233,8 +241,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -247,6 +256,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -283,8 +293,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -297,6 +308,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -333,8 +345,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -347,6 +360,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -383,8 +397,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -397,6 +412,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z08-x130-y124.b3:1"
       ]
@@ -433,8 +449,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -447,6 +464,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -483,8 +501,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -497,6 +516,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -533,8 +553,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -547,6 +568,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -583,8 +605,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -597,6 +620,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -633,8 +657,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -647,6 +672,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -683,8 +709,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -697,6 +724,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -733,8 +761,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -747,6 +776,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -783,8 +813,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -797,6 +828,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -833,8 +865,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -847,6 +880,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z08-x130-y124.b3:1"
       ]
@@ -883,8 +917,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -897,6 +932,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -933,8 +969,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -947,6 +984,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -983,8 +1021,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -997,6 +1036,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -1033,8 +1073,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1047,6 +1088,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -1083,8 +1125,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1097,6 +1140,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -1133,8 +1177,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1147,6 +1192,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -1183,8 +1229,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1197,6 +1244,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -1233,8 +1281,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1247,6 +1296,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -1283,8 +1333,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1297,6 +1348,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -1333,8 +1385,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1347,6 +1400,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -1383,8 +1437,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1397,6 +1452,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -1433,8 +1489,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1447,6 +1504,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -1483,8 +1541,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1497,6 +1556,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -1533,8 +1593,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1547,6 +1608,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -1583,8 +1645,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1597,6 +1660,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -1633,8 +1697,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1647,6 +1712,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -1683,8 +1749,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1697,6 +1764,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -1733,8 +1801,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1747,6 +1816,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -1783,8 +1853,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1797,6 +1868,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -1833,8 +1905,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1847,6 +1920,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -1883,8 +1957,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1897,6 +1972,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -1933,8 +2009,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1947,6 +2024,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -1983,8 +2061,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -1997,6 +2076,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -2033,8 +2113,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2047,6 +2128,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -2083,8 +2165,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2097,6 +2180,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -2133,8 +2217,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2147,6 +2232,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -2183,8 +2269,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2197,6 +2284,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -2233,8 +2321,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2247,6 +2336,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -2283,8 +2373,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2297,6 +2388,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -2333,8 +2425,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2347,6 +2440,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -2383,8 +2477,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2397,6 +2492,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -2433,8 +2529,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2447,6 +2544,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -2483,8 +2581,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2497,6 +2596,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -2533,8 +2633,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2547,6 +2648,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -2583,8 +2685,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2597,6 +2700,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -2633,8 +2737,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2647,6 +2752,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -2683,8 +2789,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2697,6 +2804,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -2733,8 +2841,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2747,6 +2856,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -2783,8 +2893,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2797,6 +2908,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -2833,8 +2945,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2847,6 +2960,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -2883,8 +2997,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2897,6 +3012,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -2933,8 +3049,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2947,6 +3064,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -2983,8 +3101,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -2997,6 +3116,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -3033,8 +3153,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -3047,6 +3168,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z09-x130-y124.b3:1"
       ]
@@ -3083,8 +3205,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -3097,6 +3220,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -3133,8 +3257,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -3147,6 +3272,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -3183,8 +3309,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -3197,6 +3324,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -3233,8 +3361,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -3247,6 +3376,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -3283,8 +3413,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -3297,6 +3428,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]
@@ -3333,8 +3465,9 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
-        "reset_after_ms": 600000,
+        "reset_after_ms": 120000,
         "item_reward": {
           "item": "oteryn:item.tibia.i21089",
           "count": 1,
@@ -3347,6 +3480,7 @@
       "success_message": "You collected the smelly pollen into a bag.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua:12-31",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Powder_of_the_Stars",
         "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death",
         "content/world/placements/region-z10-x130-y124.b3:1"
       ]

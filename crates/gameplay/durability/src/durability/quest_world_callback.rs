@@ -510,7 +510,7 @@ pub(super) async fn consume_reward_inputs(
     keys.sort_unstable();
     keys.dedup();
     let rows=sqlx::query("SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item,c.location,c.kind,i.quantity,i.definition_production_key,(SELECT f.fluid_subtype FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id) AS fluid_subtype FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$4::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[])
-        AND (i.definition_production_key NOT IN ($5,$6)
+        AND (i.definition_production_key NOT IN ($5,$6,$8)
              OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p
                 WHERE p.item_instance_id=i.item_instance_id
                   AND p.definition_production_key=i.definition_production_key
@@ -521,7 +521,8 @@ pub(super) async fn consume_reward_inputs(
                  WHERE u.temple=$7 AND u.timed_cargo @> ARRAY[i.item_instance_id])))
         ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i")
         .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).bind(fish_id).bind(QUEST_ITEMS.timed_reward).bind(QUEST_ITEMS.timed_trade)
-        .bind(QUEST_ITEMS.restricted_trade_temple.as_slice()).fetch_all(&mut **tx).await?;
+        .bind(QUEST_ITEMS.restricted_trade_temple.as_slice())
+        .bind(QUEST_ITEMS.timed_single_issue).fetch_all(&mut **tx).await?;
     let selected_source = if let Some(use_) = carried_use {
         let selected = sqlx::types::Uuid::from_bytes(use_.source).to_string();
         let Some(row) = rows.iter().find(|row| {
@@ -1219,13 +1220,20 @@ async fn consume_inputs(
              JOIN game_item_instances i ON i.item_instance_id=c.item \
              WHERE i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 \
              AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[]) \
-             AND i.quantity >= $4 AND ($5::bytea IS NULL OR i.item_instance_id=encode($5,'hex')::uuid) ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
+             AND i.quantity >= $4 AND ($5::bytea IS NULL OR i.item_instance_id=encode($5,'hex')::uuid)
+             AND (i.definition_production_key<>$6 OR EXISTS(
+                  SELECT 1 FROM game_spell_item_temporal_schedules t
+                  WHERE t.item_instance_id=i.item_instance_id
+                    AND t.definition_production_key=i.definition_production_key
+                    AND t.expires_at_unix_ms>floor(extract(epoch FROM statement_timestamp())*1000)::bigint))
+             ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
         )
         .bind(fence.character_id.as_bytes().as_slice())
         .bind(world_id.as_bytes().as_slice())
         .bind(&accepted)
         .bind(i64::from(required.count))
         .bind(context.selected_tool.as_ref().map(|tool| tool.source.to_vec()))
+        .bind(QUEST_ITEMS.timed_single_issue)
         .fetch_optional(&mut **tx)
         .await?;
         let Some(row) = row else { return Ok(false) };
@@ -2329,6 +2337,9 @@ pub(in crate::durability) struct QuestItems {
     pub(in crate::durability) moss_mission: &'static str,
     pub(in crate::durability) token: &'static str,
     pub(in crate::durability) melted_gold: &'static str,
+    pub(in crate::durability) material_single_issue: Vec<&'static str>,
+    pub(in crate::durability) fragile_single_issue: &'static str,
+    pub(in crate::durability) timed_single_issue: &'static str,
     pub(in crate::durability) timed_reward: &'static str,
     pub(in crate::durability) kit: &'static str,
     pub(in crate::durability) moss: &'static str,

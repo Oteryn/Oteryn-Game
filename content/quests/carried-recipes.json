@@ -104,6 +104,82 @@
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_magical_paint.lua:1-5,16-20,44-45"
   },
   {
+    "key": "oteryn:quest-craft/oramond/clean-capsule",
+    "ingredients": [
+      21767,
+      21816
+    ],
+    "outputs": [
+      [
+        21814,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43069,43169,43177 (item IDs), recipe https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Glooth_Capsules",
+    "reusable_source": true
+  },
+  {
+    "key": "oteryn:quest-craft/oramond/cool-mixture",
+    "ingredients": [
+      21154,
+      21213
+    ],
+    "outputs": [
+      [
+        21216,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937,42333,42348 (item IDs), recipe https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Dr._Merlay%27s_Misery"
+  },
+  {
+    "key": "oteryn:quest-craft/oramond/filled-converter",
+    "ingredients": [
+      21769,
+      21761
+    ],
+    "outputs": [
+      [
+        21767,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43060,43069,43077 (item IDs), recipe https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague"
+  },
+  {
+    "key": "oteryn:quest-craft/oramond/floret-garland",
+    "ingredients": [
+      21853,
+      21857
+    ],
+    "outputs": [
+      [
+        21856,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43263,43275,43279 (item IDs), recipe https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues"
+  },
+  {
+    "key": "oteryn:quest-craft/oramond/interwoven-moss",
+    "ingredients": [
+      21853,
+      21853
+    ],
+    "outputs": [
+      [
+        21857,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43263,43279 (item IDs), recipe https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues"
+  },
+  {
     "key": "oteryn:quest-craft/rottin-wood/fake-rabbits-foot",
     "ingredients": [
       12175,
