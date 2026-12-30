@@ -648,6 +648,36 @@ fn a_visible_rat_is_held_and_a_new_target_starts_its_own_lineage_at_ordinal_zero
 }
 
 #[test]
+fn an_npc_in_view_is_refused_as_not_a_creature_and_keeps_the_held_target() {
+    use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
+    let mut owner = owner_with_capacity(OPEN_PLAYER, OPEN_RAT, 3);
+    let rat = owner.rat;
+    assert_eq!(owner.target(T0, Some(rat), 1), AttackIntentDisposition::Ok);
+    let table = NpcPlacementTable {
+        npcs: vec![NpcPlacements {
+            key: "oteryn:npc.alice".into(),
+            placements: vec![NpcPlacement {
+                floor: -i8::try_from(OPEN_PLAYER.floor).unwrap(),
+                y: u16::try_from(OPEN_PLAYER.y).unwrap(),
+                x: u16::try_from(OPEN_PLAYER.x + 1).unwrap(),
+                direction: MovementFacing::South,
+            }],
+        }],
+    };
+    owner.runtime.place_npcs(&table, |_| true, true).unwrap();
+    let npc = owner.runtime.visible_entities().npcs[0];
+    let npc = EntityRef {
+        identity: npc.actor.placement_identity(),
+        generation: npc.generation,
+    };
+    assert_eq!(
+        owner.target(T0, Some(npc), 2),
+        AttackIntentDisposition::TargetNotACreature
+    );
+    assert_eq!(owner.held(), Some(rat));
+}
+
+#[test]
 fn a_player_an_unknown_or_stale_entity_and_a_missing_room_are_refused_and_keep_the_held_target() {
     let mut owner = owner();
     let rat = owner.rat;

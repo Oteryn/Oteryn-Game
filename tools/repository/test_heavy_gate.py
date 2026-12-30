@@ -201,7 +201,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                                      [row for row in matrices["matrix"]["include"] if row["archive"] == archive])
 
     def test_each_selected_archive_keeps_every_calibrated_partition_once(self):
-        counts = {"lib-1": 4, "lib-2": 7, "lib-3": 7, "lib-4": 7, "lib-5": 7, "lib-6": 7, "lib-7": 7, "e2e": 6, "lib": 3}
+        counts = {"lib-1": 2, "lib-2": 7, "lib-3": 8, "lib-4": 9, "lib-5": 6, "lib-6": 7, "lib-7": 7, "e2e": 6, "lib": 3}
         for size in range(1, len(counts) + 1):
             for archives in itertools.combinations(counts, size):
                 with self.subTest(archives=archives):

@@ -1635,6 +1635,10 @@ async fn intent_matrix(database: &Database) -> TestResult {
         matches!(result, Err(CharacterAuthorityError::Rejected))
     };
 
+    let pending = |result: Result<_, CharacterAuthorityError>| {
+        matches!(result, Err(CharacterAuthorityError::Unavailable(_)))
+    };
+
     // Neither a caller-filled command nor another variant is an intent.
     let caller_filled = format!(
         r#"{{"account_id":"{}","target_world_id":"{}"}}"#,
@@ -1647,9 +1651,10 @@ async fn intent_matrix(database: &Database) -> TestResult {
     assert!(user_create.decode().is_err());
 
     // Current allowed S1/S2 account security is an independent prerequisite:
-    // absent, denied or stale evidence rejects with zero authoritative writes.
+    // denied evidence rejects; absent or stale evidence is a dependency not yet
+    // available, so the same intent may be tried again. None writes anything.
     let valid = intent(60, 70, 10)?;
-    assert!(rejected(
+    assert!(pending(
         root.bootstrap_character(&authority, &node, &valid).await
     ));
     observe_account(&root, &node, 70, false, now_secs()?).await?;
@@ -1657,7 +1662,7 @@ async fn intent_matrix(database: &Database) -> TestResult {
         root.bootstrap_character(&authority, &node, &valid).await
     ));
     observe_account(&root, &node, 70, true, now_secs()? - 10).await?;
-    assert!(rejected(
+    assert!(pending(
         root.bootstrap_character(&authority, &node, &valid).await
     ));
     assert_eq!(totals(&pool).await?, [0; 5]);

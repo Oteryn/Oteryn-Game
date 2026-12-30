@@ -13,8 +13,8 @@ import tempfile
 
 
 # Keep the 55-worker budget and the existing E2E and shared library allocations.
-# Reserve four slots for units and give each of the six family archives seven slots.
-SLOTS = {"lib-1": 4, **{f"lib-{shard}": 7 for shard in range(2, 8)}, "e2e": 6, "lib": 3}
+# Slots follow measured job times: the units need two, the slow quest archives most.
+SLOTS = {"lib-1": 2, "lib-2": 7, "lib-3": 8, "lib-4": 9, "lib-5": 6, "lib-6": 7, "lib-7": 7, "e2e": 6, "lib": 3}
 TOTAL = sum(SLOTS.values())
 
 

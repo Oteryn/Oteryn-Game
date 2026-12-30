@@ -19,6 +19,7 @@ pub mod item_timed_repair;
 pub mod item_transfer;
 pub mod item_weight_lookup;
 pub mod look;
+mod look_names;
 pub mod loot_plan;
 pub mod mail;
 pub mod mining;

@@ -54,6 +54,27 @@ fn handle(n: u64) -> ItemHandle {
     ItemHandle::new(n).expect("fixture")
 }
 
+/// A picture that names an item twice was refused, and every later login ended with it.
+#[test]
+fn a_picture_with_a_repeated_item_or_slot_still_lets_the_character_in() {
+    let mut view = SessionItemView::resume(ItemViewContinuity::default()).with_equip_drop();
+    let mut repeated = inventory(&[1, 2, 1, 0, 3]);
+    repeated.equipment = vec![
+        (EquipmentSlot::Legs, item(instance(4))),
+        (EquipmentSlot::Head, item(instance(3))),
+        (EquipmentSlot::Head, item(instance(5))),
+    ];
+    let snapshot = view.snapshot(repeated, None).expect("the join goes on");
+    let shown = oteryn_protocol_oteryn::item_view::decode_character_inventory_with_equip_drop(
+        &snapshot[0].payload,
+        true,
+    )
+    .expect("a valid picture");
+    assert_eq!(shown.entries.len(), 2);
+    let slots: Vec<_> = shown.equipment.iter().map(|worn| worn.slot).collect();
+    assert_eq!(slots, [EquipmentSlot::Head, EquipmentSlot::Legs]);
+}
+
 #[test]
 fn live_handles_are_bounded_at_max_and_refused_at_max_plus_one() {
     let mut table = ItemHandleTable::default();

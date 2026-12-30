@@ -928,6 +928,10 @@ impl ChannelAttackStates {
             .players
             .iter()
             .any(|p| p.actor == actor && named(p.actor, p.generation))
+            || visible
+                .npcs
+                .iter()
+                .any(|npc| named(npc.actor, npc.generation))
         {
             return AttackIntentDisposition::TargetNotACreature;
         }
