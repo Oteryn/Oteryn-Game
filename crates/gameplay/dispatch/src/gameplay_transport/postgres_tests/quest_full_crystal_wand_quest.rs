@@ -1,11 +1,13 @@
 //! Slice from the Demona gate. The map supplies the gate, the callback and claims
-//! supply the reward positions. The letter is currently a separate USE, not in a bag.
+//! supply the reward positions. The left chest grants the emblem and the written parchment together.
 use super::classic_quest_native_fixtures::{p, reward, use_object, walk_to};
-use super::explorer_brooch_journey_fixtures::{Route, assert_progress, cell, claims, rewards, run};
+use super::explorer_brooch_journey_fixtures::{
+    Route, assert_progress, cell, claims, relog, rewards, run,
+};
 use super::l6_paradox_native_fixtures::at;
 use super::questpc6_fibula_route_fixtures::level;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult, fixture::Harness};
-use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, Locked};
+use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, Locked, Rejected};
 use serde_json::Value;
 
 const BOOK: &str =
@@ -80,20 +82,20 @@ async fn play(
 
     let native = &book["selector"]["native"];
     let pos = serde_json::from_value(native["position"].clone())?;
+    let pos_of_throne = pos;
     let ordinal = serde_json::from_value(native["ordinal"].clone())?;
     let track = book["storage"][0]["track"].as_str().ok_or("book track")?;
     assert_progress(owner, h, &player, quest, false, &[(track, None)]).await?;
     walk_to(owner, &mut player, pos, 1).await?;
     assert_eq!(
         use_object(owner, &mut player, pos, ordinal).await?,
-        Committed
+        Rejected
     );
-    assert_progress(owner, h, &player, quest, false, &[(track, Some(1))]).await?;
+    assert_progress(owner, h, &player, quest, false, &[(track, None)]).await?;
     let text = book["effects"]["item_reward"]["text"]
         .as_str()
         .ok_or("letter")?;
     assert!(text.contains("Dear Gelunidas,") && text.ends_with("Ferumbras"));
-    assert_letter(h, &player, text).await?;
 
     let shard = serde_json::from_str(include_str!(
         "../../../../../../content/interactions/reward_claims/reward-claims-00000-00099.json"
@@ -102,11 +104,10 @@ async fn play(
     let items = [
         "oteryn:item.tibia.i2835",
         "oteryn:item.tibia.i3068",
-        "oteryn:item.tibia.i11609",
+        "oteryn:item.tibia.i2853",
     ];
     assert_eq!(declared.len(), items.len() - 1);
-    // The callback mints its own claim before either chest counts toward completion.
-    let mut keys = vec![book["key"].as_str().ok_or("letter claim")?];
+    let mut keys = Vec::new();
     claims(h, &player, &keys, 0).await?;
     for (index, claim) in declared.iter().enumerate() {
         let key = claim["key"].as_str().ok_or("claim key")?;
@@ -127,7 +128,7 @@ async fn play(
             &player,
             quest,
             index + 1 == declared.len(),
-            &[(track, Some(1))],
+            &[(track, None)],
         )
         .await?;
         let inventory = rewards(h, &player).await?;
@@ -135,10 +136,35 @@ async fn play(
         for (j, (claim, item, count, _, _)) in inventory.iter().enumerate() {
             assert_eq!(
                 (claim.as_str(), item.as_str(), *count),
-                (keys[j], items[j], 1)
+                (keys[j], items[j + 1], 1)
             );
         }
-        assert_letter(h, &player, text).await?;
+        if index + 1 == declared.len() {
+            assert_eq!(chest.x, 32479);
+            assert_letter(h, &player, text).await?;
+            let contents: Vec<(String, i64)> = sqlx::query_as(
+                "SELECT i.definition_production_key, i.quantity::bigint
+                 FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id)
+                 WHERE e.parent_item_instance_id=encode($1,'hex')::uuid
+                 ORDER BY e.placement_ordinal LIMIT 3",
+            )
+            .bind(&inventory[index].4)
+            .fetch_all(&h.pool)
+            .await?;
+            assert_eq!(
+                contents,
+                [("oteryn:item.tibia.i11609".into(), 1), (items[0].into(), 1)]
+            );
+            let end = at(owner, &player).await?;
+            player = relog(owner, h, player, cell(end.x, end.y, -end.floor)).await?;
+            assert_eq!(rewards(h, &player).await?, inventory);
+            assert_letter(h, &player, text).await?;
+            assert_eq!(
+                use_object(owner, &mut player, pos_of_throne, ordinal).await?,
+                Rejected
+            );
+            claims(h, &player, &keys, (index + 1).try_into()?).await?;
+        }
     }
     Ok(())
 }
