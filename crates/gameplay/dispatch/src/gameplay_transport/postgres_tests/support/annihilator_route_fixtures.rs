@@ -1,6 +1,8 @@
 use super::fixture::{debug, id};
 #[path = "annihilator_route_fixtures/party_wire.rs"]
 mod party_wire;
+#[path = "annihilator_route_fixtures/refusals.rs"]
+mod refusals;
 use party_wire::lever_moves_party_over_wire;
 
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
@@ -631,6 +633,42 @@ fn run_route(route: Route, relog: bool) -> TestResult {
             }
         }
         let lever = target(map, 33226, 31671)?;
+        use crate::gameplay_transport::spell_premium_coordinator::{
+            SpellPremiumCoordinator, purchase_fixture,
+        };
+        let (consumer, clock, activation, _) = purchase_fixture::current(id(80));
+        h.root
+            .latch_premium_activation(
+                &activation.activation_id,
+                activation.switch_over_us,
+                activation.switch_over_us + 60_000_000,
+            )
+            .await
+            .map_err(debug)?;
+        let premium = SpellPremiumCoordinator::new(
+            consumer.clone(),
+            Some(clock),
+            Some(activation),
+            Some(h.root.clone()),
+        );
+        owner.premium_coordinator = Some(&premium);
+        for (index, member) in admitted[..4].iter().enumerate() {
+            let account = member.controller.ok_or("controller")?.account_id;
+            owner.admit_premium(account, member.game_session_id);
+            if index != 3 || route != Route::Entry {
+                consumer.prove_for_test(purchase_fixture::current(account).3);
+            }
+        }
+        if route == Route::Entry {
+            for _ in 0..2 {
+                assert_eq!(
+                    use_target(&mut owner, &mut admitted[0], &lever).await?,
+                    UseDisposition::PremiumRequired
+                );
+            }
+            consumer.prove_for_test(purchase_fixture::current(id(83)).3);
+            refusals::check(&mut owner, &mut admitted, &lever).await?;
+        }
         if route == Route::ClaimedStation {
             let result = super::plate_predicates_fixtures::claimed_station(
                 &mut owner,

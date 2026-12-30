@@ -1461,6 +1461,9 @@ pub(super) async fn exercise(
         ))
         .await;
     }
+    if name == "qengine-rewards-rookgaard-cancel" {
+        return pin_reward_fixture!(super::billy_cancel::exercise(owner, admitted, h)).await;
+    }
     if name.starts_with("qengine-rewards-rookgaard-") {
         return pin_reward_fixture!(super::rookgaard_exchanges_fixtures::exercise(
             owner, admitted, h, name

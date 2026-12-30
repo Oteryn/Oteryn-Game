@@ -1290,6 +1290,24 @@ pub(crate) async fn mint(
     admission: QuestRewardAdmission<'_>,
     native_claim: Option<&oteryn_gameplay_quests::quest::reward_callbacks::NativeClaimBinding>,
 ) -> std::result::Result<Option<[u8; 16]>, DurabilityError> {
+    mint_decision(tx, tuple, node, fence, command, callback_key, claim, reward, admission, native_claim)
+        .await
+        .map(std::result::Result::ok)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn mint_decision(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tuple: SelectedType2Tuple,
+    node: &NodeIncarnationProof,
+    fence: CurrentCharacterGameplayFence,
+    command: CommandRef,
+    callback_key: &str,
+    claim: QuestMintClaim<'_>,
+    reward: &oteryn_gameplay_quests::quest::reward_callbacks::ItemReward,
+    admission: QuestRewardAdmission<'_>,
+    native_claim: Option<&oteryn_gameplay_quests::quest::reward_callbacks::NativeClaimBinding>,
+) -> QuestRewardResult<[u8; 16]> {
     if native_claim.is_some() && !matches!(claim, QuestMintClaim::Once) {
         return Err(DurabilityError::InvalidStoredState);
     }
@@ -1311,7 +1329,6 @@ pub(crate) async fn mint(
         native_claim,
     )
     .await
-    .map(std::result::Result::ok)
 }
 
 /// The mint reports one opaque stored-state error. The event names the failed step; only test

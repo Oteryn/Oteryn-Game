@@ -206,6 +206,9 @@ pub struct Offer {
     #[serde(default)]
     pub cooldown: Option<OfferCooldown>,
     pub next_topic: u16,
+    /// Close this question on a reply that matches no confirmation.
+    #[serde(default)]
+    pub cancel_reply: Option<String>,
     #[serde(default)]
     pub weekday: Option<reward_callbacks::RewardWeekday>,
     // A dialogue alias can select the NPC's existing fenced reward callback.

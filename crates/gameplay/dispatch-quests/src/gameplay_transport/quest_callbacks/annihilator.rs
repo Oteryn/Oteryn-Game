@@ -58,6 +58,14 @@ pub struct StationAdmission {
 
 impl StationAdmission {
     pub fn capture(runtime: &ChannelRuntimeV1, callback: &Callback) -> Option<Self> {
+        Self::capture_checked(runtime, callback, |_| true)
+    }
+
+    fn capture_checked(
+        runtime: &ChannelRuntimeV1,
+        callback: &Callback,
+        mut eligible: impl FnMut(Option<(ExactActorRef, GameSessionId)>) -> bool,
+    ) -> Option<Self> {
         runtime.owner_fence().ok()?;
         let encounter = callback.effects.encounter.as_ref()?;
         let census = runtime.positioned_melee_census().ok()?;
@@ -66,7 +74,8 @@ impl StationAdmission {
             let mut candidates = census
                 .iter()
                 .filter(|(_, at, _)| at.position() == local(member.from));
-            let &(actor, position, Some(session)) = candidates.next()? else {
+            let Some(&(actor, position, Some(session))) = candidates.next() else {
+                eligible(None);
                 return None;
             };
             if candidates.next().is_some()
@@ -74,6 +83,9 @@ impl StationAdmission {
                     .player_control_facts(actor, session)
                     .is_ok_and(|facts| facts.control_loss.is_none())
             {
+                return None;
+            }
+            if !eligible(Some((actor, session))) {
                 return None;
             }
             stations.push(Station {
@@ -103,7 +115,32 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     ) -> Result<StationAdmission, UseDisposition> {
         let admission = {
             let runtime = self.runtime.lock().await;
-            StationAdmission::capture(&runtime, callback).ok_or(UseDisposition::Rejected)?
+            let encounter = callback
+                .effects
+                .encounter
+                .as_ref()
+                .ok_or(UseDisposition::Rejected)?;
+            let states = self.states.spell_states.lock().await;
+            StationAdmission::capture_checked(&runtime, callback, |occupant| {
+                let Some((actor, session)) = occupant else {
+                    self.states
+                        .chat
+                        .push_quest_feedback(initiator.1, ANNIHILATOR_EXIT.incomplete);
+                    return false;
+                };
+                if states
+                    .get(&runtime, actor, session)
+                    .is_some_and(|state| state.character_facts().level < encounter.minimum_level)
+                {
+                    let message = ANNIHILATOR_EXIT
+                        .underlevel
+                        .replace("{level}", &encounter.minimum_level.to_string());
+                    self.states.chat.push_quest_feedback(initiator.1, &message);
+                    return false;
+                }
+                true
+            })
+            .ok_or(UseDisposition::Rejected)?
         };
         if !admission
             .roster
@@ -117,6 +154,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let budget = AdmissionRetryBudget::for_foreground_command(self.root)
             .map_err(|_| UseDisposition::Rejected)?;
         for station in &admission.roster {
+            if !self
+                .host
+                .session_premium_gate(station.session)
+                .await
+                .premium_current()
+            {
+                return Err(UseDisposition::PremiumRequired);
+            }
             let fence = budget
                 .retry_command_guard(async || {
                     self.current_quest_fence_durable(station.session).await

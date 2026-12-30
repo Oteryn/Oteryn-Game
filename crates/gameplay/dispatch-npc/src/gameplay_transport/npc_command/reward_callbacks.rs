@@ -850,6 +850,22 @@ pub(super) fn prepare<H: NpcHost>(
                         choice = Some(spoken(offer));
                     }
                 }
+                if choice.is_none()
+                    && topic != 0
+                    && placement
+                    && let Some(line) = offers.clone().find_map(|offer| {
+                        offer
+                            .cancel_reply
+                            .as_ref()
+                            .filter(|_| offer.next_topic == topic && offer.matches_npc(&context.2))
+                    })
+                {
+                    return Some(Choice {
+                        transition: None,
+                        next_topic: Some(Topic::default()),
+                        reply: vec![line.clone()],
+                    });
+                }
                 if choice.is_some() || !spike_commission {
                     return choice;
                 }
