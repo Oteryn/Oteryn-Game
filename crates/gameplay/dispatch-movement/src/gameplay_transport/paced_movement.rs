@@ -763,7 +763,9 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             }
         };
         let ledge = self.host.bundle_map().filter(|_| {
-            position.is_some_and(|at| crate::map::floor::near_ledge(&self.movement_cells, at.position()))
+            position.is_some_and(|at| {
+                crate::map::floor::near_ledge(&self.movement_cells, at.position())
+            })
         });
         if let Some(map) = ledge
             && let Some(native) = self.active_generation.and_then(|g| g.native_gameplay())
@@ -771,7 +773,12 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             // Populate the projection outside the runtime lock. Only a still-current
             // scope and generation may contribute portable items to the sealed step.
             let index = native.item_index().map(AsRef::as_ref);
-            let _ = Box::pin(super::loop_move::loop_ground(self, map.overlay.base(), index)).await;
+            let _ = Box::pin(super::loop_move::loop_ground(
+                self,
+                map.overlay.base(),
+                index,
+            ))
+            .await;
         }
         let erayo_approach = self
             .host
@@ -1099,7 +1106,11 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         );
         let height = height_ground::WithHeight {
             inner: &raid_access,
-            ground: ledge.and_then(|map| self.states.loop_ground.current_for(&runtime, map.overlay.base())),
+            ground: ledge.and_then(|map| {
+                self.states
+                    .loop_ground
+                    .current_for(&runtime, map.overlay.base())
+            }),
         };
         let blocking: &dyn crate::map::floor::CellBlocker = &height;
         let equipped_speed_delta = equipment
