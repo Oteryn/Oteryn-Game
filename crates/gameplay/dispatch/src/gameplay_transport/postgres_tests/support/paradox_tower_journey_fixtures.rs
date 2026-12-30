@@ -196,15 +196,19 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
     });
     crops.push(crop(
         7,
-        (32496, 31887, 32499, 31889),
-        vec![expected(KEY, vec![103, 4585, 3634])],
+        (32494, 31887, 32503, 31891),
+        vec![
+            expected(KEY, vec![103, 4585, 3634]),
+            expected(pos(32497, 31888, -7), vec![353]),
+            expected(pos(32502, 31890, -7), vec![103, 4596]),
+        ],
     ));
     native_scene_with_appearances(
         native,
         crops,
         &[],
         &[
-            430, 431, 1632, 1633, 1791, 1947, 1948, 2772, 2773, 3695, 9125, 9126,
+            105, 430, 431, 1632, 1633, 1791, 1947, 1948, 2772, 2773, 3695, 9125, 9126,
         ],
     )
 }
@@ -451,6 +455,75 @@ async fn consumed(h: &Harness, callback: &Callback, count: i64) -> TestResult {
     Ok(())
 }
 
+async fn tree_trap(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::{
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
+        encode_step_intent,
+    };
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    // Project the earned level 30 on a trained character before the 200-point hit.
+    super::destroy_field_fixtures::prepare_caster(owner, admitted, 30).await?;
+    let life = async |owner: &ComposedFreshAdmission<'_, '_, '_>| -> TestResult<_> {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        Ok(states
+            .get(&runtime, actor, session)
+            .ok_or("live player")?
+            .vitals()
+            .health)
+    };
+    relocate(owner, admitted, pos(32497, 31889, -7)).await?;
+    let before = life(owner).await?;
+    assert!(before > 200, "level 30 health {before}");
+    let command = admitted.continuity.next_command_id;
+    tower::step(owner, admitted, 0, -1).await?;
+    assert_eq!(life(owner).await?, before - 200);
+    let replay = wire::wire(
+        owner,
+        admitted,
+        command,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        encode_step_intent(StepDirection::North),
+    )
+    .await?;
+    assert_eq!(
+        decode_step_result(&replay).map_err(debug)?,
+        StepDisposition::Moved
+    );
+    assert_eq!(life(owner).await?, before - 200);
+    // The poison on the arming tile prevents a second strike.
+    tower::step(owner, admitted, 0, 1).await?;
+    let after = life(owner).await?;
+    tower::step(owner, admitted, 0, -1).await?;
+    assert_eq!(life(owner).await?, after);
+    let map = owner.bundle_map().ok_or("tree map")?;
+    for (x, y) in [
+        (32497, 31889),
+        (32499, 31890),
+        (32497, 31890),
+        (32498, 31890),
+        (32496, 31890),
+        (32494, 31888),
+        (32502, 31890),
+    ] {
+        let at = crate::map::overlay::TilePos { x, y, floor: -7 };
+        assert_eq!(
+            map.facts
+                .movement_items(at)
+                .iter()
+                .filter(|item| item.facts.appearance_id == 2121)
+                .count(),
+            1,
+            "trap field at {at:?}"
+        );
+    }
+    Ok(())
+}
+
 async fn skulls(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -459,7 +532,39 @@ async fn skulls(
 ) -> TestResult {
     relocate(owner, admitted, pos(32563, 31958, -1)).await?;
     let before = carried(owner, admitted, h).await?;
+    // Crystal movement_sacrifice_skulls.lua and data/items/items.xml:37-40.
+    let check_fields =
+        |owner: &ComposedFreshAdmission<'_, '_, '_>, expected: usize| -> TestResult {
+            let map = owner.bundle_map().ok_or("altar map")?;
+            for offering in &callback.offerings {
+                let p = offering.position;
+                let at = crate::map::overlay::TilePos {
+                    x: p.x,
+                    y: p.y,
+                    floor: p.floor,
+                };
+                let items = map.facts.movement_items(at);
+                assert_eq!(
+                    items
+                        .iter()
+                        .filter(|i| i.facts.appearance_id == 105)
+                        .count(),
+                    expected,
+                    "poison at {at:?}"
+                );
+            }
+            Ok(())
+        };
+    check_fields(owner, 0)?;
     for (idx, offering) in callback.offerings.iter().enumerate() {
+        if idx == 3 {
+            tower::walk(owner, admitted, pos(32566, 31958, -1)).await?;
+            tower::step(owner, admitted, 0, -1).await?;
+            assert_eq!(tower::at(owner, admitted).await?, ALTAR);
+            consumed(h, callback, 0).await?;
+            check_fields(owner, 0)?;
+            tower::step(owner, admitted, 0, 1).await?;
+        }
         tower::walk(owner, admitted, pos(offering.position.x, 31958, -1)).await?;
         offer(owner, admitted, h, offering, 200 + u64::try_from(idx)?).await?;
         assert_eq!(
@@ -468,13 +573,35 @@ async fn skulls(
         );
     }
     tower::walk(owner, admitted, pos(32566, 31958, -1)).await?;
+    use oteryn_protocol_oteryn::world_spatial::{
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
+        encode_step_intent,
+    };
+    let command = admitted.continuity.next_command_id;
     tower::step(owner, admitted, 0, -1).await?;
+    let replay = wire::wire(
+        owner,
+        admitted,
+        command,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        encode_step_intent(StepDirection::North),
+    )
+    .await?;
+    assert_eq!(
+        decode_step_result(&replay).map_err(debug)?,
+        StepDisposition::Moved
+    );
     assert_eq!(tower::at(owner, admitted).await?, pos(32479, 31923, -7));
     assert_eq!(
         track(h, "oteryn:quest-progress/first_paradox_access").await?,
         Some(1)
     );
     consumed(h, callback, 4).await?;
+    check_fields(owner, 1)?;
+    let map = owner.bundle_map().ok_or("altar map")?;
+    map.facts
+        .expire_movement_items(owner.owner_now().get() + 248_000_000);
+    check_fields(owner, 0)?;
     assert_eq!(carried(owner, admitted, h).await?, before);
     Ok(())
 }
@@ -806,7 +933,7 @@ pub(super) async fn exercise(
     assert_eq!(track(h, &format!("{RIDDLE}mathemagics")).await?, Some(1));
     assert_eq!(carried(owner, admitted, h).await?, initial);
 
-    relocate(owner, admitted, pos(32497, 31888, -7)).await?;
+    tree_trap(owner, admitted).await?;
     assert_eq!(
         use_wire(owner, admitted, KEY, 2).await?,
         UseDisposition::Committed

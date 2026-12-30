@@ -14,6 +14,7 @@ impl PreparedNativeCombatCast {
             && self.carried_target.is_none()
             && self.field_policy_revision.is_none()
             && self.item_operations.is_empty()
+            && self.field_removal.is_none()
             && self.item_creations.is_empty()
     }
 }

@@ -3539,7 +3539,7 @@
       "item_on_target": null,
       "return_on_failure": true,
       "failure_message": "Complete The Ice Islands Quest and follow the surveying route in order.",
-      "success_message": "You have found the old surveying route. Search the nearby chest for the hoist plan.",
+      "success_message": "You have found the old surveying route. Search the pile of bones on the second floor of the mines for the hoist plan.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/46/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56"
       ]
@@ -3550,13 +3550,13 @@
       "trigger": "use",
       "selector": {
         "position": {
-          "x": 32154,
-          "y": 31116,
-          "floor": -9
+          "x": 32211,
+          "y": 31273,
+          "floor": -10
         },
         "unique": null,
         "action": null,
-        "appearance": 2472
+        "appearance": 4285
       },
       "lever": null,
       "reversible": false,
@@ -3570,7 +3570,7 @@
           "set": 1
         },
         {
-          "track": "oteryn:quest-progress/crystalserver/quest/u8_0/the_ice_islands/formorgar_mines_hoist_chest",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_0/the_ice_islands/formorgar_mines_hoist_skeleton",
           "minimum": -1,
           "maximum": -1,
           "set": 1
@@ -3592,6 +3592,7 @@
       "failure_message": "Complete The Ice Islands Quest and follow the surveying route in order.",
       "success_message": "The recovered plan describes the hoist fittings. Examine them beside the platform.",
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/corpse.lua:86-90",
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/46/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56"
       ]
     },
@@ -3621,7 +3622,7 @@
           "set": 2
         },
         {
-          "track": "oteryn:quest-progress/crystalserver/quest/u8_0/the_ice_islands/formorgar_mines_hoist_skeleton",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_0/the_ice_islands/formorgar_mines_hoist_chest",
           "minimum": -1,
           "maximum": -1,
           "set": 1

@@ -531,6 +531,14 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             let Some(action) = at.map.facts.terrain_tool_action(key) else {
                 return Ok(Some(outcome(UseDisposition::NothingToUse)));
             };
+            // Crystal stamps action ids at startup. Never override an existing
+            // binding or apply the ground action to a stacked object.
+            let action = action.or_else(|| {
+                (state == terrain_tools::SAND
+                    && view::placement_of(key).is_some_and(|(_, ordinal)| ordinal == 0)
+                    && TERRAIN.marked_sand.contains(&(pos.x, pos.y, pos.floor)))
+                .then_some(terrain_tools::MARKED_SAND_ACTION)
+            });
             if state == TERRAIN.rock
                 && action == Some(TERRAIN.action)
                 && pos
@@ -1190,6 +1198,8 @@ pub struct TerrainContent {
     pub jam: &'static str,
     pub slime_tool: &'static str,
     pub pick: &'static str,
+    /// Crystal 201189f8 data-global/startup/tables/item_unmovable.lua:184.
+    pub marked_sand: Vec<(u16, u16, i8)>,
     pub sand_creature: &'static str,
     pub rock: u32,
     pub action: u16,

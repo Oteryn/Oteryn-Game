@@ -1,5 +1,6 @@
 //! Core part of `gameplay_transport::actor_spell::native_combat_cast`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod base_field;
 pub mod from_memory;
 pub mod native_companion_item_cast;
 pub mod native_world_item_cast;
@@ -72,6 +73,7 @@ impl ChannelSpellStates {
 
 #[derive(Debug)]
 pub struct PreparedNativeCombatCast {
+    pub field_removal: Option<Box<crate::map::facts::PreparedSceneClose>>,
     pub shield_slam_debuff:
         Option<oteryn_gameplay_spell_rules::native_actor_states::NextAutoAttackEffect>,
     pub outgoing_charms: Option<outgoing_charms::PreparedOutgoingCharms>,
@@ -555,6 +557,9 @@ impl PreparedNativeCombatCast {
             }
         }
         if result.applied {
+            if let Some(removal) = self.field_removal.take() {
+                removal.publish();
+            }
             if let Some(effect) = self.shield_slam_debuff {
                 states.arm_shield_slam(runtime, &self.batch, &result, effect);
             }

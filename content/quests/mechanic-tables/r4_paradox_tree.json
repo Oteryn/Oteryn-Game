@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/paradox-tower/tree",
+      "appearance": 353,
+      "positions": [
+        { "x": 32497, "y": 31888, "floor": -7 }
+      ],
+      "armed_by": {
+        "position": { "x": 32502, "y": 31890, "floor": -7 },
+        "things": 2
+      },
+      "harm": {
+        "element": "earth",
+        "minimum": 200,
+        "maximum": 200
+      },
+      "leaves": {
+        "appearance": 2121,
+        "positions": [
+          { "x": 32497, "y": 31889, "floor": -7 },
+          { "x": 32499, "y": 31890, "floor": -7 },
+          { "x": 32497, "y": 31890, "floor": -7 },
+          { "x": 32498, "y": 31890, "floor": -7 },
+          { "x": 32496, "y": 31890, "floor": -7 },
+          { "x": 32494, "y": 31888, "floor": -7 },
+          { "x": 32502, "y": 31890, "floor": -7 }
+        ]
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2139-2142",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_paradox_tower/trap_in_the_tree.lua:1-24"
+      ]
+    }
+  ]
+}
