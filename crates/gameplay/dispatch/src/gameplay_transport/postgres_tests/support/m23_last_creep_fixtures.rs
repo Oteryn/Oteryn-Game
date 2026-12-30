@@ -217,14 +217,8 @@ async fn use_marker_command(
         expected_revision: map.facts.object_revision(key),
     })
     .map_err(debug)?;
-    let reply = super::quest_world_callbacks_fixtures::wire(
-        owner,
-        admitted,
-        command,
-        2,
-        payload,
-    )
-    .await?;
+    let reply =
+        super::quest_world_callbacks_fixtures::wire(owner, admitted, command, 2, payload).await?;
     oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)
 }
 
@@ -262,7 +256,8 @@ async fn use_shapechanger(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult<(u64, Vec<u8>)> {
-    let (id, actual, result) = exchange_carried("oteryn:item.tibia.i12251", owner, admitted).await?;
+    let (id, actual, result) =
+        exchange_carried("oteryn:item.tibia.i12251", owner, admitted).await?;
     assert_eq!(
         result,
         UseDisposition::Committed,
@@ -450,7 +445,10 @@ pub(super) async fn exercise(
     in_season: bool,
     scenario: TrialScenario,
 ) -> TestResult {
-    let premium = owner.premium_coordinator.take().ok_or("trial Premium fixture")?;
+    let premium = owner
+        .premium_coordinator
+        .take()
+        .ok_or("trial Premium fixture")?;
     let competitive = !matches!(scenario, TrialScenario::Personal);
     let winner = matches!(scenario, TrialScenario::Winner);
     // 10:00 Berlin on the first day of an event, and the same time one day earlier.
