@@ -762,7 +762,7 @@ fn gallery_filters_and_title_actions_follow_language() {
     with_language(Language::Pl, || {
         assert_eq!(gallery_caption("Task Board"), "Źródło: tablica zadań");
         assert_eq!(tr("Clear selection"), "Wyczyść wybór");
-        assert_eq!(tr("Unlock selected"), "Odblokuj wybrany");
+        assert_eq!(tr("Unlock selected"), "Odblokuj wybrane");
         assert_eq!(tr("Use selected"), "Użyj wybranego");
     });
     with_language(Language::En, || {
