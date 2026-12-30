@@ -201,6 +201,43 @@ fn a_long_list_draws_only_its_view_and_follows_click_arrows_and_wheel() -> TestR
     })
 }
 
+/// A page of the server reaches the list in the frame in which the player closes its window.
+#[test]
+fn a_page_that_comes_while_the_window_closes_draws_nothing() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        let (panel, list) = window(&mut client, |commands, _, panel| {
+            let list = rows(commands, panel, Cells::Rows(20.));
+            commands.entity(list).observe(
+                |event: On<FillCell>, skins: Res<Skins>, mut commands: Commands| {
+                    picture(&mut commands, &skins, event.cell, &Picture::Unknown, 16.);
+                },
+            );
+            list
+        });
+        client.shown("row 3", |app| cell(app, list, 3))?;
+        client
+            .app
+            .world_mut()
+            .get_mut::<List>(list)
+            .ok_or("the list is gone")?
+            .show(4_000, None);
+        let mut frame = Schedule::default();
+        frame.add_systems(
+            (
+                move |mut commands: Commands| commands.entity(panel).try_despawn(),
+                super::list::project,
+            )
+                .chain_ignore_deferred(),
+        );
+        frame.run(client.app.world_mut());
+        frames(&mut client, 2);
+        assert!(!has_text(&mut client.app, "row 3"));
+        assert_eq!(cell(&mut client.app, list, 3), None);
+        Ok(())
+    })
+}
+
 #[test]
 fn a_new_search_result_replaces_the_rows_and_starts_inside_the_list() -> TestResult {
     scenario(|| {

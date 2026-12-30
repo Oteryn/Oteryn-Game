@@ -266,14 +266,21 @@ pub(super) fn project(
             }
             cell.index = index;
             cell.revision = list.revision;
-            commands.entity(id).despawn_children();
-            if let Some(index) = index {
-                commands.trigger(FillCell {
-                    list: entity,
-                    index,
-                    cell: id,
+            // The window can close in this same frame, and its cells go with it.
+            commands
+                .entity(id)
+                .queue_silenced(move |mut cell: EntityWorldMut| {
+                    cell.despawn_children();
+                    if let Some(index) = index {
+                        cell.world_scope(|world| {
+                            world.trigger(FillCell {
+                                list: entity,
+                                index,
+                                cell: id,
+                            });
+                        });
+                    }
                 });
-            }
         }
     }
 }
