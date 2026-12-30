@@ -42,7 +42,7 @@ formulas	sql-formula-38 C1-STATIC apps/game-server/migrations/3705_market_scoped
 formulas	sql-formula-39 C1-STATIC apps/game-server/migrations/4135_adm_g12_durable_owners.sql:617 game_house_staff_disposition_snapshot
 refusal	c1-refusal-01 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/condition_potions.rs:70 NoRoom
 refusal	c1-refusal-02 C1-STATIC crates/gameplay/dispatch-items/src/gameplay_transport/item_use.rs:1248 Full
-refusal	c1-refusal-03 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/mining/mod.rs:300 Full
+refusal	c1-refusal-03 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/mining/mod.rs:281 Full
 refusal	use-04 T6 crates/gameplay/dispatch/src/gameplay_transport/item_use/soul_war_source.rs:437 UnitRefusal
 refusal	use-04 T6 crates/gameplay/dispatch/src/gameplay_transport/item_use/soul_war_source.rs:477 UnitRefusal
 sql_reads	sql-read-01 C1-STATIC crates/gameplay/durability/src/adm_g18_migrations/maintenance.rs:107 admin_g18_maintenance_windows
@@ -73,6 +73,7 @@ sql_reads	sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journa
 sql_reads	sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journal/delivery.rs:34 game_journal_export_settings
 sql_reads	sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journal/delivery.rs:47 game_journal_export_settings
 sql_reads	sql-read-16 C1-STATIC crates/gameplay/durability/src/durability/journal/ownership.rs:76 game_journal_items_baselines
+sql_reads	sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement.rs:324 game_platform_enforcement_configuration
 sql_reads	sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/admin.rs:190 game_platform_enforcement_configuration
 sql_reads	sql-read-29 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/jail.rs:179 game_platform_enforcement_jail_worlds
 sql_reads	sql-read-29 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/jail.rs:37 game_platform_enforcement_jail_worlds
@@ -82,7 +83,7 @@ sql_reads	sql-read-19 C1-STATIC crates/gameplay/durability/src/durability/prey/c
 sql_reads	sql-read-24 C1-STATIC crates/gameplay/durability/src/durability/quest_state/npc_program/postman_olrik.rs:83 game_type2_audit_activation
 sql_reads	sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:25 game_quest_timer_rules
 sql_reads	sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:51 game_quest_timer_rules
-sql_reads	sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:83 game_quest_timer_rules
+sql_reads	sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:81 game_quest_timer_rules
 sql_reads	sql-read-05 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/carried_step.rs:136 game_carried_step_recipes
 sql_reads	sql-read-22 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/shared_count.rs:150 game_shared_switch_recipes
 sql_reads	sql-read-22 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/shared_switch.rs:115 game_shared_switch_recipes
