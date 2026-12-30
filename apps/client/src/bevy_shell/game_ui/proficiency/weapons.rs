@@ -61,16 +61,19 @@ pub(super) fn build(
         parent,
         Node {
             width: px(LEFT),
-            height: px(149.),
+            height: px(153.),
+            margin: UiRect::bottom(px(5.)),
             flex_shrink: 0.,
-            padding: px(4.).all(),
+            padding: px(1.).all(),
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
-            justify_content: JustifyContent::SpaceBetween,
             overflow: Overflow::clip(),
             ..default()
         },
     );
+    commands
+        .entity(item)
+        .try_insert(Name::new("proficiency.item"));
     let row = |commands: &mut Commands| {
         group(
             commands,
@@ -110,7 +113,7 @@ pub(super) fn build(
         skins,
         line,
         SearchSpec {
-            width: px(LEFT - 23.),
+            width: px(LEFT - 25.),
             ..default()
         },
     );
@@ -150,7 +153,7 @@ pub(super) fn build(
 fn clear_button(commands: &mut Commands, skins: &Skins, parent: Entity, field: Entity) {
     let entity = commands
         .spawn((
-            oteryn_client_ui_bevy::button(skins.buttons.clone(), 18.),
+            oteryn_client_ui_bevy::button(skins.buttons.clone(), 20.),
             Name::new("Clear the search"),
             Clear(field),
             ChildOf(parent),
@@ -172,7 +175,7 @@ fn clear_button(commands: &mut Commands, skins: &Skins, parent: Entity, field: E
                 entity,
                 Node {
                     position_type: PositionType::Absolute,
-                    left: px(4. + x as f32),
+                    left: px(5. + x as f32),
                     top: px(5. + step as f32),
                     width: px(2.),
                     height: px(2.),
@@ -255,10 +258,25 @@ fn goal(entry: &Entry) -> u32 {
 }
 
 fn describe(commands: &mut Commands, skins: &Skins, parent: Entity, item: &Item) {
+    // The name is the caption of the box.
+    let head = commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                min_height: px(17.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(54, 54, 54)),
+            ChildOf(parent),
+        ))
+        .id();
     label(
         commands,
         skins,
-        parent,
+        head,
         item.name.clone(),
         Some(Color::srgb_u8(144, 144, 144)),
     );
@@ -319,13 +337,12 @@ fn describe(commands: &mut Commands, skins: &Skins, parent: Entity, item: &Item)
     if let Some(stars) = art::banner_stars(item.stars, item.mastered) {
         banner(commands, plate, row, stars);
     }
-    label(
-        commands,
-        skins,
-        parent,
-        format!("{} / {}", grouped(item.experience), grouped(item.goal)),
-        None,
-    );
+    let experience = format!("{} / {}", grouped(item.experience), grouped(item.goal));
+    let experience = label(commands, skins, parent, experience, None);
+    commands
+        .entity(experience)
+        .entry::<Node>()
+        .and_modify(|mut node| node.margin = px(8.).vertical());
     let rest = if item.mastered {
         tr!("Mastery achieved").into()
     } else {

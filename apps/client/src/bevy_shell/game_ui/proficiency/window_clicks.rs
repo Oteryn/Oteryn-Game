@@ -153,7 +153,7 @@ impl Tracks {
         reply.map(Answer::accept).ok_or_else(|| "too long".into())
     }
 }
-fn opened(size: [u32; 2], selected: Option<u8>, refusals: u8) -> TestResult<Played> {
+pub(super) fn opened(size: [u32; 2], selected: Option<u8>, refusals: u8) -> TestResult<Played> {
     let mut tracks = Tracks {
         selections: [[selected, None], [None, None]],
         refusals,

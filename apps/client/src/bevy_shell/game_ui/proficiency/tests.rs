@@ -25,6 +25,8 @@ mod batch30_filters;
 #[path = "press_tests.rs"]
 mod press;
 use press::{bars, chosen, click, control, says, show_shaping};
+#[path = "layout_tests.rs"]
+mod layout;
 #[path = "options_forget_tests.rs"]
 mod options_forget;
 #[path = "paged_refresh_tests.rs"]

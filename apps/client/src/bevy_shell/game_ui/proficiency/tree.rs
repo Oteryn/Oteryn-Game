@@ -55,7 +55,8 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> T
             flex_shrink: 0.,
             height: px(39.),
             flex_direction: FlexDirection::Column,
-            row_gap: px(3.),
+            row_gap: px(5.),
+            margin: UiRect::bottom(px(5.)),
             ..default()
         },
     );
@@ -67,6 +68,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> T
             width: px(RIGHT),
             height: px(PERKS),
             flex_shrink: 0.,
+            margin: UiRect::bottom(px(5.)),
             ..default()
         },
     );
@@ -87,6 +89,9 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> T
     let fills = layer(commands, percent(100.));
     let perks = layer(commands, percent(100.));
     let warning = layer(commands, px(17.));
+    commands
+        .entity(area)
+        .try_insert(Name::new("proficiency.perks"));
     let details = group(
         commands,
         parent,
@@ -97,6 +102,12 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> T
             ..default()
         },
     );
+    commands
+        .entity(details)
+        .try_insert(Name::new("proficiency.details"));
+    commands
+        .entity(stars)
+        .try_insert(Name::new("proficiency.levels"));
     Tree {
         stars: Region::new(stars),
         fills: Region::new(fills),
@@ -193,7 +204,7 @@ impl Tree {
         let next = entry.map(levels).unwrap_or_default();
         self.details.show(commands, next, |commands, levels| {
             for index in 0..LEVELS {
-                detail(commands, skins, place, levels.get(index));
+                detail(commands, skins, place, index, levels.get(index));
             }
         });
         let place = self.warning.entity;
@@ -225,9 +236,6 @@ fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progr
             Node {
                 width: px(COLUMN),
                 height: px(20.),
-                align_items: AlignItems::Center,
-                column_gap: px(3.),
-                padding: px(2.).horizontal(),
                 ..default()
             },
         );
@@ -236,19 +244,27 @@ fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progr
         } else {
             DARK
         };
-        star(commands, cell, 14., color);
         let share = filled(progress.experience, &progress.goals, index);
-        let holder = group(
+        let bar = parts::progress(commands, skins, cell, (share.into(), 100), "", BAR);
+        parts::progress_art(commands, bar, art::LEVEL_BAR);
+        tall(commands, bar, 20.);
+        // The star of the level lies in the middle of its bar.
+        let over = group(
             commands,
             cell,
             Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
                 ..default()
             },
         );
-        let bar = parts::progress(commands, skins, holder, (share.into(), 100), "", BAR);
-        parts::progress_art(commands, bar, art::LEVEL_BAR);
+        commands
+            .entity(over)
+            .try_insert(bevy::picking::Pickable::IGNORE);
+        star(commands, over, 12., color);
         hover(
             commands,
             bar,
@@ -258,6 +274,7 @@ fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progr
     let total = (progress.experience.into(), progress.mastery.into());
     let bar = parts::progress(commands, skins, parent, total, "", BAR);
     parts::progress_art(commands, bar, art::MASTERY_BAR);
+    tall(commands, bar, 14.);
     hover(
         commands,
         bar,
@@ -269,10 +286,17 @@ fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progr
     );
 }
 
+fn tall(commands: &mut Commands, bar: Entity, height: f32) {
+    commands
+        .entity(bar)
+        .entry::<Node>()
+        .and_modify(move |mut node| node.height = px(height));
+}
+
 fn column(commands: &mut Commands, skins: &Skins, parent: Entity, level: usize, data: &Level) {
     let (edge, spread) = match data.perks.len() {
         1 => (0., JustifyContent::Center),
-        2 => (49., JustifyContent::SpaceBetween),
+        2 => (51., JustifyContent::SpaceBetween),
         3 => (20., JustifyContent::SpaceBetween),
         _ => (4., JustifyContent::SpaceEvenly),
     };
@@ -394,13 +418,24 @@ fn lock(commands: &mut Commands, parent: Entity) -> Entity {
     lock
 }
 
-fn detail(commands: &mut Commands, skins: &Skins, parent: Entity, level: Option<&Level>) {
+fn detail(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    index: usize,
+    level: Option<&Level>,
+) {
+    // One line parts two columns.
+    let mut border = px(1.).all();
+    if index > 0 {
+        border.left = px(0.);
+    }
     let panel = commands
         .spawn((
             Node {
                 width: px(COLUMN),
                 height: percent(100.),
-                border: px(1.).all(),
+                border,
                 padding: px(3.).all(),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,

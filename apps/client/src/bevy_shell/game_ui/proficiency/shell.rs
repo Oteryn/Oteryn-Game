@@ -15,7 +15,7 @@ use oteryn_client_ui_bevy as source;
 const WINDOW: Vec2 = Vec2::new(1000., 572.);
 pub(super) const LEFT: f32 = 202.;
 pub(super) const RIGHT: f32 = 756.;
-const BODY: f32 = 476.;
+const BODY: f32 = 490.;
 
 enum Right {
     Perks(tree::Tree),
@@ -142,6 +142,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
         .id();
     let panel = commands
         .spawn((
+            Name::new("proficiency.window"),
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
@@ -150,13 +151,12 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
                 max_width: percent(100.),
                 max_height: percent(100.),
                 padding: UiRect {
-                    left: px(8.),
-                    right: px(8.),
-                    top: px(24.),
-                    bottom: px(9.),
+                    left: px(16.),
+                    right: px(16.),
+                    top: px(29.),
+                    bottom: px(16.),
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
                 ..default()
             },
             ChildOf(root),
@@ -176,7 +176,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
                 width: percent(100.),
                 height: px(BODY),
                 min_height: px(0.),
-                column_gap: px(11.),
+                column_gap: px(10.),
                 overflow: Overflow::scroll(),
                 ..default()
             },
@@ -192,7 +192,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
                 height: px(BODY),
                 flex_shrink: 0.,
                 flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
+                row_gap: px(5.),
                 ..default()
             },
         )
@@ -200,23 +200,21 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
     let left = column(commands, LEFT);
     let left = weapons::build(commands, skins, left, filters);
     let right = column(commands, RIGHT);
-    let status = commands
-        .spawn((
-            bevy::ui_widgets::ScrollArea,
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(26.),
-                flex_shrink: 0.,
-                column_gap: px(5.),
-                align_items: AlignItems::Start,
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
-            ChildOf(panel),
-        ))
-        .id();
+    commands.spawn((
+        Name::new("proficiency.separator"),
+        crate::bevy_shell::local_art::skin::Dress::Groove,
+        Node {
+            width: percent(100.),
+            height: px(2.),
+            flex_shrink: 0.,
+            margin: UiRect::new(px(0.), px(0.), px(5.), px(10.)),
+            border: UiRect::bottom(px(1.)),
+            ..default()
+        },
+        BorderColor::all(Color::srgb_u8(112, 112, 112)),
+        BackgroundColor(Color::srgb_u8(31, 31, 31)),
+        ChildOf(panel),
+    ));
     let footer = group(
         commands,
         panel,
@@ -228,6 +226,13 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
             ..default()
         },
     );
+    for (part, name) in [
+        (body, "proficiency.body"),
+        (right, "proficiency.right"),
+        (footer, "proficiency.footer"),
+    ] {
+        commands.entity(part).try_insert(Name::new(name));
+    }
     let pages = group(
         commands,
         footer,
@@ -236,17 +241,51 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
             ..default()
         },
     );
-    let mut add = |kind, caption: &str| button(commands, skins, footer, kind, caption, 60., true);
-    let refresh = add(Kind::Refresh, tr!("Refresh"));
-    let ok = add(Kind::Ok, tr!("Ok"));
+    let refresh = button(
+        commands,
+        skins,
+        footer,
+        Kind::Refresh,
+        tr!("Refresh"),
+        60.,
+        true,
+    );
+    // The server's word stands between the buttons and has two lines, up to the separator.
+    let status = commands
+        .spawn((
+            Name::new("proficiency.status"),
+            bevy::ui_widgets::ScrollArea,
+            Node {
+                height: px(30.),
+                margin: UiRect::top(px(-10.)),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                column_gap: px(5.),
+                align_items: AlignItems::Start,
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+            ChildOf(footer),
+        ))
+        .id();
+    // A longer translation makes its button wider.
+    let mut add = |kind, caption: &str| {
+        let entity = button(commands, skins, footer, kind, caption, 43., true);
+        commands
+            .entity(entity)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.width = Val::Auto;
+                node.min_width = px(43.);
+                node.padding = px(1.).horizontal();
+            });
+        entity
+    };
+    add(Kind::Ok, tr!("Ok"));
     let apply = add(Kind::Apply, tr!("Apply"));
     let reset = add(Kind::Reset, tr!("Reset"));
     add(Kind::Close, tr!("Close"));
-    // The four buttons of OTClient stand at the right edge.
-    commands
-        .entity(ok)
-        .entry::<Node>()
-        .and_modify(|mut node| node.margin.left = Val::Auto);
     Window {
         root,
         left,
@@ -327,13 +366,20 @@ impl Window {
                     node.flex_grow = 1.;
                     node.flex_basis = px(0.);
                     node.min_width = px(0.);
+                    // A short text stands beside the captions of the buttons.
+                    node.margin.top = Val::Auto;
+                    node.margin.bottom = px(2.);
                 });
             for (kind, caption) in [
                 (Kind::AcknowledgeNotice, status.dismiss),
                 (Kind::LogoutToReconnect, status.logout),
             ] {
                 if let Some(caption) = caption {
-                    button(commands, skins, line, kind, caption, 70., true);
+                    let answer = button(commands, skins, line, kind, caption, 70., true);
+                    commands
+                        .entity(answer)
+                        .entry::<Node>()
+                        .and_modify(|mut node| node.margin.top = px(10.));
                 }
             }
         });
