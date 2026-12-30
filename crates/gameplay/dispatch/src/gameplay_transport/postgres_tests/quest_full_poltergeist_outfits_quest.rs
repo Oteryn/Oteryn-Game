@@ -434,8 +434,8 @@ async fn journey(
         }
         eprintln!("Feaster credit {name}");
     }
-
-    rewards(h, &[BASE], 2, 1, false).await?;
+    // The Pale Worm's death grants Beyonder with the outfit (Crystal creaturescripts_pale_worm_death.lua:19).
+    rewards(h, &[BASE], 2, 1, true).await?;
     let quest = norbert(owner, admitted, start, "report").await?;
     assert_eq!(
         actions::value(
@@ -472,7 +472,7 @@ async fn rewards(
     expected: &[&str],
     hood: i64,
     claw: i64,
-    reported: bool,
+    beyonder: bool,
 ) -> TestResult {
     assert_eq!(quantity(h, HOOD).await?, hood);
     assert_eq!(quantity(h, CLAW).await?, claw);
@@ -481,7 +481,7 @@ async fn rewards(
     let achievements:(i64,i64)=sqlx::query_as("SELECT count(*) FILTER (WHERE achievement_key='oteryn:achievement/beyonder'),count(*) FILTER (WHERE achievement_key='oteryn:achievement/mainstreet_nightmare') FROM game_account_achievements").fetch_one(&h.pool).await?;
     assert_eq!(
         achievements,
-        (i64::from(reported), i64::from(expected.contains(&EYES)))
+        (i64::from(beyonder), i64::from(expected.contains(&EYES)))
     );
     Ok(())
 }
