@@ -19,6 +19,25 @@ pub struct Cue {
     pub effect: String,
     #[serde(default)]
     pub target: Target,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage: Option<Damage>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Damage {
+    pub key: String,
+    pub element: oteryn_gameplay_domain::domain::condition::DotElement,
+    pub delayed: bool,
+    pub segments: Vec<Segment>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Segment {
+    pub count: u32,
+    pub amount: u32,
+    pub interval_ms: u32,
 }
 
 fn parse(text: &str) -> Option<BTreeMap<String, u16>> {
@@ -68,6 +87,21 @@ pub(super) fn effects() -> Option<&'static BTreeMap<String, u16>> {
 }
 
 impl Cue {
+    pub(super) fn valid(&self) -> bool {
+        (self.effect_id().is_some() || (self.effect.is_empty() && self.damage.is_some()))
+            && self.damage.as_ref().is_none_or(|damage| {
+                self.target == Target::Player
+                    && !damage.key.is_empty()
+                    && damage.key.len() <= 64
+                    && (1..=128).contains(&damage.segments.len())
+                    && damage.segments.iter().all(|s| {
+                        (1..=1000).contains(&s.count)
+                            && (1000..=60000).contains(&s.interval_ms)
+                            && (1..=10000).contains(&s.amount)
+                    })
+            })
+    }
+
     /// Resolve a source constant, never a client-supplied numeric asset identity.
     pub fn effect_id(&self) -> Option<u16> {
         if !self.effect.starts_with("CONST_ME_") {
@@ -98,6 +132,7 @@ mod tests {
             assert_eq!(
                 Cue {
                     effect: effect.into(),
+                    damage: None,
                     target: Target::Player
                 }
                 .effect_id(),
@@ -112,6 +147,7 @@ mod tests {
             assert_eq!(
                 Cue {
                     effect: effect.into(),
+                    damage: None,
                     target: Target::Player
                 }
                 .effect_id(),

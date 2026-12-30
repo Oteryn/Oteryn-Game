@@ -2450,11 +2450,9 @@ fn validate_document_with_capacity(
                     || c.world_claim.is_some()
                     || c.carried_item.is_some()
                     || c.dice_outcome.is_some()
-                    || c.topic != 0
                     || c.next_topic != 0
-                    || c.keywords
-                        .iter()
-                        .any(|word| !matches!(word.as_str(), "hi" | "hello" | "hail"))
+                    || !(c.topic == 0 && c.keywords.iter().all(|word| matches!(word.as_str(), "hi" | "hello" | "hail"))
+                        || c.topic != 0 && c.keywords == ["yes"] && !c.take.is_empty() && !c.repeatable)
                     || !c.storage.iter().any(|state| {
                         state.maximum == state.minimum
                             && !state.preserve
@@ -2620,7 +2618,8 @@ fn validate_document_with_capacity(
                 .any(|key| !slug(key, "oteryn:outfit.", b"_", 128))
             || (c.storage.is_empty() && c.state_ops.is_empty() && !c.value_only_guarded())
             || c.magic_effects.len() > 8
-            || c.magic_effects.iter().any(|cue| cue.effect_id().is_none())
+            || c.magic_effects.iter().any(|cue| !cue.valid())
+            || c.magic_effects.iter().filter(|cue| cue.damage.is_some()).count() > 1
             || c.storage.len() > super::QUESTSTATE0_RL_02
             || c.progress_requirements
                 .as_ref()

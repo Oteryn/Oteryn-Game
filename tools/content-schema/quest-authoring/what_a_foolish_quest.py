@@ -452,6 +452,20 @@ def npc_callbacks():
             rows[-1]["fresh_corpse_alternates"] = ["oteryn:creature.quara_constrictor_scout"]
             rows[-1]["sources"].append(SPOILER)
     for row in rows:
+        if row["key"].endswith("sample-slime"):
+            row["reply"] = ["This mission stinks ... and now you do as well!"]
+            row["sources"].extend([SPOILER, "https://tibia.fandom.com/wiki/Poison_Gas"])
+            row["magic_effects"] = [dict(effect="CONST_ME_POISONAREA", damage=dict(
+                key="quest.poison_gas", element="Poison", delayed=False,
+                segments=[dict(count=n, amount=amount, interval_ms=5000)
+                          for n, amount in [(5, 5), (5, 4), (7, 3), (10, 2), (19, 1)]]))]
+        if row["key"].endswith("cookie-wyda"):
+            row["sources"].append(f"crystal:{PIN}:data-global/npc/wyda.lua:52-54")
+            row["magic_effects"] = [dict(effect="", damage=dict(
+                key="quest.soulfire", element="Fire", delayed=True,
+                segments=[dict(count=60, amount=10, interval_ms=2000)]))]
+        if row["key"].endswith("cookie-the_orc_king"):
+            row["greeting_encounter"] = ["oteryn:creature.orc_warlord"] * 2 + ["oteryn:creature.slime"] * 5
         if item(126)["item"] in [entry["item"] for entry in [*row["take"], row["give"] or {"item": None}]]:
             row["sources"] = [*row["sources"], FLASK]
         if row["key"].endswith("stage-25"):

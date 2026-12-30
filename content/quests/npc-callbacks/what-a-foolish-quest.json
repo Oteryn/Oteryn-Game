@@ -948,6 +948,15 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_orc_king.lua:87-122:sha256:f3150f54d1eaa69191179ce8a78f4d8ce94d10653120f2aa8ff2b969340c5b5a",
         "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
       ],
+      "greeting_encounter": [
+        "oteryn:creature.orc_warlord",
+        "oteryn:creature.orc_warlord",
+        "oteryn:creature.slime",
+        "oteryn:creature.slime",
+        "oteryn:creature.slime",
+        "oteryn:creature.slime",
+        "oteryn:creature.slime"
+      ],
       "achievement_progress": [
         {
           "key": "oteryn:achievement/allow_cookies",
@@ -1037,7 +1046,25 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyda.lua:63-98:sha256:050e67f4379e4ea89c8ad0ce4c7293ef433fa4e5fec01ec1f1b08a286c7a4d14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyda.lua:52-54",
         "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "magic_effects": [
+        {
+          "effect": "",
+          "damage": {
+            "key": "quest.soulfire",
+            "element": "Fire",
+            "delayed": true,
+            "segments": [
+              {
+                "count": 60,
+                "amount": 10,
+                "interval_ms": 2000
+              }
+            ]
+          }
+        }
       ],
       "achievement_progress": [
         {
@@ -2414,15 +2441,54 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "You collect the noxious fumes."
+        "This mission stinks ... and now you do as well!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Poison_Gas"
       ],
       "carried_item": "oteryn:item.tibia.i135",
       "creature_target": "oteryn:creature.slime",
       "fresh_corpse": true,
-      "per_occurrence_mint": true
+      "per_occurrence_mint": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_POISONAREA",
+          "damage": {
+            "key": "quest.poison_gas",
+            "element": "Poison",
+            "delayed": false,
+            "segments": [
+              {
+                "count": 5,
+                "amount": 5,
+                "interval_ms": 5000
+              },
+              {
+                "count": 5,
+                "amount": 4,
+                "interval_ms": 5000
+              },
+              {
+                "count": 7,
+                "amount": 3,
+                "interval_ms": 5000
+              },
+              {
+                "count": 10,
+                "amount": 2,
+                "interval_ms": 5000
+              },
+              {
+                "count": 19,
+                "amount": 1,
+                "interval_ms": 5000
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/foolish-sample-stalker",

@@ -53,6 +53,7 @@ fn cat_door() -> TestResult<Position> {
     Ok(at(x, y, -i8::try_from(z)?))
 }
 const BUSH: Position = at(32666, 32725, -7);
+const KING: Position = at(32983, 31732, -9);
 const BOZO: Position = at(32313, 32183, -7);
 const START: Position = at(32312, 32183, -7);
 const MIRABELL: Position = at(33172, 31801, -6);
@@ -135,6 +136,7 @@ fn world(
         native,
         vec![
             first,
+            crop!("region-z09-x128-y123.b3", KING, 3, 3),
             crop!("region-z01-x129-y126.b3", site("age-cloth")?.position, 2, 1),
             crop!("region-z07-x127-y127.b3", BUSH, 1, 1),
             crop!(
@@ -441,7 +443,7 @@ async fn exercise(
             near(2, 0),
             near(2, 1),
             near(2, -1),
-            near(0, 2),
+            KING,
             near(1, 2),
             near(-1, 2),
             near(0, -2),
@@ -517,6 +519,32 @@ async fn exercise(
             }
         }};
     }
+    macro_rules! check_damage {
+        ($kind:ident,$amount:expr) => {{
+            use oteryn_gameplay_domain::domain::condition::{ConflictKey, DotElement};
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let state = states
+                .get(&runtime, a.runtime_actor.ok_or("actor")?, a.game_session_id)
+                .ok_or("player")?;
+            let condition = state
+                .owned_conditions()
+                .active_at(
+                    ConflictKey::Element(DotElement::$kind),
+                    owner.owner_now().get(),
+                )
+                .ok_or("expected damage")?;
+            let Some(crate::foundation::DamageSchedule::Fixed { segments, .. }) =
+                condition.definition().source_damage_schedule()
+            else {
+                return Err("fixed damage".into());
+            };
+            assert_eq!(
+                segments.iter().map(|s| s.amount * s.count).sum::<u32>(),
+                $amount
+            );
+        }};
+    }
     stock!(3469, 1);
     verify!(0, 3469 => 1, 102 => 0);
     let start = a.continuity.next_command_id;
@@ -560,6 +588,7 @@ async fn exercise(
     verify!(3, 135 => 1, 107 => 0);
     selected_pair(h, owner, a, 135, instance(h, 2127).await?, 701).await?;
     verify!(3, 135 => 0, 107 => 1);
+    check_damage!(Poison, 105);
     move_to!(START);
     say!(bozo, "mission", "yes");
     verify!(4, 107 => 0);
@@ -895,13 +924,47 @@ async fn exercise(
     mission!(31, "yes");
     verify!(31,130=>10);
     // The Orc King's first greeting summons his guards and ends the conversation.
+    let throne = at(KING.x + 1, KING.y, KING.floor);
+    move_to!(throne);
     let first_visit = a.continuity.next_command_id;
     super::grizzly_npc_fixtures::wire::talk(owner, a, recipients[6], &[(first_visit, "hi")])
         .await?;
     verify!(31,130=>10);
     for (remaining, recipient) in (0..10).rev().zip(recipients) {
+        move_to!(if recipient == recipients[6] {
+            throne
+        } else {
+            START
+        });
+        let before = owner
+            .runtime
+            .lock()
+            .await
+            .current_live_creature_census()
+            .map_err(debug)?
+            .len();
+        let delivered = a.continuity.next_command_id + 2;
         say!(recipient, "cookie", "yes");
         verify!(31,130=>remaining);
+        if recipient == recipients[6] || recipient == recipients[8] {
+            super::grizzly_npc_fixtures::wire::talk(owner, a, recipient, &[(delivered, "yes")])
+                .await?;
+            verify!(31,130=>remaining);
+            if recipient == recipients[6] {
+                assert_eq!(
+                    owner
+                        .runtime
+                        .lock()
+                        .await
+                        .current_live_creature_census()
+                        .map_err(debug)?
+                        .len(),
+                    before + 7
+                );
+            } else {
+                check_damage!(Fire, 600);
+            }
+        }
     }
     mission!(32, "yes");
     mission!(33);

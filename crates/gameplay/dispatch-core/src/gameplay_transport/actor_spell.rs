@@ -55,6 +55,7 @@ pub mod non_player_field_contact;
 pub mod novelty_item_owner;
 pub mod owner_commit;
 pub mod parameter_cast;
+mod quest_damage;
 pub mod rotten_blood;
 pub mod shield_slam;
 pub mod soul_war_attacks;
