@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 mod boss_difficulty;
 mod captions;
+mod cooldowns;
 mod exiva;
 mod hotkeys;
 mod memorial;
@@ -38,6 +39,7 @@ pub(super) fn window(title: &str) -> Option<&'static Window> {
     [
         (tr!("Exiva permissions"), &exiva::WINDOW),
         (tr!("Boss difficulty"), &boss_difficulty::WINDOW),
+        (FeatureForm::COOLDOWN_TRACKER_TITLE, &cooldowns::WINDOW),
         (
             crate::play::feature_0150_house_podium::view::TITLE,
             &podium::WINDOW,
