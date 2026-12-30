@@ -2517,11 +2517,14 @@ fn validate_document(
                 .is_some_and(|rule| !rule.valid_for(callback))
             || callback.effects.native_teleport_from.is_some_and(|from| {
                 !valid_pos(from)
-                    || !callback.is_read_only()
+                    || !(callback.is_read_only() && callback.teleport.is_some_and(|to| to != from)
+                        || callback.effects.encounter.as_ref().is_some_and(|room| {
+                            room.visit_timeout.is_some() && room.players.len() == 1
+                                && room.players[0].to != from && callback.teleport.is_none()
+                        }))
                     || callback.trigger != Trigger::StepIn
                     || callback.selector.native.is_none()
                     || !callback.return_on_failure
-                    || callback.teleport.is_none_or(|to| to == from)
             })
             || callback.head_equipment().is_some_and(|head| {
                 !callback.is_read_only()
