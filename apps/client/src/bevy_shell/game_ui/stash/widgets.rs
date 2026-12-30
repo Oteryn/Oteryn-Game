@@ -372,6 +372,7 @@ pub(super) fn build(
                 ..default()
             },
             BorderColor::all(Color::srgb_u8(112, 112, 112)),
+            crate::bevy_shell::local_art::skin::Dress::Groove,
         ));
         let footer = line(commands, root);
         button(

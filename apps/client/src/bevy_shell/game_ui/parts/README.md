@@ -64,7 +64,14 @@ own. The repository holds only their names and sizes. A missing file or another 
 built-in look, so never test for the folder yourself.
 
 - The shared frames, buttons, check boxes, scroll bars, sliders, combo boxes, separators and
-  progress bars change by themselves (`local_art/skin.rs`).
+  progress bars change by themselves (`local_art/skin.rs`). So do small buttons whose caption is only
+  a sign (`x`, `+`, `-`, `=` up to 13 pixels; `<`, `>`, `X` at 20x20) and fixed check boxes
+  (`local_art/controls.rs`).
+- A part of your own window: add `Dress::Groove` to the line between two parts, `Dress::Progress` to
+  the fill of a bar, `Dress::Back(art)` for one picture behind a node, `Dress::Filled(art)` for a fill
+  whose picture is as wide as the whole bar. Add `RadioMark` to the mark of a radio row, and
+  `ButtonArt` to a button that has an up and a down picture of its own: with both present it takes
+  their size and hides its caption.
 - A colour for a button: add `ButtonColor::Blue` (to the Store), `Green` (accept, collect) or `Gold`
   (costs a special currency) to the button entity. Without the folder it stays grey.
 - An icon: `Picture::Local(LocalPicture::whole("images/charm-points.png", 12, 12), Box::new(fallback))`.

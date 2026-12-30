@@ -94,6 +94,7 @@ pub(in crate::bevy_shell::game_ui) fn ask(
             ..default()
         },
         style::sunken(),
+        crate::bevy_shell::local_art::skin::Dress::Groove,
         ChildOf(panel),
     ));
     // OTClient anchors the first button, Yes, to the right edge.

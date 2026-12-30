@@ -1,6 +1,7 @@
 //! The three kill bars of the Bestiary, the Bosstiary and their trackers
 //! (`Cyclopedia.SetBestiaryProgress`).
 use super::*;
+use crate::bevy_shell::local_art::skin::Dress;
 
 const DONE: Color = Color::srgb_u8(0, 170, 32);
 const RUNNING: Color = Color::srgb_u8(163, 111, 0);
@@ -55,16 +56,17 @@ pub(in crate::bevy_shell::game_ui) fn kill_bars(
             .id();
         let width = (share * (size.x - 2.)).floor();
         if width > 0. {
-            parts::mark(
-                commands,
-                bar,
+            commands.spawn((
                 Node {
                     width: px(width),
                     height: percent(100.),
                     ..default()
                 },
-                if done { DONE } else { RUNNING },
-            );
+                BackgroundColor(if done { DONE } else { RUNNING }),
+                Dress::Progress,
+                Pickable::IGNORE,
+                ChildOf(bar),
+            ));
         }
     }
     if let Some(text) = text {

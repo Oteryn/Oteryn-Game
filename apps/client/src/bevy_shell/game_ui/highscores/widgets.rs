@@ -252,6 +252,7 @@ pub(super) fn body(
             commands.spawn((
                 ChildOf(choice),
                 Pickable::IGNORE,
+                crate::bevy_shell::local_art::controls::RadioMark,
                 ImageNode::new(if selected {
                     skin.checked.clone()
                 } else {
@@ -469,6 +470,7 @@ pub(super) fn body(
         },
         BackgroundColor(Color::srgb_u8(32, 32, 32)),
         BorderColor::all(Color::srgb_u8(105, 105, 105)),
+        crate::bevy_shell::local_art::skin::Dress::Groove,
     ));
     let footer = commands
         .spawn((

@@ -185,6 +185,102 @@ fn a_bar_colour_finds_its_nearest_picture() {
         (Color::srgb_u8(90, 90, 92), "grey"),
         (Color::srgb_u8(200, 180, 20), "yellow"),
     ] {
-        assert!(progress_fill(color).file.contains(name), "{name}");
+        for low in [false, true] {
+            assert!(progress_fill(color, low).file.contains(name), "{name}");
+        }
+        assert!(progress_fill(color, false).height > progress_fill(color, true).height);
     }
+    assert!(
+        points_fill(Color::srgb_u8(180, 20, 10))
+            .file
+            .contains("red")
+    );
+}
+
+const BACK: Art = Art::new("images/back.png", 40, 10);
+const FULL: Art = Art::new("images/full.png", 40, 10);
+
+/// A groove, a pictured part, a bar filled by a quarter and a low progress bar.
+fn dressed(app: &mut App) -> [Entity; 4] {
+    let world = app.world_mut();
+    let groove = world.spawn((Node::default(), Dress::Groove)).id();
+    let back = world
+        .spawn((
+            Node::default(),
+            BackgroundGradient::default(),
+            Dress::Back(BACK),
+        ))
+        .id();
+    let full = world
+        .spawn((
+            Node {
+                width: percent(25.),
+                ..default()
+            },
+            Dress::Filled(FULL),
+        ))
+        .id();
+    let track = world
+        .spawn(Node {
+            height: px(5.),
+            ..default()
+        })
+        .id();
+    let low = world
+        .spawn((
+            Node::default(),
+            Dress::Progress,
+            BackgroundColor(Color::srgb_u8(200, 0, 0)),
+            ChildOf(track),
+        ))
+        .id();
+    [groove, back, full, low]
+}
+
+#[test]
+fn grooves_and_bars_show_the_present_pictures() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let red = Art::new("images/progressbar-red-small.png", 1, 12);
+    let green = Art::new("images/progressbar-green-small.png", 1, 12);
+    for art in [DARK_LINE, BRIGHT_LINE, BACK, FULL, red, green] {
+        write(folder.path(), art)?;
+    }
+    let mut app = app(folder.path());
+    let [groove, back, full, low] = dressed(&mut app);
+    app.update();
+    let world = app.world();
+    let image = |world: &World, entity| world.get::<ImageNode>(entity).map(|n| n.image.clone());
+    let line = image(world, groove).ok_or("no groove")?;
+    assert_eq!(size(&app, &line), Some(UVec2::new(96, 2)));
+    let local = world.resource::<LocalArt>();
+    assert_eq!(image(world, back).as_ref(), local.known(BACK));
+    assert!(world.get::<BackgroundGradient>(back).is_none());
+    assert_eq!(image(world, full).as_ref(), local.known(FULL));
+    assert_eq!(
+        world.get::<ImageNode>(full).and_then(|image| image.rect),
+        Some(Rect::new(0., 0., 10., 10.))
+    );
+    assert_eq!(image(world, low).as_ref(), local.known(red));
+    app.world_mut()
+        .entity_mut(low)
+        .insert(BackgroundColor(Color::srgb_u8(0, 200, 0)));
+    app.update();
+    let world = app.world();
+    let local = world.resource::<LocalArt>();
+    assert_eq!(image(world, low).as_ref(), local.known(green));
+    Ok(())
+}
+
+#[test]
+fn without_pictures_grooves_and_bars_keep_their_colours() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let mut app = app(folder.path());
+    let dressed = dressed(&mut app);
+    app.update();
+    let world = app.world();
+    for entity in dressed {
+        assert!(world.get::<ImageNode>(entity).is_none());
+    }
+    assert!(world.get::<BackgroundGradient>(dressed[1]).is_some());
+    Ok(())
 }

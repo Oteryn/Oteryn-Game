@@ -1,0 +1,164 @@
+use super::super::tests::{TestResult, write};
+use super::*;
+
+fn app(root: &std::path::Path) -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .insert_resource(LocalArt::at(root));
+    install(&mut app);
+    app
+}
+/// A button of this size with a caption.
+fn button(app: &mut App, side: f32, caption: &str) -> [Entity; 2] {
+    let world = app.world_mut();
+    let button = world
+        .spawn((
+            Node {
+                width: px(side),
+                height: px(side),
+                ..default()
+            },
+            ImageNode::default(),
+            source::ButtonImages {
+                up: Handle::default(),
+                down: Handle::default(),
+            },
+        ))
+        .id();
+    let caption = world
+        .spawn((
+            Text::new(caption),
+            source::ButtonCaption,
+            Node::default(),
+            ChildOf(button),
+        ))
+        .id();
+    [button, caption]
+}
+fn hidden(app: &App, caption: Entity) -> bool {
+    app.world()
+        .get::<Node>(caption)
+        .is_some_and(|node| node.display == Display::None)
+}
+
+#[test]
+fn small_buttons_take_the_picture_of_their_sign() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    for ButtonArt(pair) in [CLOSE, LEFT, STEPS[1]] {
+        for art in pair {
+            write(folder.path(), art)?;
+        }
+    }
+    let mut app = app(folder.path());
+    let [close, sign] = button(&mut app, 12., "x");
+    let [left, arrow] = button(&mut app, 20., "<");
+    let [step, plus] = button(&mut app, 20., "+");
+    app.world_mut().entity_mut(step).insert(STEPS[1]);
+    let [absent, right] = button(&mut app, 20., ">");
+    let [named, caption] = button(&mut app, 20., "OK");
+    app.update();
+    let world = app.world();
+    let local = world.resource::<LocalArt>();
+    let up = |entity| {
+        world
+            .get::<source::ButtonImages>(entity)
+            .map(|images| images.up.clone())
+    };
+    for (entity, ButtonArt([picture, _])) in [(close, CLOSE), (left, LEFT), (step, STEPS[1])] {
+        assert_eq!(up(entity).as_ref(), local.known(picture));
+        assert_eq!(
+            world.get::<Node>(entity).map(|node| node.width),
+            Some(px(picture.width as f32))
+        );
+    }
+    for text in [sign, arrow, plus] {
+        assert!(hidden(&app, text));
+    }
+    // A button without its picture or without a known sign stays as it was.
+    for (entity, text) in [(absent, right), (named, caption)] {
+        assert_eq!(up(entity), Some(Handle::default()));
+        assert!(!hidden(&app, text));
+    }
+    Ok(())
+}
+
+/// Marks as a window makes them: a radio button, one that is not chosen, a fixed check box.
+fn marks(app: &mut App) -> Result<[Entity; 3], &'static str> {
+    let mut images = app
+        .world_mut()
+        .get_resource_mut::<Assets<Image>>()
+        .ok_or("no images")?;
+    let blank = images.add(Image::default());
+    let world = app.world_mut();
+    let checked = world
+        .resource_scope(|world, mut local: Mut<LocalArt>| {
+            let mut images = world.get_resource_mut::<Assets<Image>>()?;
+            local.get(&mut images, CHECKED)
+        })
+        .unwrap_or_else(|| blank.clone());
+    let unchecked = Handle::<Image>::default();
+    world.insert_resource(Skins {
+        buttons: source::ButtonImages {
+            up: blank.clone(),
+            down: blank.clone(),
+        },
+        checked: checked.clone(),
+        unchecked: unchecked.clone(),
+        frame: blank.clone(),
+        inset: blank,
+        font: Handle::default(),
+    });
+    let on = world.spawn((Node::default(), Checked)).id();
+    let off = world.spawn(Node::default()).id();
+    let fixed = world
+        .spawn((Node::default(), Checked, InteractionDisabled))
+        .id();
+    Ok([
+        world
+            .spawn((RadioMark, ImageNode::new(checked.clone()), ChildOf(on)))
+            .id(),
+        world
+            .spawn((RadioMark, ImageNode::new(unchecked), ChildOf(off)))
+            .id(),
+        world.spawn((ImageNode::new(checked), ChildOf(fixed))).id(),
+    ])
+}
+fn image(app: &App, entity: Entity) -> Option<Handle<Image>> {
+    app.world()
+        .get::<ImageNode>(entity)
+        .map(|image| image.image.clone())
+}
+
+#[test]
+fn radio_buttons_and_fixed_check_boxes_show_their_own_pictures() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    for art in [CHECKED, CHECKED_OFF, RADIO_ON, RADIO] {
+        write(folder.path(), art)?;
+    }
+    let mut app = app(folder.path());
+    let [on, off, fixed] = marks(&mut app)?;
+    app.update();
+    let known = |app: &App, art| app.world().resource::<LocalArt>().known(art).cloned();
+    assert_eq!(image(&app, on), known(&app, RADIO_ON));
+    assert_eq!(image(&app, off), known(&app, RADIO));
+    assert_eq!(image(&app, fixed), known(&app, CHECKED_OFF));
+    let row = app.world().get::<ChildOf>(fixed).ok_or("no row")?.parent();
+    app.world_mut()
+        .entity_mut(row)
+        .remove::<InteractionDisabled>();
+    app.update();
+    assert_eq!(image(&app, fixed), known(&app, CHECKED));
+    Ok(())
+}
+
+#[test]
+fn without_pictures_radio_buttons_keep_the_check_mark() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let mut app = app(folder.path());
+    let marks = marks(&mut app)?;
+    let before = marks.map(|mark| image(&app, mark));
+    app.update();
+    assert_eq!(marks.map(|mark| image(&app, mark)), before);
+    Ok(())
+}

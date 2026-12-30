@@ -869,6 +869,7 @@ fn project(
     commands.entity(separator).try_insert((
         BorderColor::all(Color::srgb_u8(112, 112, 112)),
         BackgroundColor(Color::srgb_u8(31, 31, 31)),
+        crate::bevy_shell::local_art::skin::Dress::Groove,
     ));
     let footer = group(
         &mut commands,

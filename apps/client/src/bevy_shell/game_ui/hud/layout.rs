@@ -1,5 +1,13 @@
 //! HUD widget setup and the combat control column.
 use super::*;
+use crate::bevy_shell::local_art::{Art, skin::Dress};
+
+/// The player's own pictures of the health and mana bars, empty and full.
+const VITAL_TRACK: Art = Art::new("images/hitpoints-manapoints-bar-border.png", 94, 11);
+const VITAL_BARS: [Art; 2] = [
+    Art::new("images/hitpoints-bar-filled.png", 94, 11),
+    Art::new("images/mana-bar-filled.png", 94, 11),
+];
 
 // Static vertical shading only. Vitals updates change the existing fill width.
 fn vital_ramp([top, middle, highlight, base]: [[u8; 3]; 4]) -> BackgroundGradient {
@@ -123,6 +131,7 @@ pub(super) fn setup(
                 },
                 vital_ramp([[37, 67, 133], [65, 81, 115], [92, 95, 101], [82, 83, 87]]),
                 BorderColor::all(Color::srgb_u8(41, 41, 41)),
+                Dress::Back(VITAL_TRACK),
             ))
             .id();
         let fill = commands
@@ -138,6 +147,7 @@ pub(super) fn setup(
                     ..default()
                 },
                 vital_ramp(ramp),
+                Dress::Filled(VITAL_BARS[usize::from(mana)]),
                 Pickable::IGNORE,
             ))
             .id();

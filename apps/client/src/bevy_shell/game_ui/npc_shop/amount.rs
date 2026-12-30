@@ -31,6 +31,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Wi
             .spawn((
                 source::button(skin.buttons.clone(), 20.),
                 Step(up),
+                crate::bevy_shell::local_art::controls::STEPS[usize::from(up)],
                 Name::new(if up {
                     "npc-shop.quantity-increase"
                 } else {

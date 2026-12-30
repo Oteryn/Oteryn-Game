@@ -1,4 +1,25 @@
 use super::*;
+use crate::bevy_shell::local_art::controls::ButtonArt;
+
+/// The buttons that turn the figure left and right.
+const TURN: [ButtonArt; 2] = [
+    ButtonArt::new(
+        [
+            "images/button-rotate-left-up.png",
+            "images/button-rotate-left-down.png",
+        ],
+        20,
+        20,
+    ),
+    ButtonArt::new(
+        [
+            "images/button-rotate-right-up.png",
+            "images/button-rotate-right-down.png",
+        ],
+        20,
+        20,
+    ),
+];
 
 pub(super) fn edge() -> BorderColor {
     let light = Color::srgb_u8(105, 105, 105);
@@ -198,6 +219,9 @@ pub(super) fn portrait_controls(
                 ..default()
             },
         ));
+        if let Some(turn) = ["<", ">"].iter().position(|sign| *sign == label) {
+            commands.entity(control).try_insert(TURN[turn]);
+        }
     }
     if state.show_bars {
         let bars = commands

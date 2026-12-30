@@ -406,6 +406,7 @@ fn progress(commands: &mut Commands) -> (Entity, Entity) {
                 ..default()
             },
             BackgroundColor(Color::WHITE),
+            crate::bevy_shell::local_art::skin::Dress::Progress,
             Pickable::IGNORE,
         ))
         .id();

@@ -211,6 +211,7 @@ pub(super) fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
             },
             BorderColor::all(Color::srgb_u8(113, 113, 113)),
             BackgroundColor(Color::srgb_u8(30, 30, 30)),
+            crate::bevy_shell::local_art::skin::Dress::Groove,
         ))
         .id();
     let footer = commands

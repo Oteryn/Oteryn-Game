@@ -4,7 +4,7 @@
 use super::{Art, LocalArt};
 use bevy::{
     prelude::*,
-    ui::{Checked, Pressed, UiSystems},
+    ui::{Checked, Pressed, UiSystems, VisualBox},
     ui_widgets::{ControlOrientation, Scrollbar, ScrollbarThumb, Slider, SliderThumb},
 };
 use oteryn_client_ui_bevy as source;
@@ -17,7 +17,7 @@ const TITLE: f32 = 17.;
 const BEVEL: f32 = 4.;
 const WIDGET: Art = Art::new("images/skin/classic/widget-borderimage.png", 104, 115);
 const INSET: Art = Art::new("images/1pixel-down-frame.png", 96, 96);
-const CHECKED: Art = Art::new("images/skin/classic/checkbox-checked.png", 12, 12);
+pub(super) const CHECKED: Art = Art::new("images/skin/classic/checkbox-checked.png", 12, 12);
 const UNCHECKED: Art = Art::new("images/skin/classic/checkbox-unchecked.png", 12, 12);
 const TRACK: Art = Art::new("images/skin/classic/scrollbar-texture-vertical.png", 12, 96);
 const THUMB: Art = Art::new("images/skin/classic/scrollbar-handle-vertical.png", 12, 44);
@@ -28,6 +28,8 @@ const SLIDER_THUMB: Art = Art::new(
     12,
 );
 const SEPARATOR: Art = Art::new("images/context-menu-separator.png", 158, 2);
+const DARK_LINE: Art = Art::new("images/skin/classic/horizontal-line-dark.png", 96, 1);
+const BRIGHT_LINE: Art = Art::new("images/skin/classic/horizontal-line-bright.png", 96, 1);
 
 /// The pictures of the shared windows and dialogs.
 pub(in crate::bevy_shell) struct Base {
@@ -121,8 +123,16 @@ pub(in crate::bevy_shell) enum Dress {
     Separator,
     /// A docked widget with its lower title bar.
     Widget,
+    /// The groove between two parts of a window, two pixels high.
+    Groove,
     /// The filled part of a progress bar; its background colour picks the picture.
     Progress,
+    /// The filled part of a bar of unjustified points, picked in the same way.
+    Points,
+    /// One picture behind the node's children, over its colour.
+    Back(Art),
+    /// The filled part of a bar whose picture is as wide as the whole bar.
+    Filled(Art),
 }
 
 /// The shared picture a dressed frame had before, by which a theme knows its role.
@@ -134,6 +144,7 @@ pub(in crate::bevy_shell) struct Original(pub Handle<Image>);
 struct States([Handle<Image>; 2]);
 
 pub(in crate::bevy_shell) fn install(app: &mut App) {
+    super::controls::install(app);
     app.add_systems(
         PostUpdate,
         (
@@ -142,6 +153,8 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
             scroll_bars,
             sliders,
             marked,
+            fills,
+            filled,
             states,
         )
             .chain()
@@ -289,17 +302,7 @@ fn sliders(
     }
 }
 
-type NewlyMarked<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Dress,
-        &'static mut Node,
-        Option<&'static BackgroundColor>,
-    ),
-    Added<Dress>,
->;
+type NewlyMarked<'w, 's> = Query<'w, 's, (Entity, &'static Dress, &'static mut Node), Added<Dress>>;
 
 fn marked(
     mut commands: Commands,
@@ -310,7 +313,7 @@ fn marked(
     let (Some(mut local), Some(mut images)) = (local, images) else {
         return;
     };
-    for (entity, dress, mut node, color) in &mut nodes {
+    for (entity, dress, mut node) in &mut nodes {
         let (up, down, side) = match dress {
             Dress::ScrollUp => (
                 "images/skin/classic/scrollbar-buttonup-up.png",
@@ -342,14 +345,29 @@ fn marked(
                 }
                 continue;
             }
-            Dress::Progress => {
-                if let Some(bar) =
-                    color.and_then(|color| local.get(&mut images, progress_fill(color.0)))
-                {
-                    commands.entity(entity).try_insert(stretched(bar));
+            Dress::Groove => {
+                let groove = local.made(&mut images, "groove", |art| {
+                    let line = [0, 0, DARK_LINE.width, 1];
+                    art.sheet(
+                        [DARK_LINE.width, 2],
+                        &[(DARK_LINE, line, [0, 0]), (BRIGHT_LINE, line, [0, 1])],
+                    )
+                });
+                if let Some(groove) = groove {
+                    commands.entity(entity).try_insert(stretched(groove));
                 }
                 continue;
             }
+            Dress::Back(art) | Dress::Filled(art) => {
+                if let Some(picture) = local.get(&mut images, *art) {
+                    commands
+                        .entity(entity)
+                        .try_insert(stretched(picture))
+                        .try_remove::<BackgroundGradient>();
+                }
+                continue;
+            }
+            Dress::Progress | Dress::Points => continue,
         };
         if let Some(pictures) = local.pair(
             &mut images,
@@ -375,36 +393,153 @@ fn marked(
     }
 }
 
+type RecolouredFills<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Dress,
+        &'static BackgroundColor,
+        Option<&'static ChildOf>,
+    ),
+    Or<(Added<Dress>, Changed<BackgroundColor>)>,
+>;
+
+/// The colour of a bar may change while it is shown, and its picture with it.
+fn fills(
+    mut commands: Commands,
+    local: Option<ResMut<LocalArt>>,
+    images: Option<ResMut<Assets<Image>>>,
+    fills: RecolouredFills,
+    tracks: Query<&Node>,
+) {
+    let (Some(mut local), Some(mut images)) = (local, images) else {
+        return;
+    };
+    for (entity, dress, color, parent) in &fills {
+        let art = match dress {
+            Dress::Progress => {
+                let low = parent
+                    .and_then(|parent| tracks.get(parent.parent()).ok())
+                    .is_some_and(|track| matches!(track.height, Val::Px(high) if high < 14.));
+                progress_fill(color.0, low)
+            }
+            Dress::Points => points_fill(color.0),
+            _ => continue,
+        };
+        if let Some(bar) = local.get(&mut images, art) {
+            commands.entity(entity).try_insert(stretched(bar));
+        }
+    }
+}
+
+/// Shows as much of the picture as the bar is filled, so that it is not squeezed.
+fn filled(mut bars: Query<(&Dress, &Node, &mut ImageNode), Changed<Node>>) {
+    for (dress, node, mut image) in &mut bars {
+        if let (Dress::Filled(art), Val::Percent(share)) = (dress, node.width) {
+            let part = Vec2::new((share / 100.).clamp(0., 1.), 1.);
+            let whole = Vec2::new(art.width as f32, art.height as f32);
+            image.rect = Some(Rect::from_corners(Vec2::ZERO, whole * part));
+        }
+    }
+}
+
 fn stretched(image: Handle<Image>) -> ImageNode {
     ImageNode {
         image_mode: bevy::ui::widget::NodeImageMode::Stretch,
+        visual_box: VisualBox::BorderBox,
         ..ImageNode::new(image)
     }
 }
 
-/// The bar whose colour is nearest to `color` at full strength.
-fn progress_fill(color: Color) -> Art {
-    const FILLS: [([f32; 3], &str, u32); 7] = [
-        ([0.1, 1., 0.1], "images/progressbar-green-large.png", 18),
-        ([1., 0.9, 0.1], "images/progressbar-yellow-large.png", 18),
-        ([1., 0.5, 0.1], "images/progressbar-orange-large.png", 18),
-        ([1., 0.1, 0.1], "images/progressbar-red-large.png", 18),
-        ([0.2, 0.4, 1.], "images/progressbar-blue-large.png", 25),
-        ([0.1, 1., 1.], "images/progressbar-teal-18px.png", 18),
-        ([1., 1., 1.], "images/progressbar-grey-large.png", 18),
+/// The bar whose colour is nearest to `color` at full strength; `low` bars have their own.
+fn progress_fill(color: Color, low: bool) -> Art {
+    const FILLS: [([f32; 3], [(&str, u32); 2]); 7] = [
+        (
+            [0.1, 1., 0.1],
+            [
+                ("images/progressbar-green-large.png", 18),
+                ("images/progressbar-green-small.png", 12),
+            ],
+        ),
+        (
+            [1., 0.9, 0.1],
+            [
+                ("images/progressbar-yellow-large.png", 18),
+                ("images/progressbar-yellow-small.png", 12),
+            ],
+        ),
+        (
+            [1., 0.5, 0.1],
+            [
+                ("images/progressbar-orange-large.png", 18),
+                ("images/progressbar-orange-small.png", 12),
+            ],
+        ),
+        (
+            [1., 0.1, 0.1],
+            [
+                ("images/progressbar-red-large.png", 18),
+                ("images/progressbar-red-small.png", 12),
+            ],
+        ),
+        (
+            [0.2, 0.4, 1.],
+            [
+                ("images/progressbar-blue-large.png", 25),
+                ("images/progressbar-blue-small.png", 12),
+            ],
+        ),
+        (
+            [0.1, 1., 1.],
+            [
+                ("images/progressbar-teal-18px.png", 18),
+                ("images/progressbar-teal-11px.png", 11),
+            ],
+        ),
+        (
+            [1., 1., 1.],
+            [
+                ("images/progressbar-grey-large.png", 18),
+                ("images/progressbar-grey-12px.png", 12),
+            ],
+        ),
     ];
+    let (file, height) = FILLS[nearest(color, FILLS.map(|fill| fill.0))].1[usize::from(low)];
+    Art::new(file, 1, height)
+}
+
+fn points_fill(color: Color) -> Art {
+    const FILLS: [([f32; 3], &str); 3] = [
+        (
+            [0.1, 1., 0.1],
+            "images/skin/classic/unjustified-points-bar-texture-green.png",
+        ),
+        (
+            [1., 0.9, 0.1],
+            "images/skin/classic/unjustified-points-bar-texture-yellow.png",
+        ),
+        (
+            [1., 0.1, 0.1],
+            "images/skin/classic/unjustified-points-bar-texture-red.png",
+        ),
+    ];
+    Art::new(FILLS[nearest(color, FILLS.map(|fill| fill.0))].1, 69, 3)
+}
+
+fn nearest<const N: usize>(color: Color, fills: [[f32; 3]; N]) -> usize {
     let color = color.to_srgba();
     let strength = color.red.max(color.green).max(color.blue).max(0.01);
     let color = [color.red, color.green, color.blue].map(|part| part / strength);
     let distance =
         |fill: [f32; 3]| -> f32 { fill.iter().zip(color).map(|(a, b)| (a - b) * (a - b)).sum() };
-    let mut nearest = FILLS[0];
-    for fill in FILLS {
-        if distance(fill.0) < distance(nearest.0) {
-            nearest = fill;
+    let mut nearest = 0;
+    for (index, fill) in fills.iter().enumerate() {
+        if distance(*fill) < distance(fills[nearest]) {
+            nearest = index;
         }
     }
-    Art::new(nearest.1, 1, nearest.2)
+    nearest
 }
 
 fn states(

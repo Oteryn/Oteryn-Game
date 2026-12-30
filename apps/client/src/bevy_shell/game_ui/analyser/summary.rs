@@ -87,6 +87,7 @@ pub(super) fn divider(commands: &mut Commands, parent: Entity, gap: f32) {
         },
         BorderColor::all(Color::srgb_u8(103, 103, 103)),
         BackgroundColor(Color::srgb_u8(30, 30, 30)),
+        crate::bevy_shell::local_art::skin::Dress::Groove,
         Pickable::IGNORE,
     ));
 }
@@ -125,6 +126,7 @@ pub(super) fn goal_bar(commands: &mut Commands, parent: Entity) -> Entity {
                 ..default()
             },
             BackgroundColor(Color::srgb_u8(42, 151, 46)),
+            crate::bevy_shell::local_art::skin::Dress::Progress,
             Pickable::IGNORE,
         ))
         .id()

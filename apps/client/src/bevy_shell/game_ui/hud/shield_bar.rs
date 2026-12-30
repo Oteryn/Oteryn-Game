@@ -5,6 +5,9 @@
 use super::{HostOwner, Skins, source, top_bar::VITAL_HEIGHT};
 use bevy::prelude::*;
 
+const MANA_SHIELD: crate::bevy_shell::local_art::Art =
+    crate::bevy_shell::local_art::Art::new("images/progressbar-manashield-small.png", 1, 11);
+
 #[derive(Component)]
 pub(super) struct Shield;
 #[derive(Component)]
@@ -50,6 +53,7 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins) -> Entity {
                 ..default()
             },
             BackgroundColor(Color::srgb_u8(130, 90, 220)),
+            crate::bevy_shell::local_art::skin::Dress::Back(MANA_SHIELD),
             Pickable::IGNORE,
         ))
         .id();

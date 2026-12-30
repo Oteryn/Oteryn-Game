@@ -3,6 +3,7 @@ use super::{
     parts::{HoverText, TabsSpec, tabs},
     *,
 };
+use crate::bevy_shell::local_art::controls::ButtonArt;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     ui::InteractionDisabled,
@@ -10,6 +11,14 @@ use bevy::{
 };
 use oteryn_client_ui_bevy as source;
 
+const COPY: ButtonArt = ButtonArt::new(
+    [
+        "images/button-copytoclipboard-up.png",
+        "images/button-copytoclipboard-down.png",
+    ],
+    20,
+    20,
+);
 /// OTClient's `mainPanel`.
 const MAIN: Vec2 = Vec2::new(968., 522.);
 pub(super) const DIM: Color = Color::srgb_u8(112, 112, 112);
@@ -357,8 +366,9 @@ impl Window {
                 40.,
                 true,
             );
-            commands.entity(copy).try_insert(HoverText(
-                tr!("Copy the export code to the clipboard").into(),
+            commands.entity(copy).try_insert((
+                HoverText(tr!("Copy the export code to the clipboard").into()),
+                COPY,
             ));
             let preset = if shown.preset.is_empty() {
                 tr!("none")

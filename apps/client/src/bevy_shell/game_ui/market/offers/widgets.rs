@@ -255,6 +255,7 @@ fn form(
             } else {
                 skin.unchecked.clone()
             }),
+            crate::bevy_shell::local_art::controls::RadioMark,
             ChildOf(radio),
         ));
         tables::text(commands, skin, radio, term(caption), None);

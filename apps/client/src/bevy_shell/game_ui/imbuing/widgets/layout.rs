@@ -91,6 +91,7 @@ pub(super) fn footer(
     let line = commands
         .spawn((
             Name::new("bottomSep"),
+            crate::bevy_shell::local_art::skin::Dress::Groove,
             BackgroundColor(Color::srgb_u8(31, 31, 31)),
             BorderColor::all(Color::srgb_u8(98, 98, 98)),
             Node {

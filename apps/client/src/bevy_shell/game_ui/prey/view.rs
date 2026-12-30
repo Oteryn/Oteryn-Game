@@ -586,6 +586,7 @@ pub(super) fn project(
                                 ..default()
                             },
                             BackgroundColor(Color::srgb_u8(212, 164, 58)),
+                            crate::bevy_shell::local_art::skin::Dress::Progress,
                         ))
                         .id();
                     commands.entity(track).add_child(progress);

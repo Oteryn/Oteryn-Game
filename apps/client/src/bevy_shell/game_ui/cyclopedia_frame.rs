@@ -204,6 +204,7 @@ fn foot(
             bottom: Color::srgb_u8(116, 116, 116),
             ..BorderColor::all(Color::NONE)
         },
+        crate::bevy_shell::local_art::skin::Dress::Groove,
         ChildOf(panel),
     ));
     let row = commands

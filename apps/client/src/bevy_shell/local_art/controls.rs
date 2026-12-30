@@ -1,0 +1,283 @@
+//! The small controls of every window drawn from the player's own pictures: buttons that are a
+//! picture of their own, radio buttons and check boxes that cannot be changed.
+use super::{Art, LocalArt, skin::CHECKED};
+use crate::bevy_shell::ui::Skins;
+use bevy::{
+    prelude::*,
+    ui::{Checked, InteractionDisabled, UiSystems},
+};
+use oteryn_client_ui_bevy as source;
+
+const CHECKED_OFF: Art = Art::new("images/skin/classic/checkbox-checked-disabled.png", 12, 12);
+const RADIO_ON: Art = Art::new("images/skin/classic/radiobutton-checked.png", 12, 12);
+const RADIO_ON_OFF: Art = Art::new(
+    "images/skin/classic/radiobutton-checked-disabled.png",
+    12,
+    12,
+);
+const RADIO: Art = Art::new("images/skin/classic/radiobutton-unchecked.png", 12, 12);
+
+/// A button that is drawn by a released and a pressed picture of its own, in their size and
+/// without its caption, when the player has both.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::bevy_shell) struct ButtonArt(pub [Art; 2]);
+impl ButtonArt {
+    pub(in crate::bevy_shell) const fn new(
+        [up, down]: [&'static str; 2],
+        width: u32,
+        height: u32,
+    ) -> Self {
+        Self([Art::new(up, width, height), Art::new(down, width, height)])
+    }
+}
+
+const CLOSE: ButtonArt = ButtonArt::new(
+    [
+        "images/skin/classic/exit-button-small-up.png",
+        "images/skin/classic/exit-button-small-down.png",
+    ],
+    12,
+    12,
+);
+const MAXIMISE: ButtonArt = ButtonArt::new(
+    [
+        "images/skin/classic/max-button-small-up.png",
+        "images/skin/classic/max-button-small-down.png",
+    ],
+    12,
+    12,
+);
+const MINIMISE: ButtonArt = ButtonArt::new(
+    [
+        "images/skin/classic/min-button-small-up.png",
+        "images/skin/classic/min-button-small-down.png",
+    ],
+    12,
+    12,
+);
+const MENU: ButtonArt = ButtonArt::new(
+    [
+        "images/skin/classic/button-contextmenu-12x12-idle.png",
+        "images/skin/classic/button-contextmenu-12x12-pressed.png",
+    ],
+    12,
+    12,
+);
+const LEFT: ButtonArt = ButtonArt::new(
+    [
+        "images/button-arrow-left-up.png",
+        "images/button-arrow-left-down.png",
+    ],
+    20,
+    20,
+);
+const RIGHT: ButtonArt = ButtonArt::new(
+    [
+        "images/button-arrow-right-up.png",
+        "images/button-arrow-right-down.png",
+    ],
+    20,
+    20,
+);
+const CLEAR: ButtonArt = ButtonArt::new(
+    [
+        "images/button-clear-20x20-up.png",
+        "images/button-clear-20x20-down.png",
+    ],
+    20,
+    20,
+);
+/// The steps at the two ends of a slider: less and more.
+pub(in crate::bevy_shell) const STEPS: [ButtonArt; 2] = [
+    ButtonArt::new(
+        [
+            "images/skin/classic/slider-buttonleft-up.png",
+            "images/skin/classic/slider-buttonleft-down.png",
+        ],
+        12,
+        12,
+    ),
+    ButtonArt::new(
+        [
+            "images/skin/classic/slider-buttonright-up.png",
+            "images/skin/classic/slider-buttonright-down.png",
+        ],
+        12,
+        12,
+    ),
+];
+
+/// A check mark of which only one in its group is set.
+#[derive(Component)]
+pub(in crate::bevy_shell) struct RadioMark;
+/// A check mark that shows the picture of a check box that cannot be changed.
+#[derive(Component)]
+struct Dimmed;
+
+pub(super) fn install(app: &mut App) {
+    app.add_systems(
+        PostUpdate,
+        (captions, button_art, (dimmed, radios).chain())
+            .chain()
+            .before(UiSystems::Layout),
+    );
+}
+
+/// The picture of a small button whose caption is only a sign.
+fn sign(text: &str, node: &Node) -> Option<ButtonArt> {
+    let title = [node.width, node.height]
+        .iter()
+        .all(|side| matches!(side, Val::Px(side) if *side <= 13.));
+    if title {
+        return match text {
+            "x" | "×" => Some(CLOSE),
+            "+" => Some(MAXIMISE),
+            "-" | "−" => Some(MINIMISE),
+            "=" => Some(MENU),
+            _ => None,
+        };
+    }
+    if [node.width, node.height] != [Val::Px(20.); 2] {
+        return None;
+    }
+    match text {
+        "<" => Some(LEFT),
+        ">" => Some(RIGHT),
+        "X" | "×" => Some(CLEAR),
+        _ => None,
+    }
+}
+
+type PlainButtons<'w, 's> =
+    Query<'w, 's, &'static Node, (With<source::ButtonImages>, Without<ButtonArt>)>;
+
+fn captions(
+    mut commands: Commands,
+    local: Option<Res<LocalArt>>,
+    captions: Query<(&Text, &ChildOf), Added<source::ButtonCaption>>,
+    buttons: PlainButtons,
+) {
+    if local.is_none() {
+        return;
+    }
+    for (text, parent) in &captions {
+        if let Ok(node) = buttons.get(parent.parent())
+            && let Some(art) = sign(&text.0, node)
+        {
+            commands.entity(parent.parent()).try_insert(art);
+        }
+    }
+}
+
+type OwnButtons<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ButtonArt,
+        &'static mut Node,
+        Option<&'static Children>,
+    ),
+    Added<ButtonArt>,
+>;
+
+fn button_art(
+    mut commands: Commands,
+    local: Option<ResMut<LocalArt>>,
+    images: Option<ResMut<Assets<Image>>>,
+    mut buttons: OwnButtons,
+    mut captions: Query<&mut Node, (With<Text>, Without<ButtonArt>)>,
+) {
+    let (Some(mut local), Some(mut images)) = (local, images) else {
+        return;
+    };
+    for (entity, ButtonArt([up, down]), mut node, children) in &mut buttons {
+        let Some([released, pressed]) = local.pair(&mut images, *up, *down) else {
+            continue;
+        };
+        node.width = px(up.width as f32);
+        node.height = px(up.height as f32);
+        node.min_height = Val::Auto;
+        commands.entity(entity).try_insert(source::ButtonImages {
+            up: released,
+            down: pressed,
+        });
+        for child in children.into_iter().flatten() {
+            if let Ok(mut caption) = captions.get_mut(*child) {
+                caption.display = Display::None;
+            }
+        }
+    }
+}
+
+type Marks<'w, 's> = Query<'w, 's, (&'static ChildOf, &'static mut ImageNode), Without<RadioMark>>;
+
+fn dimmed(
+    mut commands: Commands,
+    skins: Option<Res<Skins>>,
+    local: Option<ResMut<LocalArt>>,
+    images: Option<ResMut<Assets<Image>>>,
+    fixed: Query<&Children, (With<Checked>, With<InteractionDisabled>)>,
+    shown: Query<Entity, With<Dimmed>>,
+    mut marks: Marks,
+) {
+    let (Some(skins), Some(mut local), Some(mut images)) = (skins, local, images) else {
+        return;
+    };
+    // The disabled picture stands only beside the player's own check box.
+    if local.known(CHECKED) != Some(&skins.checked) {
+        return;
+    }
+    let Some(picture) = local.get(&mut images, CHECKED_OFF) else {
+        return;
+    };
+    for child in fixed.iter().flatten() {
+        if let Ok((_, mut mark)) = marks.get_mut(*child)
+            && mark.image == skins.checked
+        {
+            mark.image = picture.clone();
+            commands.entity(*child).try_insert(Dimmed);
+        }
+    }
+    for entity in &shown {
+        if let Ok((parent, mut mark)) = marks.get_mut(entity)
+            && !fixed.contains(parent.parent())
+        {
+            if mark.image == picture {
+                mark.image = skins.checked.clone();
+            }
+            commands.entity(entity).try_remove::<Dimmed>();
+        }
+    }
+}
+
+fn radios(
+    skins: Option<Res<Skins>>,
+    local: Option<ResMut<LocalArt>>,
+    images: Option<ResMut<Assets<Image>>>,
+    rows: Query<(), With<InteractionDisabled>>,
+    mut marks: Query<(&ChildOf, &mut ImageNode), With<RadioMark>>,
+) {
+    let (Some(skins), Some(mut local), Some(mut images)) = (skins, local, images) else {
+        return;
+    };
+    for (parent, mut mark) in &mut marks {
+        let on = mark.image == skins.checked;
+        if !on && mark.image != skins.unchecked {
+            continue;
+        }
+        let Some([set, unset]) = local.pair(&mut images, RADIO_ON, RADIO) else {
+            return;
+        };
+        let next = match (on, rows.contains(parent.parent())) {
+            (true, true) => local.get(&mut images, RADIO_ON_OFF).unwrap_or(set),
+            (true, false) => set,
+            (false, _) => unset,
+        };
+        mark.image = next;
+    }
+}
+
+#[cfg(test)]
+#[path = "controls_tests.rs"]
+mod tests;

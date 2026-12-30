@@ -12,6 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(super) mod controls;
 pub(super) mod skin;
 #[cfg(test)]
 pub(super) mod tests;
@@ -155,9 +156,16 @@ impl LocalArt {
             for row in 0..*h {
                 let source = (((y + row) * art.width + x) * 4) as usize;
                 let target = (((to_y + row) * width + to_x) * 4) as usize;
-                pixels
-                    .get_mut(target..target + run)?
-                    .copy_from_slice(from.get(source..source + run)?);
+                let line = pixels.get_mut(target..target + run)?;
+                // A see-through pixel keeps what an earlier part has put there.
+                for (to, from) in line
+                    .chunks_exact_mut(4)
+                    .zip(from.get(source..source + run)?.chunks_exact(4))
+                {
+                    if to.last() == Some(&0) || from.last().is_some_and(|alpha| *alpha >= 128) {
+                        to.copy_from_slice(from);
+                    }
+                }
             }
         }
         let mut image = Image::new(

@@ -123,6 +123,7 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> E
                     ..default()
                 },
                 BackgroundColor(color),
+                crate::bevy_shell::local_art::skin::Dress::Progress,
                 Pickable::IGNORE,
             ))
             .id();
@@ -181,6 +182,7 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> E
                 ..default()
             },
             BackgroundColor(Color::srgb_u8(200, 0, 0)),
+            crate::bevy_shell::local_art::skin::Dress::Progress,
             Pickable::IGNORE,
         ))
         .id();
@@ -277,6 +279,7 @@ fn skill_cell(commands: &mut Commands, font: &TextFont, family: usize) -> Entity
                         ..default()
                     },
                     BackgroundColor(Color::srgb_u8(0, 192, 0)),
+                    crate::bevy_shell::local_art::skin::Dress::Progress,
                     Pickable::IGNORE,
                 )],
             ));

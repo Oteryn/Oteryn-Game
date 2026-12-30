@@ -223,6 +223,7 @@ fn step_button(
     let button = commands
         .spawn((
             source::button(skins.buttons.clone(), 20.),
+            crate::bevy_shell::local_art::controls::STEPS[usize::from(up)],
             AmountPart {
                 up: Some(up),
                 ..part

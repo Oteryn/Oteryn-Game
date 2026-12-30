@@ -83,7 +83,13 @@ pub(super) fn section(
     section
 }
 
-fn row(commands: &mut Commands, parent: Entity, skins: &Skins, caption: &str) -> Entity {
+fn row(
+    commands: &mut Commands,
+    parent: Entity,
+    skins: &Skins,
+    caption: &str,
+    radio: bool,
+) -> Entity {
     let row = commands
         .spawn(source::button_width(skins.buttons.clone(), percent(100.)))
         .try_insert(Node {
@@ -105,6 +111,11 @@ fn row(commands: &mut Commands, parent: Entity, skins: &Skins, caption: &str) ->
     let text = commands
         .spawn(source::button_caption(caption, skins.font.clone()))
         .id();
+    if radio {
+        commands
+            .entity(mark)
+            .try_insert(crate::bevy_shell::local_art::controls::RadioMark);
+    }
     commands.entity(row).add_children(&[mark, text]);
     commands.entity(parent).add_child(row);
     row
@@ -154,7 +165,7 @@ pub(super) fn spawn_preview(commands: &mut Commands, panel: Entity, skins: &Skin
 pub(super) fn spawn_rows(commands: &mut Commands, panel: Entity, skins: &Skins) {
     let objects = section(commands, panel, &[EditorKind::Object]);
     for (mode, caption) in OBJECT_ROWS {
-        let row = row(commands, objects, skins, caption);
+        let row = row(commands, objects, skins, caption, true);
         commands
             .entity(row)
             .try_insert(ModeRow(mode))
@@ -170,14 +181,14 @@ pub(super) fn spawn_rows(commands: &mut Commands, panel: Entity, skins: &Skins) 
             oteryn_client_ui::localization::tr("Gift of Life"),
         ),
     ] {
-        let row = row(commands, passives, skins, caption);
+        let row = row(commands, passives, skins, caption, true);
         commands
             .entity(row)
             .try_insert(ModeRow(mode))
             .observe(choose_mode);
     }
     let text = section(commands, panel, &[EditorKind::Text]);
-    let row = row(commands, text, skins, "Send automatically");
+    let row = row(commands, text, skins, "Send automatically", false);
     commands
         .entity(row)
         .try_insert(Edit::SendAutomatically)
