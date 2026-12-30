@@ -366,7 +366,15 @@ fn each_interface_box_silences_its_own_sounds_only() -> TestResult {
     scenario(|| {
         let mut sound = Sound::open("options.page.UiSounds")?;
         assert_eq!(sound.interface()?, HEARD);
-        for (name, silent) in UI_BOXES {
+        // Eating and moved items stand with the item sounds on the first page.
+        let (first, own): (Vec<_>, Vec<_>) = UI_BOXES
+            .into_iter()
+            .partition(|(name, _)| matches!(*name, "eating" | "move_item"));
+        let count = own.len();
+        for (index, (name, silent)) in own.into_iter().chain(first).enumerate() {
+            if index == count {
+                sound.client.option_click("options.page.Sound")?;
+            }
             let name = format!("ui_sound.{name}");
             sound.toggle(&name)?;
             assert_eq!(sound.interface()?, without(&HEARD, silent), "{name} off");

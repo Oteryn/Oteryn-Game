@@ -3,7 +3,9 @@
 use super::super::*;
 use super::batch9_channels::{local, tab};
 use crate::{
-    bevy_shell::click_harness::{Client, SIZES, TestResult, options_page::named, scenario},
+    bevy_shell::click_harness::{
+        Client, SIZES, TestResult, one_to_one, options_page::named, scenario,
+    },
     play::feature_0007_chat::protocol::bevy_chat_fixture,
 };
 use oteryn_client_ui::chat::ChannelTab;
@@ -14,7 +16,8 @@ fn conversation() -> commands::Tab {
 }
 
 fn console(size: [u32; 2]) -> TestResult<Client> {
-    let mut client = Client::new(size, |_, outbox| {
+    let mut client = Client::new(size, |owner, outbox| {
+        one_to_one(owner, size);
         bevy_chat_fixture(
             outbox,
             ChatRoomSet::default(),

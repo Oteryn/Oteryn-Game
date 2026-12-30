@@ -2,7 +2,7 @@
 use super::{super::communication::CommunicationPart, button, fill, reads};
 use crate::{
     bevy_shell::{
-        click_harness::{Client, SIZES, TestResult, options_page::named, scenario},
+        click_harness::{Client, SIZES, TestResult, one_to_one, options_page::named, scenario},
         game_ui::live_client_tests::{
             Live, Server,
             batch17_script::{Answer, Played},
@@ -153,6 +153,7 @@ fn started(size: [u32; 2], path: &Path) -> TestResult<Live> {
     let mut client = Client::new(size, |owner, _| {
         owner.settings = SettingsState::new(Some(path.into()));
         owner.play = Some(play);
+        one_to_one(owner, size);
         Ok(())
     })?;
     client.wait("the chat of the session", |app| {

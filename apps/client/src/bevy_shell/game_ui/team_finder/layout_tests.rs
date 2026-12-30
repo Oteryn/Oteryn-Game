@@ -28,11 +28,11 @@ fn both_pages_have_the_size_and_the_parts_of_the_original() -> Result {
     for screen in SCREENS {
         let (mut app, mut rx, outbox) = fixture_on(true, Some(UVec2::from_array(screen)))?;
         frame(&mut app, "team_finder.join")?;
-        measures(&mut app, "team_finder.tabs", [721., 36.])?;
+        measures(&mut app, "team_finder.join.tabs", [721., 36.])?;
         let filter = place(&mut app, "team_finder.filter")?;
         let teams = place(&mut app, "team_finder.teams")?;
         let info = place(&mut app, "team_finder.info")?;
-        let tab = place(&mut app, "team_finder.open_tab")?;
+        let tab = place(&mut app, "team_finder.join.tab")?;
         assert!((info.min.y - teams.max.y - 10.).abs() <= 1., "{info:?}");
         assert!(info.height() >= 49., "{info:?}");
         assert!(tab.width() >= 149. && tab.width() < 200., "{tab:?}");
@@ -85,6 +85,8 @@ fn boxes(app: &mut App) -> Vec<(String, bool)> {
                 mark.image == checked,
             ))
         })
+        // The search button asks with the same filter.
+        .filter(|(name, _)| name != "Search")
         .collect();
     boxes.sort();
     boxes

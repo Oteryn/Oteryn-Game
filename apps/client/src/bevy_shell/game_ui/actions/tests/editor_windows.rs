@@ -3,7 +3,7 @@ use super::player_assignment::{POTION, backpack, show_bar, spells};
 use super::*;
 use crate::{
     bevy_shell::click_harness::{
-        Client, SIZES, TestResult,
+        Client, SIZES, TestResult, one_to_one,
         player_keys::{PlayerKey, button_captioned},
         scenario,
     },
@@ -50,6 +50,7 @@ fn saved(client: &mut Client) -> TestResult<Option<BarAction>> {
 fn each_menu_entry_opens_its_own_small_window() -> TestResult {
     scenario(|| {
         let mut client = Client::new(SIZES[0], |owner, outbox| {
+            one_to_one(owner, SIZES[0]);
             show_bar(owner)?;
             spells(outbox)
         })?;

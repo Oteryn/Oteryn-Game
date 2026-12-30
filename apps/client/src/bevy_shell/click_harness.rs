@@ -35,6 +35,18 @@ pub(in crate::bevy_shell) type TestResult<T = ()> = Result<T, Box<dyn std::error
 /// The two window sizes the reachability tests cover.
 pub(in crate::bevy_shell) const SIZES: [[u32; 2]; 2] = [[1280, 720], [1920, 1080]];
 
+/// The windows the layout tests measure on: a large one and the smallest one a dialog must fit.
+/// The client starts at 1:1 there, because the sizes come from the original at 100%.
+pub(in crate::bevy_shell) const SCREENS: [[u32; 2]; 2] = [[1444, 1328], [1024, 768]];
+
+/// Lets one UI pixel be one pixel of a window of this size, as in the original at 100%.
+pub(in crate::bevy_shell) fn one_to_one(owner: &mut HostOwner, [width, height]: [u32; 2]) {
+    let size = Vec2::new(width as f32, height as f32);
+    let scale = |percent| super::render_settings::responsive_scale(size, f32::from(percent) / 100.);
+    let percent = (50..=200_u16).find(|percent| scale(*percent) == 1.);
+    owner.settings.preferences.interface_scale = percent.unwrap_or(100);
+}
+
 /// How long a control or a command may take to appear before the test reports it missing.
 const DEADLINE: Duration = Duration::from_secs(5);
 
@@ -93,6 +105,9 @@ impl Client {
         view.use_shared_frontend();
         owner.play = Some(ActivePlay { view, link });
         owner.phase = Phase::Playing;
+        if SCREENS.contains(&[width, height]) {
+            one_to_one(&mut owner, [width, height]);
+        }
         prepare(&mut owner, &outbox)?;
         let options = Options {
             ui_assets: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("installer/ui-assets"),

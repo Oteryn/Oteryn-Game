@@ -113,7 +113,9 @@ fn the_monks_points_and_the_mark_of_serenity_stand_at_the_chosen_arc() -> TestRe
             if point < 3 {
                 assert_eq!(found, [0xff, 0x98, 0x54, 191], "point {point}");
             } else {
-                assert_eq!(found, [40, 40, 40, 95], "point {point}");
+                assert_eq!(found[..3], [40, 40, 40], "point {point}");
+                // Three eighths of 255 fall between 95 and 96.
+                assert!(matches!(found[3], 95 | 96), "point {point}: {found:?}");
             }
         }
         assert_eq!(pixel(&app, [side * 139, 0])?, [0xd4, 0x37, 0xff, 191]);

@@ -315,7 +315,7 @@ fn party_answer(client: &Client) -> TestResult {
 #[test]
 fn every_window_opened_into_a_full_column_shows_its_header() -> TestResult {
     scenario(|| {
-        let mut client = Client::new([1444, 1328], |_, outbox| {
+        let mut client = Client::new([1440, 1320], |_, outbox| {
             outbox.bevy_party_selected(true, true, "Member 1");
             Ok(())
         })?;
@@ -389,7 +389,7 @@ fn every_window_opened_into_a_full_column_shows_its_header() -> TestResult {
 #[test]
 fn a_column_that_fits_again_forgets_how_far_it_was_scrolled() -> TestResult {
     scenario(|| {
-        let mut client = Client::new([1444, 1328], |_, _| Ok(()))?;
+        let mut client = Client::new([1440, 1320], |_, _| Ok(()))?;
         settle(&mut client);
         let pane = client.app.world().resource::<Sidebar>().right_widgets;
         client

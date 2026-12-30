@@ -178,7 +178,7 @@ fn join_page(
     footer: Entity,
     search: [&str; 2],
 ) -> (Page<10>, [Entity; 4]) {
-    let tabs = tab_bar(commands, page);
+    let tabs = tab_bar(commands, page, "team_finder.join.tabs");
     active_tab(commands, skins, tabs, TabIcon::Join, || tr!("Join Team"));
     let switch = switch_tab(commands, skins, tabs, TabIcon::Manage, tr!("Manage Team"));
     let filter = pane(commands, skins, page, || tr!("Filters"));
@@ -297,7 +297,7 @@ fn manage_page(
     footer: Entity,
     listing: &[String; LISTING_FIELDS],
 ) -> (Page<8>, Entity) {
-    let tabs = tab_bar(commands, page);
+    let tabs = tab_bar(commands, page, "team_finder.manage.tabs");
     let switch = switch_tab(commands, skins, tabs, TabIcon::Join, tr!("Join Team"));
     active_tab(commands, skins, tabs, TabIcon::Manage, || {
         tr!("Manage Team")

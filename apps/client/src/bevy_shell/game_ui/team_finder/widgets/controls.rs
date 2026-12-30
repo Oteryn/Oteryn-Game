@@ -82,10 +82,10 @@ pub(super) fn right_caption(
 }
 
 /// The bar with the two pages, 36 pixels high.
-pub(super) fn tab_bar(commands: &mut Commands, page: Entity) -> Entity {
+pub(super) fn tab_bar(commands: &mut Commands, page: Entity, name: &'static str) -> Entity {
     commands
         .spawn((
-            Name::new("team_finder.tabs"),
+            Name::new(name),
             Node {
                 height: px(36.),
                 padding: px(1.).all(),
@@ -153,7 +153,10 @@ pub(super) fn active_tab(
                 align_items: AlignItems::Center,
                 ..default()
             },
-            Name::new("team_finder.open_tab"),
+            Name::new(match icon {
+                TabIcon::Join => "team_finder.join.tab",
+                TabIcon::Manage => "team_finder.manage.tab",
+            }),
             ChildOf(bar),
         ))
         .id();

@@ -122,7 +122,8 @@ fn a_minimap_click_beyond_250_tiles_is_refused_with_a_text() -> TestResult {
             return Err("the refused click shows no text".into());
         }
     };
-    assert_eq!(colour, Color::srgb_u8(255, 255, 255));
+    // The original's status messages are not pure white.
+    assert_eq!(colour, Color::srgb_u8(240, 240, 240));
 
     click(&mut app, window, centre)?;
     assert_eq!(

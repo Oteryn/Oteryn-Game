@@ -179,7 +179,7 @@ pub(super) fn apply_window(
 
 // Logical pixels already exclude monitor DPI. Scale the layout and hit targets
 // together and leave the user's saved zoom relative to this baseline.
-fn responsive_scale(size: Vec2, zoom: f32) -> f32 {
+pub(super) fn responsive_scale(size: Vec2, zoom: f32) -> f32 {
     let fit = (size.x / 1270.).min(size.y / 900.);
     let fit = if (0.95..=1.05).contains(&fit) {
         1.

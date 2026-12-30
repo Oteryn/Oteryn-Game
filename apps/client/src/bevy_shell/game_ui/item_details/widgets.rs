@@ -535,7 +535,13 @@ pub(super) fn render(
             );
         }
     }
-    if !model.feedback.is_empty() {
+    // The shown item says itself that the answer has come.
+    let arrived = model.feedback == tr!("Inspection received")
+        && model
+            .reply
+            .as_ref()
+            .is_some_and(|reply| !reply.items.is_empty());
+    if !model.feedback.is_empty() && !arrived {
         text(commands, skin, content, &model.feedback);
     }
     let status = commands

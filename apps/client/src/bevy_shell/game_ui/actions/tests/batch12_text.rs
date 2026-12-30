@@ -16,13 +16,13 @@ use oteryn_session::test_support::wire::{
 
 const WORDS: &str = "utevo lux";
 
-/// The editor below the "Text" label of the assignment window.
+/// The editor below the "Text:" label of the assignment window.
 fn text_field(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     let labels: Vec<(Entity, Entity)> = world
         .query::<(Entity, &Text, &ChildOf)>()
         .iter(world)
-        .filter(|(_, text, _)| text.0 == "Text")
+        .filter(|(_, text, _)| text.0 == "Text:")
         .map(|(label, _, parent)| (label, parent.parent()))
         .collect();
     labels.into_iter().find_map(|(label, parent)| {

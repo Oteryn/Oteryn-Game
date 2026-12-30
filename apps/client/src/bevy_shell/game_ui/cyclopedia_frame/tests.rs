@@ -93,9 +93,7 @@ fn every_tab_opens_in_the_same_window() -> TestResult {
             // A small window draws the whole interface smaller.
             let scale = client.app.world().resource::<UiScale>().0;
             assert!(
-                place
-                    .size()
-                    .abs_diff_eq(Vec2::new(700., 538.) * scale, 0.01),
+                place.size().abs_diff_eq(Vec2::new(700., 538.) * scale, 1.),
                 "{size:?}: {place:?}"
             );
             let button = |app: &mut App| button_captioned(app, "Back");

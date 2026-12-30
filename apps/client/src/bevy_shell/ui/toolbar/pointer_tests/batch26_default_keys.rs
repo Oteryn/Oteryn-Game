@@ -127,6 +127,11 @@ fn window_of(id: &str) -> Option<&'static str> {
 fn opened(app: &mut App) -> BTreeSet<&'static str> {
     let mut open: BTreeSet<_> = windows(app)
         .into_iter()
+        // A form counts once, under its title and not under the name of its button.
+        .filter(|(id, _)| {
+            FeatureForm::of_button(id).is_none()
+                || matches!(*id, "premium" | "private" | "tibia.friends")
+        })
         .filter_map(|(id, open)| open.then_some(id))
         .collect();
     for tool in ["Browse Field", "Container Sort", "Depot Search"] {

@@ -1,10 +1,15 @@
 //! The places on the option pages, measured in the original's window.
-use crate::bevy_shell::click_harness::{Client, SIZES, TestResult, options_page::named, scenario};
+use crate::bevy_shell::click_harness::{
+    Client, SIZES, TestResult, one_to_one, options_page::named, scenario,
+};
 use bevy::prelude::*;
 
 /// Opens the pages one after the other in a new client.
 fn opened(path: &[&str]) -> TestResult<Client> {
-    let mut client = Client::new(SIZES[1], |_, _| Ok(()))?;
+    let mut client = Client::new(SIZES[1], |owner, _| {
+        one_to_one(owner, SIZES[1]);
+        Ok(())
+    })?;
     client.open_options(path)?;
     Ok(client)
 }

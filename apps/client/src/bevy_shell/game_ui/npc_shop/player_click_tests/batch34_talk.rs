@@ -44,6 +44,7 @@ fn the_conversation_names_both_sides_and_its_keywords_are_said_by_a_click() -> T
     scenario(|| {
         for size in SIZES {
             let mut client = Client::new(size, |owner, outbox| {
+                crate::bevy_shell::click_harness::one_to_one(owner, size);
                 outbox.bevy_npc_dialogue_supported();
                 show_actors(
                     owner,

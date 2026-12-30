@@ -411,7 +411,7 @@ mod gift_of_life_replacement_tests {
         assert!(!link.spell_slot_tooltips()[0].contains("Mending"));
         assert!(link.assign_spell_slot(0, Some(71)));
         assert!(link.assign_bar_action(0, gift));
-        let close = captioned(&mut app, "Close")?;
+        let close = control(&mut app, |edit| matches!(edit, Edit::Close))?;
         app.world_mut().trigger(Activate { entity: close });
         app.update();
         let tile = slot(&mut app, 0)?;

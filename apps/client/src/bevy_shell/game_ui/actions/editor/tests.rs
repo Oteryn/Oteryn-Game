@@ -15,11 +15,18 @@ pub(super) fn control(
     app: &mut App,
     wanted: fn(Edit) -> bool,
 ) -> Result<Entity, Box<dyn std::error::Error>> {
-    app.world_mut()
-        .query::<(Entity, &Edit)>()
+    let kind = app.world().resource::<EditorState>().kind;
+    let mut found: Vec<_> = app
+        .world_mut()
+        .query::<(Entity, &Edit, Option<&ShownFor>)>()
         .iter(app.world())
-        .find_map(|(entity, edit)| wanted(*edit).then_some(entity))
-        .ok_or_else(|| "editor action".into())
+        .filter(|(_, edit, _)| wanted(**edit))
+        .map(|(entity, _, shown)| (shown.is_some_and(|shown| !shown.0.contains(&kind)), entity))
+        .collect();
+    // Two buttons can stand for one action; the open window shows its own.
+    found.sort_by_key(|(hidden, _)| *hidden);
+    let (_, entity) = found.first().ok_or("editor action")?;
+    Ok(*entity)
 }
 /// The text window's "Apply", after the "Send automatically" box is set.
 pub(super) fn save_text(app: &mut App, send: bool) -> Result<Entity, Box<dyn std::error::Error>> {

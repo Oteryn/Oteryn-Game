@@ -14,7 +14,12 @@ fn rect(app: &App, entity: Entity) -> TestResult<Rect> {
     let place = world
         .get::<UiGlobalTransform>(entity)
         .ok_or("a placed node")?;
-    Ok(Rect::from_center_size(place.translation, node.size()))
+    // In UI pixels: the client draws them smaller in a small window.
+    let scale = node.inverse_scale_factor();
+    Ok(Rect::from_center_size(
+        place.translation * scale,
+        node.size() * scale,
+    ))
 }
 
 fn only<T: Component>(app: &mut App) -> TestResult<Entity> {

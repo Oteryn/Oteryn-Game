@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     bevy_shell::{
-        click_harness::{Client, SIZES, TestResult, scenario},
+        click_harness::{Client, SIZES, TestResult, one_to_one, scenario},
         game_ui::GameRegions,
     },
     play::{BarAction, BarDock},
@@ -17,6 +17,7 @@ const SIDES: [(BarDock, [usize; 3]); 3] = [
 
 fn all_bars(size: [u32; 2]) -> TestResult<Client> {
     Client::new(size, |owner, _| {
+        one_to_one(owner, size);
         for row in &mut owner.settings.preferences.bar_layout.rows {
             row.enabled = true;
         }
@@ -114,7 +115,13 @@ fn the_map_shrinks_between_the_side_bars() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let world = |app: &mut App| Some(app.world().resource::<GameRegions>().world);
-            let (_, wide) = Client::new(size, |_, _| Ok(()))?.shown("the map", world)?;
+            let plain = |size| {
+                Client::new(size, |owner, _| {
+                    one_to_one(owner, size);
+                    Ok(())
+                })
+            };
+            let (_, wide) = plain(size)?.shown("the map", world)?;
             let (_, narrow) = all_bars(size)?.shown("the map", world)?;
             // Three columns, two gaps and the edge on each side.
             assert_eq!(wide.width() - narrow.width(), 2. * 109.);
@@ -127,6 +134,8 @@ fn the_map_shrinks_between_the_side_bars() -> TestResult {
 /// The dotted picture is on a slot without an action only.
 #[test]
 fn an_empty_slot_shows_the_dotted_picture_until_it_has_an_action() -> TestResult {
+    // A new bar has the first four spells of the server on its first four slots.
+    const FREE: usize = 4;
     scenario(|| {
         let mut client = all_bars(SIZES[0])?;
         let blank = |app: &mut App, slot: usize| {
@@ -137,13 +146,13 @@ fn an_empty_slot_shows_the_dotted_picture_until_it_has_an_action() -> TestResult
                 .find_map(|(blank, shown)| (blank.0 == slot).then(|| shown.get()))
         };
         client.wait("the pictures of the slots", |app| {
-            blank(app, 0) == Some(false) && blank(app, 1) == Some(true)
+            blank(app, 0) == Some(false) && blank(app, FREE) == Some(true)
         })?;
         client
             .link()?
-            .bar_gesture(BarGesture::Swap { from: 0, to: 1 });
-        client.wait("the action on the second slot", |app| {
-            blank(app, 0) == Some(true) && blank(app, 1) == Some(false)
+            .bar_gesture(BarGesture::Swap { from: 0, to: FREE });
+        client.wait("the action on the free slot", |app| {
+            blank(app, 0) == Some(true) && blank(app, FREE) == Some(false)
         })
     })
 }
@@ -206,6 +215,7 @@ fn the_object_window_has_the_picture_left_and_the_choices_right() -> TestResult 
     use crate::bevy_shell::click_harness::player_keys::button_captioned;
     scenario(|| {
         let mut client = Client::new(SIZES[0], |owner, _| {
+            one_to_one(owner, SIZES[0]);
             owner.settings.preferences.bar_actions.0.insert(
                 0,
                 BarAction::ToggleContainer {

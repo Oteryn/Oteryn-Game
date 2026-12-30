@@ -3,8 +3,7 @@ use super::Live;
 use crate::bevy_shell::click_harness::{Client, TestResult, options_page::named};
 use bevy::{prelude::*, text::TextLayoutInfo, ui::UiGlobalTransform};
 
-/// A large client and the smallest one that every window has to fit.
-pub(in crate::bevy_shell) const SCREENS: [[u32; 2]; 2] = [[1444, 1328], [1024, 768]];
+pub(in crate::bevy_shell) use crate::bevy_shell::click_harness::SCREENS;
 
 impl Client {
     /// Where the named part stands once it stops moving.

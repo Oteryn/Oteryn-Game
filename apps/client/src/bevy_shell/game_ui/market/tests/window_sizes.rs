@@ -2,8 +2,7 @@
 use crate::bevy_shell::click_harness::{TestResult, options_page::named};
 use bevy::{prelude::*, text::TextLayoutInfo, ui::UiGlobalTransform};
 
-/// The screens a window's layout is measured on.
-pub(in crate::bevy_shell::game_ui) const SCREENS: [[u32; 2]; 2] = [[1444, 1328], [1024, 768]];
+pub(in crate::bevy_shell::game_ui) use crate::bevy_shell::click_harness::SCREENS;
 
 fn area(app: &App, entity: Entity) -> Option<Rect> {
     let world = app.world();

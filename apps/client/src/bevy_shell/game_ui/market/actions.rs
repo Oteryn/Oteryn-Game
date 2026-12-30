@@ -347,6 +347,12 @@ fn command(
             state.details_tab = true;
             state.dirty = true;
         }
+        // The offers are still there, so the way back does not wait for a read of the details.
+        Kind::Browse if panel.view == MarketView::Browse && state.details_tab => {
+            state.details_tab = false;
+            state.dirty = true;
+            return true;
+        }
         _ => {}
     }
     if busy(panel) {

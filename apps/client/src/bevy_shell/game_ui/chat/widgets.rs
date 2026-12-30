@@ -454,7 +454,9 @@ pub(super) fn reveal_tab(
         } else {
             right.max(0.)
         };
-        let offset = (position.x + shift * strip.inverse_scale_factor).max(0.);
+        // The strip can have become wider and stand less far than was asked for.
+        let drawn = strip.scroll_position.x * strip.inverse_scale_factor;
+        let offset = (drawn + shift * strip.inverse_scale_factor).max(0.);
         if position.x != offset {
             position.x = offset;
         }

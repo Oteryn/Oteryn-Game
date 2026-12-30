@@ -24,7 +24,7 @@ fn window(
         app.insert_resource(LocalArt::at(folder));
     }
     // The grid of weapons fills its cells once it knows its room, and the pictures follow.
-    for _ in 0..4 {
+    for _ in 0..12 {
         app.update();
     }
     Ok(app)

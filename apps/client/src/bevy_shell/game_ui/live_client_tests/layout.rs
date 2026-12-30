@@ -2,8 +2,7 @@
 use crate::bevy_shell::click_harness::TestResult;
 use bevy::prelude::*;
 
-/// A large client and the smallest one a window must fit into.
-pub(in crate::bevy_shell) const SCREENS: [[u32; 2]; 2] = [[1444, 1328], [1024, 768]];
+pub(in crate::bevy_shell) use crate::bevy_shell::click_harness::SCREENS;
 
 /// Where an entity is drawn, in pixels of the window.
 pub(in crate::bevy_shell) fn place(world: &World, entity: Entity) -> Option<Rect> {

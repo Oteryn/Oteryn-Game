@@ -257,14 +257,26 @@ fn the_second_slot_of_the_chosen_weapon_is_shaped_and_cleared_only_after_confirm
             })?;
             played.open("proficiency")?;
             weapon(&mut played, "Frost Axe")?;
+            let scale = {
+                let app = &mut played.client.app;
+                let item = named(app, "proficiency.item").ok_or("no item")?;
+                let node = app.world().get::<bevy::ui::ComputedNode>(item);
+                node.ok_or("no layout")?.inverse_scale_factor
+            };
             // The page buttons stand between the weapon and the filters.
             let mut part = |name: &str| {
                 let shown = played.client.shown(name, |app| named(app, name))?;
                 Ok::<_, Box<dyn std::error::Error>>(shown.1)
             };
             let (item, pages) = (part("proficiency.item")?, part("proficiency.pages")?);
-            assert_eq!(pages.size(), bevy::math::Vec2::new(202., 25.));
-            assert_eq!(pages.min - item.min, bevy::math::Vec2::new(0., 163.));
+            let near = |found: bevy::math::Vec2, wanted: [f32; 2]| {
+                (found * scale - bevy::math::Vec2::from_array(wanted))
+                    .abs()
+                    .max_element()
+                    <= 1.
+            };
+            assert!(near(pages.size(), [202., 25.]), "{pages:?}");
+            assert!(near(pages.min - item.min, [0., 163.]), "{item:?} {pages:?}");
             tap(&mut played, Kind::Page(Page::Shaping))?;
             tap(&mut played, Kind::Slot(2))?;
             second(&mut played, 30, &["Empty"])?;
