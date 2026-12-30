@@ -8,6 +8,11 @@ fn grave_count_lever_admits_once() -> TestResult {
 }
 
 #[test]
+fn grave_water_requires_jack_and_rejects_replay() -> TestResult {
+    grave_case("questpc7-grave/water")
+}
+
+#[test]
 fn questpc7_grave_whole_native_journey_and_reward() -> TestResult {
     grave_case("questpc7-grave")
 }

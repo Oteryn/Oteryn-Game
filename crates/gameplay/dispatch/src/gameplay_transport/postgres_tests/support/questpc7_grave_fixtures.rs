@@ -461,6 +461,9 @@ pub(super) async fn exercise(
     a.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &selected)
             .ok_or("capabilities")?;
+    if report_case == Some("water") {
+        return water::exercise(owner, a, h, &rows).await;
+    }
     if report_case == Some("count") {
         let encounter = rows
             .iter()
@@ -872,3 +875,6 @@ async fn report(
     );
     Ok(())
 }
+
+#[path = "grave/water.rs"]
+mod water;
