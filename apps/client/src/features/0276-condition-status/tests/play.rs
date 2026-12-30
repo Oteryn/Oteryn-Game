@@ -14,11 +14,12 @@ fn conditions_shortcut_opens_detail_window_with_refresh()
         let mut fixture = StatusWindowTest::new(276, false)?;
         let opened = std::time::Instant::now();
         fixture.press(6)?;
-        // The control panel has a button "Conditions" as well.
+        // The control panel has a button "Conditions" as well; the window has its key.
         assert!(StatusWindowTest::shows(
             &mut fixture.app,
-            &["Conditions", "Refresh"]
+            &["Conditions —"]
         ));
+        assert!(StatusWindowTest::shows(&mut fixture.app, &["Refresh"]));
         let mut status = ConditionStatus {
             conditions: vec![ActiveCondition {
                 icon: 1,
@@ -52,7 +53,10 @@ fn conditions_shortcut_opens_detail_window_with_refresh()
         fixture
             .wait_for(|app| StatusWindowTest::shows(app, &["Conditions could not be refreshed"]))?;
         fixture.click("Close")?;
-        assert!(!StatusWindowTest::shows(&mut fixture.app, &["Refresh"]));
+        assert!(!StatusWindowTest::shows(
+            &mut fixture.app,
+            &["Conditions —"]
+        ));
         Ok(())
     })
 }
