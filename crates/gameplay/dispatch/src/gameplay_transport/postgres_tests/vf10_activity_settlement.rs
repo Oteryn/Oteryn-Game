@@ -23,6 +23,16 @@ fn vf10_drome_accepted_entry_survives_busy_owners() -> TestResult {
 }
 
 #[test]
+fn vf10_drome_accepted_entry_is_finished_by_another_player() -> TestResult {
+    scenario(0, false, Physical::LateInstall(false))
+}
+
+#[test]
+fn vf10_drome_late_entry_joins_the_battle_where_it_is() -> TestResult {
+    scenario(0, false, Physical::LateInstall(true))
+}
+
+#[test]
 fn vf10_drome_status_finishes_rotated_battle() -> TestResult {
     scenario(20, true, Physical::RotationDuringBattle(false))
 }
