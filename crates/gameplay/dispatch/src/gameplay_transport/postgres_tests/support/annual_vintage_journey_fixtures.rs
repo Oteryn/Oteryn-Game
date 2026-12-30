@@ -337,5 +337,77 @@ pub(super) async fn exercise(
         super::l6_paradox_native_fixtures::at(owner, admitted).await?,
         START
     );
+    // The second daily hunt provides physical berries for the separate World batch.
+    arrive(owner, admitted, tile(HUNT)).await?;
+    for command in [600, 602, 604] {
+        pick_berry(owner, *admitted, h, WOLF, command).await?;
+    }
+    arrive(owner, admitted, tile(START)).await?;
+    let world = owner.world_id;
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'vintage-map',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2026-10-01 10:00 Europe/Berlin','2026-10')")
+        .bind(world.as_bytes().as_slice()).bind([7u8;32].as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+        .bind(world.as_bytes().as_slice())
+        .execute(&h.pool)
+        .await?;
+    owner.reset_epoch = 1;
+    talk(owner, admitted, emilie, 610, "hi").await?;
+    let enrolled = talk(owner, admitted, emilie, 611, "join vintage").await?;
+    assert_eq!(
+        stage(h, oteryn_gameplay_quests::quest::autumn_vintage::PROGRESS).await?,
+        Some(1),
+        "{enrolled:?}"
+    );
+    let denied = talk(owner, admitted, emilie, 612, "join vintage").await?;
+    assert_ne!(enrolled, denied);
+    assert_eq!(carried(h, 12252).await?, 3);
+    // Historical deposits in two October windows of the same year count once.
+    let prior = |cycle: i32| async move {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO game_world_production_actions(world_id,event_key,cycle,character_id,game_session_id,command_id,transition_key,reset_epoch,batch,action)
+         SELECT world_id,event_key,$1,character_id,game_session_id,$1,'oteryn:quest-transition/autumn-vintage/deposit',reset_epoch,0,'deposit'
+         FROM game_world_production_actions WHERE action='join' LIMIT 1").bind(cycle).execute(&mut *tx).await?;
+        tx.commit().await
+    };
+    prior(20241).await?;
+    prior(20242).await?;
+    let awards = || async {
+        sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_account_achievement_grant_requests WHERE achievement_key='oteryn:achievement/berry_picker'").fetch_one(&h.pool).await
+    };
+    arrive(owner, admitted, tile(MOULD_APPROACH)).await?;
+    for remaining in (0..3).rev() {
+        if remaining == 1 {
+            prior(20221).await?;
+        }
+        let payload = encode_item_use_intent(&UseIntent {
+            target: UseTarget::ItemByDefinition(berry),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Object(object_target(owner, tile(MOULD), 1)?)),
+            use_with_position: None,
+        })
+        .map_err(debug)?;
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("mould clock")?;
+        let command = admitted.continuity.next_command_id;
+        let reply = wire(owner, admitted, command, COMMAND_TYPE_USE_INTENT, payload).await?;
+        assert_eq!(
+            decode_use_result(&reply).map_err(debug)?,
+            UseDisposition::Committed
+        );
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
+        assert_eq!(carried(h, 12252).await?, remaining);
+        assert_eq!(
+            stage(h, oteryn_gameplay_quests::quest::autumn_vintage::PROGRESS).await?,
+            Some(2)
+        );
+        assert_eq!(awards().await?, i64::from(remaining < 2));
+    }
     Ok(())
 }
