@@ -2578,6 +2578,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let paid_scene = if callback.key
             == crate::gameplay_transport::quest_callbacks::paid_projection::DREAD_LORD_SCROLL
+            && !callback
+                .effects
+                .scene
+                .as_ref()
+                .is_some_and(|scene| scene.portable_output)
         {
             let (QuestCause::Use(payment), Some(projection), Some(delay)) =
                 (cause, projection.as_mut(), callback.effects.reset_after_ms)
