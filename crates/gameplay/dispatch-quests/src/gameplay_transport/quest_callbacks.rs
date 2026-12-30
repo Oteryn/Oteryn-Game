@@ -2808,10 +2808,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         });
         let callback = freed.as_ref().unwrap_or(callback);
         if !self.calendar_admits(callback) {
-            self.states.chat.push_quest_feedback(
-                command.game_session_id,
-                annual::refusal(&callback.quest),
-            );
+            self.states
+                .chat
+                .push_quest_feedback(command.game_session_id, annual::refusal(&callback.quest));
             return Some(refusal::unstarted_use(command.command_id));
         }
         if callback.writer_reads_premium(self.quest_catalogue.as_deref()) {

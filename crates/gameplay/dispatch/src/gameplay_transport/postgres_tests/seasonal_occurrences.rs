@@ -12,7 +12,16 @@ fn seasonal_occurrences_keep_identity_across_saves_and_close_tinder_and_spring()
         "DATE '2026-04-15' + CASE NEW.reset_epoch WHEN 0 THEN 0 WHEN 1 THEN 1 WHEN 2 THEN 2 WHEN 3 THEN 8 WHEN 4 THEN 16 ELSE 17 END",
         5,
         &[("spring_into_life", &[1, 2]), ("tinder_box", &[1, 2, 3, 4])],
-    )
+    )?;
+    // The last published save above is the first closed day. The content
+    // record must carry the same event identity and exclusive end boundary.
+    let window: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/world-changes/seasonal-access.json"
+    ))?;
+    assert_eq!(window["key"], "tinder_box");
+    assert_eq!(window["start"], serde_json::json!([4, 1]));
+    assert_eq!(window["end"], serde_json::json!([5, 2]));
+    Ok(())
 }
 
 #[test]

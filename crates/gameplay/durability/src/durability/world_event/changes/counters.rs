@@ -498,7 +498,10 @@ async fn qualified_spectators(
         let count = count
             .parse()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        qualified.insert((gate.kind, *id.as_bytes()), admitted || gate.qualifies(count));
+        qualified.insert(
+            (gate.kind, *id.as_bytes()),
+            admitted || gate.qualifies(count),
+        );
     }
     Ok(())
 }
