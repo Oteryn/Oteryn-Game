@@ -2124,6 +2124,7 @@ def _outputs(
     import crystal_ordinary_items
 
     crystal_ordinary_items.apply(root, items, provider_order)
+    quest_callback_profiles.complete_ordinary_numbered_keys(root, items)
     crystal_raid_items.admit_ranged_equipment(root, items, parity)
     # PKG1R2 owner decision (2026-10-30), Energy_Field_(Field) rev 1011133:
     # Global measurement wins over the immutable donor's 98 seconds for 2122 only.

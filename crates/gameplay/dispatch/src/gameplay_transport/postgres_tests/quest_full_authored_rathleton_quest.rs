@@ -645,7 +645,8 @@ impl Sale {
     ) -> TestResult {
         use super::questpc8_trader as trader;
         use oteryn_protocol_oteryn::npc_service::NpcTradeSide;
-        if !unlocked {
+        // The journey that spends the rights starts without the refused sale's item.
+        if trader::quantity(h, self.item).await? == 0 {
             trader::prepare_item(o, a, self.item, 1, u64::from(self.item)).await?;
         }
         assert_eq!(trader::quantity(h, self.item).await?, 1);

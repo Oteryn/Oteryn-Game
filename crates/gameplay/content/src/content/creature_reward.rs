@@ -206,6 +206,8 @@ impl CreatureRewardTable {
                     .map(|row| (**row).clone())
                     .unwrap_or_else(|| corpse_free_row(ExactI64::new(0), None));
                 row.corpse_item = Some(item.clone());
+                // A corpse without loot names itself in place of a table, as in `row`.
+                row.loot_table_ref.get_or_insert_with(|| item.clone());
                 self.reward_boss_corpses
                     .entry(key.clone())
                     .or_insert_with(|| Arc::new(row));

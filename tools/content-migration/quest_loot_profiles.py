@@ -32,6 +32,8 @@ def required_items(root, creatures, tables):
     rule_creatures = {
         objectives[rule["objective"]]["creature"] for rule in rules
         if rule["objective"] not in native_drops
+        # The vintage adds a bunch to a death; the creature keeps its ordinary loot table.
+        and not rule["objective"].startswith("oteryn:quest-death/authored-annual-vintage-")
     }
     selected = (
         rule_creatures

@@ -671,9 +671,9 @@
                 "floor": -9
               },
               "remove": 1271,
-              "allow_missing": true,
               "create": null,
-              "passable": null
+              "passable": null,
+              "allow_missing": true
             }
           ],
           "close": [],

@@ -2840,6 +2840,8 @@ impl DurabilityRoot {
                     if !chance_missed
                         && let Some(world) = &callback
                         && world.item_reward.is_none()
+                        // The belt slot needs the source row that only `give_world` writes.
+                        && !world.effects.belt_fallback
                         && (world.state_operations.is_empty() || world.effects.item_reward_cooldown.is_some())
                         && !world.storage.iter().any(|storage| storage.add.is_some())
                         && world.world_reward_due(&changes)
@@ -3009,7 +3011,7 @@ impl DurabilityRoot {
                     }
                     if let Some(world) = &callback
                         && world.effects.item_reward_cooldown.is_none()
-                        && (world.item_reward.is_some() || !world.state_operations.is_empty()
+                        && (world.item_reward.is_some() || world.effects.belt_fallback || !world.state_operations.is_empty()
                             || world.storage.iter().any(|storage| storage.add.is_some()))
                         && world.item_reward().is_some() {
                         let Some(admission) = *reward_admission else {

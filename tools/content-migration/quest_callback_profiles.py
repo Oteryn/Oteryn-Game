@@ -841,6 +841,16 @@ def canonical_source_inputs(root):
     return raw, source_items
 
 
+def complete_ordinary_numbered_keys(root, document):
+    # The bone key is an ordinary Crystal item, whose provider runs after `admit`.
+    _, source_items = canonical_source_inputs(root)
+    for record in document["records"]:
+        key = record["production_definition"]["production_key"]
+        numbered = key.removeprefix("oteryn:item.tibia.i")
+        if numbered in NUMBERED_KEYS:
+            complete_numbered_key(record, numbered, source_items)
+
+
 def explorer_sample_definition(definition):
     key = definition["identity"]["key"]
     accepted, donor = EXPLORER_SAMPLE_WEIGHTS[key]
@@ -1205,8 +1215,7 @@ def admit(
                 document["records"].append(profile)
                 continue
         if (
-            key in authored_keys
-            and key == text_carrier
+            key == text_carrier
             and key in present
             and not present[key]["admission"]["materializable"]
         ):
