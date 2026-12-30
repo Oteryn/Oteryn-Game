@@ -1,6 +1,7 @@
 //! One phase registry on the existing encounter, native death queue and quest writer.
 
 pub mod grave_danger;
+mod health_limits;
 pub mod open_rooms;
 pub mod sequence;
 pub mod stage;
@@ -884,6 +885,10 @@ pub fn tick_phases(
                         })
                 });
                 if occupied && !fight.exit_due(now_ms) {
+                    let draw = health_limits::draw(runtime, phase.key, now_us);
+                    fight.advance_hex(runtime, now_ms, draw, |runtime, at| {
+                        placement(&phase.cells, runtime, at)
+                    });
                     if let Err(error) = fight.advance(runtime, now_ms, |runtime, at| {
                         placement(&phase.cells, runtime, at)
                     }) {
@@ -1026,6 +1031,7 @@ pub fn tick_court_warlock(
 }
 
 pub fn apply_wave_curses(runtime: &ChannelRuntimeV1, states: &mut ChannelSpellStates, now: u64) {
+    health_limits::sync(runtime, states);
     let mut applications = Vec::new();
     if let Ok(mut active) = states.encounter_phases.active.lock() {
         for phase in active.iter_mut() {

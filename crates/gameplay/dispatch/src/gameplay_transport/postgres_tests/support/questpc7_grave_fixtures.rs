@@ -264,6 +264,9 @@ async fn drive_ritual(
         ARRIVAL,
         "the production north gate opens after the four exact knight phases"
     );
+    if variant == Some("ritual") {
+        hex::exercise(owner, a, king, started + 700_000_000).await?;
+    }
     let king_position = encounter.monsters.iter().find(|m| m.creature.ends_with(".king_zelos")).ok_or("king")?.position;
     let mut near_king = super::quest_world_callbacks_fixtures::local(king_position);
     near_king.y += 3;
@@ -898,6 +901,9 @@ async fn report(
     );
     Ok(())
 }
+
+#[path = "grave/hex.rs"]
+mod hex;
 
 #[path = "grave/water.rs"]
 mod water;
