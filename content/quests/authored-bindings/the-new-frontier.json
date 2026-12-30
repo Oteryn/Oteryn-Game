@@ -10,6 +10,12 @@
       },
       "tracks": [
         {
+          "key": "oteryn:quest-progress/quest/u8_54/the_new_frontier/final_reward_due",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mine_leader",
           "initial": 0,
           "minimum": 0,
@@ -3634,7 +3640,7 @@
         },
         {
           "key": "settlement",
-          "completes": true,
+          "completes": false,
           "trigger": {
             "kind": "npc_dialogue",
             "callback": {
@@ -3664,14 +3670,17 @@
                   "minimum": 0,
                   "maximum": 0,
                   "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/final_reward_due",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
                 }
               ],
               "take": [],
               "give": null,
-              "outfit": {
-                "outfit": "oteryn:outfit.warmaster",
-                "addons": 0
-              },
+              "outfit": null,
               "achievement": null,
               "reply": [
                 "Farmine has the support it needs. The Zao route is open."
@@ -3715,8 +3724,7 @@
                   "minimum": 3,
                   "maximum": 3
                 }
-              ],
-              "experience": 8000
+              ]
             }
           }
         },
@@ -4544,6 +4552,12 @@
                   "minimum": 0,
                   "maximum": 1,
                   "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/final_reward_due",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0
                 }
               ],
               "take": [],
@@ -4569,6 +4583,73 @@
               "failure_reply": [
                 "Sorry, not possible."
               ]
+            }
+          }
+        },
+        {
+          "key": "horizons-reward",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/horizons-reward",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.ongulf",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 28,
+                  "maximum": 28,
+                  "set": 29
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission10_1",
+                  "minimum": 0,
+                  "maximum": 2,
+                  "set": 2
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission10/magic_carpet_door",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/final_reward_due",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 0
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Oh, my! That sounds like a real mess. For now this dragon empire seems otherwise engaged, but we will be on guard thanks to you my friend. We will continue to fortify the base. ...",
+                "This leaves not much to do for you down here. I recommend you continue to explore this strange new land. ...",
+                "I'm pretty sure there are several opportunities at hand for an adventurer like you. ...",
+                "Perhaps you can help the primitives you encountered. Who knows, maybe even those minotaurs give you a chance to fortify this fragile peace between us. ...",
+                "Even some of the people here in the base might offer you some tasks sooner or later. If you prefer, you can also do some exploring, hunting and good ol' plundering on your own of course. ...",
+                "This new land is yours to be taken, so to say. Go out and make your fortune! With Farmine you have always a safe haven to return to. ...",
+                "Oh and one last thing: We convinced a carpet pilot to join us here. You'll find him on top of our lift in the mountains. I think he can offer you fast access to some cities back home."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ongulf.lua:234-248",
+                "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/ongulf.lua:236-250"
+              ],
+              "requires_premium": true,
+              "minimum_level": 77,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "experience": 8000
             }
           }
         },

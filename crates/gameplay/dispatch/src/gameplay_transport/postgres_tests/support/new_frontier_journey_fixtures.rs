@@ -504,8 +504,8 @@ pub(super) async fn exercise(
     assert!(before_reward >= xp);
     let terminal = say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
     state(h, 15, ("mission05_1", 2), 0).await?;
-    assert_eq!(experience(h).await?, before_reward + 8000);
-    assert_eq!(terminal_receipts(h).await?, (1, 1));
+    assert_eq!(experience(h).await?, before_reward);
+    assert_eq!(terminal_receipts(h).await?, (0, 0));
 
     // Every wire exchange closes its transport. The reconnect replays the exact command.
     let payload = encode_npc_talk_intent(&NpcTalkIntent {
@@ -520,8 +520,8 @@ pub(super) async fn exercise(
     );
     travel_to(owner, a, CONTACTS[9].2).await?;
     say(owner, a, curos, &["hi", "mission"], Rejected).await?;
-    assert_eq!(experience(h).await?, before_reward + 8000);
-    assert_eq!(terminal_receipts(h).await?, (1, 1));
+    assert_eq!(experience(h).await?, before_reward);
+    assert_eq!(terminal_receipts(h).await?, (0, 0));
     state(h, 15, ("mission05_1", 2), 0).await?;
 
     travel_to(owner, a, MIDDLE).await?;
@@ -554,7 +554,7 @@ pub(super) async fn exercise(
         assert_eq!(carried(h, item).await?, 1);
     }
     state(h, 15, ("mission05_1", 2), 0).await?;
-    assert_log(owner, a).await?;
+    assert_eq!(track(h, "final_reward_due").await?, 1);
     travel_to(owner, a, CONTACTS[0].2).await?;
     say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
     state(h, 16, ("mission06", 1), 0).await?;
@@ -673,7 +673,8 @@ pub(super) async fn arena_reports(
         a,
         &[3, 4, 6, 11, 13, 15, 16, 17, 18],
     )?;
-    report_victory(owner, a, h, chrak, ongulf).await
+    report_victory(owner, a, h, chrak, ongulf).await?;
+    assert_log(owner, a).await
 }
 
 async fn report_victory(
@@ -699,12 +700,35 @@ async fn report_victory(
     horizons_state(h, 28, 3, 1, 0).await?;
 
     travel_to(owner, a, HORIZON_CONTACTS[0].2).await?;
-    say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
+    // Existing saves received both grants with their Mission 5 report.
+    let pending = track(h, "final_reward_due").await? == 1;
+    let before_reward = experience(h).await?;
+    assert_eq!(before_reward, xp);
+    let terminal = say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
     horizons_state(h, 29, 3, 2, 1).await?;
+    if pending {
+        assert_eq!(experience(h).await?, before_reward + 8000);
+        assert_eq!(terminal_receipts(h).await?, (1, 1));
+    }
+    let payload = encode_npc_talk_intent(&NpcTalkIntent {
+        npc_actor: ongulf,
+        text: "mission".into(),
+    })
+    .map_err(debug)?;
+    let replay = wire(owner, a, terminal, 7, payload).await?;
+    assert_eq!(
+        oteryn_protocol_oteryn::npc_service::decode_npc_intent_result(&replay).map_err(debug)?,
+        Spoken
+    );
     say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
     horizons_state(h, 29, 3, 2, 1).await?;
-    // The settlement report already paid the 8000 experience the source grants here.
-    assert_eq!(experience(h).await?, xp);
+    assert_eq!(track(h, "final_reward_due").await?, 0);
+    if pending {
+        assert_eq!(experience(h).await?, before_reward + 8000);
+        assert_eq!(terminal_receipts(h).await?, (1, 1));
+    } else {
+        assert_eq!(experience(h).await?, xp);
+    }
 
     Ok(())
 }
@@ -892,7 +916,7 @@ async fn assert_log(
     }
     assert!(
         complete,
-        "the wire journal must list the completed settlement"
+        "the wire journal must list the completed expedition"
     );
     Ok(())
 }

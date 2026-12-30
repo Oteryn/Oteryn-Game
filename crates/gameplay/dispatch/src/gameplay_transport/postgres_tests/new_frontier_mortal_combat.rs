@@ -287,6 +287,10 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
                      SELECT character_id,$2,$3,1,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).bind(&rule.effects[1].track).bind(&lever.quest)
             .execute(&mut *import).await?;
+        sqlx::query("INSERT INTO game_character_quest_tracks(character_id, track_key, quest_key, value, committed_character_revision)
+                     SELECT character_id,$2,$3,1,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+            .bind(fence.character_id.as_bytes().as_slice()).bind("oteryn:quest-progress/quest/u8_54/the_new_frontier/final_reward_due").bind(&lever.quest)
+            .execute(&mut *import).await?;
         import.commit().await?;
     }
     let mut admitted = deps.admitted;
