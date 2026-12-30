@@ -1,5 +1,5 @@
 //! Tereban's final source reward reuses the once-claim reservation, admission,
-//! item application and one-item audit owner in the NPC's physical transaction.
+//! item application and audit owner in the NPC's physical transaction.
 use super::*;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint_audit::Type2Transaction;
@@ -11,6 +11,7 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     fence: CurrentCharacterItemFence,
     command: CommandRef,
     content: &C,
+    payout: (&str, u32),
 ) -> Pass<()> {
     let context: Option<(String,String)> = sqlx::query_as("SELECT ruleset_revision,simulation_revision FROM game_character_progression_state s WHERE s.character_id=encode($1,'hex')::uuid AND EXISTS(SELECT 1 FROM game_character_quest_tracks WHERE character_id=s.character_id AND track_key=$2 AND value=1) AND EXISTS(SELECT 1 FROM game_character_quest_tracks WHERE character_id=s.character_id AND track_key=$3 AND value=8)")
         .bind(fence.character_id.as_bytes().as_slice()).bind(HANDOFFS.cape_status).bind(HANDOFFS.cape_progress).fetch_optional(&mut ***tx).await?;
@@ -33,8 +34,22 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     ) else {
         return Ok(Err(RewardClaimMintError::InvalidInput));
     };
+    let Some(coins) = content.loop_facts(&TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: payout.0.into(),
+        revision_ref: "definition-r1".into(),
+    }) else {
+        return Ok(Err(RewardClaimMintError::InvalidInput));
+    };
     let request = RewardClaimMintRequest {
-        additional_items: Vec::new(),
+        additional_items: vec![RewardClaimMintContent {
+            item: coins,
+            quantity: payout.1,
+            charges_remaining: None,
+            key_number: None,
+            text: None,
+            fluid_subtype: None,
+        }],
         root_fluid_subtype: None,
         root_charges_remaining: None,
         cooldown_hours: None,
@@ -94,26 +109,11 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
         Ok(admitted) => admitted,
         Err(error) => return Ok(Err(error)),
     };
-    let incoming = InventoryItem {
-        item_instance_id: reservation.item_instance_id,
-        definition: request.item.definition.clone(),
-        quantity: 1,
-    };
-    if let Err(refusal) = super::super::item_transfer::check_incoming_capacity(
-        tx,
-        fence.character_id,
-        world.as_bytes(),
-        &request.item,
-        &incoming,
-        content,
-    )
-    .await?
+    if let Err(error) =
+        contents::check_capacity(tx, fence.character_id, *world.as_bytes(), &request, content)
+            .await?
     {
-        return Ok(Err(if refusal == ItemTransferRefusal::Overweight {
-            RewardClaimMintError::Refused(RewardClaimRefusal::CarryingCapacity)
-        } else {
-            RewardClaimMintError::InvalidInput
-        }));
+        return Ok(Err(error));
     }
     insert_reservation(tx, &request, &binding, &reservation).await?;
     sqlx::query("UPDATE game_reward_claim_mint_reservations SET work_units_used=work_units_used+1 WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
