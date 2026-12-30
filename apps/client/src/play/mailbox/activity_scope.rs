@@ -96,7 +96,7 @@ impl Mailbox {
             self.item_rotate.pending = false;
         }
         if !owned.contains(&ExchangeSlot::ItemMove) {
-            self.containers.pending = Default::default();
+            self.containers.forget_requests();
         }
         self.depot.pending = Default::default();
         if logout {

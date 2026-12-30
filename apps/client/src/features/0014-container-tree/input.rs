@@ -269,7 +269,14 @@ impl PlayLink {
                 return false;
             };
             if !mailbox.send_in_order(&self.commands, PlayCommand::ContainerView(intent)) {
-                mailbox.containers.end();
+                if self.commands.is_closed() {
+                    mailbox.containers.end();
+                } else {
+                    // Too many actions wait already.
+                    mailbox
+                        .containers
+                        .dropped(intent, tr!("Not sent. Try again."));
+                }
                 return false;
             }
             true

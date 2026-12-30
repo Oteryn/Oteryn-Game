@@ -14,6 +14,8 @@ pub struct BattlePanel {
     pub combat: Option<ActorCombatState>,
     /// The target and mode commands without an answer, oldest first.
     pub sent: std::collections::VecDeque<CombatCommand>,
+    /// Commands whose new state came before their answer, oldest first.
+    pub applied: std::collections::VecDeque<CombatCommand>,
     /// Accepted commands whose new state has not arrived yet.
     pub accepted: Vec<(CombatCommand, std::time::Instant)>,
     pub feedback: Option<&'static str>,

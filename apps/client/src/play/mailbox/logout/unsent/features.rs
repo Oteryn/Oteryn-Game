@@ -55,6 +55,7 @@ pub(super) fn settle_feature(mailbox: &mut Mailbox, command: &FeatureCommand, te
         }
         FeatureRoute::TradeInspection => {
             mailbox.market.hand_pending = None;
+            mailbox.market.describe_pending = None;
             mailbox.npc_shop.live.weight_pending = None;
             mailbox.item_names.pending = None;
         }
@@ -225,6 +226,7 @@ fn settle_property(mailbox: &mut Mailbox, route: PropertyRoute, text: &'static s
             }
             panel.selector.race_pending = None;
             panel.catalogue.pending = None;
+            panel.catalogue.index_pending = None;
             panel.charm_browser.pending = None;
         }
         PropertyRoute::PlayerReport => {
@@ -268,8 +270,20 @@ fn settle_property(mailbox: &mut Mailbox, route: PropertyRoute, text: &'static s
             panel!(mailbox.item_forge.preview, text);
         }
         PropertyRoute::HouseFurnitureWrap => {
-            panel!(properties.house_furniture_wrap, text);
-            properties.house_furniture_wrap.pending_payload.clear();
+            let panel = &mut properties.house_furniture_wrap;
+            panel!(*panel, text);
+            panel.pending_payload.clear();
+            // A direct wrap would go out by itself after a refused logout.
+            if std::mem::take(&mut panel.direct) {
+                panel.clicked = None;
+                panel.reviewed_payload = None;
+                panel.catalogue = None;
+                panel.handles.clear();
+                panel.choice.clear();
+                mailbox
+                    .world_context
+                    .set_feedback(text.into(), std::time::Instant::now());
+            }
         }
         PropertyRoute::HouseFurnitureRotation => {
             panel!(properties.house_furniture_rotation, text);

@@ -149,8 +149,15 @@ const CHORDS_BEFORE_V2: [(&str, &str); 2] = [
     ("0151-daily-boost-open", "CTRL+B"),
 ];
 
-/// Moves the two help actions that are still on their earlier default chords.
-fn move_help_chords(hotkeys: &mut std::collections::BTreeMap<String, CustomAction>) {
+/// The default key of the lens help since version 2.
+const LENS_CHORD: &str = "CTRL+ALT+SHIFT+G";
+
+/// Moves the two help actions that are still on their earlier default chords. The lens help stays
+/// without a key when the player uses its new one.
+fn move_help_chords(
+    hotkeys: &mut std::collections::BTreeMap<String, CustomAction>,
+    lens_free: bool,
+) {
     use super::UtilityAction::{OpenHelpChannel, ToggleLensHelp};
     let utility = |action| CustomAction::Utility { action };
     let (help, lens) = (utility(OpenHelpChannel), utility(ToggleLensHelp));
@@ -159,7 +166,9 @@ fn move_help_chords(hotkeys: &mut std::collections::BTreeMap<String, CustomActio
     }
     hotkeys.remove("CTRL+T");
     hotkeys.insert("CTRL+H".into(), help);
-    hotkeys.entry("CTRL+ALT+SHIFT+G".into()).or_insert(lens);
+    if lens_free {
+        hotkeys.insert(LENS_CHORD.into(), lens);
+    }
 }
 
 impl ReferencePreferences {
@@ -202,9 +211,10 @@ impl ReferencePreferences {
             profile.keep_chords_before_v2();
             self.hotkey_profiles.insert(name, profile.keybindings);
         }
-        move_help_chords(&mut self.custom_hotkeys);
+        let lens_free = !self.uses_chord(LENS_CHORD, "");
+        move_help_chords(&mut self.custom_hotkeys, lens_free);
         for hotkeys in self.custom_hotkey_profiles.values_mut() {
-            move_help_chords(hotkeys);
+            move_help_chords(hotkeys, lens_free);
         }
     }
 
@@ -222,6 +232,8 @@ impl ReferencePreferences {
             }
             self.upgrade_to_v2();
         }
+        // The default keys that moved after version 2 can collide in a newer file as well.
+        self.yield_moved_defaults();
         if self.schema_version < 1 {
             self.add_global_chords();
         }
@@ -267,7 +279,7 @@ impl ReferencePreferences {
             ("local-spell-action-bar-spell-1", "F1", "1"),
             ("local-spell-action-bar-spell-2", "F2", "2"),
         ] {
-            if !self.uses_chord(new) {
+            if !self.uses_chord(new, "") {
                 continue;
             }
             let contexts = self
@@ -282,33 +294,6 @@ impl ReferencePreferences {
                 map.entry(id.into()).or_insert_with(|| old.into());
             }
         }
-    }
-
-    fn uses_chord(&self, chord: &str) -> bool {
-        let wanted = super::bindings::parse_action_chord(chord);
-        let contexts = self
-            .hotkey_contexts
-            .presets
-            .values()
-            .flat_map(|preset| [&preset.chat_on, &preset.chat_off])
-            .flat_map(|context| context.primary.values().chain(context.secondary.values()));
-        contexts
-            .chain(self.keybindings.values())
-            .chain(self.secondary_keybindings.values())
-            .chain(self.hotkey_profiles.values().flat_map(|map| map.values()))
-            .chain(self.custom_hotkeys.keys())
-            .chain(
-                self.custom_hotkey_profiles
-                    .values()
-                    .flat_map(|map| map.keys()),
-            )
-            .chain(self.action_keys.0.values())
-            .chain(
-                self.bar_hotkey_profiles
-                    .values()
-                    .flat_map(|keys| keys.0.values()),
-            )
-            .any(|used| super::bindings::parse_action_chord(used) == wanted)
     }
 
     /// Version 1: the active custom hotkeys and every saved hotkey profile gain each version 1

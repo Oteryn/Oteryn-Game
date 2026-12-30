@@ -1,6 +1,8 @@
 use super::*;
 use crate::play::{Outbox, play_channel};
-use oteryn_client_runtime::quest_log::{QuestLine, QuestLog, QuestLogView, QuestState};
+use oteryn_client_runtime::quest_log::{
+    QuestLine, QuestLog, QuestLogView, QuestMission, QuestState,
+};
 use oteryn_session::{CommandStatus, GatedCommandResult};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -88,4 +90,48 @@ fn delayed_poll_reply_reserves_only_one_foreground_quest_slot() {
         "a delayed poll must leave room for just one foreground action"
     );
     assert!(commands.try_recv().is_err());
+}
+
+/// The first click waits for the journal; the second one comes after the answer, before the
+/// waiting one is sent. Together they change nothing.
+#[test]
+fn a_second_click_takes_back_the_tracking_that_still_waits() {
+    let (link, mut commands, outbox) = opened();
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.quest.state.mission_tracking = true;
+        mailbox.quest.state.log.view = Some(QuestLogView::Line(QuestLine {
+            quest_index: 1,
+            completed: false,
+            missions: vec![QuestMission {
+                mission_index: 2,
+                name: "Mission".into(),
+                text: String::new(),
+                done: false,
+            }],
+        }));
+        assert!(PlayLink::enqueue_quest_request(
+            &link.commands,
+            &mut mailbox,
+            &QuestLogQuery::ListOnly,
+            Instant::now(),
+        ));
+    }
+    assert!(commands.try_recv().is_ok());
+    assert!(link.quest_select_mission(1, 2));
+    assert!(link.quest_toggle_displayed_tracking(Some(1), Some(2)));
+    acknowledge(&outbox);
+    assert!(link.quest_toggle_displayed_tracking(Some(1), Some(2)));
+    link.quest_tracker_tick(Instant::now() + QUERY_WINDOW);
+    let tracked = encode_quest_mission_track(&[TrackedMission {
+        quest_index: 1,
+        mission_index: 2,
+    }]);
+    while let Ok(command) = commands.try_recv() {
+        assert!(
+            !matches!((&command, &tracked), (PlayCommand::QuestLog(sent), Ok(track)) if sent == track),
+            "the mission was tracked"
+        );
+    }
+    assert!(lock(&link.mailbox).quest.wishes.is_empty());
 }

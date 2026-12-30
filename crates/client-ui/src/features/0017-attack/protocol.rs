@@ -36,6 +36,11 @@ impl BattlePanel {
 
     /// The server answered the command, or it was never sent.
     pub fn answered(&mut self, command: CombatCommand, accepted: bool) {
+        // Its state was here already. An equal command behind it still waits for its own answer.
+        if let Some(index) = self.applied.iter().position(|done| *done == command) {
+            self.applied.remove(index);
+            return;
+        }
         let Some(index) = self.sent.iter().position(|sent| *sent == command) else {
             return;
         };
@@ -57,16 +62,21 @@ impl BattlePanel {
     pub fn take_state(&mut self, state: Option<ActorCombatState>) {
         let key = |state: Option<ActorCombatState>| state.map(|state| (state.target, state.modes));
         if key(state) != key(self.combat) {
-            self.accepted.clear();
-            // The state can be here before the answer to the command that made it.
-            if let Some(state) = state
-                && let Some(done) = self.sent.iter().position(|command| {
+            let made_by = |command: &CombatCommand| {
+                state.is_some_and(|state| {
                     let mut after = state;
                     apply(&mut after, *command);
                     after == state
                 })
+            };
+            let answered = self.accepted.iter().any(|(command, _)| made_by(command));
+            self.accepted.clear();
+            // The state can be here before the answer to the command that made it.
+            if !answered
+                && let Some(done) = self.sent.iter().position(made_by)
+                && let Some(command) = self.sent.remove(done)
             {
-                self.sent.remove(done);
+                self.applied.push_back(command);
             }
         }
         self.combat = state;
@@ -77,6 +87,7 @@ impl BattlePanel {
         self.pending = false;
         self.pending_command = None;
         self.sent.clear();
+        self.applied.clear();
         self.accepted.clear();
     }
 

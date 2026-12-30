@@ -62,6 +62,17 @@ impl Mailbox {
         room
     }
 
+    /// Drops the waiting actions and hands their panels back, because no answer comes for them.
+    fn drop_queued(&mut self) {
+        for queued in std::mem::take(&mut self.action_queue.0) {
+            match queued {
+                Queued::Move(_) if self.move_in_flight() => {}
+                Queued::Move(_) => self.item_movement.pending = false,
+                Queued::Command(command) => self.settle_retired_scope(command),
+            }
+        }
+    }
+
     /// Sends the actions whose turn has come.
     pub(super) fn run_queued(&mut self, commands: &UnboundedSender<PlayCommand>) {
         if self.action_queue.0.is_empty() {
@@ -69,7 +80,7 @@ impl Mailbox {
         }
         if self.inventory_shutdown || self.world_input_blocked() {
             // What was meant for the character before its death or logout is void.
-            self.action_queue.0.clear();
+            self.drop_queued();
             return;
         }
         while let Some(front) = self.action_queue.0.front() {
@@ -96,5 +107,50 @@ impl Mailbox {
 impl crate::play::PlayLink {
     pub(crate) fn queued_actions(&self) -> usize {
         lock(&self.mailbox).action_queue.0.len()
+    }
+}
+
+#[cfg(all(test, bevy_shell))]
+mod tests {
+    use super::*;
+    use crate::play::play_channel;
+    use oteryn_client_runtime::{
+        container_tree::ContainerViewIntent,
+        inventory::{ItemHandle, ItemMoveDestination},
+    };
+
+    /// The bag waits behind two moves when the logout drops them all. The refused logout leaves
+    /// the player in the world, where the same bag opens again.
+    #[test]
+    fn a_bag_dropped_with_the_queue_opens_again_after_a_refused_logout() {
+        let (link, mut commands, outbox) = play_channel();
+        outbox.container_initialize(Some(Default::default()));
+        for _ in 0..2 {
+            lock(&link.mailbox).send_move_in_order(
+                &link.commands,
+                MoveRequest {
+                    source: ItemHandle::MIN,
+                    destination: ItemMoveDestination::MainBackpack,
+                    count: None,
+                },
+            );
+        }
+        assert!(link.container_open(ItemHandle::MAX));
+        assert_eq!(link.queued_actions(), 2, "a move and the opening wait");
+        assert!(link.container_panel().pending);
+        link.request_logout();
+        let _ = link.poll();
+        assert_eq!(link.queued_actions(), 0);
+        assert!(!link.container_panel().pending);
+        outbox.logout_refused(None);
+        while commands.try_recv().is_ok() {}
+        assert!(link.container_open(ItemHandle::MAX));
+        assert_eq!(
+            commands.try_recv().ok(),
+            Some(PlayCommand::ContainerView(ContainerViewIntent::Open {
+                handle: ItemHandle::MAX,
+                replace_view: None,
+            }))
+        );
     }
 }
