@@ -1494,6 +1494,67 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/forgotten-knowledge/ice-flame",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32247,
+            "y": 31030,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 1959
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32273,
+        "y": 31053,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_machine",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_teleport": {
+        "x": 32248,
+        "y": 31030,
+        "floor": -12
+      },
+      "failure_message": "You haven't permission to use this teleport.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_ice_teleport.lua:1-37",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#Ice_Portal",
+        "content/world/transitions/teleports-00000-00499.json#oteryn:transition.teleport.x32247_y31030_z12"
+      ],
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "force_failure_teleport": true,
+        "failure_magic": 11,
+        "failure_teleport_effect": 11,
+        "native_teleport_from": {
+          "x": 32273,
+          "y": 31052,
+          "floor": -13
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_machine": 0
+      }
+    },
+    {
       "key": "oteryn:quest-callback/forgotten-knowledge/lava",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "trigger": "step_in",
