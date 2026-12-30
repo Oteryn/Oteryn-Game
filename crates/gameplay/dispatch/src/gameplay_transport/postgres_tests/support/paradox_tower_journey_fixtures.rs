@@ -461,11 +461,8 @@ async fn tree_trap(
     };
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let session = admitted.game_session_id;
-    owner
-        .states
-        .level_refresh
-        .mark([admitted.item_fence.ok_or("fence")?.character_id]);
-    owner.refresh_level_up_vitals(actor, session).await;
+    // Project the earned level 30 on a trained character before the 200-point hit.
+    super::destroy_field_fixtures::prepare_caster(owner, admitted, 30).await?;
     let life = async |owner: &ComposedFreshAdmission<'_, '_, '_>| -> TestResult<_> {
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
