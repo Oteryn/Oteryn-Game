@@ -81,6 +81,7 @@ struct FormWindow {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<FormWindow>()
         .init_resource::<podium::PodiumArtwork>()
+        .init_resource::<native::Native>()
         .add_message::<KeyboardInput>()
         .add_systems(
             Update,
@@ -88,6 +89,7 @@ pub(super) fn install(app: &mut App) {
                 keyboard,
                 project.after(super::cyclopedia::Projection),
                 update_communication,
+                native::update,
                 communication_buttons,
                 podium::project,
                 hireling_preview,
@@ -294,6 +296,7 @@ fn finish(
     owner: NonSend<HostOwner>,
     mut state: ResMut<FormWindow>,
     fields: Query<(&Field, &EditableText)>,
+    native: Res<native::Native>,
 ) {
     let Some((root, action)) = state.request else {
         return;
@@ -343,6 +346,7 @@ fn finish(
             *value = text.value().to_string();
         }
     }
+    native.values(shown.layout.title, action, &play.link, &mut values);
     if communication && matches!(action, 1 | 10) {
         values.swap(0, 1);
     }
@@ -460,8 +464,23 @@ fn build(
             commands.entity(parent).add_child(panel);
             (panel, panel)
         }
-        Host::Window(_) => build_window(commands, skin, layout.title),
+        Host::Window(_) => build_window(commands, skin, native::caption(layout.title)),
     };
+    if let (Host::Window(_), Some(kind)) = (layout.host, native::Kind::of(layout.title)) {
+        native::build(
+            kind,
+            &mut native::Body {
+                commands,
+                skin,
+                root,
+                panel,
+                generation,
+                layout,
+                pending,
+            },
+        );
+        return (root, panel);
+    }
     let content = commands
         .spawn((
             ScrollArea,
@@ -729,6 +748,7 @@ fn hireling_preview(
     }
 }
 
+mod native;
 #[path = "feature_forms/podium.rs"]
 mod podium;
 

@@ -31,13 +31,14 @@ fn set(app: &mut App, index: usize, value: &str) {
             *text = EditableText::new(value);
         }
     }
+    native::pick(app, index, value);
 }
 
 /// The shown form's summary text once the last submit has been projected.
 fn summary(app: &mut App) -> String {
     app.update();
     app.world_mut()
-        .query_filtered::<&Text, With<Summary>>()
+        .query_filtered::<&Text, Or<(With<Summary>, With<native::Line>)>>()
         .iter(app.world())
         .map(|text| text.0.clone())
         .collect()
@@ -507,11 +508,11 @@ fn guild_rows_map_to_members_and_invitations() -> TestResult {
         app.update();
     }
     for (action, row, level, message) in [
-        (4, "1", "", "Enter a row number from the list"),
-        (4, "9", "", "Enter a row number from the list"),
-        (6, "3", "", "Enter a row number from the list"),
-        (10, "1", "", "Enter a member row and a rank level"),
-        (10, "9", "1", "Enter a member row and a rank level"),
+        (4, "1", "", "Choose a row in the list"),
+        (4, "9", "", "Choose a row in the list"),
+        (6, "3", "", "Choose a row in the list"),
+        (10, "1", "", "Choose a member and a rank"),
+        (10, "9", "1", "Choose a member and a rank"),
     ] {
         set(&mut app, 1, level);
         set(&mut app, 2, row);

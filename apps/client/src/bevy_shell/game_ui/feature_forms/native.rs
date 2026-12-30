@@ -1,0 +1,379 @@
+//! Native bodies for the form windows: lists, selectors and check boxes in place of typed row
+//! numbers and identifiers. The form registry still opens, orders, closes and submits every
+//! window; a body only draws the session's rows and turns the player's choice into the value
+//! the form's own field would hold.
+use super::{
+    super::parts::{self, Cells, Combo, FillCell, List, ListSpec, Picture, TabsSpec},
+    *,
+};
+use crate::play::PlayLink;
+use bevy::ui_widgets::ValueChange;
+use oteryn_client_ui::localization::tr;
+use std::collections::BTreeMap;
+
+mod guild;
+mod widgets;
+#[cfg(test)]
+pub(super) use widgets::Slot;
+pub(super) use widgets::{Body, Line};
+
+/// Opens the window of a tab, whatever the player may do there.
+type Opener = fn(&PlayLink);
+/// A tab: its window, its caption and the opener of that window.
+type Tab = (Kind, &'static str, Opener);
+
+const GUILD_TABS: &[Tab] = &[
+    (Kind::Guild, "Guild", PlayLink::open_guild),
+    (Kind::Bank, "Guild bank", PlayLink::guild_bank_open),
+    (Kind::Wars, "Guild wars", PlayLink::guild_war_open),
+    (Kind::Guildhall, "Guildhall", PlayLink::guildhall_open),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    Guild,
+    Bank,
+    Wars,
+    Guildhall,
+}
+
+impl Kind {
+    /// The native window of the form with this title.
+    pub fn of(title: &str) -> Option<Self> {
+        Some(match title {
+            title if title == tr!("Guild") => Self::Guild,
+            "Guild bank" => Self::Bank,
+            "Guild wars" => Self::Wars,
+            "Guildhall leadership" => Self::Guildhall,
+            _ => return None,
+        })
+    }
+
+    fn tabs(self) -> &'static [Tab] {
+        match self {
+            Self::Guild | Self::Bank | Self::Wars | Self::Guildhall => GUILD_TABS,
+        }
+    }
+
+    fn body(self, body: &mut Body) {
+        match self {
+            Self::Guild => guild::members(body),
+            Self::Bank => guild::bank(body),
+            Self::Wars => guild::wars(body),
+            Self::Guildhall => guild::leadership(body),
+        }
+    }
+
+    fn content(self, link: &PlayLink) -> Content {
+        match self {
+            Self::Guild => guild::members_content(link),
+            Self::Bank => guild::bank_content(link),
+            Self::Wars => guild::wars_content(link),
+            Self::Guildhall => guild::leadership_content(link),
+        }
+    }
+
+    /// Whether this button acts on the row chosen in this list.
+    fn uses(self, slot: usize, action: usize) -> bool {
+        match self {
+            Self::Guild => guild::uses(slot, action),
+            _ => true,
+        }
+    }
+
+    /// A choice the session itself keeps goes there at once.
+    fn chosen(self, slot: usize, row: &Row, link: &PlayLink) {
+        if self == Self::Guildhall && slot == 0 {
+            guild::choose_successor(row, link);
+        }
+    }
+}
+
+/// The caption of a form window; a native one is translated.
+pub(super) fn caption(title: &'static str) -> &'static str {
+    if Kind::of(title).is_some() {
+        tr(title)
+    } else {
+        title
+    }
+}
+
+/// What a chosen row of a list or selector is good for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Usage {
+    /// The list only shows its rows.
+    #[default]
+    Shown,
+    /// The submitted form carries the row's value in this field.
+    Value(usize),
+    /// As `Value`, for a selector: it shows its first row until the player chooses.
+    Selector(usize),
+    /// The row's value goes into the text field of this number, where the player can still edit it.
+    Fills(usize),
+}
+
+/// One row: what it stands for, the value its field gets and the texts of its columns.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Row {
+    /// Stays the same when a new page moves the row.
+    id: String,
+    value: String,
+    cells: Vec<String>,
+    picture: Picture,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Rows {
+    usage: Usage,
+    rows: Vec<Row>,
+    /// The choice the session keeps; otherwise the window remembers the player's.
+    chosen: Option<String>,
+}
+
+/// Everything a native window shows of the session: its texts and its lists, by number.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Content {
+    lines: Vec<String>,
+    lists: Vec<Rows>,
+}
+
+/// The window's own state: the rows it draws and the player's choices by row identity.
+#[derive(Resource, Default)]
+pub(super) struct Native {
+    kind: Option<Kind>,
+    root: Option<Entity>,
+    picks: BTreeMap<usize, String>,
+    content: Content,
+}
+
+impl Native {
+    /// Where the chosen row of this list stands now.
+    fn at(&self, content: &Content, slot: usize) -> Option<usize> {
+        let list = content.lists.get(slot)?;
+        let wanted = list.chosen.as_ref().or_else(|| self.picks.get(&slot));
+        let first = matches!(list.usage, Usage::Selector(_)) && !list.rows.is_empty();
+        wanted
+            .and_then(|wanted| list.rows.iter().position(|row| row.id == *wanted))
+            .or(first.then_some(0))
+    }
+
+    /// Puts the chosen rows into the values of the form, as the session lists them now.
+    pub fn values(&self, title: &str, action: usize, link: &PlayLink, values: &mut [String]) {
+        let Some(kind) = Kind::of(title).filter(|kind| self.kind == Some(*kind)) else {
+            return;
+        };
+        let content = kind.content(link);
+        for (slot, list) in content.lists.iter().enumerate() {
+            let (Usage::Value(field) | Usage::Selector(field)) = list.usage else {
+                continue;
+            };
+            if !kind.uses(slot, action) {
+                continue;
+            }
+            if let Some(value) = values.get_mut(field) {
+                *value = self
+                    .at(&content, slot)
+                    .and_then(|index| list.rows.get(index))
+                    .map(|row| row.value.clone())
+                    .unwrap_or_default();
+            }
+        }
+    }
+}
+
+/// Builds the window's body; `update` fills it with the session's rows in the same frame.
+pub(super) fn build(kind: Kind, body: &mut Body) {
+    if !kind.tabs().is_empty() {
+        body.tabs(kind);
+    }
+    kind.body(body);
+}
+
+type Lists<'w, 's> = Query<'w, 's, (&'static widgets::Slot, &'static mut List)>;
+type Combos<'w, 's> = Query<'w, 's, (&'static widgets::Slot, &'static mut Combo)>;
+
+/// Redraws only what the session changed; editors and scroll positions stay as they are.
+pub(super) fn update(
+    owner: NonSend<HostOwner>,
+    window: Res<FormWindow>,
+    mut state: ResMut<Native>,
+    mut lines: Query<(&Line, &mut Text)>,
+    mut lists: Lists,
+    mut combos: Combos,
+) {
+    let shown = window.shown.as_ref().and_then(|shown| {
+        shown.layout.host.window_form()?;
+        Some((shown.root, Kind::of(shown.layout.title)?))
+    });
+    let (Some((root, kind)), Some(play)) = (shown, &owner.play) else {
+        if state.kind.is_some() {
+            *state = Native::default();
+        }
+        return;
+    };
+    if state.kind != Some(kind) {
+        *state = Native {
+            kind: Some(kind),
+            ..default()
+        };
+    }
+    let content = kind.content(&play.link);
+    if state.root == Some(root) && state.content == content {
+        return;
+    }
+    state.root = Some(root);
+    for (Line(line), mut text) in &mut lines {
+        let wanted = content.lines.get(*line).map_or("", String::as_str);
+        if text.0 != wanted {
+            wanted.clone_into(&mut text.0);
+        }
+    }
+    for (slot, mut list) in &mut lists {
+        let count = content.lists.get(slot.0).map_or(0, |list| list.rows.len());
+        list.show(count, state.at(&content, slot.0));
+    }
+    for (slot, mut combo) in &mut combos {
+        let rows = content.lists.get(slot.0).map_or(&[][..], |list| &list.rows);
+        let options: Vec<String> = rows
+            .iter()
+            .map(|row| row.cells.first().cloned().unwrap_or_default())
+            .collect();
+        let selected = state.at(&content, slot.0).unwrap_or(0);
+        if combo.options != options || combo.selected != selected {
+            combo.options = options;
+            combo.selected = selected;
+        }
+    }
+    state.content = content;
+}
+
+/// The player chose a row of a list or of a selector.
+fn picked(
+    event: On<ValueChange<usize>>,
+    slots: Query<&widgets::Slot>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<Native>,
+    mut fields: Query<(&Field, &mut EditableText)>,
+) {
+    let Ok(slot) = slots.get(event.source).map(|slot| slot.0) else {
+        return;
+    };
+    if !guard.allows(event.source) || owner.input_locked() {
+        return;
+    }
+    let Some((usage, row)) = state
+        .content
+        .lists
+        .get(slot)
+        .and_then(|list| Some((list.usage, list.rows.get(event.value)?.clone())))
+    else {
+        return;
+    };
+    state.picks.insert(slot, row.id.clone());
+    if let Usage::Fills(wanted) = usage {
+        for (field, mut text) in &mut fields {
+            if field.0 == wanted {
+                write(&mut text, &row.value);
+            }
+        }
+    }
+    if let (Some(kind), Some(play)) = (state.kind, &owner.play) {
+        kind.chosen(slot, &row, &play.link);
+    }
+}
+
+fn write(text: &mut EditableText, value: &str) {
+    text.pending_edits.clear();
+    text.pending_paste = None;
+    text.editor_mut().set_text(value);
+    text.queue_edit(bevy::text::TextEdit::TextEnd(false));
+}
+
+/// Draws a row that came into view: its picture and one clipped text for each column.
+fn fill(
+    event: On<FillCell>,
+    lists: Query<(&widgets::Slot, &widgets::Columns)>,
+    state: Res<Native>,
+    skins: Res<Skins>,
+    mut commands: Commands,
+) {
+    let Ok((slot, columns)) = lists.get(event.list) else {
+        return;
+    };
+    let Some(row) = state
+        .content
+        .lists
+        .get(slot.0)
+        .and_then(|list| list.rows.get(event.index))
+    else {
+        return;
+    };
+    if row.picture != Picture::None {
+        parts::picture(&mut commands, &skins, event.cell, &row.picture, 16.);
+    }
+    for (text, width) in row.cells.iter().zip(columns.0) {
+        widgets::cell(&mut commands, &skins, event.cell, text, *width);
+    }
+}
+
+/// A tab opens its own window in the place of the shown one.
+fn switched(
+    event: On<ValueChange<usize>>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    mut window: ResMut<FormWindow>,
+) {
+    let (Some(shown), Some(play)) = (&window.shown, &owner.play) else {
+        return;
+    };
+    if !guard.allows(event.source) || owner.input_locked() {
+        return;
+    }
+    let Some(here) = shown.layout.host.window_form() else {
+        return;
+    };
+    let Some((wanted, _, open)) =
+        Kind::of(shown.layout.title).and_then(|kind| kind.tabs().get(event.value))
+    else {
+        return;
+    };
+    let target = FeatureForm::all()
+        .iter()
+        .position(|form| Kind::of(form.title(&play.link)) == Some(*wanted));
+    let Some((index, form)) =
+        target.and_then(|index| Some((index, FeatureForm::all().get(index).copied()?)))
+    else {
+        return;
+    };
+    open(&play.link);
+    // A window the session does not open leaves this one as it is.
+    if !play.link.feature_form_view(form).open {
+        return;
+    }
+    window.request = None;
+    window.order.retain(|at| *at != index);
+    window.order.push(index);
+    play.link.feature_form_close(here);
+}
+
+/// The choice of a test: the row whose value the form's field of this number would carry.
+#[cfg(test)]
+pub(super) fn pick(app: &mut App, field: usize, value: &str) {
+    let mut state = app.world_mut().resource_mut::<Native>();
+    let state = &mut *state;
+    for (slot, list) in state.content.lists.iter().enumerate() {
+        if ![Usage::Value(field), Usage::Selector(field)].contains(&list.usage) {
+            continue;
+        }
+        state.picks.remove(&slot);
+        if let Some(row) = list.rows.iter().find(|row| row.value == value) {
+            state.picks.insert(slot, row.id.clone());
+        }
+    }
+    // The next frame shows the choice.
+    state.root = None;
+}
+
+#[cfg(test)]
+pub(super) mod picks;

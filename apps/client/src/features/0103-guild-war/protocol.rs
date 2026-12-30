@@ -99,6 +99,8 @@ pub(in crate::play) fn apply(
                 .map(|byte| format!("{byte:02x}"))
                 .collect::<String>();
             panel.summary = lfmt!("War UUID: {id}", id = id);
+            panel.wars.retain(|war| *war != id);
+            panel.wars.insert(0, id);
             if let Some(stakes) = reply.stakes {
                 panel.summary.push_str(&lfmt!(
                     "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold",

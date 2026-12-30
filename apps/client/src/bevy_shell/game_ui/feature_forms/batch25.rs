@@ -34,6 +34,7 @@ mod furniture;
 mod guild;
 mod guild_bank;
 mod guild_founding;
+mod guild_tabs;
 mod guild_war;
 mod guildhall;
 mod move_out;
