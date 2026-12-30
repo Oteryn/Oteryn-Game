@@ -2225,6 +2225,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         if self.item_use_pending(actor, command.game_session_id).await {
             return None;
         }
+        // An earlier action that still waits for its values would refuse this one.
+        self.record_values(actor, command.game_session_id).await;
         let answer = self.use_carried_from_memory(actor, command, source).await;
         self.record_values(actor, command.game_session_id).await;
         answer
@@ -2243,6 +2245,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         if self.item_use_pending(actor, command.game_session_id).await {
             return None;
         }
+        self.record_values(actor, command.game_session_id).await;
         let answer = self
             .use_carried_rune(actor, command, intent, source, visible, field_runes)
             .await;

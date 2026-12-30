@@ -660,6 +660,7 @@ pub(super) async fn wire_conversation_with_prefix_refusal(
     let callback_key = callback.key.clone();
     let peer = tokio::spawn(async move {
         let mut catalogues = Vec::new();
+        let mut said = Vec::new();
         let mut result = None;
         let mut window = tokio::time::Instant::now();
         for (index, frame) in frames.iter().enumerate() {
@@ -696,6 +697,9 @@ pub(super) async fn wire_conversation_with_prefix_refusal(
                 if envelope.message_type() == MessageType::StateDelta {
                     let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
                         .map_err(|e| format!("{e:?}"))?;
+                    if delta.domain_id == 7 {
+                        said.push(String::from_utf8_lossy(delta.payload).into_owned());
+                    }
                     if delta.domain_id == 21
                         && delta.delta_type
                             == oteryn_protocol_oteryn::appearance::DELTA_TYPE_APPEARANCE_CATALOGUE
@@ -762,7 +766,7 @@ pub(super) async fn wire_conversation_with_prefix_refusal(
             let mut prefix = [0; 4];
             match tokio::time::timeout_at(drain_deadline, client.read_exact(&mut prefix))
                 .await
-                .map_err(|_| format!("earned appearance catalogue for {callback_key} did not arrive after {result:?}"))?
+                .map_err(|_| format!("earned appearance catalogue for {callback_key} did not arrive after {result:?}: {said:?}"))?
             {
                 Ok(_) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
@@ -1771,6 +1775,17 @@ pub(super) async fn exercise(
         {
             // The Crone's offer reads the stage written with the completion.
             prerequisites.push((SPIRIT_STAGE.into(), SPIRIT_COMPLETED_STAGE));
+        }
+        if setup
+            .requires_completed_quests
+            .iter()
+            .any(|quest| quest == "oteryn:quest.blood_brothers_quest")
+        {
+            // Palimuth's crest lines also read the last mission of the completed quest.
+            prerequisites.push((
+                "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10".into(),
+                2,
+            ));
         }
         if !prerequisites.is_empty() || !setup.requires_completed_quests.is_empty() {
             super::qengine_outfit_stories_fixtures::seed_quest_prerequisites_and_completions(
