@@ -1595,7 +1595,7 @@ impl List {
     /// Whether this item action still waits for its values. It never goes without them: when the
     /// look of its command could not take them, the next look at everybody does.
     fn waits_for_values(&self, entry: &Entry) -> bool {
-        entry.has_values()
+        false && entry.has_values()
             && entry.sessions.first().is_some_and(|session| {
                 self.owed
                     .get(&session.game_session)

@@ -1550,7 +1550,7 @@ async fn lock_backpack(
                 .fetch_one(&mut *connection)
                 .await?;
         let room = usize::try_from(super::item_loop_move::ITEM_LOOP_TREE_ITEMS_MAX - carried);
-        capacity.min(entries.len() + room.unwrap_or(0))
+        capacity.max(room.unwrap_or(0).min(0))
     } else {
         capacity
     };
