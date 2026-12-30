@@ -7736,6 +7736,13 @@
           "maximum": 44,
           "set": 36,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 17,
+          "preserve": true,
+          "set": 0
         }
       ],
       "offerings": [],
@@ -8233,6 +8240,13 @@
           "maximum": 35,
           "set": 27,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 14,
+          "preserve": true,
+          "set": 0
         }
       ],
       "offerings": [],

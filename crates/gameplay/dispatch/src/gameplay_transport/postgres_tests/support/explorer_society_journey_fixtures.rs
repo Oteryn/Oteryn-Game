@@ -56,6 +56,10 @@ const LOGBOOK: Position = position(31937, 32771, -13);
 const DRAGON: Position = position(32321, 31455, -9);
 const MUSIC: Position = position(32078, 31217, -7);
 const TRENCH: Position = position(32358, 31393, -12);
+const CAULDRON: Position = position(32764, 32710, -7);
+const ROSE: Position = position(32735, 32793, -7);
+const BONE: Position = position(33308, 32279, -12);
+const POWDER: Position = position(32967, 31719, -2);
 const RACE: &str = "oteryn:creature.purple_butterfly";
 const ITEMS: [u16; 10] = [4834, 4837, 4844, 4845, 4847, 4863, 4864, 4867, 4868, 4872];
 
@@ -71,7 +75,7 @@ pub(super) fn world(
     let mut patches = [
         ANGUS, UZGOD, MAX, dive, BROOCH, ICE, SECOND_ICE, BUTTERFLY, BELLS, URN, POETRY, MEMORY,
         RUNES, QUEEN, ELVITH, MORTIMER, LURIK, BERENICE, DRESS, SOUTH, NORTH, LOGBOOK, DRAGON,
-        MUSIC, TRENCH,
+        MUSIC, TRENCH, CAULDRON, ROSE, BONE, POWDER,
     ]
     .map(|p| (p.x - 3, p.y - 3, p.x + 3, p.y + 3, p.floor))
     .to_vec();
@@ -87,7 +91,7 @@ pub(super) fn world(
     super::questpc8_native_slice::world_with_production_items(
         native,
         &patches,
-        &[4094, 4992, 4378],
+        &[4094, 4992, 4993, 4991, 4378],
         TilePos {
             x: START.x,
             y: START.y,
@@ -349,6 +353,16 @@ async fn tool_use(
     item: u16,
     map_item: Option<Position>,
 ) -> TestResult {
+    sample(owner, session, item, map_item, 4992).await
+}
+
+async fn sample(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    session: &mut AdmittedSession,
+    item: u16,
+    map_item: Option<Position>,
+    corpse_appearance: u16,
+) -> TestResult {
     allow_next_action(owner)?;
     let index = owner
         .active_generation
@@ -370,7 +384,11 @@ async fn tool_use(
             MapUseTarget::Item(handle),
             Some(
                 index
-                    .definition_ref("Item", "oteryn:item.tibia.i4992", "definition-r1")
+                    .definition_ref(
+                        "Item",
+                        &format!("oteryn:item.tibia.i{corpse_appearance}"),
+                        "definition-r1",
+                    )
                     .ok_or("butterfly corpse")?,
             ),
         )
@@ -706,11 +724,11 @@ async fn recover_missing(
         super::qengine_voucher_stories_fixtures::mint(owner, session, 3031, price % 100, &mut seq)
             .await?;
     }
-    let funds = |h| async move {
+    async fn funds(h: &Harness) -> TestResult<i64> {
         Ok::<i64, Box<dyn std::error::Error>>(
             carried(h, 3035).await? * 100 + carried(h, 3031).await?,
         )
-    };
+    }
     let before = funds(h).await?;
     assert_eq!(
         conversation(owner, session, seller, &["hi", keyword, "yes"]).await?,
@@ -756,7 +774,17 @@ pub(super) async fn exercise(
     .map_err(debug)?
     .service_model_for_project()
     .map_err(debug)?;
-    let native_npcs = oteryn_gameplay_quests::quest::authored_bindings::native_dialogue_npcs()?;
+    let mut native_npcs = oteryn_gameplay_quests::quest::authored_bindings::native_dialogue_npcs()?;
+    for key in [
+        "oteryn:npc.the_queen_of_the_banshees",
+        "oteryn:npc.berenice",
+        "oteryn:npc.lurik",
+        "oteryn:npc.elvith",
+    ] {
+        if !native_npcs.iter().any(|npc| npc == key) {
+            native_npcs.push(key.to_owned());
+        }
+    }
     owner.states.chat.install_npc_talk(Arc::new(
         crate::gameplay_transport::npc_talk::NpcTalkBook::from_model_with_native_quests(
             &model,
@@ -809,7 +837,7 @@ pub(super) async fn exercise(
     let poetry = "the_elven_poetry";
 
     assert_eq!(
-        talk(owner, session, angus, "join").await?,
+        conversation(owner, session, angus, &["hi", "join", "yes", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
     state(h, 1, Some((joining, 1)), &[]).await?;
@@ -839,7 +867,7 @@ pub(super) async fn exercise(
     );
     state(h, 5, Some((joining, 5)), &[]).await?;
     assert_eq!(
-        talk(owner, session, angus, "ice delivery").await?,
+        conversation(owner, session, angus, &["hi", "ice delivery", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
     state(h, 6, Some((ice, 6)), &[4872]).await?;
@@ -933,7 +961,7 @@ pub(super) async fn exercise(
     tx.commit().await?;
     relocate(owner, session, angus_side).await?;
     assert_eq!(
-        talk(owner, session, angus, "ice delivery").await?,
+        conversation(owner, session, angus, &["hi", "ice delivery", "yes"]).await?,
         NpcIntentDisposition::Rejected
     );
     owner
@@ -945,7 +973,7 @@ pub(super) async fn exercise(
     owner.drain_source_item_deadlines().await;
     state(h, 7, Some((ice, 7)), &[4872]).await?;
     assert_eq!(
-        talk(owner, session, angus, "ice sample melted").await?,
+        conversation(owner, session, angus, &["hi", "ice delivery", "no", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
     state(h, 6, Some((ice, 6)), &[4872]).await?;
@@ -973,19 +1001,12 @@ pub(super) async fn exercise(
     owner
         .refresh_quest_session(session.game_session_id, false)
         .await;
-    let ice_report = session.continuity.next_command_id + 1;
+    let ice_report = session.continuity.next_command_id + 2;
     assert_eq!(
-        talk(owner, session, angus, "ice delivery").await?,
+        conversation(owner, session, angus, &["hi", "ice delivery", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
-    let again = wire(
-        owner,
-        session,
-        ice_report,
-        7,
-        talk_payload(angus, "ice delivery")?,
-    )
-    .await?;
+    let again = wire(owner, session, ice_report, 7, talk_payload(angus, "yes")?).await?;
     assert_eq!(
         decode_npc_intent_result(&again).map_err(debug)?,
         NpcIntentDisposition::Ok
@@ -996,7 +1017,7 @@ pub(super) async fn exercise(
     assert_eq!(awards, 1);
     state(h, 8, Some((ice, 8)), &[4872]).await?;
     assert_eq!(
-        talk(owner, session, angus, "butterfly hunt").await?,
+        conversation(owner, session, angus, &["hi", "butterfly hunt", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
     state(h, 9, Some((butterfly, 9)), &[4863, 4872]).await?;
@@ -1030,12 +1051,37 @@ pub(super) async fn exercise(
     );
     relocate(owner, session, angus_side).await?;
     assert_eq!(
-        talk(owner, session, angus, "butterfly hunt").await?,
+        conversation(owner, session, angus, &["hi", "butterfly hunt", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
+    state(h, 11, Some((butterfly, 11)), &[4872]).await?;
+    for (species, appearance, seq, stage) in [
+        ("oteryn:creature.blue_butterfly", 4993, 90011, 14),
+        ("oteryn:creature.red_butterfly", 4991, 90012, 17),
+    ] {
+        assert_eq!(
+            talk(owner, session, angus, "butterfly hunt").await?,
+            NpcIntentDisposition::Ok
+        );
+        relocate(
+            owner,
+            session,
+            position(BUTTERFLY.x - 1, BUTTERFLY.y, BUTTERFLY.floor),
+        )
+        .await?;
+        super::questpc7_goblin_fixtures::stalker_death(owner, session, species, BUTTERFLY, seq)
+            .await?;
+        sample(owner, session, 4863, None, appearance).await?;
+        relocate(owner, session, angus_side).await?;
+        assert_eq!(
+            conversation(owner, session, angus, &["hi", "butterfly hunt", "yes"]).await?,
+            NpcIntentDisposition::Ok
+        );
+        state(h, 11, Some((butterfly, stage)), &[4872]).await?;
+    }
     state(h, 11, Some((butterfly, 17)), &[4872]).await?;
     assert_eq!(
-        talk(owner, session, angus, "plant collection").await?,
+        conversation(owner, session, angus, &["hi", "plant collection", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
     state(h, 12, Some((plant, 18)), &[4867, 4872]).await?;
@@ -1045,12 +1091,36 @@ pub(super) async fn exercise(
     state(h, 13, Some((plant, 19)), &[4868, 4872]).await?;
     relocate(owner, session, angus_side).await?;
     assert_eq!(
-        talk(owner, session, angus, "plant collection").await?,
+        conversation(owner, session, angus, &["hi", "plant collection", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
-    state(h, 14, Some((plant, 26)), &[4872]).await?;
+    state(h, 14, Some((plant, 20)), &[4872]).await?;
     assert_eq!(
         talk(owner, session, angus, "lizard urn").await?,
+        NpcIntentDisposition::Rejected
+    );
+    for (target, stage) in [(CAULDRON, 23), (ROSE, 26)] {
+        assert_eq!(
+            talk(owner, session, angus, "plant collection").await?,
+            NpcIntentDisposition::Ok
+        );
+        relocate(
+            owner,
+            session,
+            position(target.x, target.y + 1, target.floor),
+        )
+        .await?;
+        tool_use(owner, session, 4867, Some(target)).await?;
+        relocate(owner, session, angus_side).await?;
+        assert_eq!(
+            conversation(owner, session, angus, &["hi", "plant collection", "yes"]).await?,
+            NpcIntentDisposition::Ok
+        );
+        state(h, 14, Some((plant, stage)), &[4872]).await?;
+    }
+    state(h, 14, Some((plant, 26)), &[4872]).await?;
+    assert_eq!(
+        conversation(owner, session, angus, &["hi", "lizard urn", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
     state(h, 15, Some((urn, 27)), &[4872]).await?;
@@ -1063,12 +1133,49 @@ pub(super) async fn exercise(
     state(h, 16, Some((urn, 28)), &[4847, 4872]).await?;
     relocate(owner, session, angus_side).await?;
     assert_eq!(
-        talk(owner, session, angus, "lizard urn").await?,
+        conversation(owner, session, angus, &["hi", "lizard urn", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
-    state(h, 17, Some((urn, 29)), &[4872]).await?;
     assert_eq!(
         talk(owner, session, angus, "elven poetry").await?,
+        NpcIntentDisposition::Rejected
+    );
+    for name in ["orc powder", "bonelord secrets"] {
+        assert_eq!(
+            conversation(owner, session, angus, &["hi", name, "yes"]).await?,
+            NpcIntentDisposition::Ok
+        );
+    }
+    for (name, target, track, stage) in [
+        ("orc powder", POWDER, "the_orc_powder", 35),
+        ("bonelord secrets", BONE, "the_bonelord_secret", 32),
+    ] {
+        relocate(
+            owner,
+            session,
+            position(target.x, target.y + 2, target.floor),
+        )
+        .await?;
+        door(
+            owner,
+            session,
+            position(target.x, target.y + 1, target.floor),
+        )
+        .await?;
+        assert_eq!(
+            map_use(owner, session, target).await?,
+            UseDisposition::Committed
+        );
+        relocate(owner, session, angus_side).await?;
+        assert_eq!(
+            conversation(owner, session, angus, &["hi", name, "yes"]).await?,
+            NpcIntentDisposition::Ok
+        );
+        state(h, 17, Some((track, stage)), &[4872]).await?;
+    }
+    state(h, 17, Some((urn, 29)), &[4872]).await?;
+    assert_eq!(
+        conversation(owner, session, angus, &["hi", "elven poetry", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
     state(h, 18, Some((poetry, 36)), &[4872]).await?;
@@ -1084,22 +1191,15 @@ pub(super) async fn exercise(
     recover_missing(owner, session, h, elvith, 4844, 500, "elven poetry book").await?;
 
     relocate(owner, session, angus_side).await?;
-    let terminal = session.continuity.next_command_id + 1;
+    let terminal = session.continuity.next_command_id + 2;
     assert_eq!(
-        talk(owner, session, angus, "elven book").await?,
+        conversation(owner, session, angus, &["hi", "elven book", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
     state(h, 20, Some((poetry, 38)), &[4872]).await?;
     // Each wire helper closes its socket after reading the result. A newly
     // served connection replays the exact command before a new submission.
-    let replay = wire(
-        owner,
-        session,
-        terminal,
-        7,
-        talk_payload(angus, "elven book")?,
-    )
-    .await?;
+    let replay = wire(owner, session, terminal, 7, talk_payload(angus, "yes")?).await?;
     assert_eq!(
         decode_npc_intent_result(&replay).map_err(debug)?,
         NpcIntentDisposition::Ok

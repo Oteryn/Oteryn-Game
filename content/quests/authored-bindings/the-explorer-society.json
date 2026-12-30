@@ -394,6 +394,12 @@
                   "minimum": 4,
                   "maximum": 4,
                   "set": 5
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                  "minimum": 1,
+                  "maximum": 4,
+                  "set": 5
                 }
               ],
               "take": [
@@ -440,6 +446,12 @@
                     "minimum": 4,
                     "maximum": 4,
                     "set": 5
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                    "minimum": 1,
+                    "maximum": 4,
+                    "set": 5
                   }
                 ],
                 "take": [
@@ -477,9 +489,9 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.angus",
               "keywords": [
-                "ice delivery"
+                "yes"
               ],
-              "topic": 0,
+              "topic": 4,
               "next_topic": 0,
               "storage": [
                 {
@@ -497,7 +509,7 @@
                 {
                   "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
                   "minimum": 1,
-                  "maximum": 1,
+                  "maximum": 5,
                   "set": 6
                 }
               ],
@@ -509,13 +521,14 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Cut a sample of the ancient ice beneath Folda."
+                "Use the ice pick on an icicle and bring the sample back before it melts."
               ],
               "failure_reply": [
                 "Sorry, not possible."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
               ]
             },
             "alternatives": [
@@ -524,9 +537,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "ice delivery"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 4,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -544,7 +557,7 @@
                   {
                     "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
                     "minimum": 1,
-                    "maximum": 1,
+                    "maximum": 5,
                     "set": 6
                   }
                 ],
@@ -556,13 +569,110 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Cut a sample of the ancient ice beneath Folda."
+                  "Use the ice pick on an icicle and bring the sample back before it melts."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/explorer-society/assign-ice-angus-concurrent",
+                "quest": "oteryn:quest.the_explorer_society_quest",
+                "npc": "oteryn:npc.angus",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 4,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+                    "minimum": 5,
+                    "maximum": 5,
+                    "set": 6
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 6
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                    "minimum": 6,
+                    "maximum": 26,
+                    "set": 6,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": {
+                  "item": "oteryn:item.tibia.i4872",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Use the ice pick on an icicle and bring the sample back before it melts."
+                ],
+                "failure_reply": [
+                  "Sorry, not possible."
+                ],
+                "sources": [
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/explorer-society/assign-ice-mortimer-concurrent",
+                "quest": "oteryn:quest.the_explorer_society_quest",
+                "npc": "oteryn:npc.mortimer",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 4,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+                    "minimum": 5,
+                    "maximum": 5,
+                    "set": 6
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 6
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                    "minimum": 6,
+                    "maximum": 26,
+                    "set": 6,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": {
+                  "item": "oteryn:item.tibia.i4872",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Use the ice pick on an icicle and bring the sample back before it melts."
+                ],
+                "failure_reply": [
+                  "Sorry, not possible."
+                ],
+                "sources": [
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
                 ]
               }
             ]
@@ -617,8 +727,9 @@
                 {
                   "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
                   "minimum": 1,
-                  "maximum": 6,
-                  "set": 7
+                  "maximum": 26,
+                  "set": 7,
+                  "at_least": true
                 }
               ],
               "offerings": [],
@@ -700,8 +811,9 @@
                 {
                   "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
                   "minimum": 1,
-                  "maximum": 6,
-                  "set": 7
+                  "maximum": 26,
+                  "set": 7,
+                  "at_least": true
                 }
               ],
               "offerings": [],
@@ -744,9 +856,9 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.angus",
               "keywords": [
-                "ice delivery"
+                "yes"
               ],
-              "topic": 0,
+              "topic": 5,
               "next_topic": 0,
               "storage": [
                 {
@@ -802,9 +914,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "ice delivery"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 5,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -859,9 +971,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.angus",
                 "keywords": [
-                  "ice sample melted"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 6,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -888,7 +1000,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Just in time. Sadly not much ice is left over but it will do. Thank you again."
+                  "Try collecting another ice sample."
                 ],
                 "failure_reply": [
                   "If your sample melted, say \"ice sample melted\" to try again."
@@ -897,13 +1009,6 @@
                   "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
                   "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
                   "https://tibia.fandom.com/wiki/Just_in_Time"
-                ],
-                "requires": [
-                  {
-                    "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
-                    "minimum": -1,
-                    "maximum": 6
-                  }
                 ]
               },
               {
@@ -911,9 +1016,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "ice sample melted"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 6,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -940,7 +1045,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Just in time. Sadly not much ice is left over but it will do. Thank you again."
+                  "Try collecting another ice sample."
                 ],
                 "failure_reply": [
                   "If your sample melted, say \"ice sample melted\" to try again."
@@ -949,13 +1054,6 @@
                   "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
                   "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
                   "https://tibia.fandom.com/wiki/Just_in_Time"
-                ],
-                "requires": [
-                  {
-                    "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
-                    "minimum": -1,
-                    "maximum": 6
-                  }
                 ]
               },
               {
@@ -963,9 +1061,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.angus",
                 "keywords": [
-                  "ice delivery"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 5,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -1020,9 +1118,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "ice delivery"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 5,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -1073,13 +1171,129 @@
                 ]
               },
               {
-                "key": "oteryn:quest-reward/explorer-society/retry-ice-angus-just-in-time",
+                "key": "oteryn:quest-reward/explorer-society/return-ice-angus-concurrent",
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.angus",
                 "keywords": [
-                  "ice sample melted"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 5,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 8
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 8
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                    "minimum": 8,
+                    "maximum": 26,
+                    "set": 8,
+                    "preserve": true
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i4837",
+                    "count": 1
+                  }
+                ],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Just in time. Sadly not much ice is left over but it will do. Thank you again."
+                ],
+                "failure_reply": [
+                  "If your sample melted, say \"ice sample melted\" to try again."
+                ],
+                "sources": [
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+                  "https://tibia.fandom.com/wiki/Just_in_Time"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+                    "minimum": -1,
+                    "maximum": 6
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/explorer-society/return-ice-mortimer-concurrent",
+                "quest": "oteryn:quest.the_explorer_society_quest",
+                "npc": "oteryn:npc.mortimer",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 5,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 8
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 8
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                    "minimum": 8,
+                    "maximum": 26,
+                    "set": 8,
+                    "preserve": true
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i4837",
+                    "count": 1
+                  }
+                ],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Just in time. Sadly not much ice is left over but it will do. Thank you again."
+                ],
+                "failure_reply": [
+                  "If your sample melted, say \"ice sample melted\" to try again."
+                ],
+                "sources": [
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+                  "https://tibia.fandom.com/wiki/Just_in_Time"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+                    "minimum": -1,
+                    "maximum": 6
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/explorer-society/retry-ice-angus-concurrent",
+                "quest": "oteryn:quest.the_explorer_society_quest",
+                "npc": "oteryn:npc.angus",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 6,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -1096,12 +1310,110 @@
                   },
                   {
                     "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-                    "minimum": 1,
-                    "maximum": 7,
-                    "set": 6
+                    "minimum": 8,
+                    "maximum": 26,
+                    "set": 8,
+                    "preserve": true
                   }
                 ],
                 "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Try collecting another ice sample."
+                ],
+                "failure_reply": [
+                  "If your sample melted, say \"ice sample melted\" to try again."
+                ],
+                "sources": [
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+                  "https://tibia.fandom.com/wiki/Just_in_Time"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/explorer-society/retry-ice-mortimer-concurrent",
+                "quest": "oteryn:quest.the_explorer_society_quest",
+                "npc": "oteryn:npc.mortimer",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 6,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 6
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 6
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                    "minimum": 8,
+                    "maximum": 26,
+                    "set": 8,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Try collecting another ice sample."
+                ],
+                "failure_reply": [
+                  "If your sample melted, say \"ice sample melted\" to try again."
+                ],
+                "sources": [
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+                  "https://tibia.fandom.com/wiki/Just_in_Time"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/explorer-society/return-ice-angus-just-in-time-concurrent",
+                "quest": "oteryn:quest.the_explorer_society_quest",
+                "npc": "oteryn:npc.angus",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 5,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 8
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 8
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                    "minimum": 8,
+                    "maximum": 26,
+                    "set": 8,
+                    "preserve": true
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i4837",
+                    "count": 1
+                  }
+                ],
                 "give": null,
                 "outfit": null,
                 "achievement": "oteryn:achievement/just_in_time",
@@ -1125,35 +1437,41 @@
                 ]
               },
               {
-                "key": "oteryn:quest-reward/explorer-society/retry-ice-mortimer-just-in-time",
+                "key": "oteryn:quest-reward/explorer-society/return-ice-mortimer-just-in-time-concurrent",
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "ice sample melted"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 5,
                 "next_topic": 0,
                 "storage": [
                   {
                     "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
                     "minimum": 7,
                     "maximum": 7,
-                    "set": 6
+                    "set": 8
                   },
                   {
                     "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
                     "minimum": 7,
                     "maximum": 7,
-                    "set": 6
+                    "set": 8
                   },
                   {
                     "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-                    "minimum": 1,
-                    "maximum": 7,
-                    "set": 6
+                    "minimum": 8,
+                    "maximum": 26,
+                    "set": 8,
+                    "preserve": true
                   }
                 ],
-                "take": [],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i4837",
+                    "count": 1
+                  }
+                ],
                 "give": null,
                 "outfit": null,
                 "achievement": "oteryn:achievement/just_in_time",
@@ -1189,9 +1507,9 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.angus",
               "keywords": [
-                "butterfly hunt"
+                "yes"
               ],
-              "topic": 0,
+              "topic": 7,
               "next_topic": 0,
               "storage": [
                 {
@@ -1215,13 +1533,14 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Use this kit to prepare a purple butterfly."
+                "Collect a purple butterfly with this conservation kit."
               ],
               "failure_reply": [
                 "Sorry, not possible."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
               ]
             },
             "alternatives": [
@@ -1230,9 +1549,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "butterfly hunt"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 7,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -1256,13 +1575,14 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Use this kit to prepare a purple butterfly."
+                  "Collect a purple butterfly with this conservation kit."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
                 ]
               }
             ]
@@ -1336,9 +1656,9 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.angus",
               "keywords": [
-                "butterfly hunt"
+                "yes"
               ],
-              "topic": 0,
+              "topic": 8,
               "next_topic": 0,
               "storage": [
                 {
@@ -1351,7 +1671,7 @@
                   "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
                   "minimum": 10,
                   "maximum": 10,
-                  "set": 17
+                  "set": 11
                 }
               ],
               "take": [
@@ -1364,13 +1684,14 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Your butterfly specimen is accepted."
+                "Thank you. I have recorded your report."
               ],
               "failure_reply": [
                 "Sorry, not possible."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
               ]
             },
             "alternatives": [
@@ -1379,9 +1700,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "butterfly hunt"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 8,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -1394,7 +1715,7 @@
                     "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
                     "minimum": 10,
                     "maximum": 10,
-                    "set": 17
+                    "set": 11
                   }
                 ],
                 "take": [
@@ -1407,13 +1728,14 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Your butterfly specimen is accepted."
+                  "Thank you. I have recorded your report."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
                 ]
               }
             ]
@@ -1429,9 +1751,9 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.angus",
               "keywords": [
-                "plant collection"
+                "yes"
               ],
-              "topic": 0,
+              "topic": 11,
               "next_topic": 0,
               "storage": [
                 {
@@ -1455,13 +1777,14 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Use this container to collect jungle bells."
+                "Use the botanist container on jungle bells."
               ],
               "failure_reply": [
                 "Sorry, not possible."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
               ]
             },
             "alternatives": [
@@ -1470,9 +1793,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "plant collection"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 11,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -1496,13 +1819,14 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Use this container to collect jungle bells."
+                  "Use the botanist container on jungle bells."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
                 ]
               }
             ]
@@ -1583,9 +1907,9 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.angus",
               "keywords": [
-                "plant collection"
+                "yes"
               ],
-              "topic": 0,
+              "topic": 12,
               "next_topic": 0,
               "storage": [
                 {
@@ -1598,7 +1922,7 @@
                   "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
                   "minimum": 19,
                   "maximum": 19,
-                  "set": 26
+                  "set": 20
                 }
               ],
               "take": [
@@ -1611,13 +1935,14 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Your jungle bells are accepted."
+                "Thank you. I have recorded your report."
               ],
               "failure_reply": [
                 "Sorry, not possible."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
               ]
             },
             "alternatives": [
@@ -1626,9 +1951,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "plant collection"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 12,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -1641,7 +1966,7 @@
                     "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
                     "minimum": 19,
                     "maximum": 19,
-                    "set": 26
+                    "set": 20
                   }
                 ],
                 "take": [
@@ -1654,13 +1979,14 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Your jungle bells are accepted."
+                  "Thank you. I have recorded your report."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
                 ]
               }
             ]
@@ -1676,9 +2002,9 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.angus",
               "keywords": [
-                "lizard urn"
+                "yes"
               ],
-              "topic": 0,
+              "topic": 15,
               "next_topic": 0,
               "storage": [
                 {
@@ -1698,6 +2024,20 @@
                   "minimum": 0,
                   "maximum": 0,
                   "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+                  "minimum": 17,
+                  "maximum": 17,
+                  "set": 17,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+                  "minimum": 26,
+                  "maximum": 26,
+                  "set": 26,
+                  "preserve": true
                 }
               ],
               "take": [],
@@ -1705,13 +2045,14 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Recover the lizard urn from Chor."
+                "Look for the funeral urn in Chor."
               ],
               "failure_reply": [
                 "Sorry, not possible."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
               ]
             },
             "alternatives": [
@@ -1720,9 +2061,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "lizard urn"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 15,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -1742,6 +2083,20 @@
                     "minimum": 0,
                     "maximum": 0,
                     "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+                    "minimum": 17,
+                    "maximum": 17,
+                    "set": 17,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+                    "minimum": 26,
+                    "maximum": 26,
+                    "set": 26,
+                    "preserve": true
                   }
                 ],
                 "take": [],
@@ -1749,13 +2104,14 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Recover the lizard urn from Chor."
+                  "Look for the funeral urn in Chor."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
                 ]
               }
             ]
@@ -1837,9 +2193,9 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.angus",
               "keywords": [
-                "lizard urn"
+                "yes"
               ],
-              "topic": 0,
+              "topic": 16,
               "next_topic": 0,
               "storage": [
                 {
@@ -1865,13 +2221,14 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "The lizard urn is safely in our care."
+                "Thank you. I have recorded your report."
               ],
               "failure_reply": [
                 "Sorry, not possible."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
               ]
             },
             "alternatives": [
@@ -1880,9 +2237,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "lizard urn"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 16,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -1908,13 +2265,14 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "The lizard urn is safely in our care."
+                  "Thank you. I have recorded your report."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
                 ]
               }
             ]
@@ -1930,9 +2288,9 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.angus",
               "keywords": [
-                "elven poetry"
+                "yes"
               ],
-              "topic": 0,
+              "topic": 21,
               "next_topic": 0,
               "storage": [
                 {
@@ -1959,13 +2317,26 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Find the elven poetry in Hellgate."
+                "Bring back Songs of the Forest from Hellgate."
               ],
               "failure_reply": [
                 "Sorry, not possible."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+                  "minimum": 32,
+                  "maximum": 32
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+                  "minimum": 35,
+                  "maximum": 35
+                }
               ]
             },
             "alternatives": [
@@ -1974,9 +2345,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "elven poetry"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 21,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -2003,13 +2374,26 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Find the elven poetry in Hellgate."
+                  "Bring back Songs of the Forest from Hellgate."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+                    "minimum": 32,
+                    "maximum": 32
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+                    "minimum": 35,
+                    "maximum": 35
+                  }
                 ]
               }
             ]
@@ -2091,9 +2475,9 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.angus",
               "keywords": [
-                "elven book"
+                "yes"
               ],
-              "topic": 0,
+              "topic": 22,
               "next_topic": 0,
               "storage": [
                 {
@@ -2153,9 +2537,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "elven book"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 22,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -2200,6 +2584,132 @@
                 "achievement": null,
                 "reply": [
                   "Captain Max can now take you to Calassa. Ask me about the memory stone."
+                ],
+                "failure_reply": [
+                  "Sorry, not possible."
+                ],
+                "sources": [
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/explorer-society/return-poetry-angus-with-calassa",
+                "quest": "oteryn:quest.the_explorer_society_quest",
+                "npc": "oteryn:npc.angus",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 22,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+                    "minimum": 19,
+                    "maximum": 19,
+                    "set": 20
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+                    "minimum": 37,
+                    "maximum": 37,
+                    "set": 38
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_quest",
+                    "minimum": 1,
+                    "maximum": 3,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_door",
+                    "minimum": 1,
+                    "maximum": 0,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/crown_backpack_due",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i4844",
+                    "count": 1
+                  }
+                ],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Ask me about the memory stone."
+                ],
+                "failure_reply": [
+                  "Sorry, not possible."
+                ],
+                "sources": [
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/explorer-society/return-poetry-mortimer-with-calassa",
+                "quest": "oteryn:quest.the_explorer_society_quest",
+                "npc": "oteryn:npc.mortimer",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 22,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+                    "minimum": 19,
+                    "maximum": 19,
+                    "set": 20
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+                    "minimum": 37,
+                    "maximum": 37,
+                    "set": 38
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_quest",
+                    "minimum": 1,
+                    "maximum": 3,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_door",
+                    "minimum": 1,
+                    "maximum": 0,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/crown_backpack_due",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i4844",
+                    "count": 1
+                  }
+                ],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Ask me about the memory stone."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
