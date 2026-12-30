@@ -707,6 +707,11 @@ async fn dive_at_calassa(
     Ok(())
 }
 
+async fn funds(h: &Harness) -> TestResult<i64> {
+    use super::m39_bone_journey_fixtures::carried;
+    Ok(carried(h, 3043).await? * 10000 + carried(h, 3035).await? * 100 + carried(h, 3031).await?)
+}
+
 async fn recover_missing(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     session: &mut AdmittedSession,
@@ -723,11 +728,6 @@ async fn recover_missing(
     if price % 100 != 0 {
         super::qengine_voucher_stories_fixtures::mint(owner, session, 3031, price % 100, &mut seq)
             .await?;
-    }
-    async fn funds(h: &Harness) -> TestResult<i64> {
-        Ok::<i64, Box<dyn std::error::Error>>(
-            carried(h, 3035).await? * 100 + carried(h, 3031).await?,
-        )
     }
     let before = funds(h).await?;
     assert_eq!(
@@ -820,6 +820,31 @@ pub(super) async fn exercise(
     let uzgod = npc(owner, "oteryn:npc.uzgod").await?;
     state(h, 0, None, &[]).await?;
     step(owner, session, StepDirection::West, angus_side).await?;
+    // An ordinary sale is available before membership. The second command
+    // replays the receipt and a fresh sale cannot spend the same egg again.
+    let egg = super::questpc8_trader::trade_intent(
+        owner,
+        angus,
+        "oteryn:npc.angus",
+        "oteryn:item.tibia.i4839",
+        oteryn_protocol_oteryn::npc_service::NpcTradeSide::Sell,
+    )
+    .await?;
+    assert_eq!(egg.expected_unit_price, 500);
+    let mut egg_input = 90060;
+    super::qengine_voucher_stories_fixtures::mint(owner, session, 4839, 1, &mut egg_input).await?;
+    let sell = session.continuity.next_command_id;
+    let sold =
+        super::grizzly_npc_fixtures::wire::trade(owner, session, h, sell, &egg, None, true).await?;
+    assert_eq!(sold, [NpcIntentDisposition::Ok, NpcIntentDisposition::Ok]);
+    assert_eq!(super::m39_bone_journey_fixtures::carried(h, 4839).await?, 0);
+    let after_sale = funds(h).await?;
+    let sell = session.continuity.next_command_id;
+    let refused =
+        super::grizzly_npc_fixtures::wire::trade(owner, session, h, sell, &egg, None, false)
+            .await?;
+    assert_ne!(refused, [NpcIntentDisposition::Ok]);
+    assert_eq!(funds(h).await?, after_sale);
     let premium = owner
         .premium_coordinator
         .take()
@@ -1440,12 +1465,15 @@ pub(super) async fn exercise(
     )
     .await?;
     assert_eq!(pearl.expected_unit_price, 80);
+    super::qengine_voucher_stories_fixtures::mint(owner, session, 3031, 80, &mut funding).await?;
+    let before_trade = funds(h).await?;
     let before = session.continuity.next_command_id;
     let refused =
         super::grizzly_npc_fixtures::wire::trade(owner, session, h, before, &pearl, None, false)
             .await?;
     assert_ne!(refused, [NpcIntentDisposition::Ok]);
     assert_eq!(super::m39_bone_journey_fixtures::carried(h, 5021).await?, 0);
+    assert_eq!(funds(h).await?, before_trade);
     let finish = session.continuity.next_command_id + 1;
     speak!(angus, angus_side, "mission");
     let replay = wire(owner, session, finish, 7, talk_payload(angus, "mission")?).await?;
@@ -1469,6 +1497,7 @@ pub(super) async fn exercise(
             .await?;
     assert_eq!(bought, [NpcIntentDisposition::Ok, NpcIntentDisposition::Ok]);
     assert_eq!(super::m39_bone_journey_fixtures::carried(h, 5021).await?, 7);
+    assert_eq!(funds(h).await?, before_trade - 80);
     assert_journal(owner, session).await?;
 
     Ok(())
