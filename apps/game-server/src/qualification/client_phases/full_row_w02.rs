@@ -156,7 +156,6 @@ pub(super) async fn supplied_knight(clients: &SeamClients<'_>) -> TestResult<Dev
     grant_armour(&seed).await?;
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);
-    let index = provisioning::item_index()?;
     for tag in [0xb3, 0xb4] {
         let mut seed = connect_world(clients, tag).await?;
         // The worn pieces leave the backpack before the potions need its slots.
