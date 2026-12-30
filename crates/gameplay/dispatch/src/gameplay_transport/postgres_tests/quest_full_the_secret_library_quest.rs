@@ -10,7 +10,7 @@ use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::{
     npc_service::NpcIntentDisposition,
     world_object::UseDisposition::{Committed, NothingToUse, Rejected},
-    world_spatial::StepDirection::East,
+    world_spatial::StepDirection::{East, North},
 };
 
 fn position(cell: &serde_json::Value) -> TestResult<Position> {
@@ -221,7 +221,7 @@ fn secondary_island_turtle_paid_step_expires_postgres() -> TestResult {
     let site = super::npc_placement_fixtures::published(npc)?.ok_or("Dedoras")?;
     let home = position(&site["cell"])?;
     let start = Position {
-        x: crossing.x - 1,
+        y: crossing.y + 1,
         ..crossing
     };
     journey::run(
@@ -243,12 +243,12 @@ fn secondary_island_turtle_paid_step_expires_postgres() -> TestResult {
                 NpcIntentDisposition::Ok
             );
             j.seat(start).await?;
-            j.step(East).await?;
+            j.step(North).await?;
             assert_eq!(j.position().await?, start, "hungry turtle");
             super::worn_gear_fixtures::seed_in_the_backpack(j.h, &[(92, &item, 30)]).await?;
             assert_eq!(carried(j.h, food).await?, 1);
             let id = j.admitted.continuity.next_command_id;
-            j.step(East).await?;
+            j.step(North).await?;
             assert_eq!(j.position().await?, destination);
             assert_eq!(carried(j.h, food).await?, 0);
             let pool = j.h.pool.clone();
@@ -260,18 +260,18 @@ fn secondary_island_turtle_paid_step_expires_postgres() -> TestResult {
             };
             let paid = lease().await?;
             assert_eq!(paid.1 - paid.0, seconds * 1000);
-            super::m01b_explore_fixtures::koshei::step(&mut j.owner, &mut j.admitted, id, East)
+            super::m01b_explore_fixtures::koshei::step(&mut j.owner, &mut j.admitted, id, North)
                 .await?;
             assert_eq!(lease().await?, paid);
             j.seat(start).await?;
-            j.step(East).await?;
+            j.step(North).await?;
             assert_eq!(j.position().await?, destination);
             assert_eq!(lease().await?, paid);
             sqlx::query("UPDATE game_quest_passage_windows SET opened_ms=1, expires_ms=2")
                 .execute(&pool)
                 .await?;
             j.seat(start).await?;
-            j.step(East).await?;
+            j.step(North).await?;
             assert_eq!(j.position().await?, start, "expired crossing");
             Ok(())
         },
