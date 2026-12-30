@@ -245,6 +245,31 @@ pub(super) async fn check(h: &Harness, expected: i64) -> TestResult {
          WHERE transition_key='oteryn:quest-callback/dreamers-challenge/dream-room' AND i.lifecycle=2 AND i.quantity=0"
     ).fetch_one(&h.pool).await?;
     assert_eq!(consumed, expected, "rings and live field");
+    let payments: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT transaction_id) FROM game_quest_callback_consumptions
+         WHERE transition_key='oteryn:quest-callback/dreamers-challenge/dream-room'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        payments,
+        i64::from(expected > 0),
+        "single altar transaction"
+    );
+    let tile =
+        oteryn_world_bundle::bundle::placement_key(-14, 32878, 32270, 0).ok_or("water tile")?;
+    let pools: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_fluid_splashes
+         WHERE substring(placement FROM 33 FOR 7)=$1 AND fluid_subtype=1",
+    )
+    .bind(&tile.to_be_bytes()[..7])
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        pools,
+        i64::from(expected == 0),
+        "water survives only a refusal"
+    );
     Ok(())
 }
 
@@ -286,8 +311,21 @@ macro_rules! dream_room {
             room::forms(&$player.owner, true, true)?;
             $player.walk(pos(32881, 32271, 14), 0).await?;
             $player.tick(Duration::from_millis(450))?;
-            // The portal is in a protection zone. Wait out the field policy lock.
+            // The portal is in a protection zone. Refusal must not debit any
+            // of the four offerings or close the portal during the lock.
+            let (locked, _) = $player
+                .owner
+                .paced_step(
+                    $player.admitted.runtime_actor.ok_or("actor")?,
+                    $player.admitted.game_session_id,
+                    StepDirection::North,
+                )
+                .await;
+            assert_eq!(locked.disposition, StepDisposition::Blocked);
+            room::check(h, 0).await?;
+            room::forms(&$player.owner, true, true)?;
             room::wait_for_entry(h, &$player.owner).await?;
+            $player.tick(Duration::from_millis(450))?;
             room::verify_entry(&$player.owner, &$player.admitted).await?;
             let (entered, _) = $player
                 .owner
