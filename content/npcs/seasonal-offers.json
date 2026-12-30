@@ -1,0 +1,17 @@
+[
+  {
+    "event": "spring_into_life",
+    "merchants": [
+      "oteryn:npc.bonifacius",
+      "oteryn:npc.imalas",
+      "oteryn:npc.maria"
+    ],
+    "items": [
+      "oteryn:item.tibia.i6541",
+      "oteryn:item.tibia.i6542",
+      "oteryn:item.tibia.i6543",
+      "oteryn:item.tibia.i6544",
+      "oteryn:item.tibia.i6545"
+    ]
+  }
+]

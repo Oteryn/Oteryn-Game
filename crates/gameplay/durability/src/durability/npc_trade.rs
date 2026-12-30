@@ -1240,6 +1240,13 @@ impl DurabilityRoot {
                         && !super::world_event::change_active(&mut tx, world_id, PURCHASE_RULES.chip_event).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
+                    if request.cause.side == NpcTradeSide::Buy
+                        && let Some(event) = oteryn_gameplay_world_change::seasonal::offers::required_event(
+                            &request.cause.npc_key, &request.item.definition.production_key,
+                        )
+                        && !super::world_event::change_active(&mut tx, world_id, event).await? {
+                        return Ok(Err(NpcTradeError::RequirementNotMet));
+                    }
                     // The character fence serializes buyers. Use the existing committed trade
                     // receipt so retries and purchases before this gate share the same limit.
                     if request.cause.side == NpcTradeSide::Buy

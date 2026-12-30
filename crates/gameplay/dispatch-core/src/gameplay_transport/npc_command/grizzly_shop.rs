@@ -41,6 +41,14 @@ impl NpcConversations {
             .offers()
             .iter()
             .filter(|offer| {
+                if oteryn_gameplay_world_change::seasonal::offers::required_event(
+                    key,
+                    &offer.item.key,
+                )
+                .is_some_and(|event| !runtime.seasonal_event_active(event))
+                {
+                    return false;
+                }
                 crate::content::npc_catalogue::grizzly_shop::visible(
                     key,
                     offer,
