@@ -16,6 +16,8 @@ pub struct Trial {
     pub join_ms: u32,
     pub timeout_ms: u32,
     pub victory_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_exit_ms: Option<u32>,
     pub arrival: Position,
     pub failure: Position,
     pub waves: Vec<TrialWave>,
@@ -88,6 +90,9 @@ impl Trial {
             && (1..=180_000).contains(&self.join_ms)
             && (self.join_ms + 1..=3_600_000).contains(&self.timeout_ms)
             && (1..=180_000).contains(&self.victory_ms)
+            && self
+                .auto_exit_ms
+                .is_none_or(|delay| (1..self.victory_ms).contains(&delay))
             && pos(self.arrival)
             && pos(self.failure)
             && self

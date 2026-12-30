@@ -576,6 +576,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let Some(_permit) = self.host.optional_spell_lane_permit().await else {
             return;
         };
+        self.transfer_winners(&_permit).await;
         let mut runtime = self.runtime.lock().await;
         self.drain_temporary_quest_creatures(&mut runtime);
         let Some(map) = self.bundle_map() else { return };

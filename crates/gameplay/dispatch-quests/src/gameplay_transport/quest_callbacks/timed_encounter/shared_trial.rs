@@ -1,6 +1,7 @@
 //! Shared machine windows and wave runs serviced by the quest encounter owner.
 
 mod reactions;
+mod transfer;
 
 use crate::foundation::MovementPositionSnapshot;
 use crate::gameplay_transport::quest_callbacks::timed_encounter::MAX_TIMED_ENCOUNTERS;
@@ -190,7 +191,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .get(group)
                 .and_then(|group| group.run.as_ref())
                 .is_some_and(|run| {
-                    run.victory && now < run.due && run.participants.contains(&player)
+                    run.exit_ready(player, expected.position(), now)
                 }) {
                 None
             } else {

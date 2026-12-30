@@ -112,6 +112,19 @@ impl Run {
         at.floor == center.floor && at.x.abs_diff(center.x) <= 13 && at.y.abs_diff(center.y) <= 13
     }
 
+    pub fn exit_ready(&self, player: Player, at: MovementLocalPosition, now: u64) -> bool {
+        self.victory
+            && now < self.due
+            && self.participants.contains(&player)
+            && self.trial.auto_exit_ms.is_none_or(|delay| {
+                self.contains(at)
+                    && now
+                        >= self
+                            .due
+                            .saturating_sub(u64::from(self.trial.victory_ms - delay) * 1_000)
+            })
+    }
+
     pub fn death(&mut self, actor: ExactActorRef, now: u64) -> bool {
         if self.failed || !self.required.contains(&actor) || now >= self.timeout || now > self.due {
             return false;
@@ -123,7 +136,10 @@ impl Run {
                 self.poll_at = u64::MAX;
             } else {
                 self.victory = true;
-                self.poll_at = u64::MAX;
+                self.poll_at = self
+                    .trial
+                    .auto_exit_ms
+                    .map_or(u64::MAX, |delay| after_ms(now, delay));
                 self.due = after_ms(now, self.trial.victory_ms);
             }
         }
@@ -153,8 +169,10 @@ impl Registry {
                     .values()
                     .copied()
                     .chain(group.run.iter().map(|run| {
-                        if run.victory || run.failed {
+                        if run.failed {
                             run.due
+                        } else if run.victory {
+                            run.due.min(run.poll_at)
                         } else {
                             run.due.min(run.timeout).min(run.poll_at)
                         }
