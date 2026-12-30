@@ -3232,6 +3232,7 @@ pub fn primary_transition(callback: &Callback) -> Result<QuestTransition, String
         binding.filter(|_| bound_index.is_none()),
         &mut effects,
     );
+    super::progress_thresholds::bind(&mut effects);
     Ok(QuestTransition {
         world_change: callback.world_change.clone(),
         key: callback.key.clone(),

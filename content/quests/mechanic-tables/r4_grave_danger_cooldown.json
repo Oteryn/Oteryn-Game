@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "entry_cooldown",
+      "callback": "oteryn:quest-callback/questpc7-grave-zelos-lever",
+      "boss": "oteryn:creature.king_zelos",
+      "boss_key": "oteryn:boss.king_zelos",
+      "name": "King Zelos",
+      "cooldown_s": 72000,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler#Method",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/actions_king_zelos_lever.lua"
+      ]
+    }
+  ]
+}

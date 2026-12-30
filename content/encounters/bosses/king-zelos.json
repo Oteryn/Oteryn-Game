@@ -89,5 +89,12 @@
   "fetter_count": 2,
   "soldier_cap": 3,
   "soldier_radius": 4,
-  "late_damage_percent": 50
+  "late_damage_percent": 50,
+  "unleashed_hex": "oteryn:creature.unleashed_hex",
+  "hex_interval_ms": 2000,
+  "hex_chance": 15,
+  "hex_duration_ms": 10000,
+  "hex_range": 7,
+  "hex_percent": 40,
+  "hex_spawn_radius": 1
 }

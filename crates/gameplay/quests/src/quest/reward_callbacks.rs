@@ -397,6 +397,8 @@ pub enum CreationSex {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct QuestParticipant {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub completes: bool,
     pub quest: String,
     pub storage: Vec<Storage>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -3379,7 +3381,7 @@ fn extend_callbacks(
                             .map(StateOperation::quest_effect),
                     )
                     .collect(),
-                completes: false,
+                completes: participant.completes,
                 experience: None,
             });
         }

@@ -1272,6 +1272,9 @@ pub enum GraveFight {
         armor: Position,
         armor_item: u16,
         armor_cooldown_ms: u32,
+        /// Count the vulnerability deadline from relic use, including mirror setup.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        lock_from_use: bool,
         /// How long after the use a solved square locks her.
         window_ms: u32,
         shuffle_after_ms: u32,
@@ -1376,6 +1379,7 @@ impl GraveDanger {
                     armor,
                     armor_item,
                     armor_cooldown_ms,
+                    lock_from_use: _,
                     window_ms,
                     shuffle_after_ms,
                     squares_min,

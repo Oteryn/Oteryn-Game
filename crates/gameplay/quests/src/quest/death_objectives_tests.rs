@@ -14,7 +14,8 @@ fn merged_catalogue_retains_both_authored_and_questpc7_guardians() -> Result<(),
     }
     // Wrath of the Emperor Payback adds the Zalamon terminal objective; Graveborn adds five
     // boss deaths and the Illuminator outfit two drops.
-    assert_eq!(objectives.len(), 119);
+    // Five independent knight credits, Zelos, the three Cobra minibosses and Scarlett.
+    assert_eq!(objectives.len(), 119 + 10);
     assert_eq!(
         objectives
             .iter()

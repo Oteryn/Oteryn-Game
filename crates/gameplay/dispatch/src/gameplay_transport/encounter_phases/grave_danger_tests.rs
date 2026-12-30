@@ -425,3 +425,36 @@ fn elemental_pulses_hit_only_the_other_form_in_range() {
     assert!(!pairs.contains(&(0, 2)), "same form");
     assert!(!pairs.contains(&(0, 3)), "out of range");
 }
+
+#[test]
+fn scarlett_live_armor_window_and_thirty_second_reuse() -> Result<(), CarrierError> {
+    use oteryn_gameplay_quests::quest::world_callbacks::{EncounterPhase, load};
+    let plan = load()
+        .map_err(|_| CarrierError::PlanConflict)?
+        .into_iter()
+        .find(|row| row.key.ends_with("grave-scarlett-lever"))
+        .and_then(|row| row.effects.encounter)
+        .and_then(|room| room.phase);
+    let Some(EncounterPhase::GraveDanger(plan)) = plan else {
+        return Err(CarrierError::PlanConflict);
+    };
+    let mut config = serde_json::to_value(plan.fight).map_err(|_| CarrierError::PlanConflict)?;
+    let live = &mut config["scarlett_etzel"];
+    let fixture = scarlett();
+    for field in ["armor", "squares_min"] {
+        live[field] = fixture["scarlett_etzel"][field].clone();
+    }
+    assert_eq!(live["window_ms"], 8000);
+    let mut fight = start(config, 30_000, &[at(112, 113)], at(112, 112))?;
+    solve(&mut fight, SECOND, 0);
+    assert!(fight.tick(3 * SECOND)?);
+    assert_eq!(fight.grave.scarlett.locked_until, Some(9 * SECOND));
+    assert!(fight.tick(9 * SECOND)?);
+    solve(&mut fight, 31 * SECOND - 1, 0);
+    assert!(fight.tick(31 * SECOND - 1)?);
+    assert!(fight.grave.scarlett.locked_until.is_none());
+    solve(&mut fight, 31 * SECOND, 0);
+    assert!(fight.tick(31 * SECOND)?);
+    assert_eq!(fight.grave.scarlett.locked_until, Some(39 * SECOND));
+    Ok(())
+}
