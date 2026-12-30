@@ -1575,9 +1575,10 @@ mod tests {
             ("chosen-source/hero_of_rathleton_quest/s3", 0),
             ("chosen-source/hero_of_rathleton_quest/s3/visited/entry", 0),
             ("hero_rathleton/access_door", 0),
-            ("hero_rathleton/access_teleport1", 0),
-            ("hero_rathleton/access_teleport2", 0),
-            ("hero_rathleton/access_teleport3", 0),
+            // The NPC programme declares the shortcut flags; like the source, unset is -1.
+            ("hero_rathleton/access_teleport1", -1),
+            ("hero_rathleton/access_teleport2", -1),
+            ("hero_rathleton/access_teleport3", -1),
             ("questpc7/hero/constructs", -1),
             ("questpc7/hero/maxxen", -1),
             ("questpc7/hero/programme", -1),

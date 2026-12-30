@@ -6857,6 +6857,13 @@
       "note": "Quest repair batch. Measured with lower_embedded_quest_state on 39b3c63787 and 5cb668e4ab."
     },
     {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "unit": "07eb6e3da2941696465dcc8957bbe8eab6d2b23e08c01f6601d50184d9f6f0dc",
+      "train": "8e0f10649a320d1ad1f04eacb9986e36bb6f578a3a1e33894592e115d3398f23",
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 5cb668e4ab."
+    },
+    {
       "kind": "authored_gameplay",
       "quest": "oteryn:quest.bored_mini_world_change",
       "current": "fdd442fa935b131c13ee941c9f04b7fcf879c8a3f9c401e41e33832351a72dcf",
