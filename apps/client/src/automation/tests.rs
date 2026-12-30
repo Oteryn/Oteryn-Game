@@ -522,3 +522,50 @@ fn automation_survey_out_of_time_waits_for_the_item_to_be_put_back() {
         },
     );
 }
+
+#[test]
+fn automation_asks_for_the_logout_again_after_a_refusal_or_a_closed_question() {
+    let start = Instant::now();
+    let scenario = Scenario {
+        steps: vec![Step {
+            kind: StepKind::Logout,
+            timeout_seconds: 30,
+        }],
+    };
+    let mut driver = Driver::new(scenario, start);
+    let mut observation = Observation::default();
+    // The server refuses the first logout, the second question closes, the third is accepted.
+    for (round, answered) in [true, false, true].into_iter().enumerate() {
+        let now = start + LOGOUT_ROUND * u32::try_from(round).unwrap_or_default();
+        ready(&mut observation, Input::RequestLogout, true);
+        assert_eq!(
+            driver.advance(now, &observation),
+            Transition::Activate(Input::RequestLogout),
+            "round {round}"
+        );
+        assert_eq!(driver.advance(now, &observation), Transition::Wait);
+        if answered {
+            ready(&mut observation, Input::RequestLogout, false);
+            ready(&mut observation, Input::ConfirmLogout, true);
+            assert_eq!(
+                driver.advance(now, &observation),
+                Transition::Activate(Input::ConfirmLogout),
+                "round {round}"
+            );
+            ready(&mut observation, Input::ConfirmLogout, false);
+        }
+        let soon = now + Duration::from_secs(1);
+        ready(&mut observation, Input::RequestLogout, true);
+        assert_eq!(driver.advance(soon, &observation), Transition::Wait);
+    }
+    observation.logged_out = true;
+    assert_eq!(
+        driver.advance(start + LOGOUT_ROUND * 3, &observation),
+        Transition::StepOk {
+            index: 1,
+            kind: StepKind::Logout
+        },
+    );
+}
+
+const LOGOUT_ROUND: Duration = Duration::from_secs(4);

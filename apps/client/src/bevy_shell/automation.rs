@@ -256,7 +256,7 @@ struct Runner {
     /// The latest step reply already checked for a refusal.
     step_replies: u64,
     survey: Option<survey::Survey>,
-    /// When the logout step last pressed Escape to uncover its button.
+    /// When a control was last pressed, or Escape to uncover the logout button.
     escaped: Option<Instant>,
     /// A survey found something that does not work.
     broken: bool,
@@ -358,6 +358,9 @@ impl Runner {
             Transition::Activate(input) => {
                 if let Some(entity) = targets[input as usize] {
                     commands.trigger(Activate { entity });
+                    // The question that the button opens is not on screen yet: an Escape now
+                    // would close it unanswered.
+                    self.escaped = Some(Instant::now());
                 }
                 Ok(None)
             }

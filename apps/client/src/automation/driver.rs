@@ -57,6 +57,9 @@ pub(crate) struct Observation {
     pub failure: Option<&'static str>,
 }
 
+/// How long the logout step waits for the end of the session before it asks again.
+const LOGOUT_RETRY: Duration = Duration::from_secs(3);
+
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum Transition {
     Wait,
@@ -80,6 +83,8 @@ pub(crate) struct Driver {
     next: usize,
     start: Instant,
     sent: [bool; Input::ALL.len()],
+    /// When the last control was pressed.
+    pressed: Option<Instant>,
     move_baseline: Option<u64>,
     moves_sent: u8,
     first_direction: u8,
@@ -92,6 +97,7 @@ impl Driver {
             next: 0,
             start: now,
             sent: [false; Input::ALL.len()],
+            pressed: None,
             move_baseline: None,
             moves_sent: 0,
             first_direction: 0,
@@ -214,8 +220,20 @@ impl Driver {
                 return Transition::Move(direction);
             }
         };
+        if kind == Some(StepKind::Logout)
+            && self
+                .pressed
+                .is_some_and(|last| now.saturating_duration_since(last) >= LOGOUT_RETRY)
+        {
+            // The server refuses a logout in a fight or while it is busy, and the question can
+            // close unanswered: the player presses the button again.
+            for &input in inputs {
+                self.sent[input as usize] = false;
+            }
+        }
         for &input in inputs {
             if ready(input) && !std::mem::replace(&mut self.sent[input as usize], true) {
+                self.pressed = Some(now);
                 return Transition::Activate(input);
             }
         }
