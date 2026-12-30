@@ -687,6 +687,8 @@ pub(super) async fn journey(
     )
     .await?;
     expect(h, 4, &[(7865, 1), (7866, 1)]).await?;
+    super::bridge_disguise::activate(owner, admitted).await?;
+    expect(h, 4, &[(7865, 0), (7866, 1)]).await?;
     talk(
         owner,
         admitted,

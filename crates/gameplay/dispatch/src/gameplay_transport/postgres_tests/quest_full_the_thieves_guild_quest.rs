@@ -445,6 +445,25 @@ async fn exercise(h: &Harness) -> TestResult {
     )
     .await?;
     expect(h, 4, &[(7865, 1), (7866, 1)]).await?;
+    let npc = visit(owner, admitted, NURIK).await?;
+    let n = admitted.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk_refused(
+        owner,
+        admitted,
+        npc,
+        &[
+            (n, "hi"),
+            (n + 1, "dwarven bridge"),
+            (n + 2, "yes"),
+            (n + 3, "yes"),
+            (n + 4, "yes"),
+            (n + 5, "yes"),
+        ],
+    )
+    .await?;
+    expect(h, 4, &[(7865, 1), (7866, 1), (7871, 0)]).await?;
+    super::bridge_disguise::activate(owner, admitted).await?;
+    expect(h, 4, &[(7865, 0), (7866, 1)]).await?;
     talk(
         owner,
         admitted,
