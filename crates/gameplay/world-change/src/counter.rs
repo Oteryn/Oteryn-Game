@@ -1,5 +1,6 @@
 //! Credited World progress. Persistence, current authority and native source eligibility
 //! stay with the existing World-event owner and its consumers.
+pub mod feedback;
 mod opening;
 
 type Key = &'static str;

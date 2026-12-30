@@ -53,3 +53,64 @@ pub(super) async fn earn(
 ) -> TestResult {
     Box::pin(frontier::exercise(owner, admitted, h, ROUTE)).await
 }
+
+pub(super) async fn strike(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    creature: &str,
+    command: u64,
+) -> TestResult {
+    use super::fixture::debug;
+    use crate::foundation::{CommandId, CommandRef, MovementLocalPosition, OwnerDamageCommand};
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    let queue = owner.states.attack.lock().await.kills().clone();
+    let mut runtime = owner.runtime.lock().await;
+    let at = runtime
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    let health = runtime
+        .companion_policy(creature)
+        .map_err(debug)?
+        .maximum_health;
+    let target = runtime
+        .admit_encounter_actor(
+            creature,
+            health,
+            MovementLocalPosition { x: at.x + 1, ..at },
+        )
+        .map_err(debug)?;
+    runtime
+        .install_creature_policy(target, creature)
+        .map_err(debug)?;
+    runtime
+        .borrow_exact_actor_commit_at(owner.owner_now().get() / 1000)
+        .commit_damage_for_bound_attacker(
+            target,
+            actor,
+            CommandRef::new(session, CommandId::new(command).map_err(debug)?),
+            0,
+            OwnerDamageCommand {
+                target: creature.as_bytes(),
+                occurrence: session.as_bytes(),
+                binding: b"nonlethal-encounter-hit",
+                damage: 1,
+            },
+        )
+        .map_err(debug)?;
+    assert_eq!(
+        runtime.companion_snapshot(target).map_err(debug)?.health,
+        health - 1
+    );
+    queue.boss_damage_dealt(&runtime, target, actor, session);
+    drop(runtime);
+    super::creature_death_fixtures::drain_deaths(owner, admitted, &[]).await?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .remove_encounter_actor(target)
+        .map_err(debug)?;
+    Ok(())
+}

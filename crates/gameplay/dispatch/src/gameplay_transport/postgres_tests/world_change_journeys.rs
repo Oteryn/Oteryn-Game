@@ -871,9 +871,26 @@ async fn tower(
     assert_eq!(u64::try_from(personal)?, MAGES_TOWER_WORLD_KILLS);
     visit(o, p, b).await?;
     position(o, p, landing(b)?).await?;
+    let balance = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT counter::bigint FROM game_world_change_personal_counters WHERE change_key=$1",
+        )
+        .bind(kind.key())
+        .fetch_one(&h.pool)
+        .await
+    };
+    super::tower_access::strike(o, p, raging, 4001).await?;
+    assert_eq!(balance().await?, personal);
+    let session = p.game_session_id;
+    o.states.chat.admit(session, "Climber", o.owner_now());
     death(o, p, energized, 3001).await?;
     let converted = counter(h, kind).await?;
     assert_eq!((converted.stage, converted.counts[0]), (2, 0));
+    assert_eq!(balance().await?, personal);
+    for command in [4002, 4003] {
+        super::tower_access::strike(o, p, raging, command).await?;
+        assert_eq!(balance().await?, 0);
+    }
     death(o, p, raging, 3002).await?;
     let final_state = counter(h, kind).await?;
     assert_eq!(final_state.stage, 3);
@@ -883,6 +900,13 @@ async fn tower(
     assert_eq!(earned(h, MAGESLAYER).await?, 1);
     visit(o, p, b).await?;
     position(o, p, landing(b)?).await?;
+    let messages = o.states.chat.drain(session);
+    for expected in [
+        "GNAAAAAHRRRG!! WHAT? WHAT DID YOU DO TO ME!! I... I feel the energies crawling away... from me... DIE!!!!",
+        "I WILL RETURN!! My death will just be a door to await my homecoming, my physical hull will be... my... argh...",
+    ] {
+        assert_eq!(messages.iter().filter(|line| matches!(line, oteryn_protocol_oteryn::chat::ChatLine::System { text } if text == expected)).count(), 1, "{messages:?}");
+    }
     // Publish a future save so this test never races a short random delay.
     sqlx::raw_sql(
         "CREATE FUNCTION next_save_clock() RETURNS trigger LANGUAGE plpgsql AS $$

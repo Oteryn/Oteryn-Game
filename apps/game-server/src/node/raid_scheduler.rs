@@ -281,6 +281,7 @@ fn raid_check_failed(last: &mut Option<(&'static str, String)>, step: &'static s
 pub(super) async fn run(
     scheduler: RaidScheduler<'_, '_, '_>,
     admin: Option<&super::config::AdminConfig>,
+    messages: &crate::gameplay_transport::ChannelMessages,
     stop: &CancellationToken,
 ) {
     let Some(bundle_digest) = scheduler.bundle_digest else {
@@ -349,7 +350,7 @@ pub(super) async fn run(
                 "world_changes_pass",
                 Some(Duration::from_secs(1)),
             );
-            let done = world_changes::observe(&scheduler, generation, &mut changes).await;
+            let done = world_changes::observe(&scheduler, generation, &mut changes, messages).await;
             pass.finish(done.is_ok());
             if now_ms >= next_seasonal_check {
                 world_changes::observe_seasonal(&scheduler, generation, &mut previous_season).await;
