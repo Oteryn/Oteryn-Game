@@ -2386,6 +2386,11 @@ fn validate_document(
                 && !callback.has_personal_state())
             || !shared_offerings::valid(callback)
             || callback.effects.combat_gate.as_ref().is_some_and(|gate| !gate.valid_for(callback))
+            || callback.effects.passage_exit.as_ref().is_some_and(|exit| {
+                !super::valid_quest_key(exit) || callback.lever.is_none() || !callback.reversible
+                    || callback.opening_only || callback.passages.is_empty()
+                    || callback.passages.iter().any(|p| !p.require_state || p.if_present)
+            })
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
@@ -2450,12 +2455,14 @@ fn validate_document(
                     Some(NativeRule::MakeBelieveGong { interaction }) => interaction.accepts(callback),
                     _ => false,
                 })
+            || (!callback.effects.ground_outputs.is_empty() && !per_use_reward::ground_outputs_admitted(callback))
             || (callback.opening_only
                 && (callback.trigger != Trigger::Use
                     || callback.lever.is_none()
                     || !callback.reversible
                     || !callback.has_state()
                     || (callback.offerings.is_empty()
+                        && callback.effects.ground_outputs.is_empty()
                         && callback.effects.paired_transform.is_none()
                         && !callback.effects.party_transfer.as_ref().is_some_and(|party| party.carried_admission.is_some()))
                     || callback.experience.is_some()
@@ -2567,7 +2574,7 @@ fn validate_document(
             || callback
                 .passages
                 .iter()
-                .any(|p| p.if_present && callback.effects.passages_reset_after_ms.is_none())
+                .any(|p| p.if_present && callback.effects.passages_reset_after_ms.is_none() && !callback.resets_guarded_exit())
             || unique_storage.len() != callback.storage.len()
             || callback.storage.iter().filter(|s| s.add.is_some()).count() > 1
             || callback.storage.iter().any(|s| {
@@ -2751,7 +2758,7 @@ fn validate_document(
             })
             || ((!callback.present.is_empty() || !callback.required_travel.is_empty())
                 && (!callback.has_state() || callback.is_read_only()))
-            || callback.offerings.len() > MAX_EFFECTS
+            || (callback.offerings.len() > MAX_EFFECTS && !callback.consumes_required_stacks())
             || callback
                 .experience
                 .is_some_and(|xp| !(1..=super::QUESTGATE0_RL_05).contains(&xp))

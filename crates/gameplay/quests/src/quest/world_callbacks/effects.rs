@@ -464,6 +464,12 @@ pub struct CallbackEffects {
     pub timed_swap_close: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub add_item: Option<GroundAddItem>,
+    /// Fresh portable stacks produced at fixed cells on the opening stroke.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ground_outputs: Vec<super::Offering>,
+    /// Reference to the guarded STEP projected by linked reversible switches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passage_exit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offering_fluid_subtype: Option<u8>,
     #[serde(default, skip_serializing_if = "is_false")]

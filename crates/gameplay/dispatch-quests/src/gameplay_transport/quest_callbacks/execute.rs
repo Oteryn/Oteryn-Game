@@ -810,6 +810,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
             Err(disposition) => return disposition,
         };
+        let close = if callback.effects.passage_exit.is_some() {
+            let Some(hidden) = super::linked_passages::hidden(map, callback) else {
+                return refused();
+            };
+            hidden
+        } else {
+            close
+        };
         if callback.chayenne_timed_lever()
             && let Some([resting, _]) = callback.lever
         {
@@ -1010,7 +1018,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return UseDisposition::NothingToUse;
         }
         if let Some(pair) = callback.lever {
-            let appearance = pair[usize::from(!close && !lever_on)];
+            let appearance =
+                pair[usize::from((!close || callback.effects.passage_exit.is_some()) && !lever_on)];
             if callback.effects.paired_transform.is_some() {
                 if !pair.contains(&before.appearance_id) || before.pickupable {
                     return UseDisposition::NothingToUse;
@@ -1332,6 +1341,22 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 return refused();
             };
             replacements.push((key, after, passable));
+        }
+        if let Some(name) = &callback.effects.passage_exit {
+            let Some(exit) = self
+                .host
+                .callback_content()
+                .iter()
+                .find(|exit| exit.key == *name && exit.quest == callback.quest)
+            else {
+                return refused();
+            };
+            if self.ground_requirements_match(runtime, map, exit) {
+                let Some(replacement) = super::linked_passages::portal(map, exit, lever_on) else {
+                    return refused();
+                };
+                replacements.push(replacement);
+            }
         }
         for passage_definition in &callback.passages {
             let passage = passage_definition;

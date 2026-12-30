@@ -1001,6 +1001,21 @@ pub(super) async fn consume(
     if coffin == Some(VampireCoffinKind::Ordinary) {
         return vampire_coffin::record_encounter(tx, fence.character_id).await;
     }
+    if !callback.effects.ground_outputs.is_empty() {
+        let Some(native) = native else {
+            return Ok(false);
+        };
+        return portable_output::dispenser::dispense(
+            tx,
+            permit,
+            fence,
+            request,
+            &callback.effects.ground_outputs,
+            (context, native),
+            scope_guard,
+        )
+        .await;
+    }
     if callback.offerings.is_empty()
         && survey_offering.is_none()
         && callback.item_on_target.is_none()

@@ -316,8 +316,11 @@
                 "action": null,
                 "appearance": null
               },
-              "lever": null,
-              "reversible": false,
+              "lever": [
+                2773,
+                2772
+              ],
+              "reversible": true,
               "passages": [],
               "teleport": null,
               "storage": [
@@ -351,19 +354,28 @@
               ],
               "requires_world_admission": true,
               "effects": {
-                "item_reward": {
-                  "item": "oteryn:item.tibia.i3547",
-                  "count": 8,
-                  "contents": [],
-                  "additional": [
-                    {
-                      "item": "oteryn:item.tibia.i3548",
-                      "count": 12
-                    }
-                  ]
-                },
-                "item_reward_per_use": true
-              }
+                "ground_outputs": [
+                  {
+                    "position": {
+                      "x": 32838,
+                      "y": 32264,
+                      "floor": -14
+                    },
+                    "item": "oteryn:item.tibia.i3547",
+                    "count": 8
+                  },
+                  {
+                    "position": {
+                      "x": 32839,
+                      "y": 32263,
+                      "floor": -14
+                    },
+                    "item": "oteryn:item.tibia.i3548",
+                    "count": 12
+                  }
+                ]
+              },
+              "opening_only": true
             }
           }
         },
@@ -386,7 +398,7 @@
                 2772,
                 2773
               ],
-              "reversible": false,
+              "reversible": true,
               "passages": [
                 {
                   "position": {
@@ -395,7 +407,7 @@
                     "floor": -14
                   },
                   "appearance": 2153,
-                  "if_present": true
+                  "require_state": true
                 },
                 {
                   "position": {
@@ -404,7 +416,7 @@
                     "floor": -14
                   },
                   "appearance": 2153,
-                  "if_present": true
+                  "require_state": true
                 },
                 {
                   "position": {
@@ -413,7 +425,7 @@
                     "floor": -14
                   },
                   "appearance": 2153,
-                  "if_present": true
+                  "require_state": true
                 },
                 {
                   "position": {
@@ -422,7 +434,7 @@
                     "floor": -14
                   },
                   "appearance": 2153,
-                  "if_present": true
+                  "require_state": true
                 }
               ],
               "teleport": null,
@@ -451,8 +463,7 @@
               ],
               "requires_world_admission": true,
               "effects": {
-                "reset_after_ms": 61000,
-                "passages_reset_after_ms": 60000
+                "passage_exit": "oteryn:quest-callback/dreamers-challenge/board-exit"
               }
             }
           }
@@ -483,7 +494,28 @@
               },
               "lever": null,
               "reversible": false,
-              "passages": [],
+              "passages": [
+                {
+                  "position": {
+                    "x": 32836,
+                    "y": 32278,
+                    "floor": -14
+                  },
+                  "appearance": 2773,
+                  "replacement": 2772,
+                  "if_present": true
+                },
+                {
+                  "position": {
+                    "x": 32834,
+                    "y": 32285,
+                    "floor": -14
+                  },
+                  "appearance": 2773,
+                  "replacement": 2772,
+                  "if_present": true
+                }
+              ],
               "teleport": {
                 "x": 32920,
                 "y": 32296,
@@ -512,7 +544,89 @@
                   "at_least": true
                 }
               ],
-              "offerings": [],
+              "offerings": [
+                {
+                  "position": {
+                    "x": 32845,
+                    "y": 32264,
+                    "floor": -14
+                  },
+                  "item": "oteryn:item.tibia.i3548",
+                  "count": 1
+                },
+                {
+                  "position": {
+                    "x": 32843,
+                    "y": 32266,
+                    "floor": -14
+                  },
+                  "item": "oteryn:item.tibia.i3548",
+                  "count": 1
+                },
+                {
+                  "position": {
+                    "x": 32843,
+                    "y": 32268,
+                    "floor": -14
+                  },
+                  "item": "oteryn:item.tibia.i3548",
+                  "count": 1
+                },
+                {
+                  "position": {
+                    "x": 32845,
+                    "y": 32268,
+                    "floor": -14
+                  },
+                  "item": "oteryn:item.tibia.i3548",
+                  "count": 1
+                },
+                {
+                  "position": {
+                    "x": 32844,
+                    "y": 32267,
+                    "floor": -14
+                  },
+                  "item": "oteryn:item.tibia.i3548",
+                  "count": 1
+                },
+                {
+                  "position": {
+                    "x": 32840,
+                    "y": 32269,
+                    "floor": -14
+                  },
+                  "item": "oteryn:item.tibia.i3548",
+                  "count": 1
+                },
+                {
+                  "position": {
+                    "x": 32841,
+                    "y": 32269,
+                    "floor": -14
+                  },
+                  "item": "oteryn:item.tibia.i3547",
+                  "count": 1
+                },
+                {
+                  "position": {
+                    "x": 32840,
+                    "y": 32268,
+                    "floor": -14
+                  },
+                  "item": "oteryn:item.tibia.i3547",
+                  "count": 1
+                },
+                {
+                  "position": {
+                    "x": 32842,
+                    "y": 32267,
+                    "floor": -14
+                  },
+                  "item": "oteryn:item.tibia.i3547",
+                  "count": 1
+                }
+              ],
               "item_on_target": null,
               "return_on_failure": true,
               "failure_message": null,
@@ -638,7 +752,11 @@
                     }
                   ]
                 }
-              ]
+              ],
+              "effects": {
+                "requires_form": 1949,
+                "transform": 6298
+              }
             }
           }
         },

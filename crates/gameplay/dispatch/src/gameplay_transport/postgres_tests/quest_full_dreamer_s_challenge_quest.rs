@@ -434,13 +434,11 @@ impl Journey<'_, '_, '_> {
             book,
             "Book of the Lost Heroes\nAskuro\nMantar\nIldoni\nMaxmof\nXemodo\nOxanti"
         );
-        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
-            .await?;
+        self.dispense_tokens().await?;
         self.update(3547, 8);
         self.update(3548, 12);
         self.check("token switch").await?;
-        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
-            .await?;
+        self.dispense_tokens().await?;
         self.update(3547, 8);
         self.update(3548, 12);
         self.check("token switch can replenish lost pieces").await?;
@@ -450,6 +448,10 @@ impl Journey<'_, '_, '_> {
             self.check("tic-tac-toe token placed through MOVE").await?;
         }
         self.use_item(pos(32836, 32278, 14), 2772, None).await?;
+        // Cross the passage before the inner lever restores the pillars.
+        self.walk(pos(32835, 32286, 14), 0).await?;
+        self.use_item(pos(32834, 32285, 14), 2772, None).await?;
+        self.use_item(pos(32834, 32285, 14), 2772, None).await?;
         self.check("tic-tac-toe switch").await?;
         self.walk(source(board)?, 0).await?;
         // Stop here. The authored exit leads straight to the bed, skipping the
@@ -594,6 +596,30 @@ impl Journey<'_, '_, '_> {
                 // A diagonal step costs three cardinal beats.
                 self.tick(Duration::from_millis(900))?;
             }
+        }
+        Ok(())
+    }
+
+    async fn dispense_tokens(&mut self) -> TestResult {
+        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
+            .await?;
+        self.check("first pull only turns the lever").await?;
+        // USE addresses the original placement, including after its first turn.
+        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
+            .await?;
+        for (at, item, count) in [
+            (pos(32838, 32264, 14), 3547, 8),
+            (pos(32839, 32263, 14), 3548, 12),
+        ] {
+            self.walk(at, 1).await?;
+            self.admitted = super::dreamer_board_fixtures::pickup(
+                &self.owner,
+                self.admitted,
+                at,
+                item_reference(&self.owner, item)?,
+                count,
+            )
+            .await?;
         }
         Ok(())
     }

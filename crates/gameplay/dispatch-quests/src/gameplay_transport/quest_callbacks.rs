@@ -65,6 +65,7 @@ pub mod gathering;
 pub mod goblin_elevator;
 pub mod ground_stack;
 pub mod harm_wards;
+mod linked_passages;
 pub mod live_targets;
 pub mod maior;
 pub mod make_believe;
