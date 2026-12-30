@@ -45,6 +45,7 @@ const POETRY: Position = position(32704, 31605, -14);
 const MEMORY: Position = position(33152, 31640, -11);
 const RUNES: Position = position(32754, 32559, -9);
 const QUEEN: Position = position(32260, 31866, -14);
+const ELVITH: Position = position(32670, 31607, -7);
 const MORTIMER: Position = position(32500, 31627, -7);
 const LURIK: Position = position(32318, 31134, -7);
 const BERENICE: Position = position(32359, 32812, -7);
@@ -69,8 +70,8 @@ pub(super) fn world(
     let east = CALASSA_APPROACHES[1];
     let mut patches = [
         ANGUS, UZGOD, MAX, dive, BROOCH, ICE, SECOND_ICE, BUTTERFLY, BELLS, URN, POETRY, MEMORY,
-        RUNES, QUEEN, MORTIMER, LURIK, BERENICE, DRESS, SOUTH, NORTH, LOGBOOK, DRAGON, MUSIC,
-        TRENCH,
+        RUNES, QUEEN, ELVITH, MORTIMER, LURIK, BERENICE, DRESS, SOUTH, NORTH, LOGBOOK, DRAGON,
+        MUSIC, TRENCH,
     ]
     .map(|p| (p.x - 3, p.y - 3, p.x + 3, p.y + 3, p.floor))
     .to_vec();
@@ -105,6 +106,7 @@ fn placements(content: &Path) -> TestResult<NpcPlacementTable> {
         ("oteryn:npc.lurik", LURIK),
         ("oteryn:npc.berenice", BERENICE),
         ("oteryn:npc.mortimer", MORTIMER),
+        ("oteryn:npc.elvith", ELVITH),
         ("oteryn:npc.uzgod", UZGOD),
         ("oteryn:npc.captain_max", MAX),
     ];
@@ -687,6 +689,59 @@ async fn dive_at_calassa(
     Ok(())
 }
 
+async fn recover_missing(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    session: &mut AdmittedSession,
+    h: &Harness,
+    seller: EntityRef,
+    item: u32,
+    price: u16,
+    keyword: &str,
+) -> TestResult {
+    use super::m39_bone_journey_fixtures::carried;
+    let mut seq = 100_000 + u64::from(item);
+    super::qengine_voucher_stories_fixtures::mint(owner, session, 3035, price / 100, &mut seq)
+        .await?;
+    if price % 100 != 0 {
+        super::qengine_voucher_stories_fixtures::mint(owner, session, 3031, price % 100, &mut seq)
+            .await?;
+    }
+    let funds = |h| async move {
+        Ok::<i64, Box<dyn std::error::Error>>(
+            carried(h, 3035).await? * 100 + carried(h, 3031).await?,
+        )
+    };
+    let before = funds(h).await?;
+    assert_eq!(
+        conversation(owner, session, seller, &["hi", keyword, "yes"]).await?,
+        NpcIntentDisposition::Rejected
+    );
+    assert_eq!(funds(h).await?, before);
+    assert_eq!(carried(h, item).await?, 1);
+    super::questpc8_trader::drop_item(
+        owner,
+        session,
+        h,
+        &mut seq,
+        &format!("oteryn:item.tibia.i{item}"),
+    )
+    .await?;
+    assert_eq!(carried(h, item).await?, 0);
+    let payment = session.continuity.next_command_id + 2;
+    assert_eq!(
+        conversation(owner, session, seller, &["hi", keyword, "yes"]).await?,
+        NpcIntentDisposition::Ok
+    );
+    let replay = wire(owner, session, payment, 7, talk_payload(seller, "yes")?).await?;
+    assert_eq!(
+        decode_npc_intent_result(&replay).map_err(debug)?,
+        NpcIntentDisposition::Ok
+    );
+    assert_eq!(funds(h).await?, before - i64::from(price));
+    assert_eq!(carried(h, item).await?, 1);
+    Ok(())
+}
+
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     session: &mut AdmittedSession,
@@ -945,6 +1000,7 @@ pub(super) async fn exercise(
         NpcIntentDisposition::Ok
     );
     state(h, 9, Some((butterfly, 9)), &[4863, 4872]).await?;
+    recover_missing(owner, session, h, angus, 4863, 250, "preparation kit").await?;
     relocate(
         owner,
         session,
@@ -983,6 +1039,7 @@ pub(super) async fn exercise(
         NpcIntentDisposition::Ok
     );
     state(h, 12, Some((plant, 18)), &[4867, 4872]).await?;
+    recover_missing(owner, session, h, angus, 4867, 500, "botanist's container").await?;
     relocate(owner, session, position(BELLS.x - 1, BELLS.y, BELLS.floor)).await?;
     tool_use(owner, session, 4867, Some(BELLS)).await?;
     state(h, 13, Some((plant, 19)), &[4868, 4872]).await?;
@@ -1022,6 +1079,9 @@ pub(super) async fn exercise(
         UseDisposition::Committed
     );
     state(h, 19, Some((poetry, 37)), &[4844, 4872]).await?;
+    let elvith = npc(owner, "oteryn:npc.elvith").await?;
+    relocate(owner, session, position(32670, 31606, -7)).await?;
+    recover_missing(owner, session, h, elvith, 4844, 500, "elven poetry book").await?;
 
     relocate(owner, session, angus_side).await?;
     let terminal = session.continuity.next_command_id + 1;
@@ -1271,6 +1331,21 @@ pub(super) async fn exercise(
     );
     let badges:i64=sqlx::query_scalar("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/sea_scout'").fetch_one(&h.pool).await?;
     assert_eq!(badges, 1);
+    let pearl = super::questpc8_trader::trade_intent(
+        owner,
+        lurik,
+        "oteryn:npc.lurik",
+        "oteryn:item.tibia.i5021",
+        oteryn_protocol_oteryn::npc_service::NpcTradeSide::Buy,
+    )
+    .await?;
+    assert_eq!(pearl.expected_unit_price, 80);
+    let before = session.continuity.next_command_id;
+    let refused =
+        super::grizzly_npc_fixtures::wire::trade(owner, session, h, before, &pearl, None, false)
+            .await?;
+    assert_ne!(refused, [NpcIntentDisposition::Ok]);
+    assert_eq!(super::m39_bone_journey_fixtures::carried(h, 5021).await?, 0);
     let finish = session.continuity.next_command_id + 1;
     speak!(angus, angus_side, "mission");
     let replay = wire(owner, session, finish, 7, talk_payload(angus, "mission")?).await?;
@@ -1287,6 +1362,13 @@ pub(super) async fn exercise(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(completions, 1);
+    relocate(owner, session, north_base).await?;
+    let next = session.continuity.next_command_id;
+    let bought =
+        super::grizzly_npc_fixtures::wire::trade(owner, session, h, next, &pearl, None, true)
+            .await?;
+    assert_eq!(bought, [NpcIntentDisposition::Ok, NpcIntentDisposition::Ok]);
+    assert_eq!(super::m39_bone_journey_fixtures::carried(h, 5021).await?, 7);
     assert_journal(owner, session).await?;
 
     Ok(())

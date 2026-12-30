@@ -372,7 +372,7 @@ pub(super) async fn prepare_item(
     .await
 }
 
-async fn drop_item(
+pub(super) async fn drop_item(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     h: &Harness,

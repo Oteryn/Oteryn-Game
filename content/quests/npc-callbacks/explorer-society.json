@@ -5291,6 +5291,1441 @@
         "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-preparation-kit-9-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "preparation kit"
+      ],
+      "topic": 0,
+      "next_topic": 71,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a preparation kit for 250 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-preparation-kit-9",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 71,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4863",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your preparation kit."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
+      ],
+      "fee": {
+        "gold": 250,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4863",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-preparation-kit-12-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "preparation kit"
+      ],
+      "topic": 0,
+      "next_topic": 71,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a preparation kit for 250 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-preparation-kit-12",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 71,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4863",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your preparation kit."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
+      ],
+      "fee": {
+        "gold": 250,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4863",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-preparation-kit-15-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "preparation kit"
+      ],
+      "topic": 0,
+      "next_topic": 71,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 15,
+          "maximum": 15,
+          "set": 15,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a preparation kit for 250 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-preparation-kit-15",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 71,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 15,
+          "maximum": 15,
+          "set": 15,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4863",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your preparation kit."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
+      ],
+      "fee": {
+        "gold": 250,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4863",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-botanists-container-18-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "botanist's container"
+      ],
+      "topic": 0,
+      "next_topic": 72,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 18,
+          "maximum": 18,
+          "set": 18,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a botanist's container for 500 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-botanists-container-18",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 72,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 18,
+          "maximum": 18,
+          "set": 18,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your botanist's container."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
+      ],
+      "fee": {
+        "gold": 500,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4867",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-botanists-container-21-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "botanist's container"
+      ],
+      "topic": 0,
+      "next_topic": 72,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a botanist's container for 500 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-botanists-container-21",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 72,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your botanist's container."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
+      ],
+      "fee": {
+        "gold": 500,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4867",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-botanists-container-24-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "botanist's container"
+      ],
+      "topic": 0,
+      "next_topic": 72,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 24,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a botanist's container for 500 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-botanists-container-24",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 72,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 24,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your botanist's container."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
+      ],
+      "fee": {
+        "gold": 500,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4867",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-ectoplasm-container-45-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "ectoplasm container"
+      ],
+      "topic": 0,
+      "next_topic": 73,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
+          "minimum": 45,
+          "maximum": 45,
+          "set": 45,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a ectoplasm container for 750 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Ectoplasm_Container"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-ectoplasm-container-45",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 73,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
+          "minimum": 45,
+          "maximum": 45,
+          "set": 45,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4852",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your ectoplasm container."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Ectoplasm_Container"
+      ],
+      "fee": {
+        "gold": 750,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4852",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-crown-backpack-56-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "crown backpack"
+      ],
+      "topic": 0,
+      "next_topic": 74,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+          "minimum": 56,
+          "maximum": 56,
+          "set": 56,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a crown backpack for 800 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Crown_Backpack"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-crown-backpack-56",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 74,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+          "minimum": 56,
+          "maximum": 56,
+          "set": 56,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9605",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your crown backpack."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Crown_Backpack"
+      ],
+      "fee": {
+        "gold": 800,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-orichalcum-pearl-56-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "orichalcum pearl"
+      ],
+      "topic": 0,
+      "next_topic": 75,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+          "minimum": 56,
+          "maximum": 56,
+          "set": 56,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a orichalcum pearl for 80 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Orichalcum_Pearl"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/buy-orichalcum-pearl-56",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 75,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+          "minimum": 56,
+          "maximum": 56,
+          "set": 56,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i5021",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your orichalcum pearl."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Orichalcum_Pearl"
+      ],
+      "fee": {
+        "gold": 80,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-preparation-kit-9-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "preparation kit"
+      ],
+      "topic": 0,
+      "next_topic": 71,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a preparation kit for 250 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-preparation-kit-9",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 71,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4863",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your preparation kit."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
+      ],
+      "fee": {
+        "gold": 250,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4863",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-preparation-kit-12-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "preparation kit"
+      ],
+      "topic": 0,
+      "next_topic": 71,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a preparation kit for 250 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-preparation-kit-12",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 71,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4863",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your preparation kit."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
+      ],
+      "fee": {
+        "gold": 250,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4863",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-preparation-kit-15-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "preparation kit"
+      ],
+      "topic": 0,
+      "next_topic": 71,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 15,
+          "maximum": 15,
+          "set": 15,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a preparation kit for 250 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-preparation-kit-15",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 71,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 15,
+          "maximum": 15,
+          "set": 15,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4863",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your preparation kit."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
+      ],
+      "fee": {
+        "gold": 250,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4863",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-botanists-container-18-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "botanist's container"
+      ],
+      "topic": 0,
+      "next_topic": 72,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 18,
+          "maximum": 18,
+          "set": 18,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a botanist's container for 500 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-botanists-container-18",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 72,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 18,
+          "maximum": 18,
+          "set": 18,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your botanist's container."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
+      ],
+      "fee": {
+        "gold": 500,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4867",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-botanists-container-21-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "botanist's container"
+      ],
+      "topic": 0,
+      "next_topic": 72,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a botanist's container for 500 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-botanists-container-21",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 72,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your botanist's container."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
+      ],
+      "fee": {
+        "gold": 500,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4867",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-botanists-container-24-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "botanist's container"
+      ],
+      "topic": 0,
+      "next_topic": 72,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 24,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a botanist's container for 500 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-botanists-container-24",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 72,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 24,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your botanist's container."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
+      ],
+      "fee": {
+        "gold": 500,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4867",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-ectoplasm-container-45-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "ectoplasm container"
+      ],
+      "topic": 0,
+      "next_topic": 73,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
+          "minimum": 45,
+          "maximum": 45,
+          "set": 45,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a ectoplasm container for 750 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Ectoplasm_Container"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-ectoplasm-container-45",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 73,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
+          "minimum": 45,
+          "maximum": 45,
+          "set": 45,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4852",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your ectoplasm container."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Ectoplasm_Container"
+      ],
+      "fee": {
+        "gold": 750,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4852",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-crown-backpack-56-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "crown backpack"
+      ],
+      "topic": 0,
+      "next_topic": 74,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+          "minimum": 56,
+          "maximum": 56,
+          "set": 56,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a crown backpack for 800 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Crown_Backpack"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-crown-backpack-56",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 74,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+          "minimum": 56,
+          "maximum": 56,
+          "set": 56,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9605",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your crown backpack."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Crown_Backpack"
+      ],
+      "fee": {
+        "gold": 800,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-orichalcum-pearl-56-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "orichalcum pearl"
+      ],
+      "topic": 0,
+      "next_topic": 75,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+          "minimum": 56,
+          "maximum": 56,
+          "set": 56,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a orichalcum pearl for 80 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Orichalcum_Pearl"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-orichalcum-pearl-56",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 75,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+          "minimum": 56,
+          "maximum": 56,
+          "set": 56,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i5021",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your orichalcum pearl."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Orichalcum_Pearl"
+      ],
+      "fee": {
+        "gold": 80,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/elvith/buy-elven-poetry-book-37-ask",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.elvith",
+      "keywords": [
+        "elven poetry book"
+      ],
+      "topic": 0,
+      "next_topic": 71,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 37,
+          "maximum": 37,
+          "set": 37,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you want to buy a elven poetry book for 500 gold?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Elven_Poetry_Book"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/elvith/buy-elven-poetry-book-37",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.elvith",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 71,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 37,
+          "maximum": 37,
+          "set": 37,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4844",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your elven poetry book."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Elven_Poetry_Book"
+      ],
+      "fee": {
+        "gold": 500,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4844",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
     }
   ],
   "tracks": [
