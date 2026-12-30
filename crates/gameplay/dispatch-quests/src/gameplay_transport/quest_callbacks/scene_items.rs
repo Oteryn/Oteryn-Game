@@ -706,6 +706,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .emit_movement_effect(tile(effect.position), effect.effect);
         }
         if publication.fresh_effects
+            && let Some(magic) = &callback.effects.magic
+            && let Some(position) = magic.position
+        {
+            map.facts.emit_movement_effect(tile(position), magic.effect);
+        }
+        if publication.fresh_effects
             && let Some(speech) = &callback.effects.player_speech
         {
             self.states

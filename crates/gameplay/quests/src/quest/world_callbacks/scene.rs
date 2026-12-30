@@ -295,7 +295,9 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         && pads_valid
         && (!scene.ground_conversion || ground_conversion)
         && (!scene.idle_turn
-            || (scene.ground_move.is_some() && callback.lever.is_some() && !callback.reversible))
+            || ((scene.ground_move.is_some() || ground_conversion)
+                && callback.lever.is_some()
+                && !callback.reversible))
         && scene.ground_move.as_ref().is_none_or(|movement| {
             (-15..=0).contains(&movement.from.floor)
                 && (-15..=0).contains(&movement.to.floor)
@@ -321,7 +323,15 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         && callback.experience.is_none()
         && callback.monk_reward.is_none()
         && callback.effects.transform.is_none()
-        && (callback.effects.magic.is_none() || offering_scene)
+        && (callback.effects.magic.is_none()
+            || offering_scene
+            || scene.ground_move.as_ref().is_some_and(|movement| {
+                callback
+                    .effects
+                    .magic
+                    .as_ref()
+                    .is_some_and(|magic| magic.position == Some(movement.from))
+            }))
         && (callback.effects.reset_after_ms.is_none() || offering_scene)
         && callback.effects.facing.is_none()
         && callback.effects.item_reward.is_none()

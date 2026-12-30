@@ -586,7 +586,8 @@
             }
           ],
           "close": [],
-          "ground_conversion": true
+          "ground_conversion": true,
+          "idle_turn": true
         }
       },
       "sources": [
@@ -648,6 +649,14 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
+        "magic": {
+          "position": {
+            "x": 32594,
+            "y": 32214,
+            "floor": -9
+          },
+          "effect": 11
+        },
         "scene": {
           "open": [
             {

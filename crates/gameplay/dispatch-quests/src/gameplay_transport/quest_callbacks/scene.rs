@@ -119,6 +119,25 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         .filter_map(|entry| ground.facts(&map.facts).added_entry(entry.item()))
                         .any(|facts| facts.appearance_id == movement.appearance)
                 }
+                None if scene.ground_conversion => {
+                    let [offering] = callback.offerings.as_slice() else {
+                        return Some(UseDisposition::Rejected);
+                    };
+                    let index = {
+                        let runtime = self.runtime.lock().await;
+                        pinned_index(&runtime, self.active_generation)?
+                    };
+                    let ground = self
+                        .host
+                        .loop_ground(map.overlay.base(), Some(index))
+                        .await?;
+                    let runtime = self.runtime.lock().await;
+                    self.ground_requirements_match(&runtime, map, callback)
+                        && ground.overlay().tile(tile(offering.position)).into_iter()
+                            .flat_map(|cell| cell.added())
+                            .any(|entry| matches!(entry.item(), AddedItem::Ground(item)
+                                if item.definition.production_key == offering.item && item.quantity == u32::from(offering.count)))
+                }
                 None => true,
             };
         let appearance_id = callback.idle_lever(before.appearance_id, complete)?;

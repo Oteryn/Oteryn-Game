@@ -372,6 +372,14 @@ fn outlaw_camp_power_scenes_require_distinct_cells_and_a_guarded_conversion() ->
     let movement = scene.ground_move.as_mut().ok_or("missing ring movement")?;
     assert_ne!(movement.from.floor, movement.to.floor);
     let landing = movement.to;
+    assert_eq!(
+        transfer
+            .effects
+            .magic
+            .as_ref()
+            .and_then(|magic| magic.position),
+        Some(movement.from)
+    );
     movement.to = movement.from;
     assert!(!super::scene::valid_scene(transfer, &scene));
 
@@ -398,6 +406,7 @@ fn outlaw_camp_power_scenes_require_distinct_cells_and_a_guarded_conversion() ->
     assert!(loaded.catalogue().transition(&burn.key).is_some());
     let scene = burn.effects.scene.as_ref().ok_or("missing burn scene")?;
     assert!(scene.ground_conversion);
+    assert!(scene.idle_turn);
     assert_eq!(burn.offerings[0].position, landing);
     assert!(
         scene

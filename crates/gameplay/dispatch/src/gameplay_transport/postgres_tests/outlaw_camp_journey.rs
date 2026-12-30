@@ -529,11 +529,51 @@ async fn power_switches(
     };
     assert_eq!(moved.item.item_instance_id, source.item.item_instance_id);
     assert_eq!(moved.item.ground.spatial_position, spatial(transfer.to));
-    assert_eq!(
-        use_lever(owner, admitted, &burn).await?,
-        UseDisposition::Rejected
-    );
-
+    let count_visuals = |owner: &ComposedFreshAdmission<'_, '_, '_>| {
+        owner
+            .observe_movement_effects(0)
+            .iter()
+            .filter(|(_, at, effect)| {
+                (at.x, at.y, at.floor, *effect)
+                    == (transfer.from.x, transfer.from.y, transfer.from.floor, 11)
+            })
+            .count()
+    };
+    assert_eq!(count_visuals(owner), 1);
+    if burn_scene.idle_turn {
+        let selector = burn.selector.native.as_ref().ok_or("burn selector")?;
+        let key = placement_key(scene_cell(selector.position), selector.ordinal)
+            .ok_or("burn placement")?;
+        let stale = target(owner, key)?;
+        assert_eq!(
+            use_lever(owner, admitted, &burn).await?,
+            UseDisposition::Committed
+        );
+        let command = admitted.continuity.next_command_id;
+        assert_eq!(
+            use_object(owner, admitted, command, &stale).await?,
+            UseDisposition::StaleState
+        );
+        assert_eq!(
+            use_lever(owner, admitted, &burn).await?,
+            UseDisposition::Committed
+        );
+        let ground = owner
+            .root
+            .read_item_loop_ground_for_scope(fence.runtime_scope)
+            .await?;
+        assert_eq!(ground.len(), 1);
+        assert_eq!(
+            ground[0].item.item_instance_id,
+            source.item.item_instance_id
+        );
+        assert_eq!(count_visuals(owner), 1);
+    } else {
+        assert_eq!(
+            use_lever(owner, admitted, &burn).await?,
+            UseDisposition::Rejected
+        );
+    }
     // Materialize the captured barrel through the ordinary map MOVE, then
     // position it on the plate through the fenced Ground owner for this scenario.
     let origin = TilePos {
@@ -548,7 +588,10 @@ async fn power_switches(
     position_actor(owner, admitted, adjacent).await?;
     let map = owner.bundle_map().ok_or("native World")?;
     let actor = admitted.runtime_actor.ok_or("journey actor")?;
-    let permit = owner.optional_spell_lane_permit().await.ok_or("Ground owner lane")?;
+    let permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("Ground owner lane")?;
     let command = |command_id| UseCommand {
         game_session_id: admitted.game_session_id,
         command_id,
