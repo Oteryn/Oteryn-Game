@@ -64,7 +64,7 @@ fn scenario(ring: bool, divert: bool) -> TestResult {
         let active = controller.active().ok_or("active content")?;
         let bundle = travel_world(
             world,
-            &[(32462, 31174, -7), (32462, 31173, -7), (32225, 31381, -7)],
+            &[(32462, 31173, -7), (32462, 31174, -7), (32225, 31381, -7)],
         )?;
         let start = bundle.start();
         let base = pin.qualified_room().clone();
@@ -95,7 +95,7 @@ fn scenario(ring: bool, divert: bool) -> TestResult {
             ),
             base,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
-            2,
+            3,
         )?;
         deps.combat_room = Some(room);
         let mut owner = deps.owner(&h, &authority);
