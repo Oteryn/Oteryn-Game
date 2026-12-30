@@ -71,6 +71,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                     introduce_passage: false,
                     storm_roll: None,
                     departure_confirmed: false,
+                    cash_alternative: None,
                 },
                 rule.warning.clone(),
             )
