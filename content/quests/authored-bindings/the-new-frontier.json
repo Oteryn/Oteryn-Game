@@ -2316,7 +2316,7 @@
                 "farmine"
               ],
               "topic": 0,
-              "next_topic": 8,
+              "next_topic": 80,
               "storage": [
                 {
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/angus",
@@ -2362,7 +2362,7 @@
               "keywords": [
                 "yes"
               ],
-              "topic": 8,
+              "topic": 80,
               "next_topic": 1,
               "storage": [
                 {

@@ -3,12 +3,37 @@
 use super::RewardCallback;
 
 pub(super) fn mutually_exclusive(left: &RewardCallback, right: &RewardCallback) -> bool {
-    left.quest != right.quest
-        && left.carried_item.is_none()
+    left.carried_item.is_none()
         && right.carried_item.is_none()
         && left.world_claim.is_none()
         && right.world_claim.is_none()
-        && (excludes(left, right) || excludes(right, left))
+        && if left.quest == right.quest {
+            one_quest_excludes(left, right)
+        } else {
+            excludes(left, right) || excludes(right, left)
+        }
+}
+
+/// One Quest reads its stages and prerequisites in one snapshot, and all of them must hold.
+fn one_quest_excludes(left: &RewardCallback, right: &RewardCallback) -> bool {
+    let gates = |row: &RewardCallback| -> Vec<(String, i64, i64)> {
+        let stages = row
+            .storage
+            .iter()
+            .filter(|s| !s.at_least)
+            .map(|s| (s.track.clone(), s.minimum, s.maximum));
+        let reads = row
+            .requires
+            .iter()
+            .map(|r| (r.track.clone(), r.minimum, r.maximum));
+        stages.chain(reads).collect()
+    };
+    let right = gates(right);
+    gates(left).iter().any(|(track, minimum, maximum)| {
+        right
+            .iter()
+            .any(|(other, low, high)| track == other && (maximum < low || high < minimum))
+    })
 }
 
 fn excludes(reader: &RewardCallback, owner: &RewardCallback) -> bool {
@@ -46,6 +71,28 @@ mod tests {
         assert!(mutually_exclusive(&owner, &reader));
         reader.requires[0].minimum -= 1;
         assert!(!mutually_exclusive(&reader, &owner));
+        Ok(())
+    }
+
+    #[test]
+    fn one_quest_reads_a_prerequisite_beside_a_stage() -> Result<(), String> {
+        let bindings = crate::quest::reward_callbacks::load()?;
+        let shared = bindings
+            .iter()
+            .find(|row| row.key.ends_with("/angus/butterfly-purple-report"))
+            .ok_or("shared report")?;
+        let mut bound = shared.clone();
+        bound.requires.clear();
+        assert!(!mutually_exclusive(shared, &bound));
+        let gate = &shared.requires[0];
+        bound.storage[0].track.clone_from(&gate.track);
+        bound.storage[0].minimum = gate.maximum + 1;
+        bound.storage[0].maximum = gate.maximum + 1;
+        bound.storage[0].at_least = false;
+        assert!(mutually_exclusive(shared, &bound));
+        assert!(mutually_exclusive(&bound, shared));
+        bound.storage[0].minimum = gate.maximum;
+        assert!(!mutually_exclusive(shared, &bound));
         Ok(())
     }
 }

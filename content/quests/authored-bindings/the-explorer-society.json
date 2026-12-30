@@ -382,6 +382,13 @@
               "sources": [
                 "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/uzgod.lua",
                 "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/uzgod_brooch_received",
+                  "minimum": -1,
+                  "maximum": -1
+                }
               ]
             }
           }
