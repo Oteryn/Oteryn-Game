@@ -1082,7 +1082,7 @@ fn knightwatch_diamond_lever_creates_portable_document() -> Result<(), String> {
         .ok_or("active native gameplay")?;
     let record = native
         .item_policy_for_source_id(769)
-        .ok_or("missing policy for Crystal lever ground item")?
+        .ok_or("missing portable Officer document policy")?
         .record();
     assert!(record.admission.materializable);
     assert!(
