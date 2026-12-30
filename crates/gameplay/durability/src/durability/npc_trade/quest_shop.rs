@@ -28,8 +28,20 @@ pub(super) async fn permitted(
     character: CharacterId,
     request: &NpcTradeRequest,
 ) -> std::result::Result<bool, sqlx::Error> {
+    match quest_shops::settlement::gate(&request.cause.npc_key) {
+        Ok(Some(rule))
+            if track_value(tx, character, rule.quest, rule.track)
+                .await?
+                .is_none_or(|value| value < rule.minimum) =>
+        {
+            return Ok(false);
+        }
+        Err(_) => return Ok(false),
+        _ => {}
+    }
     if let Some((quest, track)) = quest_shops::ordinary_requirement(&request.cause.npc_key)
-        && track_value(tx, character, quest, track).await? != Some(quest_shops::ORDINARY_UNLOCK_VALUE)
+        && track_value(tx, character, quest, track).await?
+            != Some(quest_shops::ORDINARY_UNLOCK_VALUE)
     {
         return Ok(false);
     }

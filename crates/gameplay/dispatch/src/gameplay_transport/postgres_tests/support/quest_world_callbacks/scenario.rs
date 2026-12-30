@@ -2826,7 +2826,7 @@ fn scenario_case(
             } else if name == "authored-treasure-island" || curos {
                 3
             } else if frontier {
-                12
+                19 + 4 + 5 + 1 // Retain the three tree encounters alongside the player, NPCs and boss.
             } else if name == "authored-secret-library" {
                 // The completed-objective case captures two additional damage contributors.
                 // Player, four NPCs and Oberon; the completed objective adds two peers.
@@ -4222,6 +4222,7 @@ fn scenario_case(
                 &mut owner,
                 &mut admitted,
                 &h,
+                &authority,
             ))
             .await?;
         } else if m44 {

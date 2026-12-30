@@ -63,6 +63,22 @@ fn arena_world(
                 (start.x, start.y)
             ),
             crop!(
+                2,
+                "region-z02-x129-y121.b3",
+                (33077, 31021, 33079, 31024),
+                (33078, 31023)
+            ),
+            NativeCrop {
+                bytes: include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/world/placements/region-z12-x129-y123.b3"
+                )),
+                region: (12, 129, 123),
+                bounds: (33024, 31538, 33025, 31540),
+                start: (33024, 31538),
+                expected: Vec::new(),
+            },
+            crop!(
                 3,
                 "region-z03-x129-y121.b3",
                 (33053, 31024, 33074, 31045),
@@ -153,7 +169,8 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
             .iter()
             .map(|wave| wave.monsters.len())
             .sum::<usize>()
-        + room.players.len();
+        + room.players.len()
+        + 2;
     let mut deps = Dependencies::with_content_and_capacity(
         pin.clone(),
         arena_room.clone(),
@@ -222,28 +239,33 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         .map_err(debug)?
         .ok_or("peer fence")?;
     let questline = &rule.effects[0].track;
-    let settlement = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+    let permission = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
-    let authored = settlement
+    let authored = permission
         .catalogue()
         .authored_bindings()
         .ok_or("authored bindings")?;
-    let settlement_stage = authored
+    let permission_stage = authored
         .quests
         .iter()
         .find(|quest| quest.quest == lever.quest)
-        .and_then(|quest| quest.stages.iter().find(|stage| stage.key == "settlement"))
-        .ok_or("settlement stage")?;
+        .and_then(|quest| {
+            quest
+                .stages
+                .iter()
+                .find(|stage| stage.key == "arena-permission")
+        })
+        .ok_or("permission stage")?;
     let oteryn_gameplay_quests::quest::authored_bindings::Trigger::NpcDialogue { callback, .. } =
-        &settlement_stage.trigger
+        &permission_stage.trigger
     else {
-        return Err("settlement trigger".into());
+        return Err("permission trigger".into());
     };
     let eligible = callback
         .storage
         .iter()
         .find(|state| &state.track == questline)
-        .ok_or("settlement track")?
+        .ok_or("permission track")?
         .set;
     for (active, fence) in [(session, first_fence), (peer, peer_fence)] {
         seed_production_progression_context(&h, &owner, active).await?;
@@ -260,6 +282,14 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         sqlx::query("INSERT INTO game_character_quest_tracks(character_id, track_key, quest_key, value, committed_character_revision)
                      SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).bind(questline).bind(&lever.quest).bind(eligible)
+            .execute(&mut *import).await?;
+        sqlx::query("INSERT INTO game_character_quest_tracks(character_id, track_key, quest_key, value, committed_character_revision)
+                     SELECT character_id,$2,$3,1,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+            .bind(fence.character_id.as_bytes().as_slice()).bind(&rule.effects[1].track).bind(&lever.quest)
+            .execute(&mut *import).await?;
+        sqlx::query("INSERT INTO game_character_quest_tracks(character_id, track_key, quest_key, value, committed_character_revision)
+                     SELECT character_id,$2,$3,1,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+            .bind(fence.character_id.as_bytes().as_slice()).bind("oteryn:quest-progress/quest/u8_54/the_new_frontier/final_reward_due").bind(&lever.quest)
             .execute(&mut *import).await?;
         import.commit().await?;
     }
@@ -561,17 +591,16 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
             .item_fence(),
     );
     let command = admitted.continuity.next_command_id;
-    let claim = use_target(
-        &mut owner,
-        &mut admitted,
-        command,
-        &trigger(4, wardrobe)?,
-    )
-    .await?;
+    let claim = use_target(&mut owner, &mut admitted, command, &trigger(4, wardrobe)?).await?;
     assert_eq!(claim, UseDisposition::Committed);
     let outfits: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key='oteryn:outfit.warmaster/quest-grant/0'")
         .fetch_one(&h.pool).await?;
     assert_eq!(outfits, 1);
+    // Fandom lists level 77 for the final mission only.
+    super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 77).await?;
+    owner.states.level_refresh.mark([first_fence.character_id]);
+    owner.refresh_level_up_vitals(first, session).await;
+    super::new_frontier_journey_fixtures::arena_reports(&mut owner, &mut admitted, &h).await?;
     drop(owner);
     drop(authority);
     drop(seal);

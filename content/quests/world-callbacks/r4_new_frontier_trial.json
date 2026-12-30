@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/new-frontier-trial-entry",
+      "trigger": "step_in",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "selector": {
+        "position": {
+          "x": 33146,
+          "y": 31413,
+          "floor": -6
+        },
+        "appearance": 1949
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/movement_minotaur_boss.lua:1-42",
+        "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Mission_06:_Days_Of_Doom"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 17,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission06",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "teleport": {
+        "x": 33154,
+        "y": 31415,
+        "floor": -7
+      },
+      "return_on_failure": true,
+      "failure_message": "You don't have access to this area."
+    },
+    {
+      "key": "oteryn:quest-callback/new-frontier-trial-survived",
+      "trigger": "use",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "selector": {
+        "position": {
+          "x": 33146,
+          "y": 31413,
+          "floor": -6
+        },
+        "appearance": 1949
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/movement_minotaur_boss.lua:1-42",
+        "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Mission_06:_Days_Of_Doom"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 18
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission06",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "return_on_failure": false,
+      "success_message": "You have braved the tiral of the Mooh'tah master."
+    }
+  ]
+}

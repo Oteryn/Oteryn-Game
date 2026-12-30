@@ -381,8 +381,23 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 };
                 outcomes
             }
-            CommittedRaidAction::Announcement { .. } => {
+            CommittedRaidAction::Announcement { text, .. } => {
                 self.broadcast_raid_notice(step).await?;
+                use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege;
+                if siege::gate().is_some_and(|gate| {
+                    gate.breach == *text && progress.retries.get(&step.identity.firing_id)
+                        .is_some_and(|retry| retry.key.as_str() == gate.raid)
+                }) {
+                    let runtime = self.runtime.lock().await;
+                    runtime.owner_fence().map_err(|_| ())?;
+                    if runtime.binding().scope_generation() != step.identity.generation {
+                        return Err(());
+                    }
+                    self.states.spell_states.lock().await.siege_access = Some(siege::Access {
+                        generation: step.identity.generation,
+                        epoch: self.reset_epoch,
+                    });
+                }
                 Vec::new()
             }
             CommittedRaidAction::Complete { cleanup } => {
@@ -895,6 +910,26 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             if !survivors {
                 progress.completed(firing);
             }
+        }
+        // A resumed owner may see an already acknowledged breach. Derive the
+        // same access from the retained firing and its selected announcement.
+        use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege;
+        if let Some(gate) = siege::gate().filter(|gate| key.as_str() == gate.raid)
+            && let Some(start) = progress.fired_at.get(&firing)
+            && selected.definition.announcements.iter().any(|notice| {
+                notice.text == gate.breach && start.checked_add(i64::from(notice.delay_ms))
+                    .is_some_and(|due| now_ms >= due)
+            })
+        {
+            let runtime = self.runtime.lock().await;
+            runtime.owner_fence().map_err(|_| ())?;
+            if runtime.binding().scope_generation() != generation {
+                return Err(());
+            }
+            self.states.spell_states.lock().await.siege_access = Some(siege::Access {
+                generation,
+                epoch: self.reset_epoch,
+            });
         }
         // Feroxa's map and the Pale Count's lair project their own clocks on
         // every drive. Every other firing sleeps until its next source time.

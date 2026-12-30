@@ -1,0 +1,36 @@
+{
+  "quest": "oteryn:quest.the_new_frontier_quest",
+  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+  "services": [
+    {
+      "npc": "oteryn:npc.esrik",
+      "minimum": 24,
+      "service": "trade",
+      "source": "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Mission_08:_An_Offer_You_Can't_Refuse"
+    },
+    {
+      "npc": "oteryn:npc.murim",
+      "minimum": 20,
+      "service": "bank",
+      "source": "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Mission_06:_Days_Of_Doom"
+    },
+    {
+      "npc": "oteryn:npc.pompan",
+      "minimum": 24,
+      "service": "trade",
+      "source": "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Mission_08:_An_Offer_You_Can't_Refuse"
+    },
+    {
+      "npc": "oteryn:npc.rabaz",
+      "minimum": 24,
+      "service": "trade",
+      "source": "https://tibia.fandom.com/wiki/Rabaz"
+    },
+    {
+      "npc": "oteryn:npc.swolt",
+      "minimum": 15,
+      "service": "trade",
+      "source": "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Support_of_the_wormtamer"
+    }
+  ]
+}

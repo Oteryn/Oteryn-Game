@@ -52,6 +52,8 @@ fn curos_uses_earned_frontier_and_rebel_progress() -> Result<(), String> {
     {
         progress.insert(change.track, change.after);
     }
+    assert!(!start.meets_track_requirements(catalogue, &progress));
+    progress.insert(start.requires[0].track.clone(), 5);
     assert!(start.meets_track_requirements(catalogue, &progress));
     assert_eq!(start.storage[0].minimum, 0);
     assert_eq!(start.storage[0].set, 1);

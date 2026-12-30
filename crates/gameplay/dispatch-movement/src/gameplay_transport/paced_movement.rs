@@ -1085,7 +1085,15 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             runtime.binding().scope_generation(),
             origin.map(|origin| origin.position()),
         );
-        let blocking: &dyn crate::map::floor::CellBlocker = &raid_access;
+        use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege;
+        let siege_access = siege::Barrier {
+            inner: &raid_access,
+            open: states.siege_access == Some(siege::Access {
+                generation: runtime.binding().scope_generation(),
+                epoch: self.reset_epoch,
+            }),
+        };
+        let blocking: &dyn crate::map::floor::CellBlocker = &siege_access;
         let equipped_speed_delta = equipment
             .as_ref()
             .and_then(|read| read.current_delta(&runtime, &states, actor, session));

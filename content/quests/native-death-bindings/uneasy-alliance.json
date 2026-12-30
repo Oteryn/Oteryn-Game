@@ -10,7 +10,8 @@
       "effects": [
         {
           "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/quest_door",
-          "default": 0,
+          "default": -1,
+          "require_stored": true,
           "from": {
             "kind": "eq",
             "value": 0

@@ -115,7 +115,7 @@ fn every_active_catalogue_raid_parses_and_inactive_has_reasons()
     // plus Oteryn's iceberg raid.
     // Regenerate pins: tools/content-migration/refresh_season_creature_inventory.py.
     assert_eq!(catalogue.records().len(), 246);
-    assert_eq!(catalogue.active().count(), 168);
+    assert_eq!(catalogue.active().count(), 169);
     for record in catalogue.records() {
         if record.active {
             record.select([7; 32], [9; 16])?.definition.validate()?;
@@ -144,7 +144,7 @@ fn crystal_xml_raids_preserve_evidence_and_follow_reviewed_admissions()
         ("raid:carlin.trolls", true),
         ("raid:carlin.undeads", true),
         ("raid:farmine.blightfather", true),
-        ("raid:farmine.zulazzathecorruptor", false),
+        ("raid:farmine.zulazzathecorruptor", true),
         ("raid:kazordoon.goblins", true),
         ("raid:libertybay.quaras", true),
         ("raid:oramond.ravenger", false),

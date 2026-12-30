@@ -773,6 +773,7 @@ async fn wardrobe(
         take: vec![],
         fee: None,
         dice_outcome: None,
+        random_assignment: false,
         present: vec![],
         inventory: vec![],
         give: None,
