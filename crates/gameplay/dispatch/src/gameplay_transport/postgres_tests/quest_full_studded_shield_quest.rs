@@ -1,5 +1,5 @@
 //! Studded Shield Quest/Spoiler, Crystal 201189f8 chest.lua:700-716 and willie.lua:257-286.
-//! Prepare distant approaches (including the Premium platform) and Premium only.
+//! Prepare distant approaches (below the Premium platform) and Premium only.
 //! Each banana must come from the actual palm and survive a backpack reload.
 use super::{
     Dependencies, TestResult,
@@ -213,16 +213,50 @@ async fn journey(h: &Harness) -> TestResult {
         let (x, y, floor) = palm.position;
         let at = Position { x, y, floor };
         if palm.unique == 6017 {
-            relocate(
-                &owner,
-                &player,
-                Position {
-                    x: x - 1,
-                    y: y + 2,
-                    floor,
-                },
-            )
-            .await?;
+            use super::classic_quest_native_fixtures::expect_step;
+            use super::l6_paradox_native_fixtures::at as position;
+            use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+            let foot = Position {
+                x,
+                y: y + 2,
+                floor: floor - 1,
+            };
+            let landing = Position { x, y: y + 1, floor };
+            relocate(&owner, &player, foot).await?;
+            let wood = oteryn_gameplay_quests::quest::world_callbacks::Offering {
+                position: foot,
+                item: "oteryn:item.tibia.i2469".into(),
+                count: 1,
+            };
+            for seed in 700..703 {
+                super::quest_world_callbacks_fixtures::input_item(
+                    &owner,
+                    fence.item_fence(),
+                    &wood,
+                    seed,
+                    false,
+                )
+                .await?;
+                owner.states.loop_ground.invalidate();
+                if seed == 701 {
+                    expect_step(
+                        &mut owner,
+                        &mut player,
+                        StepDirection::North,
+                        StepDisposition::Blocked,
+                    )
+                    .await?;
+                    assert_eq!(position(&owner, &player).await?, foot);
+                }
+            }
+            for (direction, to) in [
+                (StepDirection::North, landing),
+                (StepDirection::South, foot),
+                (StepDirection::North, landing),
+            ] {
+                expect_step(&mut owner, &mut player, direction, StepDisposition::Moved).await?;
+                assert_eq!(position(&owner, &player).await?, to);
+            }
         }
         walk_to(&mut owner, &mut player, at, 1).await?;
         let ordinal = super::qc_pinned_world::ordinal(

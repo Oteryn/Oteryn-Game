@@ -204,7 +204,7 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
         crops,
         &[],
         &[
-            430, 431, 1632, 1633, 1791, 1947, 1948, 2772, 2773, 3695, 9125, 9126,
+            105, 430, 431, 1632, 1633, 1791, 1947, 1948, 2772, 2773, 3695, 9125, 9126,
         ],
     )
 }
@@ -459,6 +459,29 @@ async fn skulls(
 ) -> TestResult {
     relocate(owner, admitted, pos(32563, 31958, -1)).await?;
     let before = carried(owner, admitted, h).await?;
+    let check_fields =
+        |owner: &ComposedFreshAdmission<'_, '_, '_>, expected: usize| -> TestResult {
+            let map = owner.bundle_map().ok_or("altar map")?;
+            for offering in &callback.offerings {
+                let p = offering.position;
+                let at = crate::map::overlay::TilePos {
+                    x: p.x,
+                    y: p.y,
+                    floor: p.floor,
+                };
+                let items = map.facts.movement_items(at);
+                assert_eq!(
+                    items
+                        .iter()
+                        .filter(|i| i.facts.appearance_id == 105)
+                        .count(),
+                    expected,
+                    "poison at {at:?}"
+                );
+            }
+            Ok(())
+        };
+    check_fields(owner, 0)?;
     for (idx, offering) in callback.offerings.iter().enumerate() {
         tower::walk(owner, admitted, pos(offering.position.x, 31958, -1)).await?;
         offer(owner, admitted, h, offering, 200 + u64::try_from(idx)?).await?;
@@ -475,6 +498,11 @@ async fn skulls(
         Some(1)
     );
     consumed(h, callback, 4).await?;
+    check_fields(owner, 1)?;
+    let map = owner.bundle_map().ok_or("altar map")?;
+    map.facts
+        .expire_movement_items(owner.owner_now().get() + 248_000_000);
+    check_fields(owner, 0)?;
     assert_eq!(carried(owner, admitted, h).await?, before);
     Ok(())
 }
