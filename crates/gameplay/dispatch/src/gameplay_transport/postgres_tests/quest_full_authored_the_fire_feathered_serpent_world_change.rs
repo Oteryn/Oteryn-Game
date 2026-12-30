@@ -259,9 +259,37 @@ async fn play(h: &Harness) -> TestResult {
         talk(&mut owner, &admitted, guide, 92, question).await?,
         [asleep]
     );
+    use crate::foundation::GameSessionId;
+    use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+    let hub = owner.states.server_messages.clone();
+    let listeners = [
+        GameSessionId::decode(&id(77)).map_err(debug)?,
+        GameSessionId::decode(&id(78)).map_err(debug)?,
+    ];
+    for session in listeners {
+        assert!(hub.join(session, 1));
+    }
+    let mut known = Default::default();
+    let news = |line: Option<&str>| {
+        for session in listeners {
+            assert_eq!(
+                hub.take(session, 1),
+                line.map(|text| ServerMessage::Advance(text.into()))
+            );
+            assert_eq!(hub.take(session, 1), None);
+        }
+    };
+    owner.observe_counter_news(&mut known).await;
+    news(None);
     hunt(1..middle, 1, 0).await?;
     assert_eq!(state().await?["stage"], 1);
     hunt(middle..middle + 1, 1, 0).await?;
+    owner.observe_counter_news(&mut known).await;
+    news(Some(
+        "Sleeping beneath the Oramond sea, the Fire-Feathered Serpent twitches and dreams of calling its children back.",
+    ));
+    owner.observe_counter_news(&mut known).await;
+    news(None);
     assert_eq!(state().await?["stage"], 2);
     assert_eq!(
         talk(&mut owner, &admitted, guide, 93, question).await?,
@@ -270,6 +298,12 @@ async fn play(h: &Harness) -> TestResult {
     hunt(middle + 1..awake, 2, 0).await?;
     assert_eq!(state().await?["stage"], 2);
     hunt(awake..awake + 1, 2, 0).await?;
+    owner.observe_counter_news(&mut known).await;
+    news(Some(
+        "The Fire-Feathered Serpent has awoken! Renegade Quara attack the sunken lands of Oramond!",
+    ));
+    owner.observe_counter_news(&mut known).await;
+    news(None);
     assert_eq!(state().await?["stage"], 3);
     assert_eq!(state().await?["condition"], false);
     assert_eq!(
@@ -401,6 +435,12 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(pending["stage"], 3);
     assert_eq!(pending["counts"][1], reset - 1);
     hunt(awake + reset..awake + reset + 1, 3, 1).await?;
+    owner.observe_counter_news(&mut known).await;
+    news(Some(
+        "The Fire-Feathered Serpent goes back to sleep, beseeched by the blood of the Renegade Quara.",
+    ));
+    owner.observe_counter_news(&mut known).await;
+    news(None);
     talk(&mut owner, &admitted, guide, 106, "hi").await?;
     assert_eq!(
         talk(&mut owner, &admitted, guide, 107, question).await?,

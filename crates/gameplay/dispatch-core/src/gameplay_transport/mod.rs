@@ -48,6 +48,7 @@ pub mod container_view;
 pub mod control_loss;
 pub mod corpse_decay;
 pub mod cosmetic_item_use;
+pub mod counter_news;
 pub mod creature_death;
 pub mod creature_push;
 pub mod cyclopedia_character;
