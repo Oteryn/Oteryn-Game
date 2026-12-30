@@ -2,6 +2,7 @@
 pub mod carried_step;
 pub(super) mod carrot;
 pub(crate) mod character_requirements;
+pub(crate) mod charged_items;
 mod completed_quests;
 pub(super) mod completion;
 mod definition_target;
@@ -1219,6 +1220,22 @@ async fn consume_inputs(
         lock_location(tx, &input).await?;
         if !definition_target::require(tx, permit, fence, callback, context).await? {
             return Ok(false);
+        }
+        if callback.effects.requires_live_item {
+            if !charged_items::live(tx, &input.item).await? {
+                return Ok(false);
+            }
+            if let Some(ms) = callback.effects.renew_item_ms {
+                passage_window::admit(
+                    tx,
+                    world_id,
+                    channel_id,
+                    &format!("charge/{}", input.item),
+                    ms / 1000,
+                    true,
+                )
+                .await?;
+            }
         }
         if callback.effects.pour_fluid.is_some() && input.quantity != 1 {
             return Ok(false);

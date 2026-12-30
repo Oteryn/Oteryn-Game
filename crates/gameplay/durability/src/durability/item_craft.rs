@@ -505,6 +505,11 @@ async fn write<C: ItemLoopContent>(
         production_key: source.try_get("definition_production_key")?,
         revision_ref: source.try_get("definition_revision_ref")?,
     };
+    use super::quest_world_callback::charged_items;
+    let charge=charged_items::CHARGE.as_ref().ok_or(DurabilityError::InvalidStoredState)?;
+    if definition.production_key == charge.source && !charged_items::live(tx,&sqlx::types::Uuid::from_bytes(request.source).to_string()).await? {
+        return Ok(UseDisposition::Rejected);
+    }
     let sculpture_station = source_item_id(&definition)
         .zip(sculpture_target)
         .is_some_and(|(tool, target)| fishing::is_sculpture(tool, target));
@@ -1119,6 +1124,9 @@ async fn write<C: ItemLoopContent>(
             ordinal.to_string()
         };
         output["ordinal"] = json!(output_ordinal);
+        if conversion.recipe == charge.recipe && output["key"] == charge.output {
+            charged_items::start(tx,charge,&transaction,native.source_digest().as_slice()).await?;
+        }
         if let Some(placement) = &ground_output {
             output["ground"] = sculpture::ground_proof(fence, placement)?;
         } else if let Some((parent, _)) = nested {

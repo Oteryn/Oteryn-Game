@@ -542,6 +542,12 @@ pub struct CallbackEffects {
     /// Source-authored renewable pickup: one mint for each admitted USE command.
     #[serde(default, skip_serializing_if = "is_false")]
     pub item_reward_per_use: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reward_lifetime_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub requires_live_item: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renew_item_ms: Option<u32>,
     /// Equally likely alternatives to the primary per-use reward.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alternative_rewards: Vec<super::super::reward_callbacks::ItemReward>,
@@ -2324,11 +2330,30 @@ pub(super) fn valid(callback: &Callback) -> bool {
     {
         return false;
     }
+    if effects.reward_lifetime_ms.is_some_and(|ms| {
+        ms == 0
+            || !callback.has_repeating_clock()
+            || !effects.item_reward_per_use
+            || effects.item_reward.as_ref().is_none_or(|r| r.count != 1)
+    }) || (effects.requires_live_item
+        && !callback
+            .item_on_target
+            .as_ref()
+            .is_some_and(|i| i.selected_instance))
+        || effects.renew_item_ms.is_some_and(|ms| {
+            ms == 0
+                || ms % 1000 != 0
+                || !effects.requires_live_item
+                || !callback.item_on_target.as_ref().is_some_and(|i| i.reusable)
+        })
+    {
+        return false;
+    }
     if !effects.alternative_rewards.is_empty()
         && (!effects.item_reward_per_use
             || effects.alternative_rewards.len() > 7
             || callback.item_reward.is_some()
-            || !callback.state_operations.is_empty()
+            || (!callback.state_operations.is_empty() && effects.reward_lifetime_ms.is_none())
             || callback.storage.iter().any(|s| s.add.is_some())
             || !effects
                 .alternative_rewards

@@ -41,7 +41,13 @@ pub(super) fn admitted(callback: &Callback) -> bool {
         && !callback.opening_only
         && callback.native_rule.is_none()
         && callback.offerings.is_empty()
-        && (callback.item_on_target.is_none() || pie_confiscation)
+        && (callback.item_on_target.is_none()
+            || pie_confiscation
+            || (effects.reward_lifetime_ms.is_some()
+                && callback
+                    .item_on_target
+                    .as_ref()
+                    .is_some_and(|i| i.selected_instance && i.reusable)))
         && callback.experience.is_none()
         && callback.monk_reward.is_none()
         && effects.item_reward.is_some()

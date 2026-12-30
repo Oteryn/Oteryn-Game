@@ -1016,6 +1016,13 @@ pub(crate) async fn give_world(
         selected = Some(bundle);
         reward_draw = Some(serde_json::json!({"owns_mount": owns_mount, "index": index}));
     }
+    if !callback.effects.alternative_rewards.is_empty() {
+        let count=i32::try_from(callback.effects.alternative_rewards.len()+1).map_err(|_|DurabilityError::InvalidStoredState)?;
+        let index:i32=sqlx::query_scalar("SELECT floor(random()*$1::integer)::integer").bind(count).fetch_one(&mut **tx).await?;
+        if index>0 {
+            selected=Some(callback.effects.alternative_rewards[usize::try_from(index-1).map_err(|_|DurabilityError::InvalidStoredState)?].clone());
+        }
+    }
     let reward = selected.as_ref().unwrap_or(reward);
     let claim_key = if callback.has_repeating_clock()
         || callback.storage.iter().any(|storage| storage.add.is_some())
@@ -1074,7 +1081,9 @@ pub(crate) async fn give_world(
         .bind(fence.character_id.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice())
         .bind(command.command_id().get().to_string()).bind(&request.transition_key).bind(plan)
         .bind(transaction.as_slice()).execute(&mut **tx).await?;
-    if reward.item == QUEST_ITEMS.timed_reward {
+    if let Some(ms)=callback.effects.reward_lifetime_ms {
+        schedule_quest_item(tx,admission.native,&reward.item,transaction,i64::from(ms),None).await?;
+    } else if reward.item == QUEST_ITEMS.timed_reward {
         schedule_quest_item_expiry(tx, admission.native, &reward.item, transaction).await?;
     }
     Ok(true)
