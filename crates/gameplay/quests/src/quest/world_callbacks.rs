@@ -1800,6 +1800,7 @@ fn answer_apart(peer: &Callback, callback: &Callback) -> bool {
         .zip(callback.effects.source_appearance)
         .is_some_and(|(first, second)| first != second);
     coffin_pair
+        || route_achievement::pair(peer, callback).is_some()
         || scene::machine::separate_inputs(peer, callback)
         || effects::disjoint_operands(peer, callback)
         || separate_mounds
@@ -3325,6 +3326,7 @@ mod travel_rows_tests;
 
 mod reward_draw;
 mod rewards;
+pub mod route_achievement;
 
 #[cfg(test)]
 mod clock_tests;

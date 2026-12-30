@@ -4926,45 +4926,6 @@
                   "y": 31455,
                   "floor": -13
                 },
-                "appearance": 7124
-              }
-            ],
-            "destination": {
-              "x": 32579,
-              "y": 31487,
-              "floor": -9
-            }
-          },
-          {
-            "position": {
-              "x": 32688,
-              "y": 31469,
-              "floor": -13
-            },
-            "appearance": 7124,
-            "all": [
-              {
-                "position": {
-                  "x": 32690,
-                  "y": 31465,
-                  "floor": -13
-                },
-                "appearance": 7125
-              },
-              {
-                "position": {
-                  "x": 32684,
-                  "y": 31464,
-                  "floor": -13
-                },
-                "appearance": 7122
-              },
-              {
-                "position": {
-                  "x": 32682,
-                  "y": 31455,
-                  "floor": -13
-                },
                 "appearance": 7121
               },
               {
@@ -5046,6 +5007,94 @@
           }
         ]
       }
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/wagon-maze-northwest",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32688,
+          "y": 31471,
+          "floor": -13
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7132,
+        "ordinal": 2
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32638,
+        "y": 31960,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/ore_wagon",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": false,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/unlikely_pathfinder",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:60-90,162-170",
+        "https://tibia.fandom.com/wiki/Unlikely_Pathfinder",
+        "content/world/placements/region-z10-x127-y124.b3: rail 7124 exists at the Kazordoon destination documented by Crystal actions_ore_wagon.lua:73."
+      ],
+      "requires_world_admission": true,
+      "achievements": [
+        "oteryn:achievement/unlikely_pathfinder"
+      ],
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32688,
+            "y": 31469,
+            "floor": -13
+          },
+          "appearance": 7124
+        },
+        {
+          "position": {
+            "x": 32690,
+            "y": 31465,
+            "floor": -13
+          },
+          "appearance": 7125
+        },
+        {
+          "position": {
+            "x": 32684,
+            "y": 31464,
+            "floor": -13
+          },
+          "appearance": 7122
+        },
+        {
+          "position": {
+            "x": 32682,
+            "y": 31455,
+            "floor": -13
+          },
+          "appearance": 7124
+        }
+      ]
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/tavern-lever-32568",
