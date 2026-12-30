@@ -518,6 +518,18 @@ async fn exercise(h: &Harness) -> TestResult {
     expect(h, 8, &[(7935, 0)]).await?;
     talk(owner, admitted, DORIAN, &["mission"]).await?;
     expect(h, 8, &[(7873, 1)]).await?;
+    // Miss the first window. The same lever must reset and be usable again.
+    let (position, ordinal) = object("1")?;
+    let started = owner.owner_now().get();
+    use_at(owner, admitted, position, ordinal, None).await?;
+    let map = owner.bundle_map().ok_or("cathedral")?;
+    let due = map.facts.next_movement_decay_time().ok_or("lever reset")?;
+    assert!(
+        (started + 60_000_000..=owner.owner_now().get() + 60_000_000).contains(&due),
+        "reset {due} from {started}"
+    );
+    assert_eq!(map.facts.expire_movement_items(due - 1), 0);
+    assert_eq!(map.facts.expire_movement_items(due), 1);
     for lever in ["1", "2", "3", "4", "5", "6"] {
         let (position, ordinal) = object(lever)?;
         use_at(owner, admitted, position, ordinal, None).await?;
