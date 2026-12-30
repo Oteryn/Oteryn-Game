@@ -222,6 +222,14 @@ fn a_used_bed_asks_for_the_skill_and_the_accepted_one_ends_the_session() -> Test
             played
                 .client
                 .right_click_tile(TileCoord::new(BED.x, BED.y))?;
+            let rows = played.client.menu_rows();
+            assert_eq!(
+                rows.iter()
+                    .filter(|row| matches!(row.as_str(), "Use" | "Bed"))
+                    .collect::<Vec<_>>(),
+                ["Use"],
+                "a bed is used like every other object: {rows:?}"
+            );
             played.client.choose("Use")?;
             assert_eq!(played.sent(COMMAND_TYPE_USE_INTENT)?, bed()?);
             wait_for_dialog(&mut played)?;

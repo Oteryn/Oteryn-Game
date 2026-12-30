@@ -7,13 +7,14 @@ pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skin: Res<Skin>,
-    windows: Query<&Window>,
+    mut pointer: super::popup::Pointer,
     mut overlays: Query<(Entity, &mut Node, &mut BackgroundColor), With<Overlay>>,
     mut previous: Local<Option<(u64, Option<SwitchView>)>>,
     mut rows: Query<(&TableRow, &mut Text, &mut TextColor)>,
     mut panel: Local<Option<Entity>>,
     mut focus: ResMut<InputFocus>,
 ) {
+    pointer.follow();
     let pending = owner.dialogs.pending.as_ref();
     let switch = pending
         .filter(|request| matches!(request.content, Content::ChannelSwitch))
@@ -112,8 +113,7 @@ pub(super) fn project(
             checked: Some(skin.checked.clone()),
             unchecked: Some(skin.unchecked.clone()),
         };
-        let popup =
-            super::popup::spawn(&mut commands, &look, super::popup::cursor(&windows), &items);
+        let popup = super::popup::spawn(&mut commands, &look, pointer.position(), &items);
         let layer = commands
             .spawn(Node {
                 position_type: PositionType::Absolute,

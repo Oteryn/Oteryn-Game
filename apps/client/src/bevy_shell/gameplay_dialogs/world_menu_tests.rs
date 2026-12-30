@@ -469,3 +469,37 @@ fn the_own_character_offers_the_prey_window_and_sharing_before_leaving() -> Test
         Ok(())
     })
 }
+
+#[test]
+fn the_menu_opens_at_the_click_while_the_window_knows_no_cursor() -> TestResult {
+    use super::popup::PopupMenu;
+    use bevy::prelude::*;
+    scenario(|| {
+        for size in SIZES {
+            let rows = vec![thing(EntityKind::GroundItem, WATCH)?];
+            let mut client = client(size, rows, |_, _| Ok(()))?;
+            client
+                .app
+                .add_systems(First, |mut windows: Query<&mut Window>| {
+                    for mut window in &mut windows {
+                        window.set_physical_cursor_position(None);
+                    }
+                });
+            let point = client.tile_pixel(ITEM_TILE)?;
+            client.right_click_tile(ITEM_TILE)?;
+            let menu = |app: &mut App| {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<Entity, With<PopupMenu>>()
+                    .iter(world)
+                    .next()
+            };
+            let (_, place) = client.shown("the menu", menu)?;
+            assert!(
+                place.min.distance(point) < 2.,
+                "{size:?}: the menu is at {place:?}, the click was at {point:?}"
+            );
+        }
+        Ok(())
+    })
+}

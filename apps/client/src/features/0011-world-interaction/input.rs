@@ -20,6 +20,11 @@ impl PlayView {
 use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_runtime::world_interaction::{Action, Command};
 use oteryn_client_ui::world_interaction::menu::Menu;
+
+/// The map data does not tell which object is a bed. As in the reference, a bed is used with "Use",
+/// which sends the same command, so no tile gets an entry of its own for it.
+const NO_BED: bool = false;
+
 impl PlayView {
     #[cfg(bevy_shell)]
     pub(crate) fn creature_context(
@@ -71,10 +76,7 @@ impl PlayView {
 
     /// The appearance facts of the item that a use on `tile` acts on.
     #[cfg(bevy_shell)]
-    pub(crate) fn ground_item_flags(
-        &self,
-        tile: TileCoord,
-    ) -> Option<crate::scene::ItemFlags> {
+    pub(crate) fn ground_item_flags(&self, tile: TileCoord) -> Option<crate::scene::ItemFlags> {
         let item = self.scene.item_target_at(tile)?;
         self.scene.item_flags(self.ground_appearance(item))
     }
@@ -160,12 +162,8 @@ impl PlayView {
     ) -> Option<Menu> {
         let target = self.world_context_target_for(tile, prefer_item)?;
         let mailbox = lock(&link.mailbox);
-        let mut menu = Menu::new(
-            target,
-            mailbox.world_context.look,
-            mailbox.world_context.bed,
-        )
-        .with_targeting(mailbox.world_context.use_with);
+        let mut menu = Menu::new(target, mailbox.world_context.look, NO_BED)
+            .with_targeting(mailbox.world_context.use_with);
         menu.tile = Some(tile);
         let selected = if prefer_item {
             self.scene.item_target_at(tile)
@@ -262,12 +260,8 @@ impl PlayView {
                 return false;
             }
         }
-        let current = Menu::new(
-            menu.target.clone(),
-            mailbox.world_context.look,
-            mailbox.world_context.bed,
-        )
-        .with_targeting(mailbox.world_context.use_with);
+        let current = Menu::new(menu.target.clone(), mailbox.world_context.look, NO_BED)
+            .with_targeting(mailbox.world_context.use_with);
         if !current.entries.iter().any(|(_, entry)| *entry == action) {
             return false;
         }
@@ -393,9 +387,7 @@ impl PlayView {
                 return None;
             }
         }
-        if self
-            .loot_target(link, tile, false, None, scheme)
-            .is_some() {
+        if self.loot_target(link, tile, false, None, scheme).is_some() {
             return Some(PointerAction::QuickLoot);
         }
         let smart = scheme == crate::play::MouseScheme::LeftSmart;
@@ -457,7 +449,12 @@ impl PlayView {
     #[cfg(bevy_shell)]
     pub(crate) fn greet_click(&self, tile: TileCoord, link: &PlayLink) -> bool {
         !self.gameplay_input_blocked(link)
-            && self.own().x.abs_diff(tile.x).max(self.own().y.abs_diff(tile.y)) <= 3
+            && self
+                .own()
+                .x
+                .abs_diff(tile.x)
+                .max(self.own().y.abs_diff(tile.y))
+                <= 3
             && self
                 .npc_at(tile)
                 .is_some_and(|npc| self.greet_npc(link, npc))
@@ -468,10 +465,10 @@ impl PlayView {
     pub(crate) fn container_at(&self, tile: TileCoord) -> bool {
         self.scene.item_target_at(tile).is_some_and(|item| {
             let corpse = matches!(item, crate::play::GroundItem::Entity { reference, .. }
-                if self.entities.iter().any(|entity| {
-                    entity.entity == reference
-                        && entity.kind == oteryn_session::EntityKind::Corpse
-                }));
+            if self.entities.iter().any(|entity| {
+                entity.entity == reference
+                    && entity.kind == oteryn_session::EntityKind::Corpse
+            }));
             corpse
                 || self.scene.smart_item_action(self.ground_appearance(item)) == Some(Action::Open)
         })
@@ -536,9 +533,7 @@ impl PlayView {
             return false;
         };
         if self.gameplay_input_blocked(link)
-            || !self
-                .scene
-                .item_pickupable(self.ground_appearance(binding))
+            || !self.scene.item_pickupable(self.ground_appearance(binding))
             || !link.item_drag_begin(item)
         {
             return false;

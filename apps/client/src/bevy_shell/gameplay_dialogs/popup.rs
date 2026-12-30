@@ -1,6 +1,14 @@
 //! The Tibia Global popup menu: anchored at the cursor, sized to its entries, kept inside the
 //! window. A press outside closes it through the scrim's observer; there is no Cancel.
-use bevy::{picking::hover::Hovered, prelude::*, ui::InteractionDisabled};
+use bevy::{
+    ecs::{message::MessageCursor, system::SystemParam},
+    picking::{
+        hover::Hovered,
+        pointer::{PointerAction, PointerInput},
+    },
+    prelude::*,
+    ui::InteractionDisabled,
+};
 use oteryn_client_ui_bevy as source;
 
 // Tibia Global PopupMenu QML: entry height 16, spacing 3, shortcut at least 40 px after the label.
@@ -425,13 +433,38 @@ pub(in crate::bevy_shell) fn layout(
     }
 }
 
-/// The cursor position in logical window pixels, or the window centre when it is outside.
-pub(in crate::bevy_shell) fn cursor(windows: &Query<&Window>) -> Vec2 {
-    windows.single().map_or(Vec2::ZERO, |window| {
-        window
-            .cursor_position()
-            .unwrap_or_else(|| Vec2::new(window.width(), window.height()) / 2.)
-    })
+/// The place at which a menu opens, in logical window pixels.
+#[derive(SystemParam)]
+pub(in crate::bevy_shell) struct Pointer<'w, 's> {
+    windows: Query<'w, 's, &'static Window>,
+    inputs: Option<Res<'w, Messages<PointerInput>>>,
+    read: Local<'s, MessageCursor<PointerInput>>,
+    pressed: Local<'s, Option<Vec2>>,
+}
+
+impl Pointer<'_, '_> {
+    /// Remembers the last press; for every frame, also while no menu opens.
+    pub(in crate::bevy_shell) fn follow(&mut self) {
+        let Some(inputs) = &self.inputs else {
+            return;
+        };
+        for input in self.read.read(inputs) {
+            if matches!(input.action, PointerAction::Press(_)) {
+                *self.pressed = Some(input.location.position);
+            }
+        }
+    }
+
+    /// The cursor, or the press that asked for the menu when the window knows no cursor: a
+    /// finger, or a mouse that left the window since.
+    pub(in crate::bevy_shell) fn position(&self) -> Vec2 {
+        self.windows.single().map_or(Vec2::ZERO, |window| {
+            window
+                .cursor_position()
+                .or(*self.pressed)
+                .unwrap_or_else(|| Vec2::new(window.width(), window.height()) / 2.)
+        })
+    }
 }
 
 #[cfg(test)]
