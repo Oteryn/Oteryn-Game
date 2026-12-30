@@ -348,16 +348,13 @@ pub(super) fn scenario_with_step(
             let instance = super::activity_runtime_fixtures::allocate_ready_instance(&h, 213)
                 .await
                 .map_err(|error| format!("ready activity allocation: {error}"))?;
-            let mut frames = Vec::new();
-            let (_, reply, barrier) = super::boss_activity_fixtures::exchange_capture(
-                &owner,
-                &mut admitted,
-                boss,
-                true,
-                &mut frames,
-            )
-            .await?;
             if matches!(extra, Extra::PartialCharges) {
+                let (_, reply, barrier) = super::boss_activity_fixtures::exchange_replayed_refusal(
+                    &owner,
+                    &mut admitted,
+                    boss,
+                )
+                .await?;
                 assert!(matches!(reply, wire::BossActivityReply::Refused(_)));
                 assert!(barrier.is_none());
                 let charges: Vec<i16> = sqlx::query_scalar(
@@ -371,6 +368,15 @@ pub(super) fn scenario_with_step(
                 drop(seal);
                 return h.cleanup().await;
             }
+            let mut frames = Vec::new();
+            let (_, reply, barrier) = super::boss_activity_fixtures::exchange_capture(
+                &owner,
+                &mut admitted,
+                boss,
+                true,
+                &mut frames,
+            )
+            .await?;
             assert!(
                 matches!(reply, wire::BossActivityReply::Accepted { .. }),
                 "actual {boss} source entry: {reply:?}"
