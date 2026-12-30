@@ -231,6 +231,8 @@ fn toolbar_shortcuts_activate_existing_window_owners() -> Result<(), Box<dyn std
             }
             "returner" => link.daily_reward_panel().returner_open,
             "sanctions" => link.sanctions_panel().open,
+            // `toolbar/forms.rs` checks its buttons itself.
+            _ if toolbar::forms::has(id) => true,
             // Without a selected NPC the keyboard owner must not invent one.
             "npc" => !link.npc_dialogue_is_visible(),
             _ => false,

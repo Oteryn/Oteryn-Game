@@ -30,6 +30,9 @@ pub(super) fn open(owner: &mut HostOwner, id: &str) -> bool {
         return false;
     };
     let link = &play.link;
+    if let Some(opened) = forms::open(link, id) {
+        return opened;
+    }
     let events: Vec<_> = match id {
         "cyclopedia" => Some("0199-cyclopedia-character-open"),
         "rewards" => Some("0182-daily-reward-open"),

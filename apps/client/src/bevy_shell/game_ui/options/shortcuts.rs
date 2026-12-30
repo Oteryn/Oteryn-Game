@@ -73,7 +73,8 @@ fn title_for(label: &'static str) -> &'static str {
             "Up" => "W górę",
             "Down" => "W dół",
             "+ Add" => "+ Dodaj",
-            _ => oteryn_client_ui::localization::tr(label),
+            _ => crate::bevy_shell::ui::toolbar::forms::polish(label)
+                .unwrap_or_else(|| oteryn_client_ui::localization::tr(label)),
         }
     } else {
         oteryn_client_ui::localization::tr(label)

@@ -5,6 +5,7 @@ use bevy::prelude::*;
 mod closing;
 #[cfg(feature = "live-ui")]
 pub(in crate::bevy_shell) mod editor;
+pub(in crate::bevy_shell) mod forms;
 pub(in crate::bevy_shell) mod grid;
 mod live;
 mod manager;
@@ -19,22 +20,42 @@ pub(in crate::bevy_shell) use manager::project_manager;
 
 // Label text doubles as the button caption; entries are ordered by label.
 pub(super) const TOOLBAR: &[(&str, Control)] = &[
+    ("Achievements", Control::Shortcut("achievements")),
     ("Action Bars", Control::Shortcut("bars")),
     ("Analysers", Control::Analysers),
+    ("Animus Mastery", Control::Shortcut("animus")),
+    ("Arenas", Control::Shortcut("arenas")),
     ("Battle", Control::Panel("battle")),
+    ("Battle Instinct", Control::Shortcut("battle_instinct")),
     ("Bestiary", Control::Panel("bestiary")),
     ("Bestiary Tracker", Control::Shortcut("bestiary_tracker")),
+    ("Boss Cooldowns", Control::Shortcut("boss_cooldowns")),
+    ("Boss Rewards", Control::Shortcut("boss_rewards")),
     ("Bosstiary", Control::Panel("bosstiary")),
     ("Bosstiary Tracker", Control::Shortcut("bosstiary_tracker")),
+    ("Cast Chat", Control::Shortcut("cast_chat")),
+    ("Cast Settings", Control::Shortcut("cast_control")),
     ("Change Channel", Control::ChangeChannel),
+    ("Character Effects", Control::Shortcut("character_effects")),
+    ("Character Information", Control::Shortcut("character_info")),
     ("Chat", Control::Panel("chat")),
     ("Compendium", Control::Notices),
+    ("Conditions", Control::Shortcut("conditions")),
     ("Cyclopedia", Control::Shortcut("cyclopedia")),
     ("Cyclopedia Map", Control::CyclopediaMap),
+    ("Daily Boost", Control::Shortcut("daily_boost")),
     ("Daily Rewards", Control::Shortcut("rewards")),
     ("Depot", Control::Depot),
+    ("Exiva Lists", Control::Shortcut("exiva")),
     ("Forge", Control::Shortcut("forge")),
+    ("Guild", Control::Shortcut("guild")),
+    ("Guild Bank", Control::Shortcut("guild_bank")),
+    ("Guild Wars", Control::Shortcut("guild_wars")),
+    ("Guildhall", Control::Shortcut("guildhall")),
     ("Highscores", Control::Shortcut("highscores")),
+    ("Hireling", Control::Shortcut("hireling")),
+    ("House Move-Out", Control::Shortcut("house_move_out")),
+    ("House Transfer", Control::Shortcut("house_transfer")),
     ("Houses", Control::Shortcut("houses")),
     ("Imbuing", Control::Shortcut("imbuing")),
     ("Inspection", Control::Inspection),
@@ -48,12 +69,16 @@ pub(super) const TOOLBAR: &[(&str, Control)] = &[
     ("Outfit", Control::Shortcut("outfit")),
     ("Outfit Memorial", Control::Shortcut("memorial")),
     ("Party", Control::Party),
+    ("Party Effects", Control::Shortcut("party_effects")),
+    ("Potion Durations", Control::Shortcut("potions")),
     ("Premium", Control::Shortcut("premium")),
     ("Prey", Control::Shortcut("prey")),
     ("Private Channels", Control::Shortcut("private")),
     ("Quest Log", Control::Quests),
+    ("Raid Schedule", Control::Shortcut("raids")),
     ("Report Bug", Control::Shortcut("bug")),
     ("Report Player", Control::Shortcut("report")),
+    ("Rest Status", Control::Shortcut("rest")),
     ("Rule Violation Record", Control::Shortcut("sanctions")),
     ("Skills", Control::Skills),
     ("Social", Control::Social),
@@ -67,6 +92,7 @@ pub(super) const TOOLBAR: &[(&str, Control)] = &[
     ("Weapon Proficiency", Control::Shortcut("proficiency")),
     ("Welcome Back", Control::Shortcut("returner")),
     ("Wheel", Control::Shortcut("wheel")),
+    ("World Events", Control::Shortcut("world_events")),
 ];
 pub(in crate::bevy_shell) fn open_toolbar(owner: &mut HostOwner, control: Control) -> bool {
     if owner.modal_active() {
@@ -432,6 +458,6 @@ pub(in crate::bevy_shell) fn shortcut_label(label: &str) -> &str {
         "Stash" => "Schowek",
         "Store Inbox" => "Skrzynka sklepu",
         "Welcome Back" => "Witaj ponownie",
-        _ => label,
+        _ => forms::polish(label).unwrap_or(label),
     }
 }
