@@ -4,12 +4,12 @@ use crate::bevy_shell::click_harness::{Client, SIZES, actor, scenario, show_acto
 use oteryn_renderer::TileCoord;
 use oteryn_session::EntityKind;
 
-const TARGET: EntityRef = EntityRef {
+pub(super) const TARGET: EntityRef = EntityRef {
     identity: [4; 16],
     generation: 8,
 };
 
-fn control(app: &mut App, kind: Kind) -> Option<Entity> {
+pub(super) fn control(app: &mut App, kind: Kind) -> Option<Entity> {
     let world = app.world_mut();
     world
         .query::<(Entity, &Control)>()
@@ -36,7 +36,7 @@ fn worn(app: &mut App) -> Vec<(Vec<u16>, bool)> {
 }
 
 /// The request for the target's equipment, the only command the client may send.
-fn expect_request(client: &mut Client) -> TestResult {
+pub(super) fn expect_request(client: &mut Client) -> TestResult {
     let command = client.command("inspection", |command| match command {
         PlayCommand::ServerMechanic(command) if command.capability == 132 => Some(command),
         _ => None,

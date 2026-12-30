@@ -90,7 +90,14 @@ pub(super) fn install(app: &mut App) {
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(
             Update,
-            (keyboard, project, portrait::project, clipboard_status).chain(),
+            (
+                keyboard,
+                project,
+                width,
+                portrait::project,
+                clipboard_status,
+            )
+                .chain(),
         );
 }
 fn project(
@@ -181,6 +188,29 @@ fn project(
     state.snapshot = Some((key, model, selection));
     state.selection_dirty = false;
     state.clipboard_feedback.clear();
+}
+/// A player's window is wider than an item's; the size a player gave the window stays.
+fn width(
+    state: Res<State>,
+    layouts: Option<ResMut<crate::bevy_shell::ui::window_layout::WindowLayouts>>,
+) {
+    let Some((_, model, _)) = &state.snapshot else {
+        return;
+    };
+    let wanted = if widgets::player(model).is_some() {
+        widgets::PLAYER_WIDTH
+    } else {
+        widgets::ITEM_WIDTH
+    };
+    if let Some(mut layouts) = layouts
+        && layouts
+            .0
+            .get("item_details")
+            .is_some_and(|layout| layout.geometry.width != wanted)
+        && let Some(layout) = layouts.0.get_mut("item_details")
+    {
+        layout.geometry.width = wanted;
+    }
 }
 fn inside(mut entity: Option<Entity>, ancestor: Entity, parents: &Query<&ChildOf>) -> bool {
     while let Some(current) = entity {

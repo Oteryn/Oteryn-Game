@@ -918,3 +918,4 @@ mod batch24_player;
 mod batch29_consent;
 #[path = "tests/global_access.rs"]
 mod global_access;
+mod layout;

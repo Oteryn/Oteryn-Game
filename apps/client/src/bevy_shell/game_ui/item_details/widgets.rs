@@ -19,6 +19,27 @@ pub(super) struct Widgets {
     pub panel: Entity,
     pub(super) content: Option<Entity>,
 }
+/// Tibia's window of one item, and of a player with the slots on the body.
+pub(super) const ITEM_WIDTH: f32 = 482.;
+pub(super) const PLAYER_WIDTH: f32 = 700.;
+/// A slot on the body and the picture in it; 5 between two slots.
+const SLOT: f32 = 66.;
+const PICTURE: f32 = 64.;
+const STEP: f32 = SLOT + 5.;
+/// The outer columns of the body stand lower than the middle one.
+const LOWER: f32 = 36.;
+
+/// The player whose equipment the window shows.
+pub(super) fn player(model: &Panel) -> Option<EntityRef> {
+    model
+        .reply
+        .as_ref()
+        .filter(|reply| reply.status == 1)
+        .and(match model.last_request {
+            Some(Request::Player(entity)) => Some(entity),
+            _ => None,
+        })
+}
 pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
     let overlay = commands
         .spawn((
@@ -43,19 +64,17 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
     let panel = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
+            Name::new("inspect.window"),
             crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
-                width: px(482.),
+                width: px(ITEM_WIDTH),
                 max_width: percent(95.),
                 max_height: percent(95.),
                 padding: UiRect {
-                    left: px(16.),
-                    right: px(16.),
-                    top: px(22.),
-                    bottom: px(12.),
+                    top: px(29.),
+                    ..px(16.).all()
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
                 ..default()
             },
         ))
@@ -77,7 +96,7 @@ fn text(commands: &mut Commands, skin: &Skins, parent: Entity, value: impl Into<
 }
 /// The column and the row of each slot on the body, by the slot's number: the native slots and
 /// the backpack as 10.
-const BODY: [(u8, i16, i16); 10] = [
+const BODY: [(u8, u8, u8); 10] = [
     (1, 2, 1),
     (2, 1, 1),
     (3, 2, 2),
@@ -101,37 +120,50 @@ fn worn(
     selected: usize,
     enabled: bool,
 ) {
-    let grid = commands
-        .spawn(Node {
-            display: Display::Grid,
-            grid_template_columns: RepeatedGridTrack::px(3, 37.),
-            column_gap: px(3.),
-            row_gap: px(3.),
-            flex_shrink: 0.,
-            ..default()
-        })
-        .id();
-    commands.entity(parent).add_child(grid);
-    let cell = |column: Option<(i16, i16)>| {
-        let (grid_column, grid_row) = column.map_or_else(default, |(column, row)| {
-            (GridPlacement::start(column), GridPlacement::start(row))
-        });
-        (
-            source::frame(skin.inset.clone(), [1.; 4]),
+    let body = commands
+        .spawn((
+            Name::new("inspect.body"),
             Node {
-                width: px(37.),
-                height: px(37.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                grid_column,
-                grid_row,
+                width: percent(100.),
+                height: px(3. * STEP + SLOT),
+                flex_shrink: 0.,
                 ..default()
             },
-        )
+            ChildOf(parent),
+        ))
+        .id();
+    // What the server lists beside the ten slots of the body.
+    let others = commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                column_gap: px(5.),
+                row_gap: px(5.),
+                flex_wrap: FlexWrap::Wrap,
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    let cell = |place: Option<(u8, u8)>| {
+        let mut node = Node {
+            width: px(SLOT),
+            height: px(SLOT),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        };
+        if let Some((column, row)) = place {
+            node.position_type = PositionType::Absolute;
+            node.left = px(f32::from(column - 1) * STEP);
+            node.top = px(f32::from(row - 1) * STEP + if column == 2 { 0. } else { LOWER });
+        }
+        (source::frame(skin.inset.clone(), [1.; 4]), node)
     };
     for (slot, column, row) in BODY {
         if !items.iter().any(|item| item.slot == slot) {
-            commands.spawn((cell(Some((column, row))), ChildOf(grid)));
+            commands.spawn((cell(Some((column, row))), ChildOf(body)));
         }
     }
     for (index, item) in items.iter().enumerate() {
@@ -147,7 +179,7 @@ fn worn(
             bevy::ui_widgets::Button,
             bevy::input_focus::tab_navigation::TabIndex(0),
             cell(place),
-            ChildOf(grid),
+            ChildOf(if place.is_some() { body } else { others }),
         ));
         if index == selected {
             shown.try_insert(Outline::new(px(1.), px(0.), Color::WHITE));
@@ -164,7 +196,15 @@ fn worn(
 fn picture(commands: &mut Commands, skin: &Skins, parent: Entity, item: &InspectedItem) {
     match crate::play::PlayLink::definition_appearance(item.definition_ref) {
         Some(appearance) => {
-            item_facts::picture(commands, parent, appearance, item.count, item.count > 1);
+            let picture =
+                item_facts::picture(commands, parent, appearance, item.count, item.count > 1);
+            commands
+                .entity(picture)
+                .entry::<Node>()
+                .and_modify(|mut node| {
+                    node.width = px(PICTURE);
+                    node.height = px(PICTURE);
+                });
         }
         None => text(commands, skin, parent, "?"),
     }
@@ -187,7 +227,7 @@ pub(super) fn render(
             width: percent(100.),
             min_height: px(0.),
             flex_direction: FlexDirection::Column,
-            row_gap: px(8.),
+            row_gap: px(10.),
             ..default()
         })
         .id();
@@ -203,30 +243,58 @@ pub(super) fn render(
                 min_height: px(0.),
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
+                row_gap: px(5.),
                 ..default()
             },
         ))
         .id();
     commands.entity(content).add_child(scroll);
-    let player =
-        model
-            .reply
-            .as_ref()
-            .filter(|reply| reply.status == 1)
-            .and(match model.last_request {
-                Some(Request::Player(entity)) => Some(entity),
-                _ => None,
-            });
+    let player = player(model);
+    // A player's window has the body at the left and the text at the right.
+    let (left, right) = if player.is_some() {
+        let columns = commands
+            .spawn((
+                Node {
+                    width: percent(100.),
+                    min_height: px(317.),
+                    flex_shrink: 0.,
+                    column_gap: px(10.),
+                    ..default()
+                },
+                ChildOf(scroll),
+            ))
+            .id();
+        let mut column = |width: Val, grow: f32| {
+            commands
+                .spawn((
+                    Node {
+                        width,
+                        flex_grow: grow,
+                        flex_shrink: if grow > 0. { 1. } else { 0. },
+                        min_width: px(0.),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(5.),
+                        ..default()
+                    },
+                    ChildOf(columns),
+                ))
+                .id()
+        };
+        (column(px(2. * STEP + SLOT), 0.), column(Val::Auto, 1.))
+    } else {
+        (scroll, scroll)
+    };
+    // The line of the clipboard stands beside the picture, else below the window's text.
+    let mut told = None;
     if let Some(player) = player.filter(|_| outfit) {
-        portrait::spawn(commands, skin, scroll, player);
+        portrait::spawn(commands, skin, left, player);
     } else if let Some(reply) = model.reply.as_ref().filter(|reply| reply.status == 1) {
         let enabled = model.selected && !model.pending;
-        if matches!(model.last_request, Some(Request::Player(_))) {
+        if player.is_some() {
             worn(
                 commands,
                 skin,
-                scroll,
+                left,
                 key,
                 &reply.items,
                 selected_index,
@@ -268,38 +336,61 @@ pub(super) fn render(
         }
         if let Some(item) = reply.items.get(selected_index) {
             let header = commands
-                .spawn(Node {
-                    column_gap: px(8.),
-                    align_items: AlignItems::End,
-                    ..default()
-                })
-                .id();
-            commands.entity(scroll).add_child(header);
-            let icon = commands
                 .spawn((
-                    source::frame(skin.inset.clone(), [1.; 4]),
                     Node {
-                        width: px(66.),
-                        height: px(66.),
+                        width: percent(100.),
+                        column_gap: px(5.),
+                        align_items: AlignItems::End,
                         flex_shrink: 0.,
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
                         ..default()
                     },
+                    ChildOf(right),
                 ))
                 .id();
-            commands.entity(header).add_child(icon);
-            picture(commands, skin, icon, item);
-            text(commands, skin, header, format!("Inspecting {}", item.name));
+            // The slot of a player already shows the picture.
+            if player.is_none() {
+                let icon = commands
+                    .spawn((
+                        Name::new("inspect.picture"),
+                        Node {
+                            width: px(SLOT),
+                            height: px(SLOT),
+                            flex_shrink: 0.,
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                        ChildOf(header),
+                    ))
+                    .id();
+                picture(commands, skin, icon, item);
+            }
+            let words = commands
+                .spawn((
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        min_width: px(0.),
+                        min_height: px(16.),
+                        flex_direction: FlexDirection::Column,
+                        justify_content: JustifyContent::End,
+                        ..default()
+                    },
+                    ChildOf(header),
+                ))
+                .id();
+            told = Some(words);
+            text(commands, skin, words, format!("Inspecting {}", item.name));
+            let height = if player.is_some() { 296. } else { 150. };
             let chrome = commands
                 .spawn((
+                    Name::new("inspect.text"),
                     ScrollArea,
                     crate::bevy_shell::game_ui::install::RememberScroll("item_details", 1),
                     source::frame(skin.inset.clone(), [1.; 4]),
                     Node {
                         width: percent(100.),
-                        // Twenty lines of a letter or book.
-                        height: px(272.),
+                        height: px(height),
                         flex_shrink: 0.,
                         overflow: Overflow::scroll_y(),
                         padding: UiRect::all(px(5.)),
@@ -307,8 +398,14 @@ pub(super) fn render(
                     },
                 ))
                 .id();
-            commands.entity(scroll).add_child(chrome);
-            let mut editor = EditableText::new(item_text(item));
+            commands.entity(right).add_child(chrome);
+            let shown = item_text(item);
+            // The editor does not grow with its text: about 60 letters fill a line of 13.
+            let lines: usize = shown
+                .lines()
+                .map(|line| line.chars().count() / 60 + 1)
+                .sum();
+            let mut editor = EditableText::new(shown);
             editor.allow_newlines = true;
             let details = commands
                 .spawn((
@@ -324,7 +421,7 @@ pub(super) fn render(
                     TextLayout::default(),
                     Node {
                         width: percent(100.),
-                        min_height: px(260.),
+                        min_height: px((lines as f32 * 13.).max(height - 12.)),
                         flex_shrink: 0.,
                         ..default()
                     },
@@ -447,17 +544,50 @@ pub(super) fn render(
             source::text("", source::font(skin.font.clone(), false)),
         ))
         .id();
-    commands.entity(content).add_child(status);
-    let footer = commands
-        .spawn(Node {
-            column_gap: px(5.),
-            justify_content: JustifyContent::End,
-            flex_wrap: FlexWrap::Wrap,
-            row_gap: px(5.),
+    commands
+        .entity(told.unwrap_or(scroll))
+        .insert_children(0, &[status]);
+    commands.spawn((
+        Node {
+            width: percent(100.),
+            height: px(2.),
+            border: UiRect::bottom(px(1.)),
+            flex_shrink: 0.,
             ..default()
-        })
+        },
+        BackgroundColor(Color::srgb_u8(32, 32, 32)),
+        BorderColor::all(Color::srgb_u8(105, 105, 105)),
+        crate::bevy_shell::local_art::skin::Dress::Groove,
+        ChildOf(content),
+    ));
+    let footer = commands
+        .spawn((
+            Name::new("inspect.footer"),
+            Node {
+                width: percent(100.),
+                column_gap: px(5.),
+                justify_content: JustifyContent::End,
+                flex_wrap: FlexWrap::Wrap,
+                flex_shrink: 0.,
+                row_gap: px(5.),
+                ..default()
+            },
+        ))
         .id();
     commands.entity(content).add_child(footer);
+    let copy = Control {
+        key,
+        kind: Kind::Copy,
+    };
+    button(
+        commands,
+        skin,
+        footer,
+        copy,
+        "Copy",
+        copy_text(model).is_some(),
+        43.,
+    );
     if player.is_some() {
         let button = commands
             .spawn((
@@ -476,7 +606,11 @@ pub(super) fn render(
             ))
             .id();
         commands.entity(button).add_child(caption);
-        commands.entity(footer).add_child(button);
+        commands
+            .entity(button)
+            .entry::<Node>()
+            .and_modify(|mut node| node.align_self = AlignSelf::Center);
+        commands.entity(left).add_child(button);
     }
     if ask_target(model).is_some() {
         button(
@@ -489,7 +623,7 @@ pub(super) fn render(
             },
             "Ask",
             true,
-            60.,
+            43.,
         );
     }
     if model.selected {
@@ -503,7 +637,7 @@ pub(super) fn render(
             },
             "Requests",
             !model.pending,
-            78.,
+            64.,
         );
     }
     for (kind, label, enabled, width) in [
@@ -511,13 +645,13 @@ pub(super) fn render(
             Kind::Inspect,
             "Inspect selected",
             model.selected && !model.pending && selection,
-            100.,
+            90.,
         ),
         (
             Kind::Refresh,
             "Refresh",
             model.selected && !model.pending && refresh_request(model).is_some(),
-            72.,
+            50.,
         ),
         (
             Kind::Cyclopedia,
@@ -530,7 +664,7 @@ pub(super) fn render(
                             .get(selected_index)
                             .is_some_and(|item| item.definition_ref != 0)
                 }),
-            90.,
+            64.,
         ),
         (
             Kind::Proficiency,
@@ -550,10 +684,9 @@ pub(super) fn render(
                             })
                         })
                 }),
-            90.,
+            64.,
         ),
-        (Kind::Copy, "Copy", copy_text(model).is_some(), 60.),
-        (Kind::Close, "Close", true, 60.),
+        (Kind::Close, "Close", true, 43.),
     ] {
         button(
             commands,
@@ -591,7 +724,10 @@ fn button(
     if control.kind == Kind::Copy {
         commands
             .entity(button)
-            .try_insert((COPY, HoverText(label.to_owned())));
+            .try_insert((COPY, HoverText(label.to_owned())))
+            // The original's picture button stands alone at the left end.
+            .entry::<Node>()
+            .and_modify(|mut node| node.margin.right = Val::Auto);
     }
 }
 
