@@ -259,6 +259,10 @@ pub(super) fn clip(mode: u8, down: bool) -> Option<Rect> {
             let x = if down { 9. } else { 0. };
             Some(Rect::new(x, 0., x + 9., 27.))
         }
+        11 => {
+            let x = if down { 76. } else { 0. };
+            Some(Rect::new(x, 0., x + 76., 14.))
+        }
         _ => None,
     }
 }

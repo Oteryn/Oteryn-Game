@@ -197,6 +197,14 @@ const SIDEBAR: &[Pair] = &[
     ("sidebar-remove", up_down!("button-sidebar-left-remove")),
 ];
 
+const BOOST: &[Pair] = &[(
+    "status-xp-boost",
+    [
+        "images/button-storexp-noborder-idle.png",
+        "images/button-storexp-noborder-pressed.png",
+    ],
+)];
+
 /// Pictures without a pressed state.
 const WHOLE: &[(&str, Art)] = &[
     ("bar-locked", Art::new("images/icon-locked.png", 8, 12)),
@@ -482,6 +490,7 @@ pub(super) fn fill(
         (SMALL_BUTTONS, [12, 12], 6),
         (PURSE, [34, 12], 9),
         (SIDEBAR, [9, 27], 10),
+        (BOOST, [76, 14], 11),
     ] {
         for (key, [up, down]) in pairs {
             let sheet = local.made(images, key, |art| {
@@ -528,18 +537,21 @@ pub(super) fn fill(
     }
 }
 
-/// The player's monk symbols are larger than the place of the built-in ones.
+/// The player's monk symbols and boost button are larger than the place of the built-in ones.
 pub(super) fn fit(
     icons: Option<Res<Icons>>,
     mut slots: Query<(&super::ArtSlot, &mut Node), Added<super::ArtSlot>>,
 ) {
     let Some(icons) = icons else { return };
     for (slot, mut node) in &mut slots {
-        if matches!(slot.key.as_str(), "status-harmony" | "status-serene")
-            && icons.get(&slot.key).is_some()
-        {
-            node.width = px(13.);
-            node.height = px(13.);
+        let [width, height] = match slot.key.as_str() {
+            "status-harmony" | "status-serene" => [13., 13.],
+            "status-xp-boost" => [76., 14.],
+            _ => continue,
+        };
+        if icons.get(&slot.key).is_some() {
+            node.width = px(width);
+            node.height = px(height);
         }
     }
 }
@@ -558,6 +570,7 @@ mod tests {
             (SMALL_BUTTONS, 12, 12),
             (PURSE, 34, 12),
             (SIDEBAR, 9, 27),
+            (BOOST, 76, 14),
         ] {
             for (_, files) in pairs {
                 arts.extend(files.map(|file| Art::new(file, w, h)));
@@ -586,7 +599,7 @@ mod tests {
             &mut icons,
             &mut strips,
         );
-        for pairs in [BUTTONS, SMALL_BUTTONS, PURSE, SIDEBAR] {
+        for pairs in [BUTTONS, SMALL_BUTTONS, PURSE, SIDEBAR, BOOST] {
             for (key, _) in pairs {
                 let (handle, mode) = icons.get(key).ok_or(*key)?;
                 let size = images.get(handle).ok_or(*key)?.size().as_vec2();
@@ -694,6 +707,46 @@ mod tests {
         app.update();
         let down = Rect::new(20., 0., 40., 20.);
         assert_eq!(shown(&app, skills).0, Some(down));
+        Ok(())
+    }
+
+    #[test]
+    fn the_boost_button_takes_the_size_of_its_picture_only_when_present() -> TestResult {
+        for present in [true, false] {
+            let folder = tempfile::tempdir()?;
+            if present {
+                for (_, files) in BOOST {
+                    for file in *files {
+                        write(folder.path(), Art::new(file, 76, 14))?;
+                    }
+                }
+            }
+            let mut app = App::new();
+            app.insert_resource(Assets::<Image>::default())
+                .insert_resource(LocalArt::at(folder.path()));
+            install(&mut app);
+            let size = Vec2::new(50., 13.);
+            let mut commands = app.world_mut().commands();
+            let boost = spawn(
+                &mut commands,
+                &default(),
+                "status-xp-boost",
+                "XP Boost",
+                size,
+            );
+            app.world_mut().flush();
+            app.world_mut().entity_mut(boost).insert(Pressed);
+            app.update();
+            let node = app.world().get::<Node>(boost).ok_or("no button")?;
+            let (picture, caption, [width, height]) = if present {
+                let down = Rect::new(76., 0., 152., 14.);
+                (Some(down), Display::None, [76., 14.])
+            } else {
+                (None, Display::Flex, size.to_array())
+            };
+            assert_eq!([node.width, node.height], [px(width), px(height)]);
+            assert_eq!(shown(&app, boost), (picture, Some(caption)));
+        }
         Ok(())
     }
 }
