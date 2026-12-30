@@ -115,6 +115,7 @@ pub struct ReturningVisit {
 pub struct EncounterVisits {
     pub live: Vec<EncounterVisit>,
     pub returns: QuestScheduler<ReturningVisit>,
+    reinforcement_portals: bool,
 }
 
 impl EncounterVisits {

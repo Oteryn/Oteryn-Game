@@ -149,6 +149,80 @@ pub(super) async fn exercise(
     finish(owner, admitted, h, nilavarna).await
 }
 
+async fn suppress_reinforcement(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use crate::map::view::MapFacts;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::moonsnow::FLOCK;
+
+    let cell = |i: usize| -> TestResult<Position> {
+        let (x, y) = FLOCK.flock_cells[i];
+        Ok(pos(
+            x.try_into()?,
+            y.try_into()?,
+            (-FLOCK.floor).try_into()?,
+        ))
+    };
+    let visible = |owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position| -> TestResult<bool> {
+        Ok(owner
+            .bundle_map()
+            .ok_or("portal map")?
+            .facts
+            .movement_items(TilePos {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            })
+            .iter()
+            .any(|entry| entry.facts.appearance_id == 35500))
+    };
+    owner.drain_quest_encounter_deadlines().await;
+    let closed = cell(0)?;
+    let open = cell(1)?;
+    assert!(visible(owner, closed)? && visible(owner, open)?);
+    travel(
+        owner,
+        admitted,
+        Position {
+            x: closed.x + 1,
+            ..closed
+        },
+    )
+    .await?;
+    for _ in 0..2 {
+        let command = admitted.continuity.next_command_id;
+        step(owner, admitted, command, StepDirection::West).await?;
+        assert!(!visible(owner, closed)?);
+        assert!(
+            visible(owner, open)?,
+            "a repeated step cannot close another portal"
+        );
+        let command = admitted.continuity.next_command_id;
+        step(owner, admitted, command, StepDirection::East).await?;
+    }
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_micros(FLOCK.flock_delay_us))
+        .ok_or("reinforcement clock")?;
+    owner.drain_quest_encounter_deadlines().await;
+    assert!(creature(owner, BIRD, closed).await.is_err());
+    creature(owner, BIRD, open).await?;
+    let runtime = owner.runtime.lock().await;
+    let birds = runtime
+        .positioned_melee_census()
+        .map_err(debug)?
+        .iter()
+        .filter(|(actor, _, _)| runtime.matches_live_creature_identity(*actor, BIRD.as_bytes()))
+        .count();
+    assert_eq!(
+        birds,
+        FLOCK.flock_limit - 1,
+        "no substitute spawn for a sealed portal"
+    );
+    Ok(())
+}
+
 pub(super) async fn finish(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -186,6 +260,7 @@ pub(super) async fn finish(
         )
         .await?;
     }
+    suppress_reinforcement(owner, admitted).await?;
     let initial_health = {
         let mut runtime = owner.runtime.lock().await;
         let health = runtime
