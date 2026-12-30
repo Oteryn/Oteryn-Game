@@ -820,6 +820,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
             Err(disposition) => return disposition,
         };
+        let close = if callback.effects.passage_exit.is_some() {
+            let Some(hidden) = super::linked_passages::hidden(map, callback) else {
+                return refused();
+            };
+            hidden
+        } else {
+            close
+        };
         let paired = callback
             .effects
             .scene
@@ -1031,7 +1039,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return UseDisposition::NothingToUse;
         }
         if let Some(pair) = callback.lever {
-            let appearance = pair[usize::from((!close || paired.is_some()) && !lever_on)];
+            let reopens = paired.is_some() || callback.effects.passage_exit.is_some();
+            let appearance = pair[usize::from((!close || reopens) && !lever_on)];
             if callback.effects.paired_transform.is_some() {
                 if !pair.contains(&before.appearance_id) || before.pickupable {
                     return UseDisposition::NothingToUse;
@@ -1340,8 +1349,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             else {
                 return refused();
             };
+            // The entering actor leaves in this same transaction. Still reject a
+            // second occupant or a pending relocation into the restored stone.
+            let occupied_at = if at == position && callback.effects.elemental_gate.is_some() {
+                callback.teleport.map(tile).unwrap_or(at)
+            } else {
+                at
+            };
             if oteryn_gameplay_dispatch_core::gameplay_transport::map_door::doorway_occupied(
-                runtime, actor, at, position,
+                runtime,
+                actor,
+                occupied_at,
+                position,
             ) {
                 return UseDisposition::Occupied;
             }
@@ -1349,6 +1368,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let mut restored_trees = Vec::new();
         let mut passages = Vec::new();
         let mut replacements = Vec::new();
+        if callback.effects.elemental_gate.is_some() {
+            replacements.push((key, after, false));
+        }
         if remove_source_with_presence {
             // Publish the removed target with the other passages and the portal.
             passages.push(key);
@@ -1358,6 +1380,22 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 return refused();
             };
             replacements.push((key, after, passable));
+        }
+        if let Some(name) = &callback.effects.passage_exit {
+            let Some(exit) = self
+                .host
+                .callback_content()
+                .iter()
+                .find(|exit| exit.key == *name && exit.quest == callback.quest)
+            else {
+                return refused();
+            };
+            if self.ground_requirements_match(runtime, map, exit) {
+                let Some(replacement) = super::linked_passages::portal(map, exit, lever_on) else {
+                    return refused();
+                };
+                replacements.push(replacement);
+            }
         }
         for passage_definition in &callback.passages {
             let passage = passage_definition;
@@ -1609,6 +1647,24 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         } else {
             callback.teleport
         };
+        if let Some(rank) = &callback.effects.rank_destination {
+            let Ok(sessions) = self.states.quest_sessions.lock() else {
+                return refused();
+            };
+            let Some(state) = sessions
+                .get(&session)
+                .and_then(|session| session.copy.as_ref())
+            else {
+                return refused();
+            };
+            if state
+                .tracks()
+                .get(&rank.track)
+                .is_some_and(|value| *value >= rank.minimum)
+            {
+                destination = Some(rank.position);
+            }
+        }
         if let Some(target) = destination
             && callback.key.starts_with(EFFECTS.asura)
             && EFFECTS
@@ -2601,6 +2657,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let paid_scene = if callback.key
             == crate::gameplay_transport::quest_callbacks::paid_projection::DREAD_LORD_SCROLL
+            && !callback
+                .effects
+                .scene
+                .as_ref()
+                .is_some_and(|scene| scene.portable_output)
         {
             let (QuestCause::Use(payment), Some(projection), Some(delay)) =
                 (cause, projection.as_mut(), callback.effects.reset_after_ms)

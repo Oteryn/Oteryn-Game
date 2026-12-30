@@ -2757,8 +2757,18 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         visible: bool,
         field_runes: bool,
     ) -> Option<UseOutcome> {
-        self.use_legacy_rune(actor, command, intent, key, visible, field_runes)
-            .await
+        let target = intent.use_with_position;
+        let result = self
+            .use_legacy_rune(actor, command, intent, key, visible, field_runes)
+            .await;
+        if let Some(at) = target
+            && result.as_ref().is_some_and(|reply| {
+                reply.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+            })
+        {
+            let _ = self.publish_elemental_gate(at).await;
+        }
+        result
     }
 
     /// One `USE_INTENT` for the admitted actor against the one entry-room door (#162

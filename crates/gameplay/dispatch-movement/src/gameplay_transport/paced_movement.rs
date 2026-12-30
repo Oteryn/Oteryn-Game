@@ -1,5 +1,6 @@
 //! One paced step around the existing owner movement path and the publications it owes.
 
+mod ambient;
 pub mod autowalk;
 mod blocking;
 pub mod cave_rope;
@@ -244,6 +245,7 @@ impl StepPublication<'_> {
             phase: StepCallback::Local,
             trial: None,
         };
+        let _ = ambient::publish(owner, runtime, self.actor, self.session, translated);
         if self.hicks {
             drunk::speech(owner, runtime, self.actor, self.session, self.origin);
         }

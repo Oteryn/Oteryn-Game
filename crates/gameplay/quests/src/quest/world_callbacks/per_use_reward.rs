@@ -20,7 +20,6 @@ pub(super) fn admitted(callback: &Callback) -> bool {
     effects.item_reward_per_use
         && callback.requires_world_admission
         && (callback.selector.native.is_some()
-            || dreamer_tokens(callback)
             || (callback.key == super::witness::HOARD
                 && super::witness::DRAGON
                     .get(&callback.key)
@@ -53,35 +52,37 @@ pub(super) fn admitted(callback: &Callback) -> bool {
         && effects.encounter.is_none()
 }
 
-fn dreamer_tokens(callback: &Callback) -> bool {
-    let Some(row) = super::witness::DREAMER.get(super::witness::TOKENS) else {
-        return false;
-    };
-    let [_, stage, ..] = row.storage.as_slice() else {
-        return false;
-    };
-    let Some(expected) = &row.effects.item_reward else {
-        return false;
-    };
-    let [extra] = expected.additional.as_slice() else {
-        return false;
-    };
-    callback.key == row.key
-        && callback.quest == row.quest
-        && callback.selector.unique == row.selector.unique
-        && callback.storage.iter().any(|guard| {
-            guard.track == stage.track
-                && guard.minimum == stage.minimum
-                && guard.maximum == stage.maximum
-                && guard.preserve
+pub(super) fn ground_outputs_admitted(callback: &Callback) -> bool {
+    let outputs = &callback.effects.ground_outputs;
+    callback.opening_only
+        && callback.requires_world_admission
+        && callback.actor_kind == ActorKind::Player
+        && callback.offerings.is_empty()
+        && callback.passages.is_empty()
+        && *callback.effects
+            == (CallbackEffects {
+                ground_outputs: outputs.clone(),
+                ..Default::default()
+            })
+        && outputs.len() <= super::MAX_EFFECTS
+        && outputs.iter().enumerate().all(|(i, output)| {
+            (1..=100).contains(&output.count)
+                && (-15..=0).contains(&output.position.floor)
+                && crate::quest::valid_quest_key(&output.item)
+                && !outputs[..i]
+                    .iter()
+                    .any(|other| other.position == output.position)
         })
-        && callback.effects.item_reward.as_ref().is_some_and(|reward| {
-            reward.item == expected.item
-                && reward.count == expected.count
-                && reward.contents.is_empty()
-                && matches!(reward.additional.as_slice(), [crosses]
-                    if crosses.item == extra.item && crosses.count == extra.count)
-        })
+        && super::witness::DREAMER
+            .get(super::witness::TOKENS)
+            .is_some_and(|row| {
+                callback.key == row.key
+                    && callback.quest == row.quest
+                    && callback.selector == row.selector
+                    && callback.storage == row.storage
+                    && callback.lever == row.lever
+                    && outputs == &row.effects.ground_outputs
+            })
 }
 
 pub(super) fn admitted_cooldown(callback: &Callback) -> bool {

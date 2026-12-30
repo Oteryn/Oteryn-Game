@@ -2,7 +2,7 @@ use super::*;
 use crate::quest::{QuestComparison, reward_callbacks};
 
 #[test]
-fn dread_lord_lever_creates_the_crystal_output_on_the_offering_tile() -> Result<(), String> {
+fn dread_lord_lever_creates_the_officer_document_on_the_offering_tile() -> Result<(), String> {
     let loaded = crate::quest::loader::load_embedded_quest_state("dread-lord-lever")
         .map_err(|error| format!("{error:?}"))?;
     let callbacks = load_for(loaded.catalogue())?;
@@ -20,8 +20,9 @@ fn dread_lord_lever_creates_the_crystal_output_on_the_offering_tile() -> Result<
     };
     assert_eq!(
         (output.position, output.create, output.passable),
-        (offering.position, Some(7845), Some(true))
+        (offering.position, Some(769), Some(true))
     );
+    assert!(scene.portable_output);
     assert!(lever.item_reward().is_none());
     assert!(lever.effects.item_presence.is_none());
     assert_eq!(lever.effects.reset_after_ms, Some(4_000));
