@@ -18,6 +18,9 @@ pub struct Rules {
 #[serde(deny_unknown_fields)]
 pub struct State {
     pub completed: u8,
+    /// Older ordered receipts imply a contiguous prefix.
+    #[serde(default)]
+    pub completed_mask: u8,
     pub opened_ms: Option<u64>,
     pub boss_defeated: bool,
     pub defeated_guards: u64,
@@ -26,6 +29,7 @@ pub struct State {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Outcome {
     Advanced,
+    Opened,
     Failed,
     Cooldown,
     OutOfOrder,
@@ -39,8 +43,21 @@ pub enum Death {
 }
 
 impl State {
+    pub fn broken(self) -> u8 {
+        if self.completed_mask == 0 {
+            1u8.checked_shl(self.completed.into())
+                .unwrap_or(0)
+                .wrapping_sub(1)
+        } else {
+            self.completed_mask
+        }
+    }
+
     pub fn validate(self, rules: Rules) -> Result<(), CounterError> {
         if rules.steps == 0
+            || rules.steps > 8
+            || self.broken().count_ones() != u32::from(self.completed)
+            || u16::from(self.broken()) >> rules.steps != 0
             || rules.chance_denominator == 0
             || rules.guard_count >= 64
             || self.completed > rules.steps
@@ -54,7 +71,31 @@ impl State {
         Ok(())
     }
 
-    /// Steps are zero-based and only the final step bypasses the draw.
+    /// Selection is independent of the count. The last remaining member opens the event.
+    pub fn attempt_any(
+        &mut self,
+        rules: Rules,
+        step: u8,
+        now_ms: u64,
+        retry_at_ms: u64,
+        draw: impl FnOnce() -> u64,
+    ) -> Result<(Outcome, Option<u64>), CounterError> {
+        self.validate(rules)?;
+        let mask = self.broken();
+        if step >= rules.steps || mask & (1 << step) != 0 {
+            return Ok((Outcome::OutOfOrder, None));
+        }
+        let result = self.attempt(rules, self.completed, now_ms, retry_at_ms, draw)?;
+        if result.0 == Outcome::Advanced {
+            self.completed_mask = mask | (1 << step);
+            if self.opened_ms.is_some() {
+                return Ok((Outcome::Opened, None));
+            }
+        }
+        Ok(result)
+    }
+
+    /// Steps are zero-based and only a guaranteed final step bypasses the draw.
     pub fn attempt(
         &mut self,
         rules: Rules,
@@ -162,7 +203,18 @@ mod tests {
         for step in 0..RULES.steps {
             let draw = || u64::from(step + 1 == RULES.steps);
             assert_eq!(
-                state.attempt(RULES, step, opened, 0, draw)?.0,
+                state
+                    .attempt(
+                        Rules {
+                            final_step_guaranteed: true,
+                            ..RULES
+                        },
+                        step,
+                        opened,
+                        0,
+                        draw
+                    )?
+                    .0,
                 Outcome::Advanced
             );
         }

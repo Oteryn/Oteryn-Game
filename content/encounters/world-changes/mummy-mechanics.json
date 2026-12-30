@@ -10,7 +10,10 @@
   "guard": "oteryn:creature.honour_guard",
   "steps": 5,
   "chance_denominator": 10,
-  "failed_cooldown_ms": 1800000,
+  "failed_cooldown_ms": 3600000,
   "guard_count": 4,
-  "entry_credits": 1
+  "entry_credits": 1,
+  "failed": "Waaaaaah",
+  "cooldown": "You are too afraid to destroy this object",
+  "opened": "The great Pharaoh Horestis near Ankrahmun has risen from his slumber to crush all intruders."
 }

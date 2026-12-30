@@ -7,12 +7,12 @@ use crate::map::boot::BundleMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseCommand;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::mummy::Pending;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::native;
-use oteryn_gameplay_world_change::counter::ordered_use::Outcome;
+use oteryn_gameplay_world_change::counter::ordered_use::{Outcome, mummy};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 pub fn disposition(outcome: Option<Outcome>) -> UseDisposition {
     match outcome {
-        Some(Outcome::Advanced) => UseDisposition::Committed,
+        Some(Outcome::Advanced | Outcome::Opened) => UseDisposition::Committed,
         Some(Outcome::Failed | Outcome::Cooldown) => UseDisposition::Exhausted,
         Some(Outcome::OutOfOrder | Outcome::PremiumRequired) => UseDisposition::RequirementNotMet,
         None => UseDisposition::Rejected,
@@ -171,9 +171,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             records.remove(&command.game_session_id);
         }
         let message = match result {
-            Some(Outcome::Failed) => Some("You are too afraid to destroy this object."),
-            Some(Outcome::Cooldown) => Some("You need to wait 30 minutes to use this jar again."),
-            Some(Outcome::OutOfOrder) => Some("The jars must be broken in order."),
+            Some(Outcome::Failed) => Some(mummy::FAILED),
+            Some(Outcome::Cooldown) => Some(mummy::COOLDOWN),
+            Some(Outcome::Opened) => Some(mummy::OPENED),
             _ => None,
         };
         if let Some(message) = message {

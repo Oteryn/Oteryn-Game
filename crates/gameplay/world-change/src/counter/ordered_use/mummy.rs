@@ -17,6 +17,9 @@ crate::content_constants! {
     failed_cooldown_ms: u64,
     guard_count: u8,
     entry_credits: u8,
+    failed: Key,
+    cooldown: Key,
+    opened: Key,
 }
 
 use std::sync::OnceLock;
@@ -25,6 +28,9 @@ use serde::Deserialize;
 
 use super::{Death, Rules, State};
 
+pub const FAILED: &str = FACTS.failed;
+pub const COOLDOWN: &str = FACTS.cooldown;
+pub const OPENED: &str = FACTS.opened;
 pub const KEY: &str = FACTS.key;
 pub const JAR: u16 = FACTS.jar;
 pub const BROKEN: u16 = FACTS.broken;
@@ -39,7 +45,7 @@ pub const RULES: Rules = Rules {
     steps: FACTS.steps,
     chance_denominator: FACTS.chance_denominator,
     failed_cooldown_ms: FACTS.failed_cooldown_ms,
-    final_step_guaranteed: true,
+    final_step_guaranteed: false,
     guard_count: FACTS.guard_count,
 };
 

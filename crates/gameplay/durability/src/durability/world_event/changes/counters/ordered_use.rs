@@ -150,11 +150,11 @@ impl Scope {
         let mut state = self.lock(tx).await?;
         let session = command.game_session_id();
         let retry_at: Option<i64> = sqlx::query_scalar(
-            "SELECT retry_at_ms FROM game_world_change_use_cooldowns WHERE world_id=encode($1,'hex')::uuid
-            AND change_key=$2 AND character_id=encode($3,'hex')::uuid AND step=$4")
+            "SELECT max(retry_at_ms) FROM game_world_change_use_cooldowns WHERE world_id=encode($1,'hex')::uuid
+            AND change_key=$2 AND character_id=encode($3,'hex')::uuid")
             .bind(self.world.as_bytes().as_slice()).bind(self.event.key)
-            .bind(character.as_bytes().as_slice()).bind(i16::from(step))
-            .fetch_optional(&mut **tx).await?;
+            .bind(character.as_bytes().as_slice())
+            .fetch_one(&mut **tx).await?;
         let (now, draw): (i64, i64) = sqlx::query_as(
             "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint,
             floor(random() * $1)::bigint",
@@ -163,7 +163,7 @@ impl Scope {
         .fetch_one(&mut **tx)
         .await?;
         let (outcome, cooldown) = state
-            .attempt(
+            .attempt_any(
                 self.event.rules,
                 step,
                 nonnegative(now)?,
@@ -171,7 +171,7 @@ impl Scope {
                 || draw.unsigned_abs(),
             )
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        if outcome == Outcome::Advanced {
+        if matches!(outcome, Outcome::Advanced | Outcome::Opened) {
             self.write(tx, state).await?;
             self.grant_entry(tx, character).await?;
             if let Some((achievement, goal)) = self.event.achievement {
