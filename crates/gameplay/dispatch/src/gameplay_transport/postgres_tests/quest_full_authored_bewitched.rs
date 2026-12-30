@@ -303,6 +303,11 @@ async fn play(
         }),
     )
     .await?;
+    let grants = || {
+        sqlx::query_scalar::<_, String>(
+        "SELECT achievement_key FROM game_account_achievement_grant_requests WHERE source_kind='oteryn:quest-world-reward' ORDER BY achievement_key"
+    ).fetch_all(&h.pool)
+    };
     let mut favour = 0;
     for collection in ingredients {
         let item = &collection.items[0];
@@ -324,6 +329,7 @@ async fn play(
                 UseDisposition::Rejected
             );
             assert_eq!(carried(h, id).await?, i64::from(item.count));
+            assert!(grants().await?.is_empty());
             h.root.advance_test_quest_clock(1)?;
         }
         for remaining in (0..item.count).rev() {
@@ -337,6 +343,69 @@ async fn play(
         }
         assert_eq!(stage(h, &callback.state_ops[1].track).await?, Some(start));
     }
+    assert_eq!(
+        grants().await?,
+        [
+            "oteryn:achievement/fire_lighter",
+            "oteryn:achievement/i_did_my_part",
+            "oteryn:achievement/witches_lil_helper"
+        ]
+    );
+    // Resume just below each cumulative milestone. Actual USE commands must
+    // cross it and issue the grants, including a favour jump over 750.
+    let mut ordinal = 7100;
+    for (ingredient, fuel) in [(49_i64, 99_i64), (499, 499)] {
+        let mut prior = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *prior)
+            .await?;
+        for (track, total) in [
+            ("oteryn:quest-progress/bewitched/ingredients", ingredient),
+            ("oteryn:quest-progress/bewitched/wood", fuel),
+            (bewitched::FAVOUR, 749),
+        ] {
+            assert_eq!(
+                sqlx::query("UPDATE game_character_quest_tracks SET value=$1 WHERE track_key=$2")
+                    .bind(total)
+                    .bind(track)
+                    .execute(&mut *prior)
+                    .await?
+                    .rows_affected(),
+                1
+            );
+        }
+        prior.commit().await?;
+        owner.refresh_quest_session(session, false).await;
+        for collection in ingredients {
+            let item = collection.items[0]
+                .item
+                .rsplit_once(".i")
+                .ok_or("offering")?
+                .1
+                .parse::<u16>()?;
+            super::qengine_voucher_stories_fixtures::mint(owner, a, item, 1, &mut ordinal).await?;
+            assert_eq!(
+                use_tool_at(owner, a, site, brew.ordinal, u32::from(item)).await?,
+                UseDisposition::Committed
+            );
+            assert_eq!(carried(h, u32::from(item)).await?, 0);
+        }
+    }
+    favour = stage(h, bewitched::FAVOUR).await?.ok_or("earned favour")?;
+    assert!(favour > 750);
+    assert_eq!(
+        grants().await?,
+        [
+            "oteryn:achievement/banebringers_bane",
+            "oteryn:achievement/bewitcher",
+            "oteryn:achievement/fire_devil",
+            "oteryn:achievement/fire_lighter",
+            "oteryn:achievement/honorary_witch",
+            "oteryn:achievement/i_did_my_part",
+            "oteryn:achievement/pyromaniac",
+            "oteryn:achievement/witches_lil_helper"
+        ]
+    );
     arrive(owner, a, tile(approach)).await?;
     step(owner, a, 0, 1).await?;
     let roster = owner.runtime.lock().await.visible_entities().creatures;
