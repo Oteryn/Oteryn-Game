@@ -73,7 +73,6 @@ sql_reads	sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journa
 sql_reads	sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journal/delivery.rs:34 game_journal_export_settings
 sql_reads	sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journal/delivery.rs:47 game_journal_export_settings
 sql_reads	sql-read-16 C1-STATIC crates/gameplay/durability/src/durability/journal/ownership.rs:76 game_journal_items_baselines
-sql_reads	sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement.rs:324 game_platform_enforcement_configuration
 sql_reads	sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/admin.rs:190 game_platform_enforcement_configuration
 sql_reads	sql-read-29 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/jail.rs:179 game_platform_enforcement_jail_worlds
 sql_reads	sql-read-29 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/jail.rs:37 game_platform_enforcement_jail_worlds
