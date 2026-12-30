@@ -793,7 +793,7 @@ fn scenario(configured_admin: &str) -> TestResult {
             }
             relocate(&owner, actor, session, home).await?;
             say!(valindara, "hi", "swan cloak");
-            h.root.set_test_quest_clock(1_700_000_000)?;
+            let pond_clock = h.root.scoped_test_quest_clock(1_700_000_000)?;
             // Each pond mints a separate stack. Store them in the 24-slot Blossom Bag.
             use crate::gameplay_transport::{
                 item_move::{LoopMoveResult, LoopTarget},
@@ -849,10 +849,17 @@ fn scenario(configured_admin: &str) -> TestResult {
                 );
             }
             relocate(&owner, actor, session, home).await?;
+            drop(pond_clock);
             say!(valindara, "hi", "swan cloak", "yes");
             assert_eq!(quantity(&h, "oteryn:item.tibia.i26181").await?, 0);
             assert_eq!(quantity(&h, "oteryn:item.tibia.i25779").await?, 0);
-            h.root.advance_test_quest_clock(72000)?;
+            super::classic_quests_fixtures::age_quest_track(
+                &h,
+                "oteryn:quest-progress/threatened-dreams/cloak-started",
+                72_000,
+            )
+            .await?;
+            owner.refresh_quest_session(session, false).await;
             say!(valindara, "hi", "cloak");
             assert_eq!(quantity(&h, "oteryn:item.tibia.i26181").await?, 0);
             assert_eq!(quantity(&h, "oteryn:item.tibia.i25779").await?, 1);

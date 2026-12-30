@@ -1104,9 +1104,9 @@ async fn barrier_arrive(
     let approach = [
         (1, 0),
         (0, 1),
-        (1, 1),
         (-1, 0),
         (0, -1),
+        (1, 1),
         (-1, -1),
         (1, -1),
         (-1, 1),
@@ -1497,7 +1497,7 @@ const SWAN_PONDS: [(Position, u8); 8] = [
     (ground(33494, 32318), 0),
     (ground(33471, 32249), 0),
     (ground(33465, 32228), 0),
-    (ground(33525, 32255), 0),
+    (ground(33523, 32255), 0),
     (ground(33547, 32221), 0),
     (ground(33500, 32193), 0),
     (ground(33590, 32198), 0),
@@ -1622,7 +1622,8 @@ async fn earn_swan_feather_cloak(
         .chat
         .admit(session, "Swan feather collector", owner.owner_now());
     let first_day = 1_700_000_000;
-    h.root.set_test_quest_clock(first_day)?;
+    const STARTED: &str = "oteryn:quest-progress/threatened-dreams/cloak-started";
+    let pond_clock = h.root.scoped_test_quest_clock(first_day)?;
     assert_eq!(
         step_on_pond(owner, admitted, h, SWAN_PONDS[0], 720).await?,
         0
@@ -1700,6 +1701,7 @@ async fn earn_swan_feather_cloak(
             assert_eq!(quantity(h, SWAN_CLOAK).await?, 0);
         }
     }
+    drop(pond_clock);
     assert_eq!(quantity(h, SWAN_FEATHERS).await?, 100);
     let valindara = valindara.ok_or("published Valindara")?;
     relocate(owner, actor, session, VALINDARA_APPROACH).await?;
@@ -1708,10 +1710,13 @@ async fn earn_swan_feather_cloak(
     talk(owner, admitted, valindara, 2855, "yes").await?;
     assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
     assert_eq!(quantity(h, SWAN_CLOAK).await?, 0);
-    h.root.advance_test_quest_clock(71_999)?;
+    let started = progress(owner, admitted, authority, STARTED).await?;
+    let early = h.root.scoped_test_quest_clock(started + 71_999)?;
     talk_expecting(owner, admitted, valindara, 2860, "cloak", NpcIntentDisposition::Rejected).await?;
     assert_eq!(quantity(h, SWAN_CLOAK).await?, 0);
-    h.root.advance_test_quest_clock(1)?;
+    drop(early);
+    super::classic_quests_fixtures::age_quest_track(h, STARTED, 72_000).await?;
+    owner.refresh_quest_session(session, false).await;
     talk(owner, admitted, valindara, 2861, "cloak").await?;
     assert_eq!(
         progress(owner, admitted, authority, SWAN_CLOAK_PHASE).await?,
@@ -1755,7 +1760,8 @@ async fn earn_swan_feather_cloak(
     talk(owner, admitted, valindara, 2859, "yes").await?;
     assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
     assert_eq!(quantity(h, SWAN_CLOAK).await?, 1);
-    h.root.advance_test_quest_clock(72_000)?;
+    super::classic_quests_fixtures::age_quest_track(h, STARTED, 72_000).await?;
+    owner.refresh_quest_session(session, false).await;
     talk(owner, admitted, valindara, 2862, "cloak").await?;
     assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
     assert_eq!(quantity(h, SWAN_CLOAK).await?, 2);
