@@ -436,25 +436,26 @@ async fn play(
             // Optional Femor Hills conversation leaves the skull and viewpoint count intact.
             relocate(o, a, super::new_frontier_journey_fixtures::start()).await?;
             o.refresh_quest_session(a.game_session_id, false).await;
+            let mut replies = Vec::new();
             for word in ["zao", "skull"] {
-                let reply = offers
-                    .iter()
-                    .find(|offer| offer["keywords"][0] == word)
-                    .and_then(|offer| offer["reply"][0].as_str())
-                    .ok_or("Thanita reply")?;
-                let id = a.continuity.next_command_id;
-                let greeted = [(id, "hi"), (id + 1, word)];
-                let again = [(id, word)];
-                super::grizzly_npc_fixtures::wire::talk_with_final_reply(
-                    o,
-                    a,
-                    thanita,
-                    // Thanita greets once; she keeps talking for the second word.
-                    if word == "zao" { &greeted } else { &again },
-                    reply,
-                )
-                .await?;
+                replies.push(
+                    offers
+                        .iter()
+                        .find(|offer| offer["keywords"][0] == word)
+                        .and_then(|offer| offer["reply"][0].as_str())
+                        .ok_or("Thanita reply")?,
+                );
             }
+            // One connection: whether a talk outlives its connection depends on who is faster.
+            let id = a.continuity.next_command_id;
+            super::grizzly_npc_fixtures::wire::talk_with_replies(
+                o,
+                a,
+                thanita,
+                &[(id, "hi"), (id + 1, "zao"), (id + 2, "skull")],
+                &replies,
+            )
+            .await?;
         }
         state(h, 3, 2, i64::try_from(i)? + 1).await?;
         assert_eq!(carried(h, 10159).await?, 1);

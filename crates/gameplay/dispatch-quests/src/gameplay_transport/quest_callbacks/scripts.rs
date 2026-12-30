@@ -942,30 +942,56 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
     }
 
+    /// As [`Self::settle_recovered_scripts`], for a recovery that may still not know the result.
+    /// Its callback is retained then, and so are the locks and the turn of its script.
+    pub async fn settle_recovered_step(
+        &self,
+        callback: &str,
+        cause: crate::durability::quest_state::QuestCause,
+        result: UseDisposition,
+    ) {
+        use crate::durability::quest_state::QuestCause;
+        if result != UseDisposition::Committed
+            && let QuestCause::Use(command) | QuestCause::Step(command) = cause
+            && self.retains_callback(callback, command)
+        {
+            return;
+        }
+        Box::pin(self.settle_recovered_scripts(callback, cause, result)).await;
+    }
+
+    /// Whether the callback of `command` waits for its recovery.
+    fn retains_callback(&self, callback: &str, command: CommandRef) -> bool {
+        use crate::durability::quest_state::QuestCause;
+        self.states
+            .quest_callbacks
+            .records
+            .lock()
+            .map_or(true, |records| {
+                records
+                    .get(&command.game_session_id())
+                    .is_some_and(|pending| {
+                        pending.callback == callback
+                            && matches!(
+                                pending.cause,
+                                QuestCause::Use(source) | QuestCause::Step(source)
+                                    if source == command
+                            )
+                    })
+            })
+    }
+
     pub(super) async fn settle_active_scripts(
         &self,
         callback: &str,
         turn: &Turn,
         result: UseDisposition,
     ) {
-        use crate::durability::quest_state::QuestCause;
         // A retained callback may already have committed. Its recovery settles the original turn.
         if result != UseDisposition::Committed
-            && turn.command().is_some_and(|command| {
-                self.states
-                    .quest_callbacks
-                    .records
-                    .lock()
-                    .map_or(true, |records| {
-                        records.get(&command.game_session_id()).is_some_and(|pending| {
-                            pending.callback == callback
-                                && matches!(
-                                    pending.cause,
-                                    QuestCause::Use(source) | QuestCause::Step(source) if source == command
-                                )
-                        })
-                    })
-            })
+            && turn
+                .command()
+                .is_some_and(|command| self.retains_callback(callback, command))
         {
             return;
         }
