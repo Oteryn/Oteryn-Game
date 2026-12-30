@@ -5517,7 +5517,7 @@ mod readset_tests {
         assert_eq!(facts.object_revision(1), 2);
         assert_eq!(facts.object_revision(10), 1);
         assert_eq!(facts.object_revision(11), 1);
-        let board = |size| QuestCallbackProjection::ReadsetTransforms {
+        let board = |size: u64| QuestCallbackProjection::ReadsetTransforms {
             entries: (20..20 + size)
                 .map(|key| (key, 0, (key == 20).then_some(after)))
                 .collect(),
