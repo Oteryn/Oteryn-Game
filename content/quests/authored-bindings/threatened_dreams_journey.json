@@ -1582,7 +1582,7 @@
               ],
               "effects": {
                 "transform": 25797,
-                "reset_after_ms": 30000,
+                "reset_after_ms": 60000,
                 "magic": {
                   "position": {
                     "x": 33576,
@@ -1650,7 +1650,7 @@
               ],
               "effects": {
                 "transform": 25797,
-                "reset_after_ms": 30000,
+                "reset_after_ms": 60000,
                 "magic": {
                   "position": {
                     "x": 33621,
@@ -1718,7 +1718,7 @@
               ],
               "effects": {
                 "transform": 25797,
-                "reset_after_ms": 30000,
+                "reset_after_ms": 60000,
                 "magic": {
                   "position": {
                     "x": 33559,
@@ -1786,7 +1786,7 @@
               ],
               "effects": {
                 "transform": 25797,
-                "reset_after_ms": 30000,
+                "reset_after_ms": 60000,
                 "magic": {
                   "position": {
                     "x": 33505,
@@ -1854,7 +1854,7 @@
               ],
               "effects": {
                 "transform": 25797,
-                "reset_after_ms": 30000,
+                "reset_after_ms": 60000,
                 "magic": {
                   "position": {
                     "x": 33440,

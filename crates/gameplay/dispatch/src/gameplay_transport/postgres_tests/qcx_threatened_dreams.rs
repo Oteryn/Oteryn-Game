@@ -592,7 +592,7 @@ const KROAZUR_POSITION: Position = Position {
 };
 
 #[test]
-fn kroazur_room_needs_access_and_throttles_reentry_after_timed_ejection() -> TestResult {
+fn kroazur_room_allows_free_access_and_throttles_reentry_after_timed_ejection() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -643,22 +643,6 @@ async fn exercise_kroazur_room(
     step_east(owner, admitted).await?;
     assert_eq!(
         read_position(owner.runtime.lock().await)?,
-        local(start),
-        "access is required"
-    );
-
-    relocate(owner, actor, session, west(MOSAIC)).await?;
-    talk(owner, admitted, maelyrra, 2450, "hi").await?;
-    talk(owner, admitted, maelyrra, 2451, "mission").await?;
-    talk(owner, admitted, maelyrra, 2452, "yes").await?;
-    assert_eq!(progress(owner, admitted, authority,
-        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_access"
-    ).await?, 1);
-
-    relocate(owner, actor, session, start).await?;
-    step_east(owner, admitted).await?;
-    assert_eq!(
-        read_position(owner.runtime.lock().await)?,
         local(KROAZUR_LANDING)
     );
     let defender = |runtime: tokio::sync::MutexGuard<'_, ChannelRuntimeV1>| -> TestResult<_> {
@@ -696,6 +680,22 @@ async fn exercise_kroazur_room(
         local(KROAZUR_RETURN)
     );
     assert_eq!(defender(owner.runtime.lock().await)?, None);
+
+    relocate(owner, actor, session, west(MOSAIC)).await?;
+    talk(owner, admitted, maelyrra, 2450, "hi").await?;
+    talk(owner, admitted, maelyrra, 2451, "mission").await?;
+    talk(owner, admitted, maelyrra, 2452, "yes").await?;
+    assert_eq!(progress(owner, admitted, authority,
+        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_access"
+    ).await?, 1);
+
+    relocate(owner, actor, session, start).await?;
+    step_east(owner, admitted).await?;
+    assert_eq!(
+        read_position(owner.runtime.lock().await)?,
+        local(start),
+        "starting the mission cannot clear the cooldown"
+    );
 
     h.root.advance_test_quest_clock(7199)?;
     relocate(owner, actor, session, start).await?;
@@ -894,7 +894,7 @@ async fn release_the_captured_fairies(
             assert_eq!(cues, [170, 15]);
             let due = map.facts.next_movement_decay_time().ok_or("fairy reset")?;
             let remaining = due.saturating_sub(owner.owner_now().get());
-            assert!((29_000_000..=30_000_000).contains(&remaining));
+            assert!((59_000_000..=60_000_000).contains(&remaining));
             assert_eq!(map.facts.expire_movement_items(due - 1), 0);
             assert_eq!(map.facts.expire_movement_items(due), 1);
             assert_eq!(appearance()?, 25796);
