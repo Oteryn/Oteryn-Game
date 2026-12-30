@@ -408,6 +408,7 @@ async fn exercise(
         theodore,
         sam,
         kazzan,
+        pino,
         recipients @ ..,
     ] = super::classic_quests_fixtures::install_positions(
         owner,
@@ -419,6 +420,7 @@ async fn exercise(
             "oteryn:npc.theodore_loveless",
             "oteryn:npc.sam",
             "oteryn:npc.kazzan",
+            "oteryn:npc.pino",
             "oteryn:npc.ariella",
             "oteryn:npc.avar_tar",
             "oteryn:npc.hairycles",
@@ -437,6 +439,7 @@ async fn exercise(
             at(START.x, START.y + 1, START.floor),
             near(-1, 0),
             near(0, -1),
+            near(0, 2),
             near(-1, 1),
             near(1, 1),
             near(1, -1),
@@ -607,6 +610,23 @@ async fn exercise(
         quantity(h, 3035).await? * 100 + quantity(h, 3031).await?,
         560
     );
+    move_to!(START);
+    for _ in 0..2 {
+        let command = a.continuity.next_command_id;
+        super::grizzly_npc_fixtures::wire::talk_with_final_reply(
+            owner,
+            a,
+            pino,
+            &[(command, "hi"), (command + 1, "kazordoon")],
+            "I'm sorry but I don't sail there.",
+        )
+        .await?;
+        verify!(5, 119 => 1);
+        assert_eq!(
+            quantity(h, 3035).await? * 100 + quantity(h, 3031).await?,
+            560
+        );
+    }
     move_to!(at(guard_site.x, guard_site.y + 1, guard_site.floor));
     super::questpc7_ferumbras_fixtures::step(
         owner,

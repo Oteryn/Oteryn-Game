@@ -9,6 +9,7 @@
 //! the row and admits the scroll's schedule. English TibiaWiki "Temple Teleport Scroll"; Winter
 //! Update 2026 thread 565.
 use super::*;
+use crate::durability::quest_world_callback::transport;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -100,6 +101,12 @@ impl DurabilityRoot {
                         Ok(_) => return Ok(Err(ItemUseError::StaleState)),
                         Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
                         Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                    }
+                    if transport::blocked(
+                        &mut tx, fence.character_id.as_bytes(), fence.runtime_scope.world_id().as_bytes(),
+                        transport::Route::TempleScroll,
+                    ).await? {
+                        return Ok(Err(ItemUseError::AuthorityRejected));
                     }
                     let tuple = tx.tuple();
                     match write(&mut tx, &fence, &request, tuple).await {
