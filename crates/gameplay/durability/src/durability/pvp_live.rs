@@ -1,7 +1,9 @@
 //! Current same-transaction PvP observations and write-ahead harm, shared by swings and spells.
 use super::admission_journal::party_target_binding::CurrentPartyPresence;
 use super::character_progression::CharacterProgressionError;
-use super::spell_field_policy::read_world_field_policy_in_transaction;
+use super::spell_field_policy::{
+    read_world_combat_type_in_transaction, read_world_field_policy_in_transaction,
+};
 use super::spell_item_transaction::{SpellItemAuthority, SpellItemError, check_transaction};
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::{
@@ -45,13 +47,14 @@ fn refused() -> SpellItemError {
 }
 
 /// Current World contract and skull for an expert fight-mode intent, under its session fence.
+/// Every join reads it, so it answers in an Instance as well.
 pub async fn read_expert_pvp_context_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
     authority: &SpellItemAuthority,
 ) -> Result<(WorldPvpType, bool)> {
     check_transaction(tx, authority).await?;
-    let policy = read_world_field_policy_in_transaction(
+    let world = read_world_combat_type_in_transaction(
         tx,
         root,
         authority.runtime_scope(),
@@ -59,7 +62,6 @@ pub async fn read_expert_pvp_context_in_transaction(
     )
     .await?
     .ok_or_else(refused)?;
-    let world = policy.bind(tx).mode().combat_type();
     Ok((world, read_black_skull(tx, authority).await?))
 }
 
@@ -133,6 +135,10 @@ pub struct LivePvpFacts {
 }
 
 impl LivePvpFacts {
+    pub fn starts_aggression(&self) -> bool {
+        !self.same_party && !self.relation.friendly_fire && !self.relation.target_aggressor_of_actor
+    }
+
     /// The harmed Character. PvP writers take their targets in this order.
     pub fn target(&self) -> [u8; 16] {
         self.target
@@ -426,7 +432,17 @@ pub async fn record_live_pvp_harm_in_transaction(
     binding: [u8; 32],
     damage: u32,
 ) -> Result<()> {
-    record_harm_in_transaction(tx, authority, None, facts, ordinal, binding, damage, &[]).await
+    record_harm_in_transaction(
+        tx,
+        authority,
+        None,
+        facts,
+        ordinal,
+        binding,
+        (damage, false),
+        &[],
+    )
+    .await
 }
 
 /// The PvP state rows of one cast, all locked in one Character order before its first hit.
@@ -465,7 +481,7 @@ pub async fn record_spell_harm_in_transaction(
     facts: &LivePvpFacts,
     ordinal: u16,
     binding: [u8; 32],
-    damage: u32,
+    contribution: (u32, bool),
 ) -> Result<()> {
     record_harm_in_transaction(
         tx,
@@ -474,7 +490,7 @@ pub async fn record_spell_harm_in_transaction(
         facts,
         ordinal,
         binding,
-        damage,
+        contribution,
         &[],
     )
     .await
@@ -490,7 +506,17 @@ pub async fn record_field_pvp_harm_in_transaction(
     binding: [u8; 32],
     damage: u32,
 ) -> Result<()> {
-    record_harm_in_transaction(tx, authority, None, facts, 0, binding, damage, &occurrence).await
+    record_harm_in_transaction(
+        tx,
+        authority,
+        None,
+        facts,
+        0,
+        binding,
+        (damage, false),
+        &occurrence,
+    )
+    .await
 }
 
 /// Creates and locks PvP state rows in ascending Character order. The Party XP lock comes
@@ -535,7 +561,7 @@ async fn record_harm_in_transaction(
     facts: &LivePvpFacts,
     ordinal: u16,
     binding: [u8; 32],
-    damage: u32,
+    (damage, assist): (u32, bool),
     field_occurrence: &[u8],
 ) -> Result<()> {
     check_transaction(tx, authority).await?;
@@ -555,9 +581,9 @@ async fn record_harm_in_transaction(
         Some(_) => return Err(refused()),
         None => lock_pvp_rows(tx, &facts.world_id, &ids).await?,
     }
-    // Only actual HP/MP harm gets a contributor. Zero draws may still hold logout/PZ locks.
-    if damage > 0 {
-        ledger::record(tx, facts, damage).await?;
+    // Zero draws still hold logout/PZ locks, but only applied harm and assists contribute.
+    if damage > 0 || assist {
+        ledger::record(tx, facts, damage, assist).await?;
     }
     let ally = facts.same_party || facts.relation.friendly_fire;
     let unjustified = facts.world.uses_frag_penalties()
@@ -569,11 +595,11 @@ async fn record_harm_in_transaction(
         && !facts.relation.target_aggressor_of_actor;
     for id in &ids {
         sqlx::query("UPDATE game_character_pvp_state SET logout_block_until=GREATEST(logout_block_until,clock_timestamp()+interval '60 seconds'), pz_block_until=CASE WHEN $5 OR (character_id=encode($2,'hex')::uuid AND NOT $4) THEN GREATEST(pz_block_until,clock_timestamp()+interval '60 seconds') ELSE pz_block_until END, white_skull_until=CASE WHEN character_id=encode($2,'hex')::uuid AND $3 THEN GREATEST(white_skull_until,clock_timestamp()+interval '60 seconds') ELSE white_skull_until END, adventurer_forfeited=adventurer_forfeited OR (character_id=encode($2,'hex')::uuid AND NOT $4 AND NOT $6), revision=revision+1 WHERE character_id=encode($1,'hex')::uuid")
-            .bind(id.as_slice()).bind(facts.attacker.as_slice()).bind(unjustified).bind(facts.relation.target_aggressor_of_actor || ally)
+            .bind(id.as_slice()).bind(facts.attacker.as_slice()).bind(unjustified).bind(!facts.starts_aggression())
             .bind(facts.relation.war_between || facts.world == WorldPvpType::RetroOpen).bind(facts.world.is_retro()).execute(&mut **tx).await?;
     }
     // Defensive hits must not grant the initiator a reverse retaliation right.
-    if !ally && !facts.relation.target_aggressor_of_actor {
+    if facts.starts_aggression() {
         sqlx::query("DELETE FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND target IN(SELECT target FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND (until_at<=clock_timestamp() OR attacker_placement<>$2 OR scope_generation<>$3::text::numeric) ORDER BY until_at LIMIT 64 FOR UPDATE)")
         .bind(facts.attacker.as_slice()).bind(facts.actor_placement.as_slice()).bind(authority.scope_generation().to_string()).execute(&mut **tx).await?;
         let full:bool=sqlx::query_scalar("SELECT (SELECT count(*) FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid)>=64 AND NOT EXISTS(SELECT 1 FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND target=encode($2,'hex')::uuid)")
@@ -584,8 +610,8 @@ async fn record_harm_in_transaction(
         sqlx::query("INSERT INTO game_character_pvp_aggression(attacker,target,until_at,scope_generation,attacker_placement,target_placement) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,clock_timestamp()+interval '60 seconds',$3::text::numeric,$4,$5) ON CONFLICT(attacker,target) DO UPDATE SET situation_id=DEFAULT,until_at=GREATEST(game_character_pvp_aggression.until_at,EXCLUDED.until_at),scope_generation=EXCLUDED.scope_generation,attacker_placement=EXCLUDED.attacker_placement,target_placement=EXCLUDED.target_placement")
         .bind(facts.attacker.as_slice()).bind(facts.target.as_slice()).bind(authority.scope_generation().to_string()).bind(facts.actor_placement.as_slice()).bind(facts.target_placement.as_slice()).execute(&mut **tx).await?;
     }
-    sqlx::query("INSERT INTO game_character_pvp_harm(game_session_id,command_id,ordinal,victim,attacker,binding,damage,unjustified,field_occurrence) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,$6,$7,$8,$9)")
-        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(i32::from(ordinal)).bind(facts.target.as_slice()).bind(facts.attacker.as_slice()).bind(binding.as_slice()).bind(i32::try_from(damage).map_err(|_|refused())?).bind(unjustified).bind(field_occurrence).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO game_character_pvp_harm(game_session_id,command_id,ordinal,victim,attacker,binding,damage,unjustified,field_occurrence,assist) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,$6,$7,$8,$9,$10)")
+        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(i32::from(ordinal)).bind(facts.target.as_slice()).bind(facts.attacker.as_slice()).bind(binding.as_slice()).bind(i32::try_from(damage).map_err(|_|refused())?).bind(unjustified).bind(field_occurrence).bind(assist).execute(&mut **tx).await?;
     Ok(())
 }
 
@@ -681,41 +707,89 @@ pub async fn field_pvp_receipt_matches_in_transaction(
 pub(super) async fn death_contributors_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     victim: crate::domain::CharacterId,
+    world: WorldPvpType,
+    scope_generation: u64,
 ) -> std::result::Result<
     Vec<super::pvp_death_request::PvpDeathContributor>,
     CharacterProgressionError,
 > {
-    let rows=sqlx::query("SELECT encode(uuid_send(l.contributor_character_id),'hex') AS contributor, (SELECT h.unjustified FROM game_character_pvp_harm h WHERE h.victim=l.victim_character_id AND h.attacker=l.contributor_character_id AND h.damage>0 AND h.created_at>=clock_timestamp()-interval '5 minutes' ORDER BY h.created_at DESC LIMIT 1) AS unjustified FROM game_character_pvp_ledger l WHERE l.victim_character_id=encode($1,'hex')::uuid AND l.last_at>=clock_timestamp()-interval '5 minutes' ORDER BY l.contributor_character_id LIMIT 81")
-        .bind(victim.as_bytes().as_slice()).fetch_all(&mut **tx).await.map_err(DurabilityError::from)?;
+    let rows = sqlx::query(
+        "SELECT l.contributor_character_id::text AS contributor,
+                (SELECT bool_or(h.damage > 0) FROM game_character_pvp_harm h
+                 WHERE h.victim=l.victim_character_id AND h.attacker=l.contributor_character_id
+                   AND (h.damage>0 OR h.assist) AND h.created_at>=statement_timestamp()-interval '5 minutes'
+                   AND h.created_at>=COALESCE((
+                     SELECT timestamptz 'epoch' + d.committed_at * interval '1 millisecond'
+                     FROM game_character_death_receipts d WHERE d.character_id=l.victim_character_id
+                     ORDER BY d.committed_character_revision DESC LIMIT 1
+                   ), '-infinity'::timestamptz)) AS damaging
+         FROM game_character_pvp_ledger l WHERE l.victim_character_id=encode($1,'hex')::uuid
+           AND l.last_at>=statement_timestamp()-interval '5 minutes'
+         ORDER BY l.contributor_character_id LIMIT 81",
+    )
+    .bind(victim.as_bytes().as_slice()).fetch_all(&mut **tx).await.map_err(DurabilityError::from)?;
     if rows.len() > 80 {
         return Err(DurabilityError::InvalidStoredState.into());
     }
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(rows.len());
     for row in rows {
-        let Some(unjustified) = row
-            .try_get::<Option<bool>, _>("unjustified")
-            .map_err(DurabilityError::from)?
-        else {
+        let damaging: Option<bool> = row.try_get("damaging").map_err(DurabilityError::from)?;
+        let Some(damaging) = damaging else {
             return Err(CharacterProgressionError::InvalidInput);
         };
-        let hex: String = row.try_get("contributor").map_err(DurabilityError::from)?;
-        let mut bytes = [0; 16];
-        for (i, b) in bytes.iter_mut().enumerate() {
-            *b = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16)
-                .map_err(|_| DurabilityError::InvalidStoredState)?;
-        }
-        let war_between = war_between_in_transaction(tx, &bytes, victim.as_bytes())
-            .await
-            .map_err(DurabilityError::from)?;
-        let unjustified = unjustified && !war_between;
+        let id: String = row.try_get("contributor").map_err(DurabilityError::from)?;
+        let bytes = super::character_progression::uuid_text(&id)?;
+        let justified = !world.uses_frag_penalties()
+            || war_between_in_transaction(tx, &bytes, victim.as_bytes())
+                .await
+                .map_err(DurabilityError::from)?
+            || justified_by_death_relations(tx, &bytes, victim.as_bytes(), world, scope_generation)
+                .await
+                .map_err(DurabilityError::from)?;
         out.push(super::pvp_death_request::PvpDeathContributor {
             character_id: crate::domain::CharacterId::from_bytes(bytes)
                 .map_err(|_| DurabilityError::InvalidStoredState)?,
-            kind: super::pvp_death_request::PvpContributorKind::Damage,
-            unjustified,
+            kind: if damaging {
+                super::pvp_death_request::PvpContributorKind::Damage
+            } else {
+                super::pvp_death_request::PvpContributorKind::Assist
+            },
+            unjustified: !justified,
         });
     }
     Ok(out)
+}
+
+async fn justified_by_death_relations(
+    tx: &mut Transaction<'_, Postgres>,
+    attacker: &[u8; 16],
+    victim: &[u8; 16],
+    world: WorldPvpType,
+    scope_generation: u64,
+) -> std::result::Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "WITH pair AS (SELECT encode($1,'hex')::uuid AS attacker, encode($2,'hex')::uuid AS victim)
+         SELECT EXISTS(SELECT 1 FROM game_character_pvp_state s
+                    WHERE s.character_id=p.victim AND
+                      ((s.skull>0 AND s.skull_until>statement_timestamp()) OR s.white_skull_until>statement_timestamp()))
+             OR EXISTS(SELECT 1 FROM game_character_revenge_marks m
+                    WHERE m.victim_character_id=p.attacker AND m.killer_character_id=p.victim
+                      AND m.avenged_at IS NULL AND m.expires_at>statement_timestamp())
+             OR EXISTS(SELECT 1 FROM game_character_pvp_aggression g
+                    WHERE g.attacker=p.victim AND g.target=p.attacker
+                      AND g.scope_generation=$3::text::numeric AND g.until_at>statement_timestamp())
+             OR EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id)
+                    WHERE a.character_id=p.attacker AND b.character_id=p.victim)
+             OR (EXISTS(SELECT 1 FROM game_guild_members a JOIN game_guild_members b USING(guild_id)
+                     WHERE a.character_id=p.attacker AND b.character_id=p.victim)
+                 AND ($4 OR EXISTS(SELECT 1 FROM game_character_pvp_aggression a
+                     JOIN game_character_pvp_aggression b USING(target,target_placement,scope_generation)
+                     WHERE a.attacker=p.attacker AND b.attacker=p.victim AND a.scope_generation=$3::text::numeric
+                       AND a.until_at>statement_timestamp() AND b.until_at>statement_timestamp())))
+         FROM pair p",
+    )
+    .bind(attacker.as_slice()).bind(victim.as_slice()).bind(scope_generation.to_string())
+    .bind(world == WorldPvpType::RetroOpen).fetch_one(&mut **tx).await
 }
 
 #[cfg(test)]

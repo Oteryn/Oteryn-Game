@@ -139,7 +139,8 @@ async fn play_route(
         pin,
         activation.qualified_room().clone(),
         crate::spell::cast::v1_spell_book().map_err(debug)?,
-        4,
+        // The player, the placed resident and the four Parchment Room demons, with spares.
+        8,
     )?;
     if let Some((creature, position)) = route.spawn {
         let runtime = deps.runtime.get_mut();

@@ -38,6 +38,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:64-66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:217-280",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:config.lua.dist:658-659",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Entering_the_Otherworld",
         "content/world/placements/region-z14-x125-y122.b3:1#(32245,31244,14)"
       ],
       "effects": {
@@ -132,7 +133,7 @@
                 "y": 31329,
                 "floor": -12
               },
-              "limit_ms": 1200000,
+              "limit_ms": 900000,
               "after_kill_ms": 60000,
               "cooldown_s": 72000,
               "fight": {
@@ -238,7 +239,7 @@
                           },
                           "radius": 0,
                           "count": 1,
-                          "kind": "undefined",
+                          "kind": "energy",
                           "amount": [
                             100,
                             100
@@ -313,7 +314,7 @@
                 "floor": -10
               },
               "limit_ms": 300000,
-              "after_kill_ms": 300000,
+              "after_kill_ms": 120000,
               "cooldown_s": 0,
               "fight": {
                 "boss_key": "oteryn:boss.azerus",
@@ -323,6 +324,20 @@
                     "creature": "oteryn:creature.azerus"
                   }
                 ],
+                "portal": {
+                  "at": {
+                    "x": 32783,
+                    "y": 31167,
+                    "floor": -10
+                  },
+                  "at_death": true,
+                  "to": {
+                    "x": 32780,
+                    "y": 31168,
+                    "floor": -14
+                  },
+                  "item": 1949
+                },
                 "rules": [
                   {
                     "when": "start",
@@ -762,6 +777,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Secret_Library_Quest/Spoiler?oldid=1194739",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/liquid_death/actions_brokulLever.lua:1-32",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:263",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:64-66",
@@ -864,7 +880,7 @@
               "limit_ms": 1200000,
               "after_kill_ms": 60000,
               "cooldown_s": 72000,
-              "minimum_players": 5,
+              "minimum_players": 1,
               "gate": {
                 "quest": "oteryn:quest.the_secret_library_quest",
                 "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/liquid_death/questline",
@@ -2276,7 +2292,8 @@
         "oteryn:docs/agents/tasks/s2-content-formats/boss-fights-format.md@49d3b2bed3e80fa12c9fbc117cdd4d67c5093373:248",
         "content/world/placements/region-z14-x126-y121.b3:1#(32302,31087,14)",
         "content/creatures/definitions/creatures-00000-00499.json:1#oteryn:creature.dragon_egg/healing_from_damage",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/spells/monster/icicle_heal.lua:1-34"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/spells/monster/icicle_heal.lua:1-34",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#Dragon_in_Distress_-_Ice_Portal"
       ],
       "effects": {
         "encounter": {
@@ -2394,7 +2411,7 @@
                 "y": 31091,
                 "floor": -14
               },
-              "limit_ms": 1800000,
+              "limit_ms": 1020000,
               "after_kill_ms": 300000,
               "cooldown_s": 72000,
               "fight": {
@@ -2763,7 +2780,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bound_astral_power.lua:1-31",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_astral_source.lua:1-31",
         "oteryn:docs/agents/tasks/s2-content-formats/boss-fights-format.md@49d3b2bed3e80fa12c9fbc117cdd4d67c5093373:247",
-        "content/world/placements/region-z14-x125-y128.b3:1#(32019,32843,14)"
+        "content/world/placements/region-z14-x125-y128.b3:1#(32019,32843,14)",
+        "https://tibia.fandom.com/wiki/The_Last_Lore_Keeper#History"
       ],
       "effects": {
         "encounter": {
@@ -2995,7 +3013,7 @@
               },
               "limit_ms": 1800000,
               "after_kill_ms": 300000,
-              "cooldown_s": 1209600,
+              "cooldown_s": 1195200,
               "annexes": [
                 [
                   {
@@ -5370,6 +5388,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:64-66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:217-280",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:config.lua.dist:658-659",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Entering_the_Otherworld",
         "content/world/placements/region-z14-x125-y122.b3:1#(32182,31243,14)"
       ],
       "effects": {
@@ -5464,7 +5483,7 @@
                 "y": 31358,
                 "floor": -11
               },
-              "limit_ms": 1200000,
+              "limit_ms": 900000,
               "after_kill_ms": 60000,
               "cooldown_s": 72000,
               "fight": {
@@ -6315,6 +6334,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:64-66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:217-280",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:config.lua.dist:658-659",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Entering_the_Otherworld",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Rupture_(Zao)",
         "content/world/placements/region-z14-x126-y122.b3:1#(32309,31247,14)"
       ],
       "effects": {
@@ -6409,7 +6430,7 @@
                 "y": 31321,
                 "floor": -13
               },
-              "limit_ms": 1200000,
+              "limit_ms": 900000,
               "after_kill_ms": 60000,
               "cooldown_s": 72000,
               "fight": {
@@ -6486,8 +6507,8 @@
                         "heal": {
                           "creature": "oteryn:creature.rupture",
                           "amount": [
-                            5000,
-                            10000
+                            4000,
+                            4000
                           ]
                         }
                       }
@@ -7629,7 +7650,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:64-66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:217-280",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:config.lua.dist:658-659",
-        "content/world/placements/region-z06-x131-y122.b3:1#(33791,31391,6)"
+        "content/world/placements/region-z06-x131-y122.b3:1#(33791,31391,6)",
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Tentugly"
       ],
       "effects": {
         "encounter": {
@@ -7723,7 +7745,7 @@
                 "y": 31356,
                 "floor": -7
               },
-              "limit_ms": 1200000,
+              "limit_ms": 480000,
               "after_kill_ms": 60000,
               "cooldown_s": 72000,
               "annexes": [
@@ -11352,6 +11374,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Important Notes",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_rat_lever.lua:1-23",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:1-150",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:526",
@@ -11454,7 +11477,7 @@
               },
               "limit_ms": 1200000,
               "after_kill_ms": 60000,
-              "cooldown_s": 172800,
+              "cooldown_s": 158400,
               "fight": {
                 "boss_key": "oteryn:boss.the_lord_of_the_lice",
                 "boss": "oteryn:creature.the_lord_of_the_lice",
@@ -12115,6 +12138,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Important Notes",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_the_shatterer_lever.lua:1-23",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_the_shatterer_levers.lua:1-129",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_the_shatterer_kill.lua:82-105",
@@ -12218,7 +12242,7 @@
               },
               "limit_ms": 1200000,
               "after_kill_ms": 120000,
-              "cooldown_s": 172800,
+              "cooldown_s": 158400,
               "fight": {
                 "boss_key": "oteryn:boss.the_shatterer",
                 "boss": "oteryn:creature.the_shatterer",
@@ -12504,6 +12528,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_spawn_boss.lua:10-12",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:47",
         "oteryn:docs/agents/tasks/s2-content-formats/boss-fights-format.md@49d3b2bed3e80fa12c9fbc117cdd4d67c5093373:233",
+        "https://tibia.fandom.com/index.php?curid=81513&oldid=1162736#The_Souldespoiler",
         "content/world/placements/region-z15-x129-y124.b3:1#(33127,31891,15)"
       ],
       "effects": {
@@ -12847,7 +12872,8 @@
                         ]
                       }
                     },
-                    "delay_ms": 4000,
+                    "delay_ms": 10000,
+                    "jitter_ms": 5000,
                     "actions": [
                       {
                         "become": {
@@ -14104,6 +14130,8 @@
       "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/heart_of_destruction/actions_final_lever.lua:1-487",
+        "https://tibia.fandom.com/wiki/World_Devourer#History",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#World_Devourer",
         "content/world/placements/region-z14-x126-y122.b3:1#(32272,31373,14)"
       ],
       "effects": {
@@ -14336,7 +14364,7 @@
               },
               "limit_ms": 3600000,
               "after_kill_ms": 60000,
-              "cooldown_s": 604800,
+              "cooldown_s": 1195200,
               "annexes": [
                 [
                   {
@@ -14732,6 +14760,20 @@
                         }
                       }
                     ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.world_devourer"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "tell": {
+                          "text": "VICTORY! THE WORLD DEVOURER HAS FALLEN!"
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -15030,7 +15072,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_dragonking_vortex.lua:1-60",
         "oteryn:docs/agents/tasks/s2-content-formats/boss-fights-format.md@49d3b2bed3e80fa12c9fbc117cdd4d67c5093373:245",
         "content/world/placements/region-z10-x130-y121.b3:1#(33391,31177,10)",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:1-14"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:1-14",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
       ],
       "effects": {
         "encounter": {
@@ -15164,7 +15207,7 @@
                 "y": 31172,
                 "floor": -10
               },
-              "limit_ms": 1800000,
+              "limit_ms": 1020000,
               "after_kill_ms": 300000,
               "cooldown_s": 72000,
               "annexes": [
@@ -15565,6 +15608,7 @@
       "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_bosses_levers.lua:486-556",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/bosses/summons/dark_soul.lua:19",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_guilt.lua:1-56",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_check_tile.lua:1-14",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:1-54",
@@ -17597,6 +17641,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Important Notes",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_ferumbras_lever.lua:1-63",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_rift_invader_death.lua:1-71",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_ferumbras_soul_splinter.lua:1-19",
@@ -17850,7 +17895,7 @@
               },
               "limit_ms": 1200000,
               "after_kill_ms": 60000,
-              "cooldown_s": 1728000,
+              "cooldown_s": 1195200,
               "fight": {
                 "boss_key": "oteryn:boss.ascending_ferumbras",
                 "boss": "oteryn:creature.ascending_ferumbras",

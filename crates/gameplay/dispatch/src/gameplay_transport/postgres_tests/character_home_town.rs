@@ -625,6 +625,20 @@ async fn premium_ended<'a>(
     owner.premium_coordinator = None;
     assert_eq!(owner.premium_ended_temple(id(40), session).await, None);
     owner.premium_coordinator = Some(coordinator);
+    // A town that the database cannot read now proves no exemption: the entry is tried again.
+    let mut lock = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_character_home_towns IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *lock)
+        .await?;
+    assert!(
+        owner
+            .premium_ended_entry_temple(id(40), session, false)
+            .await
+            .is_err()
+    );
+    lock.rollback().await?;
+    // The read that ran out of time closed its connection.
+    owner.root.await_ready().await?;
     // Current Premium keeps the premium-area town.
     consumer.prove_for_test(evidence(EntitlementState::Active));
     assert_eq!(owner.premium_ended_temple(id(40), session).await, None);

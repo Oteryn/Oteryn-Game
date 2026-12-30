@@ -2095,6 +2095,21 @@ pub(super) fn walkable(owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position)
             .is_none_or(|map| !map.facts.qualification_walks_back(tile(at)))
 }
 
+/// The pacing clock runs on real time, which the rewound owner clock does not reach. A claim
+/// whose holder is gone frees it, as when a connection ends in the middle of a STEP.
+async fn rest_pace(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    let held = owner.states.attack.lock().await.begin_step(
+        admitted.runtime_actor.ok_or("route actor")?,
+        &std::sync::Arc::new(()),
+        tokio::time::Instant::now() + std::time::Duration::from_secs(60),
+    );
+    assert_eq!(held, None, "an earlier STEP still holds the pacing clock");
+    Ok(())
+}
+
 pub(super) async fn walk_to(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -2220,6 +2235,7 @@ pub(super) async fn walk_to(
             eprintln!("walk_to before {direction:?} to {position:?}: {vitals:?}");
             shown = vitals;
         }
+        rest_pace(owner, admitted).await?;
         step(owner, admitted, direction).await?;
         assert_eq!(at(owner, admitted).await?, position);
         if has(owner, position, 2123)? || has(owner, position, 2124)? || has(owner, position, 2125)?
@@ -2237,6 +2253,8 @@ async fn corpse(
     route: &str,
 ) -> TestResult {
     const QUEST: &str = "oteryn:quest.dragon_corpse_quest";
+    // The fire fields of the cave burn whoever crosses them; 185 health does not reach the chest.
+    super::questpc6_fibula_route_fixtures::level(owner, admitted, 25).await?;
     let fence = admitted.item_fence.ok_or("corpse tool fence")?;
     for (n, item) in [(901, 3457), (902, 3453)] {
         super::quest_world_callbacks_fixtures::input_item(

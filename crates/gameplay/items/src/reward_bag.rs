@@ -38,6 +38,14 @@ pub struct Reward {
     pub weight: u64,
 }
 
+impl Reward {
+    /// Inclusive source quantity bounds for this outcome.
+    #[must_use]
+    pub const fn quantity_bounds(&self) -> (u32, u32) {
+        (self.minimum, self.maximum)
+    }
+}
+
 fn one() -> u32 {
     1
 }
@@ -289,7 +297,8 @@ mod tests {
     #[test]
     fn overlay_admits_all_three_bags_with_pinned_weights() {
         let bags = reward_bags().expect("overlay parses");
-        assert_eq!(bags.len(), 28);
+        // Includes RANDOM_21333, _21334, _22763, _23509, _26186 and _27654 (donor random_items.lua).
+        assert_eq!(bags.len(), 34);
         for (bag, (constant, key, count, total)) in bags.iter().zip([
             ("BAG_YOU_DESIRE", "oteryn:item.tibia.i34109", 21, 81_000),
             ("PRIMAL_BAG", "oteryn:item.tibia.i39546", 14, 14_000),

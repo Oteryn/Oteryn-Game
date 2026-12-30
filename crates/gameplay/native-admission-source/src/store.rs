@@ -443,12 +443,14 @@ pub struct StoreClient {
     coins: Option<crate::coins::CoinClient>,
     transport: Box<dyn StoreTransport>,
     source_authority: String,
+    rate_limit: Option<Duration>,
 }
 impl StoreClient {
     pub fn new(transport: Box<dyn StoreTransport>, source_authority: String) -> Self {
         Self {
             transport,
             source_authority,
+            rate_limit: None,
             prey_v2: None,
             coins: None,
         }
@@ -477,17 +479,25 @@ impl StoreClient {
     pub fn source_authority(&self) -> &str {
         &self.source_authority
     }
+    /// The delay of a rate limit answered since the last [`Self::take_rate_limit`].
+    pub fn rate_limit(&self) -> Option<Duration> {
+        self.rate_limit
+    }
+    pub fn take_rate_limit(&mut self) -> Option<Duration> {
+        self.rate_limit.take()
+    }
     async fn request(&mut self, op: Operation, body: String) -> Result<Vec<u8>, ProtocolError> {
-        self.transport
-            .exchange(op, &body)
-            .await
-            .map_err(|e| match e {
-                TransportFailure::NotFound => ProtocolError::NotFound,
-                TransportFailure::Conflict => ProtocolError::Conflict,
-                TransportFailure::Unavailable => ProtocolError::Transport,
-                TransportFailure::RateLimited(delay) => ProtocolError::RateLimited(delay),
-                TransportFailure::InvalidResponse => ProtocolError::Malformed,
-            })
+        let answer = self.transport.exchange(op, &body).await;
+        if let Err(TransportFailure::RateLimited(delay)) = answer {
+            self.rate_limit = Some(delay);
+        }
+        answer.map_err(|e| match e {
+            TransportFailure::NotFound => ProtocolError::NotFound,
+            TransportFailure::Conflict => ProtocolError::Conflict,
+            TransportFailure::Unavailable => ProtocolError::Transport,
+            TransportFailure::RateLimited(delay) => ProtocolError::RateLimited(delay),
+            TransportFailure::InvalidResponse => ProtocolError::Malformed,
+        })
     }
     fn body(
         &self,

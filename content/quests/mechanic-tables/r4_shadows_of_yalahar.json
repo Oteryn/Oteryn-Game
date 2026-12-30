@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/shadows-of-yalahar/charge-generator",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 32709,
+              "y": 31193,
+              "floor": -9
+            },
+            {
+              "x": 32709,
+              "y": 31194,
+              "floor": -9
+            }
+          ]
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+              "minimum": 1,
+              "maximum": 3
+            }
+          }
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+              "minimum": -1,
+              "maximum": 0
+            }
+          },
+          "message": "You are already charged. Go deliver it first."
+        }
+      ],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "effect": {
+                "effect": 49
+              }
+            },
+            {
+              "say": {
+                "text": "You have gained a charge!"
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/shadows-m05-charge-{1}",
+                "dice": [
+                  6
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/movements_mission05.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1004-1010",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:104"
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-//! Blood Brothers, Crystal 201189f8 data-global/npc/julius.lua:119-153,306-311
+//! Blood Brothers, Crystal 201189f8 data-global/npc/julius.lua:119-169,229-241,306-327
 //! and Tibia Fandom Blood Brothers Quest/Spoiler, Gaining Trust.
 use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult,
@@ -105,7 +105,7 @@ fn blood_brothers_gaining_trust() -> TestResult {
     let start = Instant::now();
     let result =
         super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
-            // Fandom minimum level and Premium. Only the purchased necklace is supplied.
+            // Fandom minimum level and Premium. Supply a necklace and, after the refusal, one externally baked loaf.
             quest_npc_scenario(placement()?, Some(40), true, 16, |owner, admitted, h| {
                 Box::pin(async move {
                     let rules = rules()?;
@@ -119,15 +119,55 @@ fn blood_brothers_gaining_trust() -> TestResult {
                     assert!(!greeting.is_empty());
                     talk_outcome(owner, admitted, npc, 602, "yes").await?;
                     assert_eq!(stage(h, mission).await?, None, "no acceptance before offer");
-                    for (id, word) in [(603, "mission"), (604, "yes")] {
-                        let outcome = talk_outcome(owner, admitted, npc, id, word).await?;
-                        eprintln!(
-                            "{word} {:?} {:?}",
-                            outcome.disposition,
-                            outcome.conversation.map(|c| c.lines)
-                        );
+                    for (id, word, expected) in [
+                        (603, "mission", None),
+                        (604, "yes", Some(1)),
+                        (605, "mission", Some(2)),
+                        (606, "garlic bread", Some(2)),
+                        (607, "yes", Some(3)),
+                    ] {
+                        let lines = talk(owner, admitted, npc, id, word).await?;
+                        assert!(!lines.is_empty(), "{id} {word}");
+                        assert_eq!(stage(h, mission).await?, expected, "{id} {word}");
                     }
-                    assert_eq!(stage(h, mission).await?, Some(1));
+                    let refused = talk(owner, admitted, npc, 608, "mission").await?;
+                    assert!(
+                        refused
+                            .iter()
+                            .any(|line| line.contains("don't have the garlic bread"))
+                    );
+                    talk_outcome(owner, admitted, npc, 609, "aaah").await?;
+                    assert_eq!(stage(h, mission).await?, Some(3));
+
+                    let fence = current_fence(owner, admitted.game_session_id).await?;
+                    input_item(
+                        owner,
+                        fence.item_fence(),
+                        &Offering {
+                            position: Position { x: at.x - 1, ..at },
+                            item: "oteryn:item.tibia.i8194".into(),
+                            count: 1,
+                        },
+                        81,
+                        true,
+                    )
+                    .await?;
+                    talk(owner, admitted, npc, 610, "mission").await?;
+                    assert_eq!(carried(h, 8194).await?, 1);
+                    talk(owner, admitted, npc, 611, "aaah").await?;
+                    assert_eq!(stage(h, mission).await?, Some(4));
+                    assert_eq!(carried(h, 8194).await?, 0);
+                    let suspects = rules["tracks"]
+                        .as_array()
+                        .ok_or("tracks")?
+                        .iter()
+                        .filter_map(|row| row["key"].as_str())
+                        .find(|key| key.ends_with("/mission02"))
+                        .ok_or("Bad Eggs")?;
+                    talk(owner, admitted, npc, 612, "yes").await?;
+                    assert_eq!(stage(h, suspects).await?, None);
+                    talk(owner, admitted, npc, 613, "yes").await?;
+                    assert_eq!(stage(h, suspects).await?, Some(1));
                     assert_eq!(carried(h, 9041).await?, 0);
                     Ok(())
                 })

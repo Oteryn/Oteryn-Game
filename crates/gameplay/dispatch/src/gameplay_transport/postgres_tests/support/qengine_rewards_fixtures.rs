@@ -347,7 +347,7 @@ fn offer_words(key: &str) -> &'static [&'static str] {
         "l7-druid-water" => &["waterskin"],
         "l7-druid-dust" => &["dust"],
         "l7-druid-chain" => &["chain"],
-        "l7-druid-hat" => &["addon"],
+        "l7-druid-hat" | "l7-druid-hat-female" => &["addon"],
         "l7-assassin-base-start" => &["sober", "potion", "yes"],
         "l7-assassin-eyes" => &["30 bonelord eyes"],
         "l7-assassin-scales" => &["10 red dragon scales"],
@@ -660,6 +660,7 @@ pub(super) async fn wire_conversation_with_prefix_refusal(
     let callback_key = callback.key.clone();
     let peer = tokio::spawn(async move {
         let mut catalogues = Vec::new();
+        let mut said = Vec::new();
         let mut result = None;
         let mut window = tokio::time::Instant::now();
         for (index, frame) in frames.iter().enumerate() {
@@ -696,6 +697,9 @@ pub(super) async fn wire_conversation_with_prefix_refusal(
                 if envelope.message_type() == MessageType::StateDelta {
                     let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
                         .map_err(|e| format!("{e:?}"))?;
+                    if delta.domain_id == 7 {
+                        said.push(String::from_utf8_lossy(delta.payload).into_owned());
+                    }
                     if delta.domain_id == 21
                         && delta.delta_type
                             == oteryn_protocol_oteryn::appearance::DELTA_TYPE_APPEARANCE_CATALOGUE
@@ -762,7 +766,7 @@ pub(super) async fn wire_conversation_with_prefix_refusal(
             let mut prefix = [0; 4];
             match tokio::time::timeout_at(drain_deadline, client.read_exact(&mut prefix))
                 .await
-                .map_err(|_| format!("earned appearance catalogue for {callback_key} did not arrive after {result:?}"))?
+                .map_err(|_| format!("earned appearance catalogue for {callback_key} did not arrive after {result:?}: {said:?}"))?
             {
                 Ok(_) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
@@ -780,6 +784,9 @@ pub(super) async fn wire_conversation_with_prefix_refusal(
             if envelope.message_type() == MessageType::StateDelta {
                 let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
                     .map_err(|e| format!("{e:?}"))?;
+                if delta.domain_id == 7 {
+                    said.push(String::from_utf8_lossy(delta.payload).into_owned());
+                }
                 if delta.domain_id == 21
                     && delta.delta_type
                         == oteryn_protocol_oteryn::appearance::DELTA_TYPE_APPEARANCE_CATALOGUE
@@ -1735,13 +1742,48 @@ pub(super) async fn exercise(
     }
     if key.starts_with("l1-warmaster-")
         || key.starts_with("l1-wayfarer-")
+        // The bound rewards own the Yalahar tracks; a generic write is refused.
+        || key.starts_with("l1-yalaharian-")
         || key == "elane-gloves-sale"
     {
+        if key.starts_with("l1-yalaharian-")
+            && let Some(minimum) = callback.minimum_level
+        {
+            // Palimuth offers the addons to a current Premium account only.
+            owner.admit_premium(super::fixture::id(40), admitted.game_session_id);
+            // The offers read the settled Premium activation from memory.
+            assert!(
+                owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role = replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE game_character_progression_state SET total_experience=GREATEST(total_experience,(50*$1::bigint*$1*$1-300*$1*$1+850*$1-600)/3),level=GREATEST(level,$1) WHERE character_id=encode($2,'hex')::uuid")
+                .bind(i64::from(minimum))
+                .bind(super::fixture::id(41).as_slice())
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            // The dialogue rules read the level of the live Character.
+            let actor = admitted.runtime_actor.ok_or("actor")?;
+            let runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            let live = states
+                .get_mut(&runtime, actor, admitted.game_session_id)
+                .ok_or("live state")?;
+            live.facts.level = live.facts.level.max(minimum);
+        }
         // Keep the production catalogue so either addon and its completion branch
         // can be reached after the first exchange.
         let mut prerequisites = setup
             .storage
             .iter()
+            // An unset donor storage (-1) is a track nobody has written yet.
+            .filter(|state| state.minimum >= 0)
             .map(|state| (state.track.clone(), state.minimum))
             .collect::<Vec<_>>();
         if setup
@@ -1751,6 +1793,17 @@ pub(super) async fn exercise(
         {
             // The Crone's offer reads the stage written with the completion.
             prerequisites.push((SPIRIT_STAGE.into(), SPIRIT_COMPLETED_STAGE));
+        }
+        if setup
+            .requires_completed_quests
+            .iter()
+            .any(|quest| quest == "oteryn:quest.blood_brothers_quest")
+        {
+            // Palimuth's crest lines also read the last mission of the completed quest.
+            prerequisites.push((
+                "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10".into(),
+                2,
+            ));
         }
         if !prerequisites.is_empty() || !setup.requires_completed_quests.is_empty() {
             super::qengine_outfit_stories_fixtures::seed_quest_prerequisites_and_completions(
@@ -1946,10 +1999,18 @@ pub(super) async fn exercise(
         command += 1;
         assert_eq!(counts(h).await?, before);
         for s in &callback.storage {
+            let kept = if key == "outfox-helmet" {
+                1
+            } else if key.starts_with("l1-") || key == "elane-gloves-sale" {
+                // These routes leave an unset donor storage unwritten, which reads as 0.
+                s.minimum.max(0)
+            } else {
+                s.minimum
+            };
             assert_eq!(
                 super::classic_quests_fixtures::progress(owner, admitted, authority, &s.track)
                     .await?,
-                if key == "outfox-helmet" { 1 } else { s.minimum }
+                kept
             );
         }
     }

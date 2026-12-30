@@ -325,8 +325,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_6/afathers_burden/sinew",
-          "op": "ne",
-          "value": 2
+          "op": "eq",
+          "value": 1
         }
       ],
       "reply": [
@@ -340,7 +340,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:168",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:15"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:173-181"
       ],
       "topics": [
         0
@@ -524,8 +525,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_6/afathers_burden/wood",
-          "op": "ne",
-          "value": 2
+          "op": "eq",
+          "value": 1
         }
       ],
       "reply": [
@@ -539,7 +540,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:168",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:26"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:173-181"
       ],
       "topics": [
         0
@@ -724,8 +726,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_6/afathers_burden/cloth",
-          "op": "ne",
-          "value": 2
+          "op": "eq",
+          "value": 1
         }
       ],
       "reply": [
@@ -739,7 +741,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:168",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:37"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:173-181"
       ],
       "topics": [
         0
@@ -923,8 +926,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_6/afathers_burden/silk",
-          "op": "ne",
-          "value": 2
+          "op": "eq",
+          "value": 1
         }
       ],
       "reply": [
@@ -938,7 +941,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:168",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:48"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:173-181"
       ],
       "topics": [
         0
@@ -1122,8 +1126,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_6/afathers_burden/crystal",
-          "op": "ne",
-          "value": 2
+          "op": "eq",
+          "value": 1
         }
       ],
       "reply": [
@@ -1137,7 +1141,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:168",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:59"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:59",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:173-181"
       ],
       "topics": [
         0
@@ -1323,8 +1328,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_6/afathers_burden/root",
-          "op": "ne",
-          "value": 2
+          "op": "eq",
+          "value": 1
         }
       ],
       "reply": [
@@ -1338,7 +1343,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:168",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:70"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:70",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:173-181"
       ],
       "topics": [
         0
@@ -1522,8 +1528,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_6/afathers_burden/iron",
-          "op": "ne",
-          "value": 2
+          "op": "eq",
+          "value": 1
         }
       ],
       "reply": [
@@ -1537,7 +1543,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:168",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:81"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:173-181"
       ],
       "topics": [
         0
@@ -1721,8 +1728,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_6/afathers_burden/scale",
-          "op": "ne",
-          "value": 2
+          "op": "eq",
+          "value": 1
         }
       ],
       "reply": [
@@ -1736,7 +1743,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:168",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:92"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:92",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tereban_functions.lua:173-181"
       ],
       "topics": [
         0

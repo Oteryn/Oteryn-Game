@@ -79,9 +79,11 @@ impl PlayerSpellState {
     /// Whether a worn item currently grants invisibility (not spell invisibility).
     #[must_use]
     pub fn equipped_invisible(&self, now_us: u64) -> bool {
-        self.equipped_invisible
-            .iter()
-            .any(|item| self.equipped_remaining_ms(item, now_us).is_some())
+        !self.conditions.is_swimming()
+            && self
+                .equipped_invisible
+                .iter()
+                .any(|item| self.equipped_remaining_ms(item, now_us).is_some())
     }
 }
 

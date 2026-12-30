@@ -12,7 +12,7 @@ use super::{
 };
 use crate::foundation::{ChannelContentPin, WorldId};
 use crate::gameplay_transport::{
-    connection::{FreshAdmissionAuthority, UseCommand},
+    connection::UseCommand,
     item_move::{LoopMoveResult, LoopTarget},
     item_view::ItemKey,
     spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},
@@ -37,8 +37,8 @@ fn shargon_to_both_addons() -> TestResult {
         256 << 20,
         move || {
             run(async move |admin| {
-                let h =
-                    Harness::create_with_admission_seed(admin, "quest_routes", true, false).await?;
+                // Ezebeth's addon rows check the owned outfit, which needs a stored character sex.
+                let h = Harness::create_appearance(admin, "quest_routes").await?;
                 let result = scenario(&h).await;
                 h.cleanup().await?;
                 result?;
@@ -234,11 +234,13 @@ async fn scenario(h: &Harness) -> TestResult {
     super::creature_death_fixtures::death(o, a, &encounter.monsters[0].creature, 70_000).await?;
     assert_eq!(track(h, &base.requires[0].track).await?, 1);
     talk(o, a, ezebeth, 100, "hi").await?;
+    let dialogue = oteryn_gameplay_quests::quest::dark_trails::load()?;
+    assert_eq!(base.reply, dialogue.replies["source-only:ezebeth:82"].lines);
     assert_eq!(talk(o, a, ezebeth, 101, "outfit").await?, base.reply);
     assert_eq!(track(h, &base.storage[0].track).await?, 1);
     assert_eq!(
         talk(o, a, ezebeth, 102, "outfit").await?,
-        oteryn_gameplay_quests::quest::dark_trails::load()?.replies["source-only:ezebeth:88"].lines
+        dialogue.replies["source-only:ezebeth:88"].lines
     );
     assert_eq!(receipts(h, &base.key, None).await?, 1);
     talk_expecting(
@@ -287,6 +289,12 @@ async fn scenario(h: &Harness) -> TestResult {
             _ => continue,
         };
         talk(o, a, ezebeth, cmd + 30, "hi").await?;
+        let reply = if addon == 1 {
+            "source-only:ezebeth:100"
+        } else {
+            "source-only:ezebeth:94"
+        };
+        assert_eq!(row.reply, dialogue.replies[reply].lines);
         assert_eq!(talk(o, a, ezebeth, cmd + 31, "addon").await?, row.reply);
         assert_eq!(track(h, &row.storage[0].track).await?, 1);
         assert_eq!(receipts(h, &row.key, None).await?, 1);

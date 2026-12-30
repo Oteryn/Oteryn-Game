@@ -86,6 +86,13 @@ class ChosenSourceProgressTest(unittest.TestCase):
 
     def test_merge_adds_overlay_without_mutating_source_prefix(self):
         base = json.loads(SOURCE_STATE.read_text(encoding="utf-8"))
+        # The accepted base catalogue predates the two Demon prerequisite chest claims.
+        claims = {owner for owner, _, _ in self.builder.DEMON_CHESTS.values()}
+        for quest in [quest for quest in base["quests"] if quest["quest"] in claims]:
+            base["quests"].remove(quest)
+            base["counts"]["quests"] -= 1
+            base["counts"]["tracks"] -= len(quest["tracks"])
+            base["counts"]["transitions"] -= len(quest["transitions"])
         before = {quest["quest"]: copy.deepcopy(quest) for quest in base["quests"]}
 
         merged = self.builder.merge(base, self.packet)

@@ -221,7 +221,7 @@
       "next_topic": 0,
       "storage": [],
       "reply": [
-        "I have maintenance, pathfinder and sabotage work. Finish all three within twenty hours for an extra reward."
+        "I have sabotage, maintenance and pathfinder work. Each job pays gold and experience. Finish all three within twenty hours and ask me for a bonus. Which job would you like?"
       ]
     },
     {
@@ -241,7 +241,7 @@
         }
       ],
       "reply": [
-        "Will you oil the nine machines at the three construction sites?"
+        "The saws, wooden treadmills and cranes at our northern, central and southern sites need oil. Will you help maintain them?"
       ]
     },
     {
@@ -261,7 +261,7 @@
         }
       ],
       "reply": [
-        "Will you oil the nine machines at the three construction sites?"
+        "The saws, wooden treadmills and cranes at our northern, central and southern sites need oil. Will you help maintain them?"
       ]
     },
     {
@@ -281,7 +281,7 @@
         }
       ],
       "reply": [
-        "Will you carry supplies to Scott and Frank?"
+        "Will you bring a grind stone to Scott the Scout and a pathfinder kit to Frank the Plank?"
       ]
     },
     {
@@ -301,7 +301,7 @@
         }
       ],
       "reply": [
-        "Will you carry supplies to Scott and Frank?"
+        "Will you bring a grind stone to Scott the Scout and a pathfinder kit to Frank the Plank?"
       ]
     },
     {
@@ -321,7 +321,7 @@
         }
       ],
       "reply": [
-        "Will you clear five Little Corym Charlatans out of the southern hideout?"
+        "I need some little corym rats disposed of. Interested?"
       ]
     },
     {
@@ -341,12 +341,13 @@
         }
       ],
       "reply": [
-        "Will you clear five Little Corym Charlatans out of the southern hideout?"
+        "I need some little corym rats disposed of. Interested?"
       ]
     },
     {
       "npc": "oteryn:npc.scott_the_scout",
       "keywords": [
+        "hi",
         "grind stone"
       ],
       "topic": 0,
@@ -367,12 +368,14 @@
         }
       ],
       "reply": [
-        "Have you brought the supplies Norman sent?"
-      ]
+        "Hello! Norman told me a young adventurer would visit. Do you have that grind stone with you?"
+      ],
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.frank_the_plank",
       "keywords": [
+        "hi",
         "pathfinder kit"
       ],
       "topic": 0,
@@ -393,8 +396,9 @@
         }
       ],
       "reply": [
-        "Have you brought the supplies Norman sent?"
-      ]
+        "Hello, friend! Norman told me someone would bring us supplies. Do you have a pathfinder kit with you?"
+      ],
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.norman_the_foreman",
@@ -424,7 +428,7 @@
         }
       ],
       "reply": [
-        "Shall I check your eligibility for the bonus?"
+        "Report all three jobs within twenty hours for extra gold and experience. Check your quest log. Shall I check for your bonus?"
       ]
     },
     {
@@ -437,7 +441,7 @@
       "next_topic": 0,
       "storage": [],
       "reply": [
-        "I need help watering the gardens and treating diseased mushrooms."
+        "I need help watering the gardens, treating diseased mushrooms and cultivating wild magic for our shaman."
       ]
     },
     {
@@ -464,61 +468,6 @@
         "The emperor has bound the dragon in an eternal slumber. Are you prepared to enter its dreams?"
       ],
       "msg_contains": true
-    },
-    {
-      "npc": "oteryn:npc.elane",
-      "keywords": [
-        "sniper gloves"
-      ],
-      "topic": 0,
-      "next_topic": 9,
-      "storage": [],
-      "reply": [
-        "You found sniper gloves?! Incredible! I would love to grant you the sniper gloves accessory, but I can only do that for premium warriors. However, I would pay you 2000 gold pieces for them. How about it?"
-      ],
-      "requires_premium": false
-    },
-    {
-      "npc": "oteryn:npc.elane",
-      "keywords": [
-        "sniper gloves"
-      ],
-      "topic": 0,
-      "next_topic": 9,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter/addon_glove",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        }
-      ],
-      "reply": [
-        "Did you find sniper gloves AGAIN?! Incredible! I cannot grant you other accessories, but would you like to sell them to me for 2000 gold pieces?"
-      ],
-      "requires_premium": true
-    },
-    {
-      "npc": "oteryn:npc.elane",
-      "keywords": [
-        "sniper gloves"
-      ],
-      "topic": 0,
-      "next_topic": 8,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter/addon_glove",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 0,
-          "preserve": true
-        }
-      ],
-      "reply": [
-        "If you give me a pair of sniper gloves, I can let you wear the accessory. Would you like to?"
-      ],
-      "requires_premium": true
     }
   ]
 }

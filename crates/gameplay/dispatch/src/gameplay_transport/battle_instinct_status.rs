@@ -74,6 +74,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let actor = admitted.runtime_actor?;
         {
             let runtime = self.runtime.lock().await;
+            if let Some(fence) = admitted.item_fence
+                && fence.runtime_scope != actor.runtime_scope()
+            {
+                if fence.connection_generation.get() != admitted.continuity.connection_generation {
+                    return None;
+                }
+                let states = self.states.spell_states.try_lock().ok()?;
+                let state =
+                    states.house_spell_state(&runtime, actor, admitted.game_session_id, fence)?;
+                // House custody has no combat monsters in its physical census.
+                return BattleInstinctStatus {
+                    active: state
+                        .wheel_effects_at(self.owner_now().get())
+                        .is_some_and(|effects| {
+                            effects.active_unique_perks.contains("battle_instinct")
+                        }),
+                    melee: 0,
+                    shielding: 0,
+                }
+                .encode();
+            }
             if !actor_is_current(&runtime, admitted) {
                 return None;
             }

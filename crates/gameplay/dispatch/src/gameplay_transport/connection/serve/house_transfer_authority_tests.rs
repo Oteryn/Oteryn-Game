@@ -96,6 +96,7 @@ enum MoveExit {
 #[derive(Default)]
 struct CommandAuthority {
     reserved: bool,
+    container_busy: bool,
     commands: crate::gameplay_transport::session_ingress::SessionCommands,
     move_exit: MoveExit,
     busy_seen: Cell<bool>,
@@ -264,6 +265,46 @@ impl FreshAdmissionAuthority for CommandAuthority {
             written_at_unix_ms: None,
         }
         .encode()
+    }
+
+    async fn condition_status_query(&self, _: AdmittedSession, _: u64) -> Option<Vec<u8>> {
+        Some(vec![1])
+    }
+
+    async fn rest_status_query(&self, _: AdmittedSession, _: u64) -> Option<Vec<u8>> {
+        Some(vec![2])
+    }
+
+    async fn battle_instinct_status_query(&self, _: AdmittedSession, _: u64) -> Option<Vec<u8>> {
+        Some(vec![3])
+    }
+
+    async fn observe_container(
+        &self,
+        _: ExactActorRef,
+        _: Option<CurrentCharacterItemFence>,
+        _: ItemKey,
+    ) -> Option<ContainerObservation> {
+        if self.container_busy {
+            return None;
+        }
+        if self.reserved {
+            return Some(ContainerObservation::TooFar);
+        }
+        Some(ContainerObservation::Container {
+            carried: false,
+            parent: None,
+            capacity: 13,
+            entries: (10..23)
+                .map(|tag| ViewItem {
+                    key: ItemKey::Instance([tag; 16]),
+                    appearance_id: 0,
+                    item_definition_ref: std::num::NonZeroU32::MIN,
+                    count: std::num::NonZeroU32::MIN,
+                    sub_type: 0,
+                })
+                .collect(),
+        })
     }
 
     async fn observe_character_inventory(
@@ -860,6 +901,122 @@ fn committed_house_step_publishes_while_entity_names_are_pending() -> Result<(),
             assert!(matches!(result, std::task::Poll::Ready(Ok(()))));
         }
         assert_eq!(admitted.continuity.spatial_revision, before + 1);
+        Ok(())
+    })
+}
+
+struct AppearanceAuthority;
+
+impl FreshAdmissionAuthority for AppearanceAuthority {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn observe_projected_entities(
+        &self,
+        actor: ExactActorRef,
+        selected: SelectedCapabilities,
+    ) -> Result<crate::gameplay_transport::world_spatial::ChannelEntities, AdmissionRefusal> {
+        DelayedNameAuthority {
+            snapshot_observed: Cell::new(false),
+        }
+        .observe_projected_entities(actor, selected)
+        .await
+    }
+
+    async fn appearance_observation(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        entities: Vec<oteryn_protocol_oteryn::appearance::EntityRef>,
+    ) -> Option<crate::gameplay_transport::appearance_change::observation::Observation> {
+        use crate::gameplay_transport::appearance_change::observation::Observation;
+        use oteryn_protocol_oteryn::appearance::{Binding, Catalogue, Context, Look, OutfitOption};
+        let context = Context {
+            content_generation: [1; 32],
+            cosmetics_digest: [7; 32],
+        };
+        Some(Observation {
+            content_revision: "house-r1".into(),
+            catalogue: Catalogue {
+                context,
+                root_revision: 1,
+                selected: None,
+                palette: vec![[0; 3]; 133],
+                outfits: vec![OutfitOption {
+                    key: "oteryn:outfit.citizen".into(),
+                    look_type: 128,
+                    permitted_addons: 0,
+                }],
+                mounts: Vec::new(),
+            },
+            bindings: entities
+                .into_iter()
+                .map(|entity| Binding {
+                    context,
+                    appearance_ref: 1,
+                    entity,
+                    root_revision: 1,
+                    condition_revision: 1,
+                    owner_time_us: 1,
+                    look: Look::Outfit {
+                        look_type: 128,
+                        colours: [0; 4],
+                        addons: 0,
+                    },
+                    selection_revision: None,
+                    forge_stacks: None,
+                })
+                .collect(),
+            skipped: Vec::new(),
+        })
+    }
+}
+
+#[test]
+fn house_join_carries_the_content_revision_only_with_804() -> Result<(), String> {
+    use oteryn_protocol_oteryn::appearance::content_revision::{
+        CAPABILITY_APPEARANCE_CONTENT_REVISION_V1, ContentRevision,
+        STATE_DOMAIN_APPEARANCE_CONTENT_REVISION,
+    };
+    use oteryn_protocol_oteryn::appearance::{
+        CAPABILITY_APPEARANCE_V1, STATE_DOMAIN_APPEARANCE, Snapshot,
+    };
+    run_command_test(|| async {
+        for with_revision in [false, true] {
+            let mut ids = vec![CAPABILITY_WORLD_SPATIAL_ENTITIES, CAPABILITY_APPEARANCE_V1];
+            if with_revision {
+                ids.push(CAPABILITY_APPEARANCE_CONTENT_REVISION_V1);
+            }
+            let (mut admitted, actor) = command_fixture(&ids)?;
+            let (state, _) =
+                house_hireling::State::prepare(&AppearanceAuthority, actor, &mut admitted)
+                    .await
+                    .map_err(|_| "prepare")?;
+            let mut domains = Vec::new();
+            state.appearance_domain(&mut domains);
+            assert_eq!(domains.len(), 1 + usize::from(with_revision));
+            assert_eq!(domains[0].domain_id, STATE_DOMAIN_APPEARANCE);
+            if with_revision {
+                let catalogue = Snapshot::decode(domains[0].payload)
+                    .map_err(|e| format!("{e:?}"))?
+                    .catalogue;
+                assert_eq!(
+                    domains[1].domain_id,
+                    STATE_DOMAIN_APPEARANCE_CONTENT_REVISION
+                );
+                assert_eq!(
+                    ContentRevision::decode(domains[1].payload).map_err(|e| format!("{e:?}"))?,
+                    ContentRevision {
+                        context: catalogue.context,
+                        content_revision: "house-r1".into(),
+                    }
+                );
+            }
+        }
         Ok(())
     })
 }
@@ -3279,6 +3436,177 @@ fn house_mount_rejects_invalid_request_with_negotiated_detail() -> Result<(), St
             .map_err(|error| error.to_string())?;
             result?;
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn views_regression_house_status_queries_work_without_hirelings() -> Result<(), String> {
+    run_command_test(|| async {
+        let (mut admitted, actor) = command_fixture(&[276, 277, 278])?;
+        let owner = CommandAuthority::default();
+        let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
+            .await
+            .map_err(|_| "prepare")?;
+        for (kind, byte) in [(492, 1), (493, 2), (494, 3), (492, 1)] {
+            let dispatch = state
+                .route(
+                    &owner,
+                    &mut admitted,
+                    oteryn_protocol_oteryn::ClientCommandView {
+                        command_id: 1,
+                        command_type: kind,
+                        payload: &[],
+                    },
+                )
+                .await
+                .map_err(|_| "status route")?;
+            let reply =
+                house_hireling::result(admitted.continuity.selected_capabilities, &dispatch)
+                    .map_err(|_| "status reply")?;
+            assert_eq!(reply, (CommandStatus::Accepted, vec![byte]));
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn views_regression_house_container_next_publishes_page() -> Result<(), String> {
+    house_container_regression(true)
+}
+
+#[test]
+fn views_regression_house_step_closes_container_outside_reach() -> Result<(), String> {
+    house_container_regression(false)
+}
+
+fn house_container_regression(page: bool) -> Result<(), String> {
+    run_command_test(move || async move {
+        use oteryn_protocol_oteryn::container_tree as wire;
+        let (mut admitted, actor) = command_fixture(&[4, 14, 606])?;
+        let mut owner = CommandAuthority::default();
+        let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
+            .await
+            .map_err(|_| "prepare")?;
+        let handle = state
+            .item_handles()
+            .and_then(|table| table.handle(&ItemKey::Instance([2; 16])))
+            .ok_or("container handle")?;
+        let open = wire::encode_container_view_intent(&wire::ContainerViewIntent::Open {
+            handle,
+            replace_view: None,
+        })
+        .map_err(|e| format!("{e:?}"))?;
+        let dispatch = state
+            .route(
+                &owner,
+                &mut admitted,
+                oteryn_protocol_oteryn::ClientCommandView {
+                    command_id: 1,
+                    command_type: wire::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
+                    payload: &open,
+                },
+            )
+            .await
+            .map_err(|_| "open")?;
+        assert!(matches!(
+            dispatch,
+            Dispatch::ContainerView(wire::ContainerViewOutcome::Opened, Some(_))
+        ));
+        let mut sink = tokio::io::sink();
+        let before = admitted.continuity.server_sequence;
+        if page {
+            let seek = wire::ContainerSeek {
+                view_id: 0,
+                offset: 12,
+                page_size: 12,
+            }
+            .encode()
+            .ok_or("seek")?;
+            let dispatch = state
+                .route(
+                    &owner,
+                    &mut admitted,
+                    oteryn_protocol_oteryn::ClientCommandView {
+                        command_id: 2,
+                        command_type: wire::COMMAND_TYPE_CONTAINER_VIEW_SEEK,
+                        payload: &seek,
+                    },
+                )
+                .await
+                .map_err(|_| "page route")?;
+            let reply =
+                house_hireling::result(admitted.continuity.selected_capabilities, &dispatch)
+                    .map_err(|_| "page reply")?;
+            assert_eq!(
+                reply,
+                (
+                    CommandStatus::Accepted,
+                    wire::ContainerPage {
+                        offset: 12,
+                        total: 13,
+                        page_size: 12,
+                    }
+                    .encode()
+                    .to_vec()
+                )
+            );
+            state
+                .effects(&mut sink, &owner, &mut admitted, dispatch)
+                .await
+                .map_err(|_| "page delta")?;
+        } else {
+            owner.reserved = true;
+            owner.container_busy = true;
+            state
+                .spatial(
+                    &mut sink,
+                    &owner,
+                    &mut admitted,
+                    false,
+                    Some(WorldSpatialObservation {
+                        content_generation: [1; 32],
+                        actor_position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                            x: 103,
+                            y: 100,
+                            floor: 7,
+                        },
+                    }),
+                )
+                .await
+                .map_err(|_| "move publication")?;
+            assert_eq!(
+                state
+                    .containers
+                    .as_ref()
+                    .ok_or("container views")?
+                    .containers()
+                    .len(),
+                1
+            );
+            assert!(
+                state
+                    .items
+                    .as_ref()
+                    .ok_or("item view")?
+                    .inventory_refresh_pending,
+                "unanswered reach read must schedule a retry"
+            );
+            owner.container_busy = false;
+            state
+                .tick(&mut sink, &owner, &mut admitted)
+                .await
+                .map_err(|_| "container retry")?;
+            assert!(
+                state
+                    .containers
+                    .as_ref()
+                    .ok_or("container views")?
+                    .containers()
+                    .is_empty()
+            );
+        }
+        assert_eq!(admitted.continuity.server_sequence, before + 1);
         Ok(())
     })
 }

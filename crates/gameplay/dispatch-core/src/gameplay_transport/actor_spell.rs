@@ -215,6 +215,8 @@ pub struct ChannelSpellStates {
     pub monster_summons: crate::monster_summon::NativeSummonOwner,
     pub quest_combat_gates: super::quest_callbacks::personal_encounter::CombatGates,
     pub soul_war_callbacks: super::soul_war_callbacks::SoulWarCallbacks,
+    /// The held time of the players whose state a spell commit kept when the hold ended.
+    held_shifts: Vec<(ExactActorRef, GameSessionId, u64)>,
     pub cloak_blood_steps: Vec<std::sync::Arc<super::soul_war_cloak_blood::step::PendingBloodStep>>,
     /// Routing hint only; SQL re-proves the actual pool and its source at entry.
     pub cloak_blood_cells: std::collections::BTreeSet<(i32,i32,i16)>,
@@ -230,6 +232,10 @@ pub struct ChannelSpellStates {
     pub source_death_corpse: Option<std::sync::Arc<tokio::sync::Mutex<super::source_death::PendingSourceCorpse>>>,
     /// The held death whose hold is already reported; only the FIFO head is ever held.
     pub source_death_held: Option<crate::foundation::CreatureDeathOccurrenceKey>,
+    /// The step where the last owner turn left the head of the death queue, a closed word.
+    pub source_death_stop: Option<&'static str>,
+    /// The death whose silent wait is already reported, as `source_death_held`.
+    pub source_death_silent: Option<crate::foundation::CreatureDeathOccurrenceKey>,
     pub source_death_action_reservation: Option<oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::SourceDeathActionReservation>,
     pub rotten_waves:
         super::monster_profile_cycle::rotten_waves::RoomWaveStates,
@@ -370,6 +376,48 @@ impl ChannelSpellStates {
         }
     }
 
+    /// The last `by_us` passed in a hold: the timers of every player go on where they stood. A
+    /// state that a pending commit compares is changed when that commit is settled.
+    pub fn shift_held_time(&mut self, by_us: u64, now_us: u64) {
+        self.held_shifts.retain(|(actor, session, _)| {
+            self.actors.iter().any(|a| (a.0, a.1) == (*actor, *session))
+        });
+        for index in 0..self.actors.len() {
+            let Some((actor, session, _)) = self.actors.get(index) else {
+                continue;
+            };
+            let (actor, session) = (*actor, *session);
+            if self.has_pending_spell_commit(actor, session) {
+                self.held_shifts.push((actor, session, by_us));
+            } else if let Some((.., state)) = self.actors.get_mut(index) {
+                state.shift_held_time(by_us, now_us);
+            }
+        }
+    }
+
+    /// What [`Self::shift_held_time`] left. The caller saw that no commit of this player waits.
+    pub fn settle_held_time(&mut self, actor: ExactActorRef, session: GameSessionId, now_us: u64) {
+        if self.held_shifts.is_empty() {
+            return;
+        }
+        let mut by_us = 0_u64;
+        self.held_shifts.retain(|(held, bound, by)| {
+            let this = *held == actor && *bound == session;
+            if this {
+                by_us = by_us.saturating_add(*by);
+            }
+            !this
+        });
+        if by_us != 0
+            && let Some((.., state)) = self
+                .actors
+                .iter_mut()
+                .find(|(held, bound, _)| *held == actor && *bound == session)
+        {
+            state.shift_held_time(by_us, now_us);
+        }
+    }
+
     /// Whether `retained` casts of one kind with an unknown durable outcome leave no place for
     /// a new one. They remain obligations, so a full list refuses the new cast.
     pub fn retained_casts_full(&self, retained: usize) -> bool {
@@ -434,6 +482,7 @@ impl Default for ChannelSpellStates {
             monster_summons: Default::default(),
             quest_combat_gates: Default::default(),
             soul_war_callbacks: Default::default(),
+            held_shifts: Vec::new(),
             cloak_blood_steps: Vec::new(),
             cloak_blood_cells: Default::default(),
             spite_global: Default::default(),
@@ -447,6 +496,8 @@ impl Default for ChannelSpellStates {
             source_death_action_ready: false,
             source_death_corpse: None,
             source_death_held: None,
+            source_death_stop: None,
+            source_death_silent: None,
             source_death_action_reservation: None,
             rotten_waves: Default::default(),
             next_monster_ai_pass_us: Default::default(),
@@ -1200,14 +1251,21 @@ impl ChannelSpellStates {
 
     /// True while no spell commit is pending for the committed player and no durable spell holds
     /// the actor reserved: nothing then stages a successor of its spell state.
+    ///
+    /// A save in progress passes by itself. A command that ends here without a reason of its own
+    /// is therefore repeated within its window, like one that waited for the Channel's lane.
     pub fn spell_idle(
         &self,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         game_session_id: GameSessionId,
     ) -> bool {
-        !self.has_pending_spell_commit(actor, game_session_id)
-            && runtime.assert_actor_spell_unreserved(actor).is_ok()
+        let idle = !self.has_pending_spell_commit(actor, game_session_id)
+            && runtime.assert_actor_spell_unreserved(actor).is_ok();
+        if !idle {
+            crate::durability::note_refused_lane_wait();
+        }
+        idle
     }
 
     /// Compare-commit the fed time of one eaten food (ITEM-USE-1c) as the direct successor
@@ -1248,6 +1306,21 @@ impl ChannelSpellStates {
             .iter()
             .find(|(dead, session, _)| *dead == actor && *session == game_session_id)
             .map(|(_, _, death)| *death)
+    }
+
+    /// All damage the dead player took in the five minutes before the lethal hit of `occurrence`.
+    pub fn death_damage(
+        &self,
+        game_session_id: GameSessionId,
+        occurrence: PlayerDeathOccurrence,
+    ) -> Option<u64> {
+        let (actor, _, _) = self.deaths.iter().find(|(_, session, death)| {
+            *session == game_session_id && death.occurrence == occurrence
+        })?;
+        self.actors
+            .iter()
+            .find(|(held, session, _)| held == actor && *session == game_session_id)
+            .map(|(_, _, state)| state.recent_damage_total())
     }
 
     /// DEATH-2 §4.5 (D63): the respawn of `occurrence` in one owner step, after the caller placed

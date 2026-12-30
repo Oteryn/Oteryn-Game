@@ -296,8 +296,9 @@ pub fn note_none<T>(value: Option<T>, class: &'static str) -> Option<T> {
     value
 }
 
-/// Object looks without a pinned item that this process already logged.
-pub static UNPINNED_LOOKS: std::sync::Mutex<std::collections::BTreeSet<u32>> =
+/// Object looks without a pinned item that this process already logged. `None` stands for a
+/// creature whose definition names no look at all.
+pub static UNPINNED_LOOKS: std::sync::Mutex<std::collections::BTreeSet<Option<u32>>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
 
 pub fn skip_entity(
@@ -602,18 +603,22 @@ pub async fn observe_once(
                     note_none(admission.active_generation, "content")?.native_gameplay(),
                     "content",
                 )?;
-                let source_id = note_none(
-                    creature.state.object_look_type,
-                    "content reason=object_look_missing",
-                )?;
-                let Some(definition_ref) = native.object_look_item_ref(source_id) else {
+                let source_id = creature.state.object_look_type;
+                let Some(definition_ref) =
+                    source_id.and_then(|source_id| native.object_look_item_ref(source_id))
+                else {
                     // A content gap of this one creature: the rest of the view stays live.
                     // Every observation meets the gap again, so each look is logged once.
                     if UNPINNED_LOOKS
                         .lock()
                         .is_ok_and(|mut looks| looks.insert(source_id))
                     {
-                        skip_entity(&mut skipped, entity, "object_look_unpinned");
+                        let reason = if source_id.is_some() {
+                            "object_look_unpinned"
+                        } else {
+                            "object_look_missing"
+                        };
+                        skip_entity(&mut skipped, entity, reason);
                     } else {
                         skipped.push(entity);
                     }
@@ -800,6 +805,7 @@ pub async fn observe_once(
     }
     Some(Observation {
         catalogue,
+        content_revision: content.content_revision().to_owned(),
         bindings,
         skipped,
     })

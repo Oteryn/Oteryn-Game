@@ -228,7 +228,17 @@ async fn play(h: &Harness) -> TestResult {
         &mut admitted,
         &[4, 6, 11, 14, 15, 18],
     )?;
-    let refused = interact_from(&mut owner, &mut admitted, 2873, bog.0, bog.1, bog.2).await?;
+    // Only prepared buckets support use by definition. Select the ordinary bucket in the bag.
+    super::classic_quests_fixtures::travel(&owner, &admitted, bog.0).await?;
+    let refused = super::classic_quest_native_fixtures::use_tool(
+        &mut owner,
+        &mut admitted,
+        2873,
+        bog.1,
+        bog.2,
+        0,
+    )
+    .await?;
     assert_eq!(refused, UseDisposition::NothingToUse);
     assert_eq!(quantity(h, &owner, 2873).await?, 1);
     let index = native.item_index().ok_or("item index")?;

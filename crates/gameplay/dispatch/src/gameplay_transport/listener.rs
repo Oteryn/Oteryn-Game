@@ -832,12 +832,13 @@ async fn run_control_loss_lifecycle<A: FreshAdmissionAuthority>(
                 Err(()) => {
                     let now = tokio::time::Instant::now();
                     if now >= deadline {
-                        if lost.reset.is_some() || lost.pending_join.is_none() {
+                        if lost.reset.is_some() {
                             break None;
                         }
-                        // An unpublished join still owns the possibly committed session.
-                        // Keep its recovery record through a missed holder window, as the
-                        // ordinary loss loop does for an unknown durable decision.
+                        // The connection or its unpublished join still owns the possibly
+                        // committed session, and no other loss follows this one. Keep it
+                        // through a missed holder window, as the ordinary loss loop does for
+                        // an unknown durable decision.
                         deadline = now + crate::durability::ROOT_RECOVERY_WINDOW;
                     }
                     tokio::time::sleep_until((now + backoff).min(deadline)).await;
@@ -856,6 +857,11 @@ async fn run_control_loss_lifecycle<A: FreshAdmissionAuthority>(
         publication = LossPublication::begin(loss_key(session));
     }
     let lost = LostControl { session, ..lost };
+    if lost.reset.is_none() {
+        // A late settlement must not leave the owner lookup without time.
+        deadline =
+            deadline.max(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
+    }
     let scoped =
         match super::within_operation(deadline, authority.resolve_native_scope(lost.session)).await
         {

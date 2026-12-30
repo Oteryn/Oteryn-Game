@@ -41,7 +41,8 @@ pub async fn feroxa_map_elapsed_in_transaction(
     {
         return Err(DurabilityError::Unavailable);
     }
-    let target: Option<String> = sqlx::query_scalar("SELECT owner_generation::text FROM game_world_raid_targets WHERE firing_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid FOR SHARE")
+    // A target row never changes; the firing lock above is the fence.
+    let target: Option<String> = sqlx::query_scalar("SELECT owner_generation::text FROM game_world_raid_targets WHERE firing_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid")
         .bind(identity.firing_id.as_slice()).bind(identity.channel.as_bytes().as_slice())
         .fetch_optional(&mut **tx).await?;
     if target.as_deref() != Some(&identity.generation.get().to_string()) {

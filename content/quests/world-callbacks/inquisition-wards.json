@@ -1120,6 +1120,55 @@
       "achievements": [
         "oteryn:achievement/master_of_the_nexus"
       ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-room-warning",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32318,
+          "y": 32251,
+          "floor": -9
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "position_aliases": [
+          {
+            "x": 32319,
+            "y": 32251,
+            "floor": -9
+          },
+          {
+            "x": 32320,
+            "y": 32251,
+            "floor": -9
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/reward_room_text",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/movements_reward_room_text.lua:1-23"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "player_speech": "You can choose exactly one of these chests. Choose wisely!"
+      }
     }
   ]
 }

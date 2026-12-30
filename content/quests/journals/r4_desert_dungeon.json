@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.desert_dungeon_quest",
+      "title": "The Desert Dungeon Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/world-action/desert-dungeon-rite",
+        "at_least": 1
+      },
+      "missions": []
+    }
+  ]
+}

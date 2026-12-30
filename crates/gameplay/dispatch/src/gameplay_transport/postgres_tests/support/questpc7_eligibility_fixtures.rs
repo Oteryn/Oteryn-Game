@@ -250,6 +250,22 @@ pub(super) async fn exercise(
                 NpcIntentDisposition::Ok,
                 "Wayland starts without Make Believe"
             );
+            // Fandom Illuminated Warrior Outfits Quest: the exchange needs Make Believe done.
+            super::qengine_outfit_stories_fixtures::seed_quest_prerequisites_and_completions(
+                h,
+                owner,
+                admitted,
+                &[(
+                    "oteryn:quest-progress/make-believe/castle-entered".into(),
+                    1,
+                )],
+                &["oteryn:quest.authored.make_believe_quest".into()],
+                139,
+            )
+            .await?;
+            owner
+                .refresh_quest_session(admitted.game_session_id, false)
+                .await;
             // Supply the full commission's payment separately from the boss loot tests.
             let mut tx = h.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role = replica")
@@ -333,15 +349,6 @@ pub(super) async fn exercise(
             .fetch_one(&h.pool)
             .await?;
             assert!(completed, "Wayland completes the commission after halo");
-            let parent_exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM game_character_quest_states
-                 WHERE character_id=encode($1,'hex')::uuid
-                 AND quest_key='oteryn:quest.authored.make_believe_quest')",
-            )
-            .bind(id(41).as_slice())
-            .fetch_one(&h.pool)
-            .await?;
-            assert!(!parent_exists, "Wayland leaves Make Believe untouched");
             if name == OUTFIT_JOURNAL_CASE {
                 assert_completed_commission_journal(owner, admitted).await?;
             }

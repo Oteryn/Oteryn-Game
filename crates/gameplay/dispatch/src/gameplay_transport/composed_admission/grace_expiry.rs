@@ -1,6 +1,18 @@
 use super::release_deferred::{DeferReason, ExpiredGrace, report_release_deferred};
 use super::*;
 
+/// From this pause on the release gives up its preference; the next attempt asks for it again.
+const LONG_PAUSE: Duration = Duration::from_millis(500);
+
+/// Wait between two attempts of a release. Background work gets no turn while a release holds its
+/// preference, so a long pause gives it back.
+pub(super) async fn pause_release<Demand>(pause: Duration, foreground: &mut Option<Demand>) {
+    if pause >= LONG_PAUSE {
+        *foreground = None;
+    }
+    tokio::time::sleep(pause).await;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// CHARM-DESC-FENCE-LEASE: grace expiry fences the slot's damage writes under the runtime
     /// lock (step a), commits the durable release with the lock released (step b), then settles
@@ -57,7 +69,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // One hold across the attempts of an epoch, so a retry is counted once.
         let mut settled_death = None;
         // The grace/combat wait does not request preference. Once release work
-        // starts, retain it across the existing attempts and their backoff.
+        // starts, retain it across the existing attempts and their short backoffs.
         let mut foreground = None;
         let mut attempts = 0;
         // LOGDBG-C: the expired grace this loop releases, once observed; reports only.
@@ -205,7 +217,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 pending("death_save");
                 deferred(DeferReason::DeathSettlement, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             if matches!(actor.runtime_scope(), RuntimeScopeRefV1::Instance { .. }) {
@@ -241,7 +253,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     | Err(()) => {
                         pending("activity_return");
                         deferred(DeferReason::ActivityReturn, expired, attempts);
-                        tokio::time::sleep(next_backoff()).await;
+                        pause_release(next_backoff(), &mut foreground).await;
                         continue;
                     }
                 }
@@ -249,21 +261,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !self.settle_pending_release_follow_up(&admitted).await {
                 pending("command_follow_up");
                 deferred(DeferReason::CommandFollowUp, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             // An entry to a boss room that led nowhere gives its cooldown back.
             if !self.end_door_calls(session).await {
                 pending("boss_door_calls");
                 deferred(DeferReason::CommandFollowUp, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             // The items of the player change while his list still takes the save.
             if !Box::pin(self.settle_script_debts(session, false)).await {
                 pending("quest_script_debts");
                 deferred(DeferReason::CommandFollowUp, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             let Some(leaving) = self
@@ -272,7 +284,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 pending("list_save");
                 deferred(DeferReason::ListSave, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             };
             // Settle elapsed equipment time while the release still owns a live
@@ -283,14 +295,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 pending("timed_equipment");
                 deferred(DeferReason::TimedEquipment, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             // The local release fence closes the live lease used to install a successor.
             if !self.reconcile_pending_item_effects(actor, session).await {
                 pending("item_effects");
                 deferred(DeferReason::ItemEffects, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             if !self
@@ -299,15 +311,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 pending("world_use");
                 deferred(DeferReason::ItemEffects, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
-            match self.fence_transition(actor, hold, false).await {
+            match self.fence_transition(actor, hold, false, true).await {
                 FenceStep::Fenced => {}
                 FenceStep::Wait => {
                     pending("release_fence");
                     deferred(DeferReason::FenceWait, expired, attempts);
-                    tokio::time::sleep(next_backoff()).await;
+                    pause_release(next_backoff(), &mut foreground).await;
                     continue;
                 }
                 // The mark moved: the epoch was resumed before the fence.
@@ -328,7 +340,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) {
                 pending("familiar_save");
                 deferred(DeferReason::SpellSave, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             if self.save_spell_training(actor, session, true).await
@@ -336,7 +348,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 pending("training_save");
                 deferred(DeferReason::SpellSave, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
+                continue;
+            }
+            // A mute whose command retries ended is saved here, as at any other release.
+            if !self.persist_chat_mute(session).await {
+                pending("chat_mute");
+                deferred(DeferReason::SpellSave, expired, attempts);
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             // SPELL-D8 §8.2 save point 1: the actor's monk values are durable, or fenced out,
@@ -344,26 +363,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !self.save_wheel_gift(actor, session, true).await {
                 pending("wheel_gift");
                 deferred(DeferReason::MonkSave, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             if self.save_monk_state(&admitted, actor).await == monk_save::MonkSave::Unknown {
                 pending("monk_save");
                 deferred(DeferReason::MonkSave, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             if !super::super::item_use::gourmet::checkpoint_at_actor_end(self, actor, session).await
             {
                 pending("gourmet_checkpoint");
                 deferred(DeferReason::GourmetCheckpoint, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             if !self.save_conditions_at_actor_end(actor, session).await {
                 pending("condition_save");
                 deferred(DeferReason::ConditionsSave, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             // As at a logout: a commit that settles on its own hides the actor's current food
@@ -371,7 +390,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if self.final_position_settles(session, actor).await && hold.position_wait.take() {
                 pending("position_pending");
                 deferred(DeferReason::PositionPending, expired, attempts);
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             // KILL-REWARD-COMP-1 §1.3: the session's own kills settle before it ends; a deferred
@@ -390,7 +409,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 pending(open);
                 deferred(DeferReason::CommandFollowUp, expired, attempts);
                 self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
-                tokio::time::sleep(next_backoff()).await;
+                pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
             // CHAR-POSITION-0 §3.2 "At logout": the release writes the fenced actor's cell.
@@ -499,7 +518,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     next_backoff()
                 }
             };
-            tokio::time::sleep(pause).await;
+            pause_release(pause, &mut foreground).await;
         }
         deferred(DeferReason::AttemptsExhausted, expired, attempts);
         GraceExpiryResult::Unknown

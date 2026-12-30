@@ -55,12 +55,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "At last, a pan! Take this potion in case my cousin's cooking disagrees with you."
+        "A pan! At last! Take this in case you eat something my cousin has cooked."
       ],
       "failure_reply": [
         "You don't have a pan."
       ],
+      "failure_topic": 0,
       "sources": [
+        "https://tibia.fandom.com/wiki/Small_Health_Potion_Quest/Spoiler?oldid=748299",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/billy.lua:133-142"
       ],
       "storage": [
@@ -103,12 +105,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "At last, a pan! Take this potion in case my cousin's cooking disagrees with you."
+        "A pan! At last! Take this in case you eat something my cousin has cooked."
       ],
       "failure_reply": [
         "You don't have a pan."
       ],
+      "failure_topic": 0,
       "sources": [
+        "https://tibia.fandom.com/wiki/Small_Health_Potion_Quest/Spoiler?oldid=748299",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/billy.lua:133-142"
       ],
       "storage": [
@@ -128,7 +132,8 @@
       "npc": "oteryn:npc.lee_delle",
       "keywords": [
         "honey flower",
-        "honey flowers"
+        "honey flowers",
+        "honeyflower"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -153,12 +158,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for the flower! These studded legs are yours."
+        "Oh, thank you so much! Please take this piece of armor as reward."
       ],
       "failure_reply": [
         "Honey flowers are my favourite."
       ],
       "sources": [
+        "tibiawiki-fandom:Lee'Delle/Transcripts:2021-12-20",
+        "tibiawiki-fandom:Studded Legs Quest/Spoiler:2018-12-03",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lee_delle.lua:141-148"
       ],
       "storage": [
@@ -177,7 +184,8 @@
       "npc": "oteryn:npc.lee_delle",
       "keywords": [
         "honey flower",
-        "honey flowers"
+        "honey flowers",
+        "honeyflower"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -202,12 +210,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for the flower! These studded legs are yours."
+        "Oh, thank you so much! Please take this piece of armor as reward."
       ],
       "failure_reply": [
         "Honey flowers are my favourite."
       ],
       "sources": [
+        "tibiawiki-fandom:Lee'Delle/Transcripts:2021-12-20",
+        "tibiawiki-fandom:Studded Legs Quest/Spoiler:2018-12-03",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lee_delle.lua:141-148"
       ],
       "storage": [

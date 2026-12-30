@@ -96,6 +96,20 @@ pub fn handoff_continuity(
     }
 }
 
+/// A House exit joins the Channel with a full snapshot, so the account's achievement
+/// notices start over there at revision 0 when the client selected them.
+pub fn channel_entry_continuity(handed_off: SessionContinuity) -> SessionContinuity {
+    SessionContinuity {
+        achievement_notice_revision: handed_off
+            .selected_capabilities
+            .contains(
+                oteryn_protocol_oteryn::achievement_notices::CAPABILITY_ACHIEVEMENT_NOTICES_V1,
+            )
+            .then_some(0),
+        ..handed_off
+    }
+}
+
 /// The House tile behind the entrance at `origin`, and what its door asks for.
 pub fn door_destination(
     owner: &AdmissionOwners<'_, '_, '_>,
@@ -421,13 +435,49 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                     .any(|(_, snapshot, _)| snapshot.position() == cell)
                     && runtime.house_exit_cell_clear(p) == Ok(true)
             };
-            let Some(position) = [
-                position,
-                state.origin_position,
-                runtime.content_pin().entry_start(),
-            ]
-            .into_iter()
-            .find(|p| clear(*p)) else {
+            // Several players can be put out at once, so the street around the entrance serves
+            // as well. Never a House tile: it would hand out an entry that nobody granted.
+            let street = |p: &LocalPosition| {
+                if let Some(map) = self.bundle_map() {
+                    use crate::map::view::MapFacts as _;
+                    let (Ok(x), Ok(y), Ok(floor)) = (
+                        u16::try_from(p.x),
+                        u16::try_from(p.y),
+                        i8::try_from(-i32::from(p.floor)),
+                    ) else {
+                        return false;
+                    };
+                    let tile = crate::map::overlay::TilePos { x, y, floor };
+                    return map.facts.house_id(tile).is_none() && !map.facts.house_tile(tile);
+                }
+                let cell = crate::content::LogicalCell {
+                    x: p.x,
+                    y: p.y,
+                    z: i32::from(p.floor),
+                };
+                self.movement_cells()
+                    .house_tiles()
+                    .house_at(self.movement_cells().scope(), cell)
+                    .is_ok_and(|house| house.is_none())
+            };
+            let around = crate::foundation::ChannelRuntimeV1::placement_fallback_cells(
+                crate::foundation::MovementLocalPosition {
+                    x: position.x,
+                    y: position.y,
+                    floor: position.floor,
+                },
+            )
+            .map(|cell| LocalPosition {
+                x: cell.x,
+                y: cell.y,
+                floor: cell.floor,
+            })
+            .filter(street);
+            let Some(position) = std::iter::once(position)
+                .chain(around)
+                .chain([state.origin_position, runtime.content_pin().entry_start()])
+                .find(|p| clear(*p))
+            else {
                 return refuse();
             };
             (state.lease, position, position, None)
@@ -825,6 +875,9 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
         next.item_fence = oteryn_gameplay_dispatch_core::gameplay_transport::item_fence_of(current);
         next.continuity =
             handoff_continuity(admitted.continuity, selected, ack.connection_generation);
+        if intent.exit {
+            next.continuity = channel_entry_continuity(next.continuity);
+        }
         // Actor rate observations survive the destination's new command namespace.
         next.continuity.combat.target_intents = admitted.continuity.combat.target_intents;
         next.continuity.combat.mode_intents = admitted.continuity.combat.mode_intents;

@@ -4,6 +4,7 @@
 use super::engworldchg_journals_fixtures::value;
 use super::fixture::{Harness, debug, id};
 use super::full_world_support::position;
+use super::item_craft_fixtures::{ExchangeOperands, SelectedTarget, exchange_with_operands};
 use super::quest_world_callbacks_fixtures::{local, wire};
 use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult};
 use crate::durability::{item_mint::TypedDefinitionRef, starter_grant::StarterTemplate};
@@ -28,7 +29,7 @@ use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
     encode_item_use_intent, encode_use_intent,
 };
-use std::{sync::Arc, time::Duration};
+use std::{num::NonZeroU64, sync::Arc, time::Duration};
 const KIND: CounterKind = CounterKind::Nimmersatt;
 
 #[test]
@@ -375,14 +376,25 @@ async fn use_object(
         )
         .ok_or("snowball")?;
     let payload = encode_item_use_intent(&UseIntent {
-        target: UseTarget::ItemByDefinition(definition),
+        target: UseTarget::Item(NonZeroU64::MIN),
         use_with: None,
-        use_with_map_item: Some(MapUseTarget::Object(target)),
+        use_with_map_item: Some(MapUseTarget::Item(NonZeroU64::new(2).ok_or("wall handle")?)),
         use_with_position: None,
     })
     .map_err(debug)?;
-    let (next, result, _) =
-        super::item_craft_fixtures::exchange(owner, *a, cmd, &payload, Some(definition)).await?;
+    // An added map object is a handle of the shown map. The fixture reads both handles.
+    let pos = local(at(c)?);
+    let operands = ExchangeOperands {
+        current_source: Some(definition),
+        selected_target: Some(SelectedTarget::OnMap(
+            pos.x,
+            pos.y,
+            pos.floor,
+            appearance(c)?,
+        )),
+        ..Default::default()
+    };
+    let (next, result, _) = exchange_with_operands(owner, *a, cmd, &payload, operands).await?;
     *a = next;
     Ok(result)
 }

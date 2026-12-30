@@ -151,7 +151,7 @@ pub(super) async fn replay<H: NpcHost>(
                             &intent.text,
                         )
                 {
-                    return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
+                    return Some(crate::gameplay_transport::npc_command::refused_talk());
                 }
                 Some(completed(intent, &receipt))
             } else {
@@ -188,9 +188,9 @@ pub(super) async fn apply<H: NpcHost>(
     let (action, pending) = match step {
         Step::Reply(line) => return NpcConversations::bank_reply(&intent, line),
         Step::Execute(action, pending) => (action, *pending),
-        Step::Ordinary => return NpcTalkOutcome::only(NpcIntentDisposition::Rejected),
+        Step::Ordinary => return crate::gameplay_transport::npc_command::refused_talk(),
     };
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let unknown = || NpcTalkOutcome {
         unknown: true,
         ..rejected()

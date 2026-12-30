@@ -1,6 +1,5 @@
 //! Fenced carried inventory snapshot and item-use PREPARE plans (BAGS-0 §8).
 
-use crate::durability::db::pass_locks::PassKeys;
 use super::super::character_equipment::{
     EquipmentError, EquipmentSnapshot, lock_equipment_content, observe_channel_equipment,
     read_current_equipment_snapshot_in_transaction,
@@ -11,6 +10,7 @@ use super::super::item_loop_move::{ITEM_LOOP_DEPTH_MAX, ITEM_LOOP_TREE_ITEMS_MAX
 use super::super::item_transfer::{CharacterBackpack, InventoryItem};
 use super::super::torch_lifecycle::{self, TorchTime};
 use super::*;
+use crate::durability::db::pass_locks::PassKeys;
 use oteryn_gameplay_items::hotkey_search::{HotkeyRefusal, first_source};
 
 /// BAGS-0 §8 fallback until a complete runtime inventory projection exists. One fenced read
@@ -28,6 +28,9 @@ pub struct ItemUseInventory {
     pub fluids: std::collections::BTreeMap<[u8; 16], u8>,
     /// The items with a binding (`game_item_bindings`). Their transactions refuse some moves.
     pub bound: std::collections::BTreeSet<[u8; 16]>,
+    /// The items on which a clock of the database runs, or whose clock it does not know. The
+    /// database moves them by rules of its own and refuses a plain move.
+    pub timed: std::collections::BTreeSet<[u8; 16]>,
     /// What each torch in the main backpack itself has left. A torch without one is not known.
     pub torches: std::collections::BTreeMap<[u8; 16], TorchTime>,
 }
@@ -54,7 +57,10 @@ pub struct UseAdmission {
 
 impl ItemUseInventory {
     /// The definition of the carried or worn `item`.
-    pub fn definition_of(&self, item: [u8; 16]) -> Option<&super::super::item_mint::TypedDefinitionRef> {
+    pub fn definition_of(
+        &self,
+        item: [u8; 16],
+    ) -> Option<&super::super::item_mint::TypedDefinitionRef> {
         self.backpack
             .iter()
             .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
@@ -79,6 +85,11 @@ impl ItemUseInventory {
         let mut backpack = self.backpack?;
         backpack.fluids = self.fluids;
         Some(backpack)
+    }
+
+    /// A clock of the database runs on the item, or a torch burns that is lit and not saved yet.
+    pub fn clock_runs(&self, item: &[u8; 16]) -> bool {
+        self.timed.contains(item) || matches!(self.torches.get(item), Some(TorchTime::Burns { .. }))
     }
 
     /// Returns the immutable action id only when the instance is in this fenced carried tree.
@@ -412,7 +423,8 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         equipment_content: Option<[u8; 32]>,
-    ) -> super::super::CheckoutResult<(ItemUseInventory, Option<EquipmentSnapshot>), ItemUseError> {
+    ) -> super::super::CheckoutResult<(ItemUseInventory, Option<EquipmentSnapshot>), ItemUseError>
+    {
         use super::super::{CheckoutOutcome, CheckoutResult};
         let Ok(recovery) = authority.record_for(self) else {
             return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
@@ -436,11 +448,21 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
                     if equipment_content.is_some() {
-                        let crate::foundation::RuntimeScopeRefV1::Channel { world_id, channel_id } = fence.runtime_scope else {
+                        let crate::foundation::RuntimeScopeRefV1::Channel {
+                            world_id,
+                            channel_id,
+                        } = fence.runtime_scope
+                        else {
                             return Ok(Err(ItemUseError::AuthorityRejected));
                         };
                         // Match the equipment writer's Content-before-Character lock order.
-                        if let Err(error) = lock_equipment_content(&mut tx, world_id.as_bytes(), channel_id.as_bytes()).await {
+                        if let Err(error) = lock_equipment_content(
+                            &mut tx,
+                            world_id.as_bytes(),
+                            channel_id.as_bytes(),
+                        )
+                        .await
+                        {
                             return match error {
                                 EquipmentError::Durability(error) => Err(error),
                                 _ => Ok(Err(ItemUseError::AuthorityRejected)),
@@ -465,7 +487,9 @@ impl DurabilityRoot {
                             let equipment = if let Some(digest) = equipment_content {
                                 match read_current_equipment_snapshot_in_transaction(
                                     &mut tx, &recovery, &node, &fence, digest,
-                                ).await {
+                                )
+                                .await
+                                {
                                     Ok(equipment) => Some(equipment),
                                     Err(EquipmentError::Durability(error)) => return Err(error),
                                     Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
@@ -731,7 +755,26 @@ pub(in crate::durability) async fn read_carried_inventory(
                   i.definition_family, i.definition_production_key, i.definition_revision_ref, \
                   i.quantity, i.lifecycle, k.key_number, f.fluid_subtype AS fluid, \
                   EXISTS (SELECT 1 FROM game_item_bindings b \
-                    WHERE b.item_instance_id = c.item) AS bound \
+                    WHERE b.item_instance_id = c.item) AS bound, \
+                  (EXISTS (SELECT 1 FROM game_spell_item_temporal_schedules s \
+                     WHERE s.item_instance_id = c.item) \
+                   OR EXISTS (SELECT 1 FROM game_spell_field_temporal_schedules s \
+                     WHERE s.item_instance_id = c.item) \
+                   OR EXISTS (SELECT 1 FROM game_item_timed_states s \
+                     LEFT JOIN game_item_timed_definitions d ON \
+                       (d.definition_family, d.definition_production_key, \
+                        d.definition_revision_ref) = (i.definition_family, \
+                        i.definition_production_key, i.definition_revision_ref) \
+                     WHERE s.item_instance_id = c.item AND (s.deadline_at IS NOT NULL \
+                       OR ((s.charges IS NOT NULL OR s.remaining_ms IS NOT NULL) \
+                         AND (i.quantity = 1 AND NOT d.lit_continuous \
+                           AND (s.charges IS NULL) = (d.full_charges IS NULL) \
+                           AND (s.remaining_ms IS NULL) = (d.full_remaining_ms IS NULL) \
+                           AND (s.charges IS NULL \
+                             OR s.charges BETWEEN 1 AND d.full_charges) \
+                           AND (s.remaining_ms IS NULL \
+                             OR s.remaining_ms BETWEEN 1 AND d.full_remaining_ms)) \
+                           IS NOT TRUE)))) AS timed \
              FROM carried c JOIN game_item_instances i ON i.item_instance_id = c.item \
              LEFT JOIN game_item_keys k ON k.item_instance_id = i.item_instance_id \
              LEFT JOIN game_item_fluid_states f ON f.item_instance_id = i.item_instance_id \
@@ -750,6 +793,7 @@ pub(in crate::durability) async fn read_carried_inventory(
         keys: Vec::new(),
         fluids: std::collections::BTreeMap::new(),
         bound: std::collections::BTreeSet::new(),
+        timed: std::collections::BTreeSet::new(),
         torches: std::collections::BTreeMap::new(),
     };
     let mut seen = std::collections::BTreeSet::new();
@@ -773,6 +817,9 @@ pub(in crate::durability) async fn read_carried_inventory(
         }
         if row.try_get("bound")? {
             inventory.bound.insert(id);
+        }
+        if row.try_get("timed")? {
+            inventory.timed.insert(id);
         }
         let item = InventoryItem {
             item_instance_id: id,
@@ -847,6 +894,7 @@ mod key_tests {
             keys: vec![([7; 16], 4321)],
             fluids: Default::default(),
             bound: Default::default(),
+            timed: Default::default(),
             torches: Default::default(),
         };
         assert_eq!(inventory.key_action([7; 16]), Some(4321));

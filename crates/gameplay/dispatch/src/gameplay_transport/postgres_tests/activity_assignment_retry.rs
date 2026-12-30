@@ -30,6 +30,18 @@ fn activity_assignment_retry_enters_after_one_unavailable_read_postgres() -> Tes
     boss_lever(Fault::Read(AssignmentReadFault::UnavailableOnce))
 }
 
+/// The room content is already written when the registration reads run, so a busy database there
+/// must be asked again: a final refusal would shut the player out of the boss.
+#[test]
+fn activity_assignment_retry_enters_after_one_busy_registration_read_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    boss_lever(Fault::Read(
+        AssignmentReadFault::RegistrationUnavailableOnce,
+    ))
+}
+
 #[test]
 fn activity_assignment_retry_recovers_from_busy_activation_revalidation_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -332,6 +344,7 @@ fn boss_lever(scenario: Fault) -> TestResult {
                 Some(
                     AssignmentReadFault::UnavailableOnce
                         | AssignmentReadFault::UnavailableOnceThenActivation
+                        | AssignmentReadFault::RegistrationUnavailableOnce
                 )
             ) {
                 let expected = match (scenario, fault) {

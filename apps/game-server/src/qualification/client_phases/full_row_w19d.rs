@@ -107,10 +107,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         await_carried(&mut client, "no-premium", &start).await?;
     }
     evidence(&format!("W19D premium_before_grant={premium}"));
-    character_prep::grant_premium(&client).await?;
+    if !premium {
+        character_prep::grant_premium(&client).await?;
+    }
     harness_support::seed_logout(&mut client).await?;
     drop(client);
     let mut client = connect_world(clients, 0xd4).await?;
+    if !full_e2ef18::premium_active(&mut client).await? {
+        return Err("step=premium observed=inactive-after-relog".into());
+    }
 
     let outfit = fixed_grants(OUTFIT_PIECE)?;
     let new = unlock_with(&mut client, clients, OUTFIT_PIECE, &pieces).await?;

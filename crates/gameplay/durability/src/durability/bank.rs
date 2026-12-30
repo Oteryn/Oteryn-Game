@@ -751,10 +751,32 @@ async fn read_npc_bank_command(
     }))
 }
 
-/// The departure fact of a character. Until the starter island exists (D119, DAWNPORT-1) there
-/// is no fact to read, so every character is [`StarterIslandFact::NoStarterIsland`].
-fn starter_island_fact(_character: CharacterId) -> StarterIslandFact {
-    StarterIslandFact::NoStarterIsland
+/// The home town every Character starts with on the starter island. Only an arrived departure to
+/// the mainland moves it (`newhaven_travel`), so an absent row reads the same. The passage to
+/// Rookgaard keeps it: a Rookgaard character is junior too (BANK-0 §2).
+const STARTER_ISLAND_TOWN: i32 = 33;
+
+/// The departure fact of a character, read in the caller's transaction. A settlement calls it
+/// after its root locks: a home town moves only under the Character root lock.
+pub(super) async fn starter_island_fact(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+) -> std::result::Result<StarterIslandFact, DurabilityError> {
+    let (starter, departed): (bool, bool) = sqlx::query_as(
+        "SELECT r.starter_template_revision = $2, COALESCE(t.town_id, $3) <> $3 \
+           FROM game_character_roots r LEFT JOIN game_character_home_towns t USING (character_id) \
+          WHERE r.character_id = encode($1,'hex')::uuid",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(oteryn_gameplay_items::starter_grant::NEWHAVEN_STARTER_TEMPLATE_REVISION)
+    .bind(STARTER_ISLAND_TOWN)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(match (starter, departed) {
+        (false, _) => StarterIslandFact::NoStarterIsland,
+        (true, false) => StarterIslandFact::OnIsland,
+        (true, true) => StarterIslandFact::Departed,
+    })
 }
 
 /// Prompt facts read through the same native session, node, admission and Character fences as
@@ -941,7 +963,7 @@ async fn read_preview(
     let balance = u64::try_from(balance).map_err(|_| DurabilityError::InvalidStoredState)?;
     let house_reserved =
         u64::try_from(house_reserved).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let junior = is_junior(starter_island_fact(acting.character_id));
+    let junior = is_junior(starter_island_fact(tx, acting.character_id).await?);
     let mut recipient = None;
     let mut recipient_refusal = None;
     if let Some(name) = recipient_name {
@@ -958,7 +980,7 @@ async fn read_preview(
                 let account = uuid_text(&row.try_get::<String, _>("account_id")?)?;
                 if account == acting.account_id {
                     recipient_refusal = Some(BankResult::SameAccount);
-                } else if is_junior(starter_island_fact(id)) {
+                } else if is_junior(starter_island_fact(tx, id).await?) {
                     recipient_refusal = Some(BankResult::RecipientCannotReceiveTransfers);
                 } else {
                     let name = CharacterName::parse(&row.try_get::<String, _>("name")?)
@@ -1519,6 +1541,19 @@ async fn lock_backpack(
         Some(row) => numeric_u64(row, "placement_ordinal")?,
         None => 0,
     };
+    // The free slots and the carried tree are independent limits: a stack more than the tree
+    // holds could not be read at the next login. A prompt places nothing.
+    let capacity = if facts == Facts::Locked {
+        let carried: i64 =
+            sqlx::query_scalar("SELECT game_item_loop_tree_size(encode($1,'hex')::uuid)")
+                .bind(acting.character_id.as_bytes().as_slice())
+                .fetch_one(&mut *connection)
+                .await?;
+        let room = usize::try_from(super::item_loop_move::ITEM_LOOP_TREE_ITEMS_MAX - carried);
+        capacity.min(entries.len() + room.unwrap_or(0))
+    } else {
+        capacity
+    };
     Ok(Some(Backpack {
         item_instance_id,
         capacity,
@@ -1677,9 +1712,10 @@ async fn insert_entry(
 }
 
 /// Whether a fee payer is junior (BANK-0 §4.4, Q1 b): a junior payer keeps stage 1 and never
-/// pays a fee from the bank (BANK-FEE-0 §3).
-pub fn fee_payer_is_junior(character: CharacterId) -> bool {
-    is_junior(starter_island_fact(character))
+/// pays a fee from the bank (BANK-FEE-0 §3). The fee owners do not read the departure fact yet,
+/// so no payer is junior here; `starter_island_fact` is the bank's own eligibility.
+pub fn fee_payer_is_junior(_character: CharacterId) -> bool {
+    is_junior(StarterIslandFact::NoStarterIsland)
 }
 
 /// The payer's balance row, locked for a fee's bank part (GOLD-FEE-2).
@@ -2095,7 +2131,7 @@ async fn deposit(
 ) -> Result<BankOperationRecord> {
     let request = BankRequest::Deposit(deposit.clone());
     lock_acting_root(tx, acting, Facts::Locked).await?;
-    if is_junior(starter_island_fact(acting.character_id)) {
+    if is_junior(starter_island_fact(tx, acting.character_id).await?) {
         return refuse(tx, acting, &request, binding, BankResult::JuniorAccount).await;
     }
     let Some(backpack) = lock_backpack(tx, acting, &deposit.coins, true, Facts::Locked).await?
@@ -2301,7 +2337,7 @@ async fn withdraw(
 ) -> Result<BankOperationRecord> {
     let request = BankRequest::Withdraw(withdraw.clone());
     lock_acting_root(tx, acting, Facts::Locked).await?;
-    if is_junior(starter_island_fact(acting.character_id)) {
+    if is_junior(starter_island_fact(tx, acting.character_id).await?) {
         return refuse(tx, acting, &request, binding, BankResult::JuniorAccount).await;
     }
     let Some(backpack) = lock_backpack(tx, acting, &withdraw.coins, false, Facts::Locked).await?
@@ -2404,7 +2440,7 @@ async fn transfer(
     if !sender_ok {
         return Err(BankError::AuthorityRejected);
     }
-    if is_junior(starter_island_fact(acting.character_id)) {
+    if is_junior(starter_island_fact(tx, acting.character_id).await?) {
         return refuse(tx, acting, &request, binding, BankResult::JuniorAccount).await;
     }
     if recipient_id == acting.character_id {
@@ -2424,8 +2460,8 @@ async fn transfer(
         return refuse(tx, acting, &request, binding, BankResult::SameAccount).await;
     }
     if let Some(result) = transfer_party_refusal(
-        starter_island_fact(acting.character_id),
-        starter_island_fact(recipient_id),
+        starter_island_fact(tx, acting.character_id).await?,
+        starter_island_fact(tx, recipient_id).await?,
     ) {
         return refuse(tx, acting, &request, binding, result).await;
     }
@@ -2730,8 +2766,8 @@ mod tests {
 
     #[test]
     fn junior_is_a_function_of_the_departure_fact() {
-        // No starter island exists yet: nobody is junior, so no bank use is refused.
-        assert!(!is_junior(starter_island_fact(fence().character_id)));
+        // A character that never was on the starter island is not junior.
+        assert!(!is_junior(StarterIslandFact::NoStarterIsland));
         assert!(!is_junior(StarterIslandFact::Departed));
         // Once the fact says "on the island" the bank refuses (owner answer Q1 b).
         assert!(is_junior(StarterIslandFact::OnIsland));

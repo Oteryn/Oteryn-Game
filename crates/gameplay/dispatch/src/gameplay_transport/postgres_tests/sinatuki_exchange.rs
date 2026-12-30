@@ -42,11 +42,11 @@ const CONFUSED: &str = "Juk?? Jinuma ji quata chuqua! <seems to be confused>";
 const TRACKS: [(&str, i64); 2] = [
     (
         "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
-        3,
+        8,
     ),
     (
         "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
-        5,
+        20,
     ),
 ];
 
@@ -139,7 +139,26 @@ fn scenario(name: &str, case: Case) -> TestResult {
         )?;
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
+        // The hand-in needs current Premium.
+        let (consumer, clock, activation, _) =
+            crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(40));
+        h.root
+            .latch_premium_activation(
+                &activation.activation_id,
+                activation.switch_over_us,
+                activation.switch_over_us + 60_000_000,
+            )
+            .await
+            .map_err(debug)?;
+        let premium =
+            crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator::new(
+                consumer,
+                Some(clock),
+                Some(activation),
+                Some(h.root.clone()),
+            );
         let mut owner = deps.owner(&h, &authority);
+        owner.premium_coordinator = Some(&premium);
         owner.active_generation = controller.active();
         owner.quest_catalogue = Some(Arc::new(
             load_embedded_quest_state("content-1")
@@ -196,6 +215,14 @@ fn scenario(name: &str, case: Case) -> TestResult {
             }
         };
         open_session(&owner, &mut admitted).await?;
+        // Her answers without a hand-in read the admitted account's Premium.
+        owner.admit_premium(id(40), admitted.game_session_id);
+        assert!(
+            owner
+                .session_premium_gate(admitted.game_session_id)
+                .await
+                .premium_current()
+        );
 
         if matches!(case, Case::HistoricalReceipt) {
             historical_replay(&owner, &admitted, npc, &h).await?;
@@ -606,7 +633,7 @@ async fn talk(
         let Some((greeting, reply)) = lines.split_first() else {
             return Err("missing Sinatuki greeting".into());
         };
-        assert_eq!(greeting, "Greetings, Fixture Hero.");
+        assert_eq!(greeting, "Sajoq, jinuma!");
         assert_eq!(reply, expected_reply.unwrap_or_default(), "{text}");
         Ok(())
     };

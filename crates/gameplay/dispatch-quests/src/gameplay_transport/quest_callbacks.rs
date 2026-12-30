@@ -1405,6 +1405,30 @@ impl<'a> CallbackPortals<'a> {
     }
 }
 
+/// A row that names its position and its native object also matches by the position alone, so the
+/// ground under a portal selects the same row again. The native object is then the only source.
+fn one_native_placement(selected: Vec<(&Callback, u64)>) -> Vec<(&Callback, u64)> {
+    let native = |callback: &Callback, key: u64| {
+        crate::map::view::placement_of(key).is_some_and(|(_, ordinal)| {
+            callback
+                .selector
+                .native
+                .as_ref()
+                .is_some_and(|binding| binding.ordinal == ordinal)
+        })
+    };
+    selected
+        .iter()
+        .copied()
+        .filter(|&(callback, key)| {
+            native(callback, key)
+                || !selected
+                    .iter()
+                    .any(|&(other, at)| std::ptr::eq(other, callback) && native(other, at))
+        })
+        .collect()
+}
+
 pub fn unchanged_step_source(map: &BundleMap, at: TilePos, key: u64) -> bool {
     crate::map::view::placement_of(key).is_some_and(|(position, ordinal)| {
         position == at
@@ -1623,11 +1647,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if pending.iter().any(|pending| {
             callbacks().iter().any(|callback| {
                 callback.key == pending.callback
-                    && (callback.requires_live_premium()
-                        || callback
-                            .item_reward()
-                            .as_ref()
-                            .is_some_and(|reward| reward.premium))
+                    && callback.writer_reads_premium(self.quest_catalogue.as_deref())
             })
         }) {
             // Settle delivery before channel locks. A historical receipt still
@@ -1740,7 +1760,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         self.holder,
                         fence,
                         QuestTransitionRequest {
-                            transition_key: pending.callback,
+                            transition_key: pending.callback.clone(),
                             cause: pending.cause,
                         },
                         std::sync::Arc::clone(catalogue),
@@ -1761,6 +1781,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     if flame.as_ref().and_then(|input|input.no_change()).is_some()=>UseDisposition::Committed,
                 Ok(_) | Err(_) => UseDisposition::Rejected,
             };
+            drop(slot);
+            Box::pin(self.settle_recovered_scripts(&pending.callback, pending.cause, disposition))
+                .await;
             if launches_fryclops {
                 let Some(reservation) = &pending.ground_actors else {
                     return false;
@@ -1965,6 +1988,21 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 continue;
             }
             if !at_origin {
+                if matches!(pending.cause, QuestCause::Step(_))
+                    && !self.callback_needs_end_path_settlement(&pending)
+                {
+                    // The player left the tile, for example by death or a staff move. What the
+                    // step saved stands; the rest of it cannot follow the player, and keeping
+                    // it would refuse every later login.
+                    drop(runtime);
+                    let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
+                        return Err("records_lock");
+                    };
+                    records.remove(&pending.session);
+                    drop(records);
+                    self.schedule_quest_refresh(pending.session);
+                    continue;
+                }
                 return Err("actor_moved");
             }
             drop(runtime);
@@ -2003,6 +2041,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 Err(disposition) => disposition,
             };
             drop(guards);
+            drop(slot);
             let released = matches!(
                 result,
                 UseDisposition::Rejected | UseDisposition::StaleState
@@ -2016,6 +2055,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             );
             self.apply_spike_transform(callback, result, pending.session)
                 .await;
+            Box::pin(self.settle_recovered_step(&pending.callback, pending.cause, result)).await;
             if result != UseDisposition::Committed {
                 if self.has_pending_quest_callback(pending.session) {
                     return Err("callback_unsettled");
@@ -2113,7 +2153,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 || target.placement[..32] != map.overlay.base().digest()
                 || target.expected_revision != map.facts.object_revision(key)
             {
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             }
             let (pos, _) = map.facts.movement_item(key)?;
             oteryn_gameplay_dispatch_core::gameplay_transport::world_map::MapObjectTarget {
@@ -2204,7 +2244,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .reconcile_pending_scene_items(map, resolved.placement_key)
             .await
         {
-            return Some(UseOutcome::rejected());
+            return Some(refusal::unstarted_use(command.command_id));
         }
         if selected_tool.is_none()
             && (resolved.pos.x, resolved.pos.y, resolved.pos.floor) == ROUTES.desk
@@ -2226,7 +2266,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 })
                 == Some(ROUTES.desk_appearance)
         {
-            let mut outcome = UseOutcome::rejected();
+            let mut outcome = refusal::unstarted_use(command.command_id);
             let permit = self.host.spell_lane_permit().await.ok()?;
             let runtime = self.runtime.lock().await;
             let Ok(states) = self.states.spell_states.try_lock() else {
@@ -2368,7 +2408,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     ..UseOutcome::rejected()
                 });
             }
-            return Some(UseOutcome::rejected());
+            return Some(refusal::unstarted_use(command.command_id));
         }
         if selected
             .iter()
@@ -2399,7 +2439,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     .is_some_and(|range| range.contains(&sample))
             });
             if selected.len() != 1 {
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             }
         }
         if selected
@@ -2410,7 +2450,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .quest_callbacks
                 .keep_raised_targets(command.game_session_id, &mut selected);
             if selected.is_empty() {
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             }
         }
         if selected
@@ -2425,7 +2465,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 resolved.placement_key,
             );
             if selected.is_empty() {
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             }
         }
         if selected
@@ -2448,7 +2488,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         .is_none_or(|base| Some(base) == vocation)
             });
             if selected.is_empty() {
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             }
         }
         if selected.len() > 1
@@ -2464,13 +2504,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .any(|callback| callback.effects.random_outcome.is_some())
         {
             let [first, second] = selected.as_slice() else {
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             };
             let Some(outcome) = &first.effects.random_outcome else {
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             };
             if selected_tool.is_none() || outcome.peer != second.key {
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             }
             let cause = QuestCause::Use(CommandRef::new(
                 command.game_session_id,
@@ -2535,7 +2575,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         self.select_source_phase(&mut selected, actor, &command)
             .await;
         if source_trial && selected.is_empty() {
-            return Some(UseOutcome::rejected());
+            return Some(refusal::unstarted_use(command.command_id));
         }
         let tool_feedback = selected_tool.is_some()
             && selected
@@ -2552,7 +2592,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let (Some(fence), Some(catalogue)) =
                 (command.item_fence, self.quest_catalogue.as_deref())
             else {
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             };
             // The inventory read of this USE has just given the holder back. Nothing is
             // written yet, so wait for a busy holder instead of refusing the USE.
@@ -2570,7 +2610,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 })
                 .await;
             let Ok(Ok(snapshot)) = snapshot else {
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             };
             let mut refusal = None;
             selected.retain(|callback| {
@@ -2637,7 +2677,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         .chat
                         .push_quest_feedback(command.game_session_id, message);
                 }
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             }
         }
         let mut selection_permit = None;
@@ -2693,7 +2733,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 Some((permit, if has_garlic { weakened } else { ordinary }))
             }).await;
             let Ok(Some((permit, callback))) = selection else {
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             };
             selected = vec![callback];
             selection_permit = Some(permit);
@@ -2728,7 +2768,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             })
             .await;
             let Ok(Some(permit)) = permit else {
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             };
             selection_permit = Some(permit);
             selection_deadline = Some(deadline);
@@ -2761,31 +2801,31 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .any(|callback| callback.key == ROUTES.orchid)
             {
                 let Ok(now) = self.root.quest_clock_seconds().await else {
-                    return Some(UseOutcome::rejected());
+                    return Some(refusal::unstarted_use(command.command_id));
                 };
                 Some(now)
             } else {
                 None
             };
             let Ok(actor_at) = self.runtime.lock().await.read_actor_position(actor) else {
-                return Some(UseOutcome::rejected());
+                return Some(refusal::unstarted_use(command.command_id));
             };
             let eligible = {
                 let Ok(sessions) = self.states.quest_sessions.lock() else {
-                    return Some(UseOutcome::rejected());
+                    return Some(refusal::unstarted_use(command.command_id));
                 };
                 let Some(copy) = sessions
                     .get(&command.game_session_id)
                     .and_then(|state| state.copy.as_ref())
                 else {
-                    return Some(UseOutcome::rejected());
+                    return Some(refusal::unstarted_use(command.command_id));
                 };
                 let Some(tracks) = self
                     .quest_catalogue
                     .as_deref()
                     .and_then(|catalogue| copy.read_tracks(catalogue))
                 else {
-                    return Some(UseOutcome::rejected());
+                    return Some(refusal::unstarted_use(command.command_id));
                 };
                 unique_eligible_at(
                     selected.iter().copied(),
@@ -2796,7 +2836,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             };
             let Some(callback) = eligible else {
                 if selected_tool.is_some() {
-                    return Some(UseOutcome::rejected());
+                    return Some(refusal::unstarted_use(command.command_id));
                 }
                 return Some(self.start_missed_use(actor, &command, at, &selected).await);
             };
@@ -2815,15 +2855,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 command.game_session_id,
                 "This object is unavailable at this time of year.",
             );
-            return Some(UseOutcome::rejected());
+            return Some(refusal::unstarted_use(command.command_id));
         }
-        if callback.requires_live_premium()
-            || callback
-                .item_reward()
-                .as_ref()
-                .is_some_and(|reward| reward.premium)
-        {
-            // The synchronous live view used by MINT needs delivery settled;
+        if callback.writer_reads_premium(self.quest_catalogue.as_deref()) {
+            // The writer and the synchronous live view used by MINT need delivery settled;
             // await that read before taking the spell lane and Channel guards.
             // Do not refuse here: exact historical receipts remain replayable.
             let _ = self
@@ -2838,7 +2873,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             floor: resolved.pos.floor,
         };
         if !self.gate_admits(callback, player, at).await {
-            return Some(UseOutcome::rejected());
+            return Some(refusal::unstarted_use(command.command_id));
         }
         let script_turn = CommandId::new(command.command_id).ok().map(|id| {
             let command = CommandRef::new(command.game_session_id, id);
@@ -2859,7 +2894,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             None => quest_scripts::of_callback(&callback.key).is_empty(),
         };
         if !admitted {
-            return Some(UseOutcome::rejected());
+            return Some(refusal::unstarted_use(command.command_id));
         }
         let deadline = selection_deadline
             .unwrap_or_else(|| tokio::time::Instant::now() + std::time::Duration::from_secs(10));
@@ -3386,7 +3421,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             self.settle_gate(callback, player, at).await;
         }
         if let Some(turn) = &script_turn {
-            Box::pin(self.settle_scripts(&callback.key, turn, result)).await;
+            Box::pin(self.settle_active_scripts(&callback.key, turn, result)).await;
         }
         Some(UseOutcome {
             disposition: result,
@@ -3456,6 +3491,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             })
             .flatten()
             .collect::<Vec<_>>();
+        let selected = one_native_placement(selected);
         if let Some((expected, key)) = binding
             && !matches!(selected.as_slice(), [(callback, placement)]
                 if std::ptr::eq(*callback, expected) && *placement == key
@@ -3584,7 +3620,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     .iter()
                     .map(|(callback, _)| *callback)
                     .collect::<Vec<_>>();
-                let mut tracks = state.read_tracks(catalogue)?;
+                let mut tracks = std::sync::Arc::unwrap_or_clone(state.read_tracks(catalogue)?);
                 if let Some(pin) = state.states().get(&candidates[0].quest)
                     && let Some(defaults) =
                         oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
@@ -3764,7 +3800,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
             return entered;
         }
-        if callback.requires_live_premium() {
+        if callback.writer_reads_premium(self.quest_catalogue.as_deref()) {
             let _ = self.host.session_premium_gate(session).await;
         }
         let mut guarded_write_started = false;
@@ -4083,9 +4119,19 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let operation = crate::gameplay_transport::quest_callbacks::encounter::STEP_ORIGIN
             .scope(Some(origin.position()), operation);
-        let outcome = tokio::time::timeout_at(deadline, operation).await;
+        let operation = Box::pin(refusal::name_quest_step(
+            &callback.key,
+            callback.requires_durable_commit(),
+            async move {
+                let (result, pvp, position, message) = operation.await;
+                (result, (pvp, position, message))
+            },
+        ));
+        let outcome = tokio::time::timeout_at(deadline, operation)
+            .await
+            .map(|(result, (pvp, position, message))| (result, pvp, position, message));
         if let Ok((result, ..)) = &outcome {
-            Box::pin(self.settle_scripts(&callback.key, &script_turn, *result)).await;
+            Box::pin(self.settle_active_scripts(&callback.key, &script_turn, *result)).await;
         }
         match outcome {
             // A script of the row may have taken the player on.

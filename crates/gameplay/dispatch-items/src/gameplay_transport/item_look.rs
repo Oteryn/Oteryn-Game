@@ -18,8 +18,8 @@ use crate::map::view;
 use crate::map::view::{MapEntryKey, MapFacts};
 use crate::spell::{Carrier, ManaCost, SpellBook, Vocation};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
-    LookGrants, LookReply, Looked, RuntimeLook, actor_position, bounded_text, in_view, look_text,
-    look_text_digest, runtime_look_creature, typed_definition,
+    LookReply, Looked, RuntimeLook, actor_position, bounded_text, in_view, look_text,
+    runtime_look_creature, typed_definition,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::SAVED_BEFORE_COMMAND;
@@ -27,6 +27,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::Re
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{
     ItemKey, SessionItemView, ViewItem,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::loot_notice::with_sourced_plural;
 use oteryn_protocol_oteryn::item_look::{
     ItemLookRefusal, ItemLookResult, MAX_ITEM_LOOK_TEXT_BYTES,
 };
@@ -125,7 +126,14 @@ pub fn examine_qualified_item(
         observed.item.count,
         observed.look_distance,
     )
-    .map(LookReply::described)
+    .map(|mut look| {
+        look.text = with_sourced_plural(
+            look.text,
+            &expected.production_key,
+            observed.item.count.get(),
+        );
+        LookReply::described(look)
+    })
 }
 
 pub fn is_readable_document(
@@ -653,15 +661,16 @@ pub async fn observe_look_item(
         // previous incarnation's vocation-filtered list.
         let states = admission.states.spell_states.lock().await;
         let state = states.get(&runtime, actor, session).ok_or(unavailable)?;
-        return spellbook_text(admission.spells, state.character_facts().vocation)
-            .map(|text| LookReply {
-                grants: LookGrants {
-                    private_text: Some(look_text_digest(&text)),
-                    ..LookGrants::default()
-                },
-                result: ItemLookResult::Text(text),
-            })
-            .ok_or(unavailable.into());
+        let list = spellbook_text(admission.spells, state.character_facts().vocation)
+            .ok_or(unavailable)?;
+        // The spells follow the ordinary description (name, defence, weight), as Crystal keeps
+        // both: LOOK describes the item and `spellbook.lua` lists the spells.
+        if let ItemLookResult::Text(text) = &ordinary.result
+            && text.len() + 1 + list.len() <= MAX_ITEM_LOOK_TEXT_BYTES
+        {
+            ordinary.append_private_text(&list);
+        }
+        return Ok(ordinary);
     }
     // A House resident's item fence names the House Instance while this runtime is bound to
     // its origin Channel; the live House custody proves that owner instead.
@@ -836,7 +845,7 @@ pub fn examine_world_object<F: MapFacts>(
         .production_key
         .strip_prefix("oteryn:item.tibia.i")
         .and_then(|id| id.parse().ok());
-    let text = oteryn_gameplay_items::look::describe_item_with_reading(
+    let mut text = oteryn_gameplay_items::look::describe_item_with_reading(
         &record.semantics,
         NonZeroU32::new(entry.facts.count).ok_or(unavailable)?,
         look_distance(at, position),
@@ -845,6 +854,7 @@ pub fn examine_world_object<F: MapFacts>(
         MAX_ITEM_LOOK_TEXT_BYTES,
     )
     .ok_or(unavailable)?;
+    text.text = with_sourced_plural(text.text, &definition.production_key, entry.facts.count);
     Ok(LookReply::described(text))
 }
 

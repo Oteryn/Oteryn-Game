@@ -9,7 +9,16 @@
         "position": null,
         "unique": 3073,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32795,
+            "y": 31152,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 5025
+        }
       },
       "lever": null,
       "reversible": false,
@@ -44,7 +53,9 @@
       "success_message": "You have used the crowbar on a grate.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:884-886",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:921-927"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:921-927",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4270-4273",
+        "content/world/placements/region-z08-x128-y121.b3:1#(32795,31152,8)"
       ]
     },
     {
@@ -55,7 +66,16 @@
         "position": null,
         "unique": 3071,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32823,
+            "y": 31161,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 8435
+        }
       },
       "lever": null,
       "reversible": false,
@@ -89,7 +109,9 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:884-886",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:890-904"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:890-904",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4262-4265",
+        "content/world/placements/region-z08-x128-y121.b3:1#(32823,31161,8)"
       ]
     },
     {
@@ -100,7 +122,16 @@
         "position": null,
         "unique": 3072,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32842,
+            "y": 31250,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 8615
+        }
       },
       "lever": null,
       "reversible": false,
@@ -134,7 +165,9 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:884-886",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:905-920"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:905-920",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4266-4269",
+        "content/world/placements/region-z08-x128-y122.b3:1#(32842,31250,8)"
       ]
     },
     {
@@ -145,7 +178,16 @@
         "position": null,
         "unique": 3074,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32796,
+            "y": 31191,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 8431
+        }
       },
       "lever": null,
       "reversible": false,
@@ -180,7 +222,9 @@
       "success_message": "You have used the crowbar on a knot.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:884-886",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:928-935"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:928-935",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4274-4277",
+        "content/world/placements/region-z08-x128-y121.b3:1#(32796,31191,8)"
       ]
     }
   ]

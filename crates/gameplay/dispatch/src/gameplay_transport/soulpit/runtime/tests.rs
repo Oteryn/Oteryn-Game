@@ -11,9 +11,7 @@ use crate::foundation::{
     ScopeOwnershipGeneration, WorldId,
 };
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
-use oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::runtime::{
-    drive, occurrence, request,
-};
+use oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::runtime::drive;
 use oteryn_gameplay_domain::domain::soulpit::{
     EncounterEffect, EncounterPhase, MONSTERS_PER_WAVE, SoulpitStack,
 };
@@ -35,6 +33,7 @@ struct Scene {
     allow_spawn: bool,
     native_floor: Option<i16>,
     only_spawn: Option<MovementLocalPosition>,
+    cached_target: Option<ExactActorRef>,
     effects: std::sync::Mutex<Vec<(MovementLocalPosition, u16)>>,
 }
 impl ActivityHandoffScene for Scene {
@@ -51,7 +50,7 @@ impl ActivityHandoffScene for Scene {
             && self.only_spawn.is_none_or(|position| at == position)
     }
     fn attack_target(&self, _: ExactActorRef) -> Option<ExactActorRef> {
-        None
+        self.cached_target
     }
     fn permits_condition(
         &self,
@@ -150,6 +149,7 @@ impl Owner {
                 allow_spawn,
                 native_floor: None,
                 only_spawn: None,
+                cached_target: None,
                 effects: std::sync::Mutex::new(Vec::new()),
             },
             stored: SoulpitStoredEncounter {
@@ -247,6 +247,18 @@ impl ActivityHandoffOwnerRuntime for Owner {
         &mut self,
         actors: &[SoulpitWaveActor],
     ) -> Result<(), SoulpitRuntimeError> {
+        let current = self
+            .carrier
+            .soulpit_actors(&self.continuity, self.binding.handoff_id)?;
+        if actors.iter().any(|actor| {
+            current
+                .iter()
+                .any(|facts| facts.actor == actor.actor && facts.health == 0)
+        }) {
+            return Err(SoulpitRuntimeError::Carrier(
+                crate::foundation::CarrierError::CreatureNotActionable,
+            ));
+        }
         self.registrations.push(actors.to_vec());
         Ok(())
     }
@@ -483,7 +495,11 @@ fn spawn_ack_retry_preserves_a_lethal_actor_until_durable_death_can_be_recorded(
             );
             assert!(acknowledged.iter().any(|actor| actor.actor == victim.actor && actor.health == 0));
             assert_eq!(owner.registrations.len(), 2);
-            assert_eq!(owner.registrations[0], owner.registrations[1]);
+            assert_eq!(
+                owner.registrations[1],
+                owner.registrations[0].iter().copied()
+                    .filter(|actor| actor.actor != victim.actor).collect::<Vec<_>>()
+            );
             assert_eq!(owner.stored.encounter.snapshot().phase, EncounterPhase::Fighting);
             assert_eq!(owner.stored.encounter.snapshot().monsters_alive, 3);
             drive_soulpit_activity(&mut owner, 6_000_000)
@@ -734,4 +750,108 @@ fn soulpit_return_capacity_retries_one_room_and_retires_the_next() -> TestResult
         .map_err(debug)?
         .join()
         .map_err(|_| "Soulpit return capacity scenario panicked".to_owned())?
+}
+
+#[test]
+fn oppressor_ignores_a_departed_cached_target_before_the_next_ai_think() -> TestResult {
+    use oteryn_gameplay_domain::domain::soulpit::{
+        BOSS_POSITION, BossAbility, TIME_LIMIT_MICROS, wave_stacks,
+    };
+    use oteryn_gameplay_entities::carrier::soulpit::SoulpitWaveRequest;
+
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(debug)?
+        .block_on(async {
+            let mut owner = Owner::fixture(true)?;
+            owner.stored.encounter = SoulpitEncounter::new(250_000, &[0, 1]).map_err(debug)?;
+            for wave in 1..=3 {
+                let start = owner.stored.encounter.snapshot().wave_started_at_micros;
+                owner
+                    .stored
+                    .encounter
+                    .advance(start + 4_000_000)
+                    .map_err(debug)?;
+                owner
+                    .stored
+                    .encounter
+                    .spawned(wave, [None; 7], start + 4_000_000)
+                    .map_err(debug)?;
+                owner
+                    .stored
+                    .encounter
+                    .advance(start + 5_000_000)
+                    .map_err(debug)?;
+            }
+            let wave = owner.stored.encounter.snapshot().wave;
+            let cells = wave_stacks(wave).map_err(debug)?.map(|stack| {
+                (stack == SoulpitStack::Boss).then_some(MovementLocalPosition {
+                    x: i32::from(BOSS_POSITION.x),
+                    y: i32::from(BOSS_POSITION.y),
+                    floor: owner.content.entry_start().floor,
+                })
+            });
+            owner
+                .carrier
+                .retain_soulpit_wave_plan(
+                    &owner.continuity,
+                    SoulpitWaveRequest {
+                        handoff_id: owner.binding.handoff_id,
+                        wave,
+                        species: owner.stored.species.clone(),
+                        positions: cells,
+                        boss_ability: BossAbility::Oppressor,
+                        now_micros: 0,
+                    },
+                )
+                .map_err(debug)?;
+            drive_soulpit_deadlines(&mut owner, 19_250_000)
+                .await
+                .map_err(debug)?;
+            let boss = owner
+                .carrier
+                .soulpit_actors(&owner.continuity, owner.binding.handoff_id)
+                .map_err(debug)?
+                .into_iter()
+                .find_map(|actor| actor.tag.boss)
+                .ok_or("physical Oppressor")?;
+            let departed = GameSessionId::decode(&id(71)).map_err(debug)?;
+            let survivor = GameSessionId::decode(&id(72)).map_err(debug)?;
+            let reservation = owner
+                .carrier
+                .reserve_player(&owner.continuity, departed)
+                .map_err(debug)?;
+            let departed_actor = owner
+                .carrier
+                .commit_reserved_player(&owner.continuity, reservation)
+                .map_err(debug)?;
+            let reservation = owner
+                .carrier
+                .reserve_player(&owner.continuity, survivor)
+                .map_err(debug)?;
+            owner
+                .carrier
+                .commit_reserved_player(&owner.continuity, reservation)
+                .map_err(debug)?;
+            owner.scene.cached_target = Some(departed_actor);
+            owner
+                .carrier
+                .remove_terminal_player(&owner.continuity, departed, departed_actor)
+                .map_err(debug)?;
+
+            let timeout = Some(250_000 + TIME_LIMIT_MICROS);
+            for now in [
+                boss.next_oppressor_at_micros - 1,
+                boss.next_oppressor_at_micros,
+            ] {
+                assert_eq!(
+                    drive_soulpit_deadlines(&mut owner, now)
+                        .await
+                        .map_err(debug)?,
+                    timeout
+                );
+            }
+            Ok(())
+        })
 }

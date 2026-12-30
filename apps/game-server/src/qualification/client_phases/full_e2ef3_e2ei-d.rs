@@ -120,7 +120,7 @@ pub(super) async fn run(
         .and_then(|(metadata, world)| Ok((metadata, world, provisioning::item_index()?)));
     match setup {
         Ok((metadata, world, index)) => {
-            let result = refine(&mut client, clients, &mut mining, world, &metadata, &index).await;
+            let result = refine(&mut client, clients, &mut mining, &index).await;
             mining.finish(result);
             let result =
                 paladin_energy_ring(&mut client, clients, &mut ring, world, &metadata, &index)
@@ -508,16 +508,14 @@ async fn refine(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     check: &mut Check,
-    world: &'static QualificationWorld,
-    metadata: &oteryn_world_bundle::bundle::Visited,
     index: &crate::content::item_ref::ItemDefinitionIndex,
 ) -> TestResult<()> {
     let pick = provisioning::item_reference(index, 3456)?;
     let stone = provisioning::item_reference(index, 10310)?;
-    let gold = provisioning::item_reference(index, 3031)?;
+    let mut missing = Vec::new();
     if carried(client, pick).is_none() {
-        hunt_for_carried_gold(client, world, &metadata.spawns, gold, 50).await?;
-        buy_from_lubo(client, &world.bundle, pick, gold, 1, 50).await?;
+        character_prep::declare_seeded(I12, "pick", "tool for shiny stone refinement");
+        missing.push((3456, 1));
     }
     if carried(client, stone).is_none() {
         character_prep::declare_seeded(
@@ -525,7 +523,10 @@ async fn refine(
             "shiny-stone",
             "the creatures that drop it have no walking route from Thais",
         );
-        character_prep::grant_item(client, 10310, 1).await?;
+        missing.push((10310, 1));
+    }
+    if !missing.is_empty() {
+        character_prep::grant_items(client, &missing).await?;
         super::e2ei_a::relogin_starter(client, clients).await?;
     }
     let source = carried(client, pick).ok_or("pick 3456 absent after acquisition")?;
@@ -717,7 +718,7 @@ async fn claim_demona_ring(
             expected_revision: object_revision,
         })
         .map_err(|error| format!("Demona ring chest USE encoding: {error:?}"))?;
-        let reply = client.session_mut().world_context_use(&payload).await?;
+        let reply = character_prep::use_payload_unless_busy(client, &payload).await?;
         // A granted chest reply also carries the reward occurrence.
         if reply.status != CommandStatus::Accepted
             || !matches!(
@@ -761,7 +762,7 @@ async fn paladin_energy_ring(
     };
     // The core session would miss liveness while the ring runs out.
     if client.session_mut().is_usable() {
-        harness_support::asserted_logout(client, clients.url).await?;
+        full_row_p05::logout_after_combat(client).await?;
     }
     let result: TestResult<()> = async {
         let mut wearer = connect_world(&paladin, 0x7b).await?;

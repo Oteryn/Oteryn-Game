@@ -546,7 +546,10 @@ async fn an_ended_session_is_closed_only_after_several_reads() {
 async fn the_world_policy_is_read_again_after_a_new_publication() {
     let copies = filled(1);
     assert_eq!(copies.optional_pvp(session(1)), None);
-    copies.install_world(copies.note_world(), true);
+    copies.install_world(
+        copies.note_world(),
+        crate::durability::spell_field_policy::FieldWorldType::NoPvp,
+    );
     assert_eq!(copies.optional_pvp(session(1)), Some(true));
     assert_eq!(copies.optional_pvp(session(2)), None, "no proven session");
     let reading = copies.note_world();
@@ -555,7 +558,10 @@ async fn the_world_policy_is_read_again_after_a_new_publication() {
     published.publication = Some("2".into());
     copies.settle(&round, &published);
     assert_eq!(copies.optional_pvp(session(1)), None);
-    copies.install_world(reading, true);
+    copies.install_world(
+        reading,
+        crate::durability::spell_field_policy::FieldWorldType::NoPvp,
+    );
     assert_eq!(copies.optional_pvp(session(1)), None, "read the old policy");
 }
 
@@ -879,6 +885,7 @@ fn ordinary(tag: u8) -> OrdinarySession {
         session: session(tag),
         character: id(tag),
         connection_generation: 1,
+        unmuted: true,
     }
 }
 
@@ -920,6 +927,43 @@ async fn an_ordinary_session_is_known_for_one_round_and_for_its_own_connection()
         !copies.ordinary(&fence(1, 1).item_fence()),
         "one round has passed"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_a_read_without_a_mute_answers_for_the_mute_check() {
+    let copies = OwnerCopies::default();
+    assert!(!prove(&copies, Vec::new()));
+    let muted = OrdinarySession {
+        unmuted: false,
+        ..ordinary(2)
+    };
+    loop {
+        let changes = enforcement_changes();
+        copies.install_ordinary(Instant::now(), changes, vec![ordinary(1), muted]);
+        let answers = [1, 2, 3].map(|tag| copies.unmuted(session(tag)));
+        if changes == enforcement_changes() {
+            assert_eq!(answers, [true, false, false]);
+            break;
+        }
+    }
+    drop(EnforcementChange::begin());
+    assert!(!copies.unmuted(session(1)), "a stored mute is not missed");
+    loop {
+        let changes = enforcement_changes();
+        copies.install_ordinary(Instant::now(), changes, vec![ordinary(1)]);
+        tokio::time::advance(Duration::from_millis(900)).await;
+        let fence = fence(1, 1).item_fence();
+        let bridged = copies.unmuted(session(1)) && copies.ordinary_lately(&fence);
+        let on_time = copies.ordinary(&fence);
+        if changes == enforcement_changes() {
+            assert!(bridged, "a late read of the Channel is bridged");
+            assert!(!on_time, "a late read allows no command short cut");
+            break;
+        }
+    }
+    tokio::time::advance(Duration::from_millis(100)).await;
+    assert!(!copies.unmuted(session(1)), "one second has passed");
+    assert!(!copies.ordinary_lately(&fence(1, 1).item_fence()));
 }
 
 #[tokio::test(start_paused = true)]

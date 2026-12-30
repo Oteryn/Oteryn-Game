@@ -32,6 +32,7 @@ fn warpath_guards_bibby_and_reentry() -> TestResult {
                 .iter()
                 .find(|r| r["quest"] == "oteryn:quest.authored.warpath_mini_world_change")
                 .ok_or("Warpath")?;
+            assert_eq!(row["status"], "QUALIFIED");
             let key = row["key"].as_str().ok_or("world change key")?;
             let h =
                 Harness::create_with_admission_seed(admin, "warpath_journey", true, false).await?;
@@ -342,8 +343,8 @@ fn warpath_guards_bibby_and_reentry() -> TestResult {
                     .last()
                     .is_some_and(|p| p.2.is_none())
             );
-            // The authored reward has no encounter grant binding yet. Report the observed result.
             let granted = awards().await?;
+            assert_eq!(granted, 1, "Bibby's Bloodbath after the credited kill");
             let completion = super::engworldchg_journals_fixtures::value(
                 &h,
                 "oteryn:quest-progress/authored/warpath_mini_world_change/s4",
@@ -447,10 +448,23 @@ fn passage_bundle(
         .ok_or("test ground")?
         .clone();
     data.manifest.palette = vec![ground.clone()];
-    // The palisade and passage pads use this ground.
-    ground.key = "oteryn:terrain.tibia.i432".into();
-    ground.id = 1;
-    data.manifest.palette.push(ground);
+    // Daily layers replace the whole tile. Keep each recipe's bottom entry as ground.
+    let grounds: BTreeSet<_> = definition
+        .inactive_tiles
+        .iter()
+        .chain(
+            definition
+                .variants
+                .iter()
+                .flat_map(|variant| &variant.tiles),
+        )
+        .filter_map(|tile| tile.entries.first().map(|entry| entry.0))
+        .collect();
+    for appearance in grounds {
+        ground.key = format!("oteryn:terrain.tibia.i{appearance}");
+        ground.id = u32::try_from(data.manifest.palette.len())?;
+        data.manifest.palette.push(ground.clone());
+    }
     let positions: BTreeSet<_> = definition
         .inactive_tiles
         .iter()

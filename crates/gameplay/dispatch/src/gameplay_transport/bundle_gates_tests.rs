@@ -116,6 +116,11 @@ const INVENTORY: &[Entry] = &[
                 1,
             ),
             ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
+            // A target selected while another player holds the write lane.
+            (
+                "gameplay_transport/postgres_tests/monster_target_beside_a_held_lane.rs",
+                1,
+            ),
         ],
     },
     Entry {
@@ -1622,6 +1627,10 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         1,
     ),
     (
+        "gameplay_transport/postgres_tests/quest_full_podzilla_quest.rs",
+        1,
+    ),
+    (
         "gameplay_transport/postgres_tests/quest_full_poltergeist_outfits_quest.rs",
         1,
     ),
@@ -1646,6 +1655,10 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         1,
     ),
     (
+        "gameplay_transport/postgres_tests/quest_full_the_inquisition_quest.rs",
+        1,
+    ),
+    (
         "gameplay_transport/postgres_tests/quest_full_the_isle_of_evil_quest.rs",
         1,
     ),
@@ -1667,6 +1680,90 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ),
     (
         "gameplay_transport/postgres_tests/support/quest_routes_fixtures.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_authored_20_years_a_cook_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_authored_bewitched.rs",
+        2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_authored_rathleton_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_authored_the_repenters_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_blood_herb_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_druid_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_forgotten_knowledge_quest.rs",
+        2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_grimvale_quest.rs",
+        2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_hunter_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_kilmaresh_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_knight_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_koshei_the_deathless_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_oramond_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_six_rubies_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_the_hidden_city_of_beregar_quest.rs",
+        2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_the_new_frontier_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_the_thieves_guild_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_the_travelling_trader_quest.rs",
+        2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_threatened_dreams_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_tomes_of_knowledge_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_warmaster_outfits_quest.rs",
         1,
     ),
 ];

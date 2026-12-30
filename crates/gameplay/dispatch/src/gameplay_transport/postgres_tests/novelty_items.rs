@@ -97,7 +97,7 @@ impl Case {
     fn slot(self) -> Option<i16> {
         match self {
             Self::Hat => Some(1),
-            Self::Amulet => Some(2),
+            Self::Amulet => Some(7),
             Self::EquippedLantern => Some(10),
             _ => None,
         }

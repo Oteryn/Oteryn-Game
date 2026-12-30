@@ -6,7 +6,10 @@ use sha2::{Digest, Sha256};
 /// an execution supplies its ADM operation ID.
 pub(crate) fn job_id(stage_ids: &[EnforcementId]) -> Result<EnforcementId, WireError> {
     let first = stage_ids.first().ok_or("missing moderation stage IDs")?;
-    let hash = Sha256::digest(serde_jcs::to_vec(&("oteryn.adm-g12-job.v1", stage_ids))?);
+    let hash = Sha256::digest(serde_jcs::strict::to_vec(&(
+        "oteryn.adm-g12-job.v1",
+        stage_ids,
+    ))?);
     let tail = u64::from_be_bytes(hash[0..8].try_into()?);
     let random_a = u16::from_be_bytes([hash[8], hash[9]]) & 0x0fff;
     let random_b = (tail & 0x3fff_ffff_ffff_ffff) | 0x8000_0000_0000_0000;

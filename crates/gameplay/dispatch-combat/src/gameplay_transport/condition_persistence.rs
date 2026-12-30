@@ -272,6 +272,16 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
+        // Unsaved play of this session was dropped: the conditions of a drink that is still there
+        // are in memory alone. The stored ones stay.
+        if self
+            .states
+            .journal
+            .get()
+            .is_some_and(|journal| journal.went_back(session))
+        {
+            return true;
+        }
         let store = FreshAdmissionStore::from_root(self.root.clone());
         let budget = AdmissionRetryBudget::for_command(self.root);
         let Ok((current, _)) = budget

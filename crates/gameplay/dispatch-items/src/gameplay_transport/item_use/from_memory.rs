@@ -163,14 +163,15 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         let (journal, saved) = self.journal_of(&fence)?;
         let deadline = Instant::now() + SAVED_WITHIN;
         let mut admitted = false;
-        let mut answer = (UseDisposition::Rejected, None);
+        // `None` until this use is answered: then the server was busy, and the command is repeated.
+        let mut answer = None;
         let cast_saved = Instant::now() + COMMAND_HOLDER_WINDOW;
         let mut plans = 0;
         while plans < PLANS {
             plans += 1;
             // A repeated command is answered without the copy: its item may be used up.
             if let Some(known) = self.repeated_use(actor, command).await {
-                answer = known;
+                answer = Some(known);
                 break;
             }
             if source == CarriedUse::Gone {
@@ -193,7 +194,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             };
             match turn {
                 Turn::Answered(known) => {
-                    answer = known;
+                    answer = Some(known);
                     break;
                 }
                 // The rate limit counted this attempt already, so it is not handed on.
@@ -212,13 +213,13 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     plans -= 1;
                     tokio::time::sleep(CAST_RECHECK).await;
                 }
-                Turn::Casting => {
-                    flag_busy(crate::durability::HolderBusy::deadline());
-                    break;
-                }
+                Turn::Casting => break,
             }
         }
-        let (disposition, potion_utterance) = answer;
+        let (disposition, potion_utterance) = answer.unwrap_or_else(|| {
+            flag_busy(crate::durability::HolderBusy::deadline());
+            (UseDisposition::Rejected, None)
+        });
         if disposition == UseDisposition::Committed {
             self.complete_consumable(command, disposition);
         }
@@ -251,18 +252,20 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         };
         let (Ok(vintage), Ok(colours)) = (
             self.root
-                .with_background_operation(self.root.vintage_potion_bonus(self.world_id))
+                .with_background_operation(self.root.vintage_potion_bonus_until_ms(self.world_id))
                 .await,
             self.root
-                .with_background_operation(self.root.colours_potion_bonus(self.world_id, at))
+                .with_background_operation(
+                    self.root.colours_potion_bonus_until_ms(self.world_id, at),
+                )
                 .await,
         ) else {
             return;
         };
         self.states.potion_bonuses.keep(Bonus {
             read,
-            vintage,
-            colours,
+            vintage_until_ms: vintage,
+            colours_until_ms: colours,
         });
     }
 }

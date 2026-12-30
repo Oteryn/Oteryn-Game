@@ -216,12 +216,13 @@ pub(super) fn is_bed_kit(key: &str) -> Result<bool, DurabilityError> {
     Ok(item_id(key).is_some_and(|id| rules.bed_kits.iter().any(|kit| kit.item_id == id)))
 }
 
+/// Only a read: the write locks this row and refuses another predecessor.
 async fn cooldown(
     tx: &mut crate::durability::item_mint_audit::Type2Transaction<'_>,
     context: &HouseActionContext,
     key: &str,
 ) -> Result<Option<i64>, DurabilityError> {
-    sqlx::query_scalar("SELECT until_ms FROM game_house_decoration_cooldowns WHERE character_id=encode($1,'hex')::uuid AND cooldown_key=$2 FOR UPDATE")
+    sqlx::query_scalar("SELECT until_ms FROM game_house_decoration_cooldowns WHERE character_id=encode($1,'hex')::uuid AND cooldown_key=$2")
         .bind(context.fence.character_id.as_bytes().as_slice()).bind(key).fetch_optional(&mut ***tx).await.map_err(Into::into)
 }
 
@@ -341,7 +342,7 @@ pub(super) async fn plan(
         // Crystal carpets.lua:172-201 counts the actual source tile, even for a
         // carried item whose getTile resolves through its owner (item.cpp:469-495).
         let position: Vec<u8> = at.iter().flat_map(|v| v.to_be_bytes()).collect();
-        let rows = sqlx::query("SELECT i.definition_production_key,i.definition_revision_ref,h.stack_ordinal::text FROM game_item_house_interior_locations h JOIN game_item_instances i USING(item_instance_id,world_id) WHERE h.world_id=encode($1,'hex')::uuid AND h.house_key=$2 AND h.spatial_position=$3 AND i.lifecycle=1 ORDER BY h.stack_ordinal LIMIT 513")
+        let rows = sqlx::query("SELECT definition_production_key,definition_revision_ref,stack_ordinal FROM game_house_tile_items(encode($1,'hex')::uuid,$2,$3)")
             .bind(context.house.world_id().as_bytes().as_slice()).bind(context.house.house_key()).bind(position).fetch_all(&mut ***tx).await?;
         if rows.len() > 512 {
             return Ok(Some(Err(UseDisposition::NotPossible)));

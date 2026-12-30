@@ -95,7 +95,7 @@ pub fn apply_monster_trap_steps(
         // The Grimvale callback is independent of generic spike-trap PZ/jaw gates.
         for (key, entry) in &destination.entries {
             if entry.appearance_id == TRAPS.silvered {
-                silvered_trap_hit(runtime, map, step.actor, *key, step.to);
+                silvered_trap_hit(runtime, map, step.actor, *key, step.to, now);
             }
         }
         super::tile_mechanics::creature_entered(
@@ -162,6 +162,7 @@ fn silvered_trap_hit(
     actor: crate::foundation::ExactActorRef,
     key: u64,
     at: crate::foundation::MovementLocalPosition,
+    now: u64,
 ) {
     let Ok(body) = runtime.companion_snapshot(actor) else {
         return;
@@ -186,7 +187,8 @@ fn silvered_trap_hit(
         let mut binding = occurrence.as_bytes().to_vec();
         binding.push(0);
         binding.extend_from_slice(&TRAPS.damage.to_be_bytes());
-        runtime.borrow_exact_actor_commit().commit_raw_creature_damage_batch(
+        // A lethal hit queues a death notice: without its microsecond the death queue stands still.
+        runtime.borrow_exact_actor_commit_at_us(now).commit_raw_creature_damage_batch(
             &[actor], oteryn_gameplay_entities::OwnerDamageCommand {
                 target: body.state.policy.definition_key.as_bytes(),
                 occurrence: occurrence.as_bytes(),

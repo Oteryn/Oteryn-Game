@@ -96,6 +96,7 @@ fn carried() -> ItemUseInventory {
         keys: Vec::new(),
         fluids: BTreeMap::new(),
         bound: Default::default(),
+        timed: Default::default(),
         torches: Default::default(),
     }
 }
@@ -328,6 +329,24 @@ fn a_drop_with_a_rule_of_its_own_is_left_to_the_transaction() {
     left(&split.after, 202, None);
 }
 
+/// The database refuses a plain move of an item on which a clock runs. Shown from memory, it would
+/// take the unsaved play before it along.
+#[test]
+fn an_item_with_a_running_clock_is_left_to_its_transaction() {
+    let mut inventory = carried();
+    inventory.timed.insert(id(4));
+    let left = |inventory: &ItemUseInventory, request: &LoopMoveRequest| {
+        matches!(plan(inventory, request, None), CarriedMove::NotFromMemory)
+    };
+    assert!(left(&inventory, &into(4, None, 2)));
+    assert!(left(&inventory, &into(4, Some(5), 2)));
+    assert!(left(&inventory, &onto_the_ground(4, None)));
+    // The rest of the bag still moves, but not into a stack whose clock runs.
+    planned(&inventory, &into(3, None, 2), None);
+    inventory.timed.insert(id(5));
+    assert!(left(&inventory, &into(3, None, 2)));
+}
+
 /// `item` as another player just left it on the cell of [`onto_the_ground`].
 fn lying(item: InventoryItem) -> Arc<LoopGroundItem> {
     let world = crate::foundation::WorldId::decode(&id(240)).expect("world");
@@ -444,4 +463,28 @@ fn a_pickup_with_a_doubt_is_left_to_the_transaction() {
     );
     // It is carried already: the copy and the Ground cannot both be right.
     left(1_000, item(5, "arrow", 70), |_| {});
+}
+
+#[test]
+fn only_stacks_with_the_same_binding_merge() {
+    let request = into(3, None, 2);
+    let lines = |inventory: &ItemUseInventory| match plan(inventory, &request, None) {
+        CarriedMove::Planned(planned) => planned.prepared.lines,
+        _ => Vec::new(),
+    };
+    let mut inventory = carried();
+    assert_eq!(
+        lines(&inventory),
+        [(id(5), 70, 100), (id(3), 60, 30)],
+        "nobody is bound"
+    );
+    inventory.bound.insert(id(5));
+    assert_eq!(lines(&inventory), [(id(3), 60, 60)]);
+    inventory.bound.insert(id(3));
+    assert!(matches!(
+        plan(&inventory, &request, None),
+        CarriedMove::NotFromMemory
+    ));
+    inventory.bound.remove(&id(5));
+    assert_eq!(lines(&inventory), [(id(3), 60, 60)]);
 }

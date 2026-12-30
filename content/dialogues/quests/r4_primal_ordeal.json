@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.gnomcruiter",
+      "greet": "Oh, hello. You might be one of the talented adventurers we are looking for!",
+      "farewell": "Take care.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#The_Island_that_time_forgot!",
+        "content/dialogues/definitions/dialogues-00000-00499.json#oteryn:npc.gnomcruiter"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnominer",
+      "greet": "Greetings on Gomprona and welcome to operation challenger.",
+      "farewell": "Good bye.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#Fairy_Trails!",
+        "content/dialogues/definitions/dialogues-00000-00499.json#oteryn:npc.gnominer"
+      ]
+    }
+  ]
+}

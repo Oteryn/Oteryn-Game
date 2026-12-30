@@ -117,6 +117,65 @@ async fn activate(
     Ok(())
 }
 
+// The finished quest refuses "mission". Still send "yes" in the same conversation
+// and check both the wire status and the NPC answer for every utterance.
+async fn replay_firewater(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    npc: EntityRef,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{
+        CommandStatus,
+        npc_service::{
+            COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition as Answer, NpcTalkIntent,
+            decode_npc_intent_result, encode_npc_talk_intent,
+        },
+    };
+    let expected = [
+        ("hi", Answer::Ok),
+        ("mission", Answer::Rejected),
+        ("yes", Answer::Rejected),
+    ];
+    let mut commands = Vec::new();
+    for (i, (text, _)) in expected.iter().enumerate() {
+        let payload = encode_npc_talk_intent(&NpcTalkIntent {
+            npc_actor: npc,
+            text: (*text).into(),
+        })
+        .map_err(debug)?;
+        commands.push((
+            a.continuity.next_command_id + u64::try_from(i)?,
+            COMMAND_TYPE_NPC_TALK_INTENT,
+            payload,
+        ));
+    }
+    o.clock_origin -= std::time::Duration::from_secs(2);
+    let exchange = super::quest_world_callbacks_fixtures::wire_commands_observing(
+        o,
+        a,
+        commands,
+        |_| {},
+        move |i, status| {
+            let want = if expected[i].1 == Answer::Rejected {
+                CommandStatus::Rejected
+            } else {
+                CommandStatus::Accepted
+            };
+            assert_eq!(status, want, "{}", expected[i].0);
+        },
+    );
+    let replies = tokio::time::timeout(std::time::Duration::from_secs(30), exchange).await??;
+    assert_eq!(replies.len(), expected.len());
+    for (reply, (word, want)) in replies.iter().zip(expected) {
+        assert_eq!(
+            decode_npc_intent_result(reply).map_err(debug)?,
+            want,
+            "{word}"
+        );
+    }
+    Ok(())
+}
+
 async fn state(h: &Harness, q: i64, m: u8, value: i64) -> TestResult {
     eprintln!("Checking questline {q}, mission {m}, stage {value}");
     let mission = format!(
@@ -276,17 +335,24 @@ async fn play(
             .find(|r| r.quest == dance::QUEST && r.key.ends_with(suffix))
             .ok_or_else(|| format!("missing {suffix}"))
     };
-    let [ongulf, melfar, lazaran, ulala] = super::classic_quests_fixtures::install(
-        o,
-        a,
-        [
-            "oteryn:npc.ongulf",
-            "oteryn:npc.melfar",
-            &row("skull-accept")?.npc,
-            &row("dance-start")?.npc,
-        ],
-    )
-    .await?;
+    let flavour: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/npc-offers/r4_unnatural_selection.json"
+    ))?;
+    let offers = flavour["offers"].as_array().ok_or("Thanita offers")?;
+    let [ongulf, melfar, lazaran, ulala, thanita] =
+        super::classic_quests_fixtures::install_with_offsets(
+            o,
+            a,
+            [
+                "oteryn:npc.ongulf",
+                "oteryn:npc.melfar",
+                &row("skull-accept")?.npc,
+                &row("dance-start")?.npc,
+                offers[0]["npc"].as_str().ok_or("Thanita")?,
+            ],
+            Some([(0, 1), (1, 1), (2, 1), (3, 1), (-1, 1)]),
+        )
+        .await?;
 
     // Earn New Frontier mission 3, including all three selected-item bait uses.
     say(o, a, ongulf, &["project", "short", "mission"]).await?;
@@ -366,6 +432,31 @@ async fn play(
     for (i, p) in std::iter::once(peaks[1]).chain(peaks).enumerate() {
         let dir = approach(o, a, p).await?;
         step(o, a, a.continuity.next_command_id, dir).await?;
+        if i == 3 {
+            // Optional Femor Hills conversation leaves the skull and viewpoint count intact.
+            relocate(o, a, super::new_frontier_journey_fixtures::start()).await?;
+            o.refresh_quest_session(a.game_session_id, false).await;
+            let mut replies = Vec::new();
+            for word in ["zao", "skull"] {
+                replies.push(
+                    offers
+                        .iter()
+                        .find(|offer| offer["keywords"][0] == word)
+                        .and_then(|offer| offer["reply"][0].as_str())
+                        .ok_or("Thanita reply")?,
+                );
+            }
+            // One connection: whether a talk outlives its connection depends on who is faster.
+            let id = a.continuity.next_command_id;
+            super::grizzly_npc_fixtures::wire::talk_with_replies(
+                o,
+                a,
+                thanita,
+                &[(id, "hi"), (id + 1, "zao"), (id + 2, "skull")],
+                &replies,
+            )
+            .await?;
+        }
         state(h, 3, 2, i64::try_from(i)? + 1).await?;
         assert_eq!(carried(h, 10159).await?, 1);
     }
@@ -434,8 +525,12 @@ async fn play(
     }
     assert_eq!(carried(h, 3465).await?, 2);
     assert_eq!(carried(h, 10198).await?, 0);
-    for _ in 0..2 {
-        say(o, a, lazaran, &accept).await?;
+    for replay in [false, true] {
+        if replay {
+            replay_firewater(o, a, lazaran).await?;
+        } else {
+            say(o, a, lazaran, &accept).await?;
+        }
         state(h, 15, 6, 3).await?;
         assert_eq!(carried(h, 3465).await?, 1);
         assert_eq!(carried(h, 10198).await?, 1);

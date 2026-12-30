@@ -1,10 +1,10 @@
 //! Crystal 201189f8 Rapanaio and Scutty, with the market fish route from Fandom.
-use super::classic_quest_native_fixtures::{use_object, walkable};
+use super::classic_quest_native_fixtures::{use_object, walk_to, walkable};
 use super::classic_quests_fixtures::{install_positions, progress, talk};
 use super::fixture::{Harness, debug, id, run};
 use super::m39_bone_journey_fixtures::carried;
 use super::qengine_rewards_fixtures::talk_outcome;
-use super::quest_world_callbacks_fixtures::input_item;
+use super::quest_world_callbacks_fixtures::{callback, input_item};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use super::{Dependencies, prepare_current_session};
 use crate::foundation::{ChannelContentPin, WorldId};
@@ -401,17 +401,49 @@ async fn play(
     stage!("questline", 1);
     // The mission track that Rapanaio set opens the optional west room.
     door(owner, a, 42529).await?;
+    let box_row = callback("isle-of-evil/book-box")?;
+    let pos = box_row.selector.position.ok_or("west room box")?;
+    let ordinal = u8::try_from(box_row.selector.ordinal.ok_or("box ordinal")?)?;
+    let paper = box_row.item_reward().as_ref().ok_or("book reward")?;
+    let text = paper
+        .text
+        .as_ref()
+        .and_then(|t| t.root())
+        .ok_or("book text")?;
+    walk_to(owner, a, pos, 1).await?;
+    assert_eq!(carried(h, 8748).await?, 0);
+    assert_eq!(
+        use_object(owner, a, pos, ordinal).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(carried(h, 8748).await?, 1);
+    let written: String = sqlx::query_scalar(
+        "SELECT t.text FROM game_item_texts t JOIN game_item_instances i USING(item_instance_id)
+         WHERE i.definition_production_key=$1 AND i.lifecycle=1 LIMIT 1",
+    )
+    .bind(&paper.item)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(written, text);
+    assert!(matches!(
+        use_object(owner, a, pos, ordinal).await?,
+        UseDisposition::Rejected | UseDisposition::NothingToUse
+    ));
+    assert_eq!(carried(h, 8748).await?, 1);
+    stage!("questline", 1);
     approach(owner, a, npc_position(RAP)?).await?;
-    talk(owner, a, rap, 609, "mission").await?;
-    talk(owner, a, rap, 610, "yes").await?;
+    // Walking to the west room ended the conversation.
+    talk(owner, a, rap, 609, "hi").await?;
+    talk(owner, a, rap, 610, "mission").await?;
+    talk(owner, a, rap, 611, "yes").await?;
     stage!("questline", 2);
     stage!("mission01", 1);
     assert_eq!(carried(h, 9306).await?, 1);
-    talk_outcome(owner, a, rap, 611, "yes").await?;
+    talk_outcome(owner, a, rap, 612, "yes").await?;
     assert_eq!(carried(h, 9306).await?, 1);
-    talk(owner, a, rap, 612, "mission").await?;
+    talk(owner, a, rap, 613, "mission").await?;
     assert_eq!(
-        talk(owner, a, rap, 613, "yes").await?,
+        talk(owner, a, rap, 614, "yes").await?,
         ["Come back after finishing your mission."]
     );
     stage!("questline", 2);

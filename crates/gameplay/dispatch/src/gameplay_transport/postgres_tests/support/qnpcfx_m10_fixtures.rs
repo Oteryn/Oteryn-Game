@@ -160,6 +160,18 @@ pub(super) async fn exercise(
     let all = load().map_err(debug)?;
     let (mut cursor, _) = cues(owner, admitted, 0).await?;
     if name.ends_with("oldrak") {
+        // Oldrak believes only a player who has walked into the infested area.
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            h,
+            owner,
+            admitted,
+            &[("oteryn:quest-progress/quest/u8_2/the_demon_oak/progress".into(), 1)],
+            0xe1,
+        )
+        .await?;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
         assert_eq!(
             wire(owner, admitted, callback(&all, "oldrak-begin")?).await?,
             NpcIntentDisposition::Ok

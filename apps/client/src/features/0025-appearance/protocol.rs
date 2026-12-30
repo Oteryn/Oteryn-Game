@@ -5,12 +5,13 @@ use oteryn_client_runtime::{
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
 use oteryn_client_ui::appearance::{Intent, Panel};
+use wire::content_revision::{ContentRevision, STATE_DOMAIN_APPEARANCE_CONTENT_REVISION};
 pub(in crate::play) fn command(panel: &Panel, _: Intent) -> Result<FeatureCommand, String> {
     let catalogue = panel
         .catalogue
         .as_ref()
         .ok_or(tr!("Wait for the appearance catalogue"))?;
-    // Catalogue has no active content revision. Historical selection provenance
+    // Only capability 804 gives the active content revision. Historical selection provenance
     // cannot substitute for it, even when the selection remains compatible.
     if panel.fields[4].trim().is_empty() {
         return Err(tr!(
@@ -170,7 +171,21 @@ fn catalogue(panel: &mut Panel, value: wire::Catalogue) -> Vec<String> {
         value.palette.len().saturating_sub(1)
     ));
     panel.catalogue = Some(value);
+    panel.use_content_revision();
     unlocked
+}
+/// The server sends its content revision beside the catalogue; an unreadable one is not used.
+fn content_revision(panel: &mut Panel, payload: &[u8]) {
+    match ContentRevision::decode(payload) {
+        Ok(value) => {
+            panel.content_revision = Some(value);
+            panel.use_content_revision();
+        }
+        Err(_) => {
+            panel.content_revision = None;
+            panel.fields[4].clear();
+        }
+    }
 }
 impl Outbox {
     pub(in crate::play) fn appearance_initialize<T: Stepper>(&self, session: &T) {
@@ -186,6 +201,9 @@ impl Outbox {
             catalogue(panel, snapshot.catalogue);
         } else {
             panel.feedback = tr!("Invalid appearance catalogue").into();
+        }
+        if let Some(payload) = session.feature_snapshot(STATE_DOMAIN_APPEARANCE_CONTENT_REVISION) {
+            content_revision(panel, &payload);
         }
     }
 }
@@ -214,6 +232,11 @@ impl crate::play::mailbox::Mailbox {
                         catalogue(panel, snapshot.catalogue);
                     }
                 }
+                oteryn_session::SessionEvent::GatedSnapshotReplaced(delta)
+                    if delta.value.domain_id == STATE_DOMAIN_APPEARANCE_CONTENT_REVISION =>
+                {
+                    content_revision(panel, &delta.value.payload);
+                }
                 _ => {}
             }
         }
@@ -223,3 +246,7 @@ impl crate::play::mailbox::Mailbox {
 #[cfg(test)]
 #[path = "tests/e2e_s06.rs"]
 mod e2e_s06;
+
+#[cfg(test)]
+#[path = "tests/content_revision.rs"]
+mod content_revision_tests;

@@ -13,6 +13,11 @@ use crate::domain::bosstiary::{BosstiaryBoss, progress};
 
 pub mod slots;
 
+pub enum BosstiaryKillOutcome {
+    Committed,
+    AlreadyCommitted,
+}
+
 impl DurabilityRoot {
     /// Credits a captured kill under the caller's held revision slot. This counter, like
     /// Animus completion, does not advance CharacterRevision. Current session/generation,
@@ -28,6 +33,7 @@ impl DurabilityRoot {
     ) -> Result<bool, CharacterProgressionError> {
         self.credit_bosstiary_kill_with_boost(authority, node, fence, occurrence, boss, false)
             .await
+            .map(|outcome| matches!(outcome, BosstiaryKillOutcome::Committed))
     }
 
     #[allow(
@@ -42,7 +48,7 @@ impl DurabilityRoot {
         occurrence: BestiaryKillOccurrence,
         boss: &BosstiaryBoss,
         boosted: bool,
-    ) -> Result<bool, CharacterProgressionError> {
+    ) -> Result<BosstiaryKillOutcome, CharacterProgressionError> {
         if boss.key.len() > 128
             || !boss
                 .key
@@ -76,7 +82,7 @@ impl DurabilityRoot {
                     return Ok(Err(CharacterProgressionError::InvalidInput));
                 }
                 commit_semantic_transaction(tx, deadline).await?;
-                return Ok(Ok(false));
+                return Ok(Ok(BosstiaryKillOutcome::AlreadyCommitted));
             }
             let before: Option<i64> = sqlx::query_scalar(
                 "SELECT kill_count FROM game_character_bosstiary_progress WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2 FOR UPDATE")
@@ -89,7 +95,7 @@ impl DurabilityRoot {
             sqlx::query("INSERT INTO game_character_bosstiary_kill_receipts(character_id,occurrence_id,boss_key,category,kill_credit) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5)")
                 .bind(fence.character_id.as_bytes().as_slice()).bind(occurrence.as_bytes().as_slice()).bind(&boss.key).bind(&boss.category).bind(i16::from(crate::domain::bosstiary::kill_credit(boosted))).execute(&mut *tx).await?;
             commit_semantic_transaction(tx, deadline).await?;
-            Ok(Ok(true))
+            Ok(Ok(BosstiaryKillOutcome::Committed))
         })).await?
     }
 }

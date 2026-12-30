@@ -261,7 +261,6 @@ async fn play(h: &Harness) -> TestResult {
             supply(&owner, &admitted, h, item, &mut bags, &mut occurrence).await?;
             held.push(quantity(h, &item.item).await?);
         }
-        let mut clock = None;
         for op in &row.state_ops {
             if let StateCondition::ElapsedAtLeast { seconds } = op.from {
                 let stamp = track(h, &op.track).await?;
@@ -275,11 +274,14 @@ async fn play(h: &Harness) -> TestResult {
                     row.key
                 );
                 assert_eq!(super::qengine_rewards_fixtures::counts(h).await?, before);
-                clock = Some(h.root.scoped_test_quest_clock(stamp + i64::from(seconds))?);
+                super::classic_quests_fixtures::age_quest_track(h, &op.track, i64::from(seconds))
+                    .await?;
+                owner
+                    .refresh_quest_session(admitted.game_session_id, false)
+                    .await;
             }
         }
         let result = wire_reward(&mut owner, &mut admitted, npc, row, true).await?;
-        drop(clock);
         assert_eq!(result.0, NpcIntentDisposition::Ok, "{}", row.key);
         assert_eq!(
             super::qengine_rewards_fixtures::counts(h).await?.0,

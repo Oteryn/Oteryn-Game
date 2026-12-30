@@ -103,6 +103,10 @@ use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::freeze_e
 pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::{
     BEFORE_ORDINARY_KILL_LANE, FORGE_LOOT_CHECKOUT, SOULPIT_ANIMUS_CHECKOUT, world_change_credits,
 };
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static VINTAGE_LOOT_BUSY: ();
+}
 pub use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::{
     CorpseBind, KillRelease, KillSettle, bind_settled_corpse,
 };
@@ -624,10 +628,7 @@ impl KillSettle for DurableKillSettle<'_, '_, '_, '_> {
                 .await
                 .is_err()
         {
-            return Ok(SettleReport {
-                verdict: SettleVerdict::Retry,
-                no_progression: false,
-            });
+            return Ok(SettleReport::retry());
         }
         let achievement = entry.boss_achievements.as_deref();
         if achievement.is_some() {
@@ -866,10 +867,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 .await
                 .is_err()
         {
-            return Ok(SettleReport {
-                verdict: SettleVerdict::Retry,
-                no_progression: false,
-            });
+            return Ok(SettleReport::retry());
         }
         if let Some(death) = &entry.seasonal_boss {
             let (scope, generation) = {
@@ -879,10 +877,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     || runtime.binding().scope_generation()
                         != entry.facts.death.scope_ownership_generation()
                 {
-                    return Ok(SettleReport {
-                        verdict: SettleVerdict::Retry,
-                        no_progression: false,
-                    });
+                    return Ok(SettleReport::retry());
                 }
                 (
                     runtime.binding().runtime_scope(),
@@ -901,10 +896,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 .await
                 .is_err()
             {
-                return Ok(SettleReport {
-                    verdict: SettleVerdict::Retry,
-                    no_progression: false,
-                });
+                return Ok(SettleReport::retry());
             }
         }
         if entry.spider_death.is_some()
@@ -931,10 +923,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 )
             };
             let Some((scope, generation)) = current else {
-                return Ok(SettleReport {
-                    verdict: SettleVerdict::Retry,
-                    no_progression: false,
-                });
+                return Ok(SettleReport::retry());
             };
             if let Some(death) = entry.mummy_death
                 && admission
@@ -949,10 +938,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     .await
                     .is_err()
             {
-                return Ok(SettleReport {
-                    verdict: SettleVerdict::Retry,
-                    no_progression: false,
-                });
+                return Ok(SettleReport::retry());
             }
             if let Some(death) = entry.spider_death {
                 admission
@@ -1006,10 +992,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             };
             if let Err(error) = result {
                 operator_event(&format!("death_outfit_settle_deferred reason={error:?}"));
-                return Ok(SettleReport {
-                    verdict: SettleVerdict::Retry,
-                    no_progression: false,
-                });
+                return Ok(SettleReport::retry());
             }
         }
         // Crystal grants BossStorage directly from the death's damage map. A missing
@@ -1160,10 +1143,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             FromMemory::No => None,
             FromMemory::Listed(party) => Some(party),
             FromMemory::Wait => {
-                return Ok(SettleReport {
-                    verdict: SettleVerdict::Retry,
-                    no_progression: false,
-                });
+                return Ok(SettleReport::retry());
             }
         };
         let permit = admission.spell_lane_permit().await?;
@@ -1239,10 +1219,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     entry.facts.occurrence,
                 )
             else {
-                return Ok(SettleReport {
-                    verdict: SettleVerdict::Retry,
-                    no_progression: false,
-                });
+                return Ok(SettleReport::retry());
             };
             // One drain reuses its admitted identity for several queued deaths. Earlier
             // descendants can advance the revision, so capture at the sequencer's current
@@ -1384,10 +1361,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 CorpseRoute::Commit => None,
                 CorpseRoute::List(facts) => Some(facts),
                 CorpseRoute::Wait => {
-                    return Ok(SettleReport {
-                        verdict: SettleVerdict::Retry,
-                        no_progression: false,
-                    });
+                    return Ok(SettleReport::retry());
                 }
             }
         };
@@ -1453,13 +1427,26 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                         .cloned()
                 });
                 use crate::durability::world_event::vintage;
-                if row.corpse_item.is_some()
-                    && vintage::berry_drop_creature(&entry.creature)
-                    && admission
-                        .root
-                        .vintage_berry_season(admission.world_id, admission.reset_epoch)
-                        .await
-                        .unwrap_or(false)
+                let eligible_for_berries =
+                    row.corpse_item.is_some() && vintage::berry_drop_creature(&entry.creature);
+                let berry_season = if eligible_for_berries {
+                    let season = async {
+                        #[cfg(test)]
+                        if VINTAGE_LOOT_BUSY.try_with(|()| ()).is_ok() {
+                            return Err(DurabilityError::HolderBusy(
+                                crate::durability::HolderBusy::for_test(),
+                            ));
+                        }
+                        admission
+                            .root
+                            .vintage_berry_season(admission.world_id, admission.reset_epoch)
+                            .await
+                    };
+                    season.await?
+                } else {
+                    false
+                };
+                if berry_season
                     && let Some(item) = admission
                         .reward_table()
                         .admitted_source_item(REWARDS.berry_item)
@@ -1515,10 +1502,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                             .wealth_duplex(&entry, &row, &base, &mut loot_table, inflight_before)
                             .await
                     {
-                        return Ok(SettleReport {
-                            verdict: SettleVerdict::Retry,
-                            no_progression: false,
-                        });
+                        return Ok(SettleReport::retry());
                     }
                     duplex = loot_table.entries.len() > single;
                 }
@@ -1585,10 +1569,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     plan.entries.len(),
                 )
         {
-            return Ok(SettleReport {
-                verdict: SettleVerdict::Retry,
-                no_progression: false,
-            });
+            return Ok(SettleReport::retry());
         }
         let recorded = self
             .record_corpse(
@@ -1739,8 +1720,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         // P22d: a committed Bestiary or Bosstiary kill refreshes the tracker it is on.
         if let Ok(outcome) = &outcome {
             let marks = &admission.states.cyclopedia_tracker_refresh;
-            if let Ok(CombatBestiaryOutcome::Recorded(BestiaryKillOutcome::Committed(kill))) =
-                &outcome.bestiary
+            if let Ok(CombatBestiaryOutcome::Recorded(
+                BestiaryKillOutcome::Committed(kill) | BestiaryKillOutcome::AlreadyCommitted(kill),
+            )) = &outcome.bestiary
             {
                 marks.mark(kill.character_id, TrackerKind::Bestiary, &kill.race_key);
             }
@@ -1792,6 +1774,18 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         if outcome.is_ok() {
             admission.credit_weapon_proficiency_kill(&entry).await;
         }
+        let lay_corpse = || {
+            admission.states.loop_ground.corpse_laid(
+                admission
+                    .active_generation
+                    .and_then(|active| active.native_gameplay()),
+                entry
+                    .row
+                    .as_ref()
+                    .and_then(|row| row.corpse_item.as_ref())
+                    .map(|body| (body.production_key.as_str(), body.revision_ref.as_str())),
+            );
+        };
         // Crystal boss_lever_death.lua:21-32 keeps the physical corpse in the room.
         // Refresh ordinary Ground views for both first commits and retained/replayed
         // corpse receipts, including a resumed settle after commit cancellation. A corpse in the
@@ -1803,7 +1797,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 Ok(_) | Err(CombatDeathRewardLootError::Mint(_, _))
             )
         {
-            admission.states.loop_ground.invalidate();
+            lay_corpse();
         }
         let source_plain_body = self.is_plain_body(entry.row.as_deref());
         let mut runtime = admission.runtime.lock().await;
@@ -1825,7 +1819,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             }
         }
         if source_plain_body && outcome.is_ok() {
-            admission.states.loop_ground.invalidate();
+            lay_corpse();
         }
         if outcome.as_ref().is_ok_and(|outcome| {
             outcome.rewards.loot.is_ok() && boss_xp_settled(&outcome.rewards.xp)

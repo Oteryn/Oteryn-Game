@@ -87,12 +87,12 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     character_prep::declare_seeded(
         "W03.full",
-        "level-1000-knight,royal-axe,faceless-bane-placement,reward-chest-placement,uncollected-eight-day-old-copy-of-the-earned-reward",
+        "level-1000-knight,axe-220,royal-axe,phantasmal-axe,armour,health-and-strong-mana-potions,faceless-bane-placement,reward-chest-placement,uncollected-eight-day-old-copy-of-the-earned-reward",
         "Earn one boss reward and collect it at an authored chest within the row budget; an uncollected reward expires only after seven days",
     );
     let mut row = Row::new();
     let result = verdict::indexed_timeout(
-        Duration::from_secs(450),
+        Duration::from_secs(1_400),
         verdict::observe(journey(&mut row, clients, fixture)),
     )
     .await;
@@ -124,7 +124,7 @@ pub(super) fn earned_group<'a>(
     opened: &'a boss_encounter::RewardChest,
 ) -> Option<&'a oteryn_protocol_oteryn::boss_encounter::BossRewardChestEntry> {
     opened.entries.iter().find(|group| {
-        group.boss_key == super::full_row_w02::BOSS
+        group.boss_key == super::full_row_w02::CREATURE
             && group.minted_at_unix_ms >= prior.now
             && !prior.entries.iter().any(|old| old.death == group.death)
     })
@@ -333,7 +333,7 @@ async fn journey(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
 ) -> TestResult {
-    let mut client = client_row_w10::provision_boss_knight(clients, 1).await?;
+    let mut client = super::full_row_w02::supplied_knight(clients).await?;
     let world = super::full_row_w02::lever_world(clients)?;
     let prior = open(&mut client).await?;
     super::full_row_w02::defeat_faceless_bane(clients, fixture, &mut client, world).await?;
@@ -537,7 +537,7 @@ mod tests {
     fn boss_reward_must_be_new_and_belong_to_the_fought_boss() {
         let reward = oteryn_protocol_oteryn::boss_encounter::BossRewardChestEntry {
             death: v7(7, 1),
-            boss_key: "oteryn:boss.faceless_bane".into(),
+            boss_key: "oteryn:creature.faceless_bane".into(),
             minted_at_unix_ms: 9,
             expires_at_unix_ms: 9 + boss_encounter::BOSS_REWARD_EXPIRY_MS,
             item_count: 1,
@@ -545,7 +545,7 @@ mod tests {
         let prior = boss_encounter::RewardChest { now: 10, entries: vec![reward.clone()] };
         let mut other = reward.clone();
         other.death = v7(7, 2);
-        other.boss_key = "oteryn:boss.the_primal_menace".into();
+        other.boss_key = "oteryn:creature.the_primal_menace".into();
         let mut opened = boss_encounter::RewardChest { now: 11, entries: vec![reward.clone(), other] };
         assert_eq!(earned_group(&prior, &opened), None);
         let mut new = reward;

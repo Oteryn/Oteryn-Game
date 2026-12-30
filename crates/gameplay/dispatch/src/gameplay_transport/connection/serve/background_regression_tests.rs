@@ -69,6 +69,7 @@ struct MoveOwner {
     transport_only: bool,
     commands: crate::gameplay_transport::session_ingress::SessionCommands,
     moved: Cell<bool>,
+    mail_posted: Cell<bool>,
     purchases: Cell<u8>,
     npc_outcome_unknown: bool,
     npc_guard_failure: Cell<Option<crate::durability::DurabilityError>>,
@@ -354,6 +355,43 @@ impl FreshAdmissionAuthority for MoveOwner {
         Some(observation())
     }
 
+    async fn quick_loot_wire(
+        &self,
+        _: AdmittedSession,
+        _: UseCommand,
+        _: oteryn_protocol_oteryn::quick_loot::QuickLootRequest,
+    ) -> Option<(CommandStatus, Vec<u8>)> {
+        use oteryn_protocol_oteryn::quick_loot as wire;
+        self.moved.set(true);
+        Some((
+            CommandStatus::Accepted,
+            wire::encode_quick_loot_result(&wire::QuickLootResult {
+                items: vec![wire::QuickLootItemResult {
+                    item: [3; 16],
+                    accepted: true,
+                }],
+                committed_corpse_count: None,
+            })
+            .ok()?,
+        ))
+    }
+
+    async fn mail_command(
+        &self,
+        _: ExactActorRef,
+        _: AdmittedSession,
+        _: u64,
+        _: &[u8],
+        item: Option<ItemKey>,
+        _: Option<ItemKey>,
+    ) -> Option<oteryn_protocol_oteryn::mail::MailOutcome> {
+        if item != Some(ItemKey::Instance([2; 16])) {
+            return Some(oteryn_protocol_oteryn::mail::MailOutcome::Rejected);
+        }
+        self.mail_posted.set(true);
+        Some(oteryn_protocol_oteryn::mail::MailOutcome::Posted)
+    }
+
     async fn observe_character_inventory(
         &self,
         _: ExactActorRef,
@@ -362,7 +400,10 @@ impl FreshAdmissionAuthority for MoveOwner {
         if self.inventory_busy.get() {
             return None;
         }
-        let mut entries = vec![item(2)];
+        let mut entries = Vec::new();
+        if !self.mail_posted.get() {
+            entries.push(item(2));
+        }
         if self.moved.get() {
             entries.push(item(3));
         }
@@ -400,6 +441,17 @@ impl FreshAdmissionAuthority for MoveOwner {
         assert_eq!(corpse, CORPSE);
         assert_eq!(entry, item(3).key);
         assert!(!self.moved.replace(true));
+        if self.park_committed_move {
+            crate::gameplay_transport::record_committed();
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
+            return Err(CorpsePickupError::Transfer(
+                crate::durability::item_transfer::ItemTransferError::Unavailable(
+                    crate::durability::DurabilityError::Unavailable,
+                ),
+            ));
+        }
         Ok(ItemTransferOutcome::Committed(CommittedItemTransfer {
             transaction_id: [1; 16],
             event_id: [2; 16],
@@ -498,13 +550,6 @@ impl FreshAdmissionAuthority for MoveOwner {
             );
         }
         self.moved.set(true);
-        if self.park_committed_move {
-            crate::gameplay_transport::record_committed();
-            crate::gameplay_transport::park_command(
-                crate::gameplay_transport::HolderBusy::for_test(),
-            );
-            return crate::gameplay_transport::item_move::LoopMoveResult::Unknown;
-        }
         self.refused.set(true);
         crate::gameplay_transport::item_move::LoopMoveResult::Committed
     }
@@ -2409,4 +2454,99 @@ fn packed_npc_guard_failure(
             }
         })
     })?.join().map_err(|_| "packed NPC refusal test thread")?
+}
+
+#[test]
+fn views_regression_quick_loot_refreshes_open_corpse() -> TestResult {
+    committed_view_refresh(false)
+}
+
+#[test]
+fn views_regression_direct_mail_post_refreshes_open_backpack() -> TestResult {
+    committed_view_refresh(true)
+}
+
+fn committed_view_refresh(mail: bool) -> TestResult {
+    item_receipt_serve_test(move || async move {
+        use oteryn_protocol_oteryn::{mail as post, quick_loot as loot};
+        let mut admitted = admitted(false)?;
+        let actor = admitted.runtime_actor.ok_or("actor")?;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[4, 6, 12, 14, 98, 115, 179],
+        )
+        .ok_or("view capabilities")?;
+        let authority = MoveOwner::default();
+        let (mut stream, _client) = tokio::io::duplex(1 << 16);
+        let mut session = setup::prepare(
+            &mut stream,
+            &mut admitted,
+            &authority,
+            IDLE_LIVENESS,
+            actor,
+            observation(),
+            integrity::Integrity::default(),
+        )
+        .await
+        .map_err(|_| "setup")?;
+        let view = session.item_view.as_mut().ok_or("item view")?;
+        let letter = view.table().handle(&item(2).key).ok_or("letter")?;
+        let (kind, payload) = if mail {
+            (
+                u32::from(post::COMMAND_TYPE_MAIL),
+                post::encode_intent(&post::MailIntent::Post {
+                    item_handle: letter.get(),
+                    mailbox_handle: 200,
+                })
+                .map_err(|e| format!("{e:?}"))?,
+            )
+        } else {
+            view.open(CORPSE, corpse_observation(false))
+                .map_err(|e| format!("{e:?}"))?;
+            (
+                loot::COMMAND_TYPE_QUICK_LOOT,
+                loot::encode_quick_loot_request(&loot::QuickLootRequest {
+                    action: loot::QuickLootAction::LootAll,
+                    corpse: None,
+                    category: None,
+                    recipient: None,
+                    recipient_id: None,
+                    fallback_to_main: false,
+                    filter_mode: None,
+                    filter_definition_ref: None,
+                })
+                .map_err(|e| format!("{e:?}"))?,
+            )
+        };
+        let frame = command_frame(1, kind, &payload)?;
+        let input = receive(
+            &mut stream,
+            &authority,
+            &mut session,
+            Next::Held(frame, false, tokio::time::Instant::now()),
+        )
+        .await
+        .map_err(|_| "receive")?
+        .ok_or("input")?;
+        command::execute(&mut stream, &authority, &mut session, input)
+            .await
+            .map_err(|_| "execute")?;
+        let view = session.item_view.as_ref().ok_or("item view")?;
+        if mail {
+            assert!(authority.mail_posted.get(), "mail reached the owner");
+            assert_eq!(
+                view.resolve(letter),
+                None,
+                "posted letter handle remained live"
+            );
+        } else {
+            assert!(authority.moved.get(), "loot reached the owner");
+            assert_eq!(
+                view.open_corpse_of(&item(3).key),
+                None,
+                "looted entry remained visible"
+            );
+        }
+        Ok(())
+    })
 }

@@ -9,6 +9,11 @@ pub(super) async fn observe(
     house_capacity_v2: bool,
 ) -> Option<ContainerObservation> {
     let fence = fence?;
+    if let Some(seen) =
+        observe_from_memory(admission, actor, fence, target, house_capacity_v2).await
+    {
+        return Some(seen);
+    }
     let _permit = admission.host.queued_spell_lane_permit().await?;
     let sessions = super::super::FreshAdmissionStore::from_root(admission.root.clone());
     // A busy holder cannot establish that an immutable map handle has gone stale;
@@ -24,6 +29,94 @@ pub(super) async fn observe(
     {
         return Some(ContainerObservation::Gone);
     }
+    let seen = contents(
+        admission,
+        actor,
+        fence,
+        target,
+        house_capacity_v2,
+        GroundOf::Store,
+    )
+    .await?;
+    if !matches!(seen, ContainerObservation::Container { .. }) {
+        return Some(seen);
+    }
+    let current = sessions
+        .current_session_at(fence.game_session_id)
+        .await
+        .map_err(super::super::flag_checkout)
+        .ok()?
+        .0;
+    if current.session_state() != super::super::GameSessionState::Active
+        || super::super::item_fence_of(current) != Some(fence)
+        || admission
+            .runtime
+            .lock()
+            .await
+            .player_control_facts(actor, fence.game_session_id)
+            .is_err()
+    {
+        return Some(ContainerObservation::Gone);
+    }
+    Some(seen)
+}
+
+/// Where the sources that players took are looked up.
+#[derive(Clone, Copy)]
+enum GroundOf {
+    /// The picture that the live map shows. It asks the database nothing.
+    Memory,
+    Store,
+}
+
+/// What a source holds is immutable content, so neither the lane nor the write connection is
+/// needed while memory has the Ground. `None` sends the view to the stored route.
+async fn observe_from_memory(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
+    actor: ExactActorRef,
+    fence: CurrentCharacterItemFence,
+    target: ItemKey,
+    house_capacity_v2: bool,
+) -> Option<ContainerObservation> {
+    let seen = contents(
+        admission,
+        actor,
+        fence,
+        target,
+        house_capacity_v2,
+        GroundOf::Memory,
+    )
+    .await?;
+    let ItemKey::MapBase { placement_key, .. } = target else {
+        return None;
+    };
+    let (pos, _) = view::placement_of(placement_key)?;
+    match prove_view_session(admission, actor, fence).await {
+        ViewSession::Unknown => None,
+        ViewSession::Gone => Some(ContainerObservation::Gone),
+        // Without the lane the actor may have walked away meanwhile.
+        ViewSession::Here(at)
+            if matches!(seen, ContainerObservation::Container { .. })
+                && !in_reach(
+                    (at.x, at.y, at.floor),
+                    (i32::from(pos.x), i32::from(pos.y), i16::from(pos.floor)),
+                ) =>
+        {
+            Some(ContainerObservation::TooFar)
+        }
+        ViewSession::Here(_) => Some(seen),
+    }
+}
+
+/// The view of the source `target`. The caller proves the session.
+async fn contents(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
+    actor: ExactActorRef,
+    fence: CurrentCharacterItemFence,
+    target: ItemKey,
+    house_capacity_v2: bool,
+    ground: GroundOf,
+) -> Option<ContainerObservation> {
     let ItemKey::MapBase {
         bundle_digest,
         placement_key,
@@ -66,7 +159,10 @@ pub(super) async fn observe(
     ) {
         return Some(ContainerObservation::TooFar);
     }
-    let ground = loop_ground(admission, base, Some(index)).await?;
+    let ground = match ground {
+        GroundOf::Memory => live_ground::live_ground(admission, base, index).await?,
+        GroundOf::Store => loop_ground(admission, base, Some(index)).await?,
+    };
     let mut ancestor = placement_key;
     loop {
         if ground.taken_sources.contains(&ancestor) {
@@ -129,23 +225,6 @@ pub(super) async fn observe(
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    let current = sessions
-        .current_session_at(fence.game_session_id)
-        .await
-        .map_err(super::super::flag_checkout)
-        .ok()?
-        .0;
-    if current.session_state() != super::super::GameSessionState::Active
-        || super::super::item_fence_of(current) != Some(fence)
-        || admission
-            .runtime
-            .lock()
-            .await
-            .player_control_facts(actor, fence.game_session_id)
-            .is_err()
-    {
-        return Some(ContainerObservation::Gone);
-    }
     Some(ContainerObservation::Container {
         carried: false,
         parent,

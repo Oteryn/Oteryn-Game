@@ -102,7 +102,7 @@ async fn play(h: &Harness) -> TestResult {
 
     let world = super::source_world_crop::compiled_regions(
         tile(start.x, start.y - 5, floor),
-        tile(x + 5, y + 4, start.floor),
+        tile(x + 5, y + 5, start.floor),
         start,
         native,
     )?;
@@ -275,12 +275,10 @@ async fn play(h: &Harness) -> TestResult {
     );
     walk(&mut owner, &mut admitted, &[South; 5]).await?;
     walk(&mut owner, &mut admitted, &[East; 6]).await?;
-    walk(
-        &mut owner,
-        &mut admitted,
-        &[North, East, East, East, East, North, North],
-    )
-    .await?;
+    // Pass south of the wall at 32510,32306 and the stone at 32511,32307.
+    walk(&mut owner, &mut admitted, &[South]).await?;
+    walk(&mut owner, &mut admitted, &[East; 4]).await?;
+    walk(&mut owner, &mut admitted, &[North; 4]).await?;
     assert_eq!(
         position(&owner, admitted).await?,
         local(tile(x, y + 1, floor))

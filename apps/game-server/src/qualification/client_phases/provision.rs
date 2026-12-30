@@ -35,7 +35,7 @@ pub(in crate::qualification) async fn provision_profile(
         | "rune-sorcerer" | "w09-aid-audit" | "w20b-sorcerer" => "sorcerer",
         "rune-druid" => "druid",
         crate::node::serve::W11_BOSS_PROFILE => "knight",
-        _ => profile,
+        _ => profile.strip_prefix("sweep-").unwrap_or(profile),
     };
     let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
         vocation,
@@ -75,7 +75,10 @@ pub(in crate::qualification) async fn provision_profile(
     let mut client = connect_character(clients, 0x70, index).await?;
     let vitals = client.actor_vitals().ok_or("provisioned vitals missing")?;
     if vitals.max_health != max_health || vitals.max_mana != max_mana || vitals.mana == 0 {
-        return Err("fresh admission did not load the provisioned build and mana".into());
+        return Err(format!(
+            "fresh admission did not load the provisioned build and mana: expected {max_health}/{max_mana}, got {vitals:?}"
+        )
+        .into());
     }
     // These builds add no Item (node/serve/qualification_fixture.rs keeps the starter custody).
     if matches!(profile_name.as_str(), "c20a" | "w09-aid-audit") {
@@ -109,7 +112,11 @@ pub(in crate::qualification) async fn provision_profile(
         if response.status != CommandStatus::Accepted
             || response.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
         {
-            return Err("provisioned axe equip refused".into());
+            return Err(format!(
+                "provisioned axe equip refused: status={:?} outcome={:?}",
+                response.status, response.outcome
+            )
+            .into());
         }
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);

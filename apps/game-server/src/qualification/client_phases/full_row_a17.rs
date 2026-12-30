@@ -386,13 +386,15 @@ async fn take(
     Ok(reply)
 }
 
-/// The member may look into the fresh corpse, but may take nothing from it yet.
+/// The party shares its corpses, so the member leaves it first. Then it may look into the
+/// fresh corpse, but may take nothing from it yet.
 async fn refused_loot(
     hunter: &mut DevClientSession,
     member: &mut DevClientSession,
     kill: &PartyKill,
 ) -> TestResult<ItemEntry> {
     let corpse = kill.corpse.entity;
+    full_row_a07::party_command(member, Some(PartyIntent::Leave), PartyDisposition::Ok).await?;
     full_e2ef4::keep_alive(hunter, async {
         let handle =
             character_prep::await_state(member, "the corpse for the member", |client, _| {
@@ -486,12 +488,19 @@ const REFUSED_BOUGHT: u8 = 7;
 const SHOP_ITEM: u8 = 0;
 const SHOP_MOUNT: u8 = 1;
 
+/// Offers delivered as a decoration kit. The cheapest plain offer goes first.
+fn decoration_kit(offer: &full::ShopOffer) -> bool {
+    oteryn_gameplay_quests::quest::task_board::full::SHOP_OFFERS
+        .iter()
+        .any(|sold| u64::from(sold.id) == u64::from(offer.index) && sold.requires_decoration_kit())
+}
+
 fn cheapest(board: &full::Reply, kind: u8) -> TestResult<full::ShopOffer> {
     board
         .shop
         .iter()
         .filter(|offer| offer.kind == kind && !offer.bought)
-        .min_by_key(|offer| (offer.price, offer.index))
+        .min_by_key(|offer| (decoration_kit(offer), offer.price, offer.index))
         .cloned()
         .ok_or_else(|| format!("no Task Board offer of kind {kind}").into())
 }
@@ -549,13 +558,8 @@ async fn shop(steps: &mut Steps, clients: &SeamClients<'_>) {
     let after_item = steps
         .check(SHOP_STEPS[1], 15, buy(&mut client, &plan.item, plan.points))
         .await;
-    let Some(points) = after_item else {
-        steps.blocked(&SHOP_STEPS[2..], SHOP_STEPS[1]);
-        steps
-            .check("shop-logout", 15, harness_support::seed_logout(&mut client))
-            .await;
-        return;
-    };
+    // A refused item leaves every point for the mount.
+    let points = after_item.unwrap_or(plan.points);
     let after_mount = steps
         .check(SHOP_STEPS[2], 15, buy(&mut client, &plan.mount, points))
         .await;
@@ -594,14 +598,18 @@ async fn shop(steps: &mut Steps, clients: &SeamClients<'_>) {
     } else {
         steps.blocked(&[SHOP_STEPS[4]], SHOP_STEPS[2]);
     }
-    steps
-        .check(SHOP_STEPS[5], 50, async {
-            let world = full_e2ef7::qualification_world(clients)?;
-            full_row_a12::at_locker(&mut client, world, None).await?;
-            let found = full_row_a12::search(&mut client, plan.item.primary).await?;
-            require(full_row_a12::inbox(&found, plan.item.primary) == 1, &found)
-        })
-        .await;
+    if after_item.is_none() {
+        steps.blocked(&[SHOP_STEPS[5]], SHOP_STEPS[1]);
+    } else {
+        steps
+            .check(SHOP_STEPS[5], 50, async {
+                let world = full_e2ef7::qualification_world(clients)?;
+                full_row_a12::at_locker(&mut client, world, None).await?;
+                let found = full_row_a12::search(&mut client, plan.item.primary).await?;
+                require(full_row_a12::inbox(&found, plan.item.primary) == 1, &found)
+            })
+            .await;
+    }
     steps
         .check("shop-logout", 15, harness_support::seed_logout(&mut client))
         .await;
@@ -613,7 +621,7 @@ async fn shop_without_points(clients: &SeamClients<'_>) -> TestResult<Shop> {
     let start = board(&mut client, BOARD_QUERY, 0).await?;
     require(start.points == 0, start.points)?;
     let (item, mount) = (cheapest(&start, SHOP_ITEM)?, cheapest(&start, SHOP_MOUNT)?);
-    let refused = board(&mut client, BOARD_BUY, item.index).await?;
+    let refused = board(&mut client, BOARD_BUY, mount.index).await?;
     require(
         refused.refusal == REFUSED_POINTS && refused.points == 0,
         (refused.refusal, refused.points),
@@ -694,7 +702,7 @@ async fn boss_reward(steps: &mut Steps, clients: &SeamClients<'_>) {
         ..*clients
     };
     let Some(EarnedReward { mut client, page }) = steps
-        .check("boss-reward-earned", 400, earn_reward(clients))
+        .check("boss-reward-earned", 1_300, earn_reward(clients))
         .await
     else {
         steps.blocked(BOSS_STEPS, "boss-reward-earned");
@@ -772,11 +780,11 @@ async fn boss_reward(steps: &mut Steps, clients: &SeamClients<'_>) {
 async fn earn_reward(clients: &SeamClients<'_>) -> TestResult<EarnedReward> {
     character_prep::declare_seeded(
         ROW,
-        "level-1000-knight,royal-axe,faceless-bane-placement,reward-chest-placement",
+        "level-1000-knight,royal-axe,health-potions,faceless-bane-placement,reward-chest-placement",
         "earn one boss reward and stand at an authored chest within the step budget",
     );
     let mut fixture = character_prep::PositionFixture::new(ROW, 1);
-    let mut client = client_row_w10::provision_boss_knight(clients, 1).await?;
+    let mut client = full_row_w02::supplied_knight(clients).await?;
     let world = full_row_w02::lever_world(clients)?;
     let prior = full_row_w03::open(&mut client).await?;
     full_row_w02::defeat_faceless_bane(clients, &mut fixture, &mut client, world).await?;

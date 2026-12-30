@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.feaster_of_souls_quest.investigation",
+      "title": "Feaster of Souls Quest",
+      "kind": "storyline",
+      "parent_quest": "oteryn:quest.feaster_of_souls_quest",
+      "start": {
+        "track": "oteryn:quest-progress/questpc7/feaster/programme",
+        "at_least": 0
+      },
+      "missions": [
+        {
+          "name": "Para Norbert's investigation",
+          "track": "oteryn:quest-progress/questpc7/feaster/programme",
+          "start_value": 0,
+          "end_value": 7,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Ring the Death Knell at Carlin cemetery, in the Ghostlands and under the Dark Cathedral."
+            },
+            {
+              "value": 1,
+              "text": "Grind a skull into bone meal."
+            },
+            {
+              "value": 2,
+              "text": "Distil the bone meal with a grave flower."
+            },
+            {
+              "value": 3,
+              "text": "Ask Para Norbert for a scalpel and drink the potion at the portal."
+            },
+            {
+              "value": 4,
+              "text": "Use the scalpel to collect 20 ulcer probes and bring them to Para Norbert."
+            },
+            {
+              "value": 5,
+              "text": "Collect and purify 20 lost souls for Para Norbert."
+            },
+            {
+              "value": 6,
+              "text": "Defeat Brain Head and ask Para Norbert about the Netherworld. Return to him after defeating the Pale Worm."
+            },
+            {
+              "value": 7,
+              "text": "You reported the defeat of the Pale Worm to Para Norbert."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

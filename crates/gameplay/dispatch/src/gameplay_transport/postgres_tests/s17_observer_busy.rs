@@ -30,13 +30,18 @@ impl PreferencesStore for Access {
 fn s17c_observer_postgres_busy_join_renew_and_ban_wait_without_retrying_storage() -> TestResult {
     large_stack(|| {
         run(async |admin| {
-            let h = Harness::create(admin, "s17c_observer_busy", true).await?;
+            let h = Harness::create_with_admission_seed(admin, "s17c_observer_busy", true, false).await?;
             let result = async {
-                let facts = facts(1, 1, 1);
+                // A ban proves the caster's real session, account and transport.
+                let session = super::prepare_current_session(&h).await?.binding().candidate_session;
+                let authority = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                    .current_session_at(session).await?.0;
+                let facts = oteryn_gameplay_social::spectate::TargetFacts { authority, ..facts(1, 1, 1) };
+                let account = super::fixture::id(40);
                 let mut owner = CastOwner::new(8)?;
                 let state = owner.start(facts, Settings::default(), 0)?;
                 owner.persist_audit(&h.root, &h.node).await?;
-                let accounts = HashMap::from([(facts.authority.current_game_session_id(), [1; 16])]);
+                let accounts = HashMap::from([(session, account)]);
                 let clock = std::time::Instant::now();
                 let now = || -> TestResult<u64> {
                     25_000_u64
@@ -62,7 +67,7 @@ fn s17c_observer_postgres_busy_join_renew_and_ban_wait_without_retrying_storage(
                     }
                 }
                 assert!(owner.leave(observer.ok_or("observer")?).is_err(), "ban removes the observer");
-                assert!(h.root.cast_account_banned(&h.node, [1; 16], [2; 16]).await?);
+                assert!(h.root.cast_account_banned(&h.node, account, [2; 16]).await?);
                 owner.persist_audit(&h.root, &h.node).await?;
                 let bans: i64 = sqlx::query_scalar("SELECT count(*) FROM game_cast_account_bans").fetch_one(&h.pool).await?;
                 assert_eq!(bans, 1);
@@ -77,7 +82,7 @@ fn s17c_observer_postgres_busy_join_renew_and_ban_wait_without_retrying_storage(
                 sqlx::query("ALTER TABLE game_cast_audit_outbox ADD CONSTRAINT s17c_reject CHECK (ordinal < 0) NOT VALID").execute(&h.pool).await?;
                 assert!(apply_durable(&mut owner, &h.root, &h.node, &Access, &accounts,
                     Operation::Ban(facts, state.revision, id), now()?, 0).await.is_err());
-                assert!(!h.root.cast_account_banned(&h.node, [1; 16], [4; 16]).await?, "storage failure rolls back the ban");
+                assert!(!h.root.cast_account_banned(&h.node, account, [4; 16]).await?, "storage failure rolls back the ban");
                 owner.leave(id)?;
                 sqlx::query("DROP TABLE game_cast_account_bans").execute(&h.pool).await?;
                 assert!(apply_durable(&mut owner, &h.root, &h.node, &Access, &accounts,

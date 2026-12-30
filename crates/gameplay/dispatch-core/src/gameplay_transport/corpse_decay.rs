@@ -172,9 +172,19 @@ impl AdmissionOwners<'_, '_, '_> {
             .corpses
             .iter()
             .filter(|corpse| {
-                corpse
-                    .decay_at_unix_ms
-                    .is_some_and(|deadline| deadline <= schedule.database_now_unix_ms)
+                corpse.decay_at_unix_ms.is_some_and(|deadline| {
+                    let now = schedule.database_now_unix_ms;
+                    // The store counts on through a hold of the Channel, this owner does not.
+                    self.states
+                        .journal
+                        .get()
+                        .map_or(deadline <= now, |journal| {
+                            journal.stored_corpse_is_over(
+                                (corpse.materialized_at_unix_ms, deadline),
+                                now,
+                            )
+                        })
+                })
             })
             .collect();
         // A corpse that cannot be retired must not stand in the way of the others: every pass
@@ -212,7 +222,7 @@ impl AdmissionOwners<'_, '_, '_> {
             corpse.loop_ground_spatial_position.is_some()
                 && gone.contains(&corpse.corpse_item_instance_id)
         }) {
-            self.states.loop_ground.invalidate();
+            self.states.loop_ground.invalidate_items();
         }
         live.retain(|item| !gone.contains(item));
         let retired = !gone.is_empty();
@@ -289,7 +299,7 @@ impl AdmissionOwners<'_, '_, '_> {
             for corpse in &schedule.corpses {
                 if !live.contains(&corpse.corpse_item_instance_id) {
                     if !schedule.complete {
-                        self.states.loop_ground.invalidate();
+                        self.states.loop_ground.invalidate_items();
                         let _ = runtime
                             .set_corpse_item_ground_position(corpse.corpse_item_instance_id, None);
                     }

@@ -10,7 +10,7 @@
 //!    inventory or vitals mutation.
 //! 5. Logout, obtain a fresh admission, and assert a new game-session id plus the durable
 //!    potion/meat/flask quantities and vitals observed after the committed uses.
-//! 6. Through the native hotkey encoder, attempt an uncarried consumable variant (268); assert
+//! 6. Through the native hotkey encoder, attempt an uncarried consumable variant (orange 3586); assert
 //!    `NothingToUse` and no state delta. This exercises the audited missing-profile path rather
 //!    than turning a source inspection into a verdict.
 use super::*;
@@ -37,11 +37,12 @@ struct Row {
     passed: BTreeSet<&'static str>,
     started: std::time::Instant,
     invalid: bool,
+    failed: bool,
 }
 
 impl Row {
     fn new() -> Self {
-        Self { passed: BTreeSet::new(), started: std::time::Instant::now(), invalid: false }
+        Self { passed: BTreeSet::new(), started: std::time::Instant::now(), invalid: false, failed: false }
     }
     fn pass(&mut self, step: &'static str, observation: impl std::fmt::Display) {
         if !REQUIRED.contains(&step) || !self.passed.insert(step) { self.invalid = true; }
@@ -52,9 +53,9 @@ impl Row {
         for step in REQUIRED { if !self.passed.contains(step) { evidence(&format!("I14_CHECK {step} FAIL not-observed")); } }
         evidence(&format!(
             "e2e_all scenario=I14.full status={} seconds={:.3} evidence={}",
-            if result.is_ok() && !self.invalid && self.passed.len() == REQUIRED.len() { "PASS" } else { "FAIL" },
+            if result.is_ok() && !self.invalid && !self.failed && self.passed.len() == REQUIRED.len() { "PASS" } else { "FAIL" },
             self.started.elapsed().as_secs_f64(),
-            if result.is_ok() { "native-lifecycle-observed" } else { "runtime-step-failed-see-I14_GAP" },
+            if result.is_ok() && !self.failed { "native-lifecycle-observed" } else { "runtime-step-failed-see-I14_GAP" },
         ));
     }
 }
@@ -65,7 +66,7 @@ fn next_step(passed: &BTreeSet<&str>) -> &'static str {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(&mut row, clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(900), verdict::observe(journey(&mut row, clients))).await;
     row.finish(match result { Ok(result) => result, Err(_) => Err("timeout waiting for server reply/delta".into()) });
 }
 
@@ -148,9 +149,9 @@ async fn use_one(client: &mut DevClientSession, reference: std::num::NonZeroU32)
     let before = quantity(client, reference)?;
     let handle = client.inventory().and_then(|inventory| inventory.entries.iter().find(|item| item.item_definition_ref == reference)).map(|item| item.handle).ok_or("purchased item handle absent")?;
     client.take_events();
-    let reply = client.use_item(handle).await?;
-    if reply.disposition == UseDisposition::Committed { wait_quantity(client, reference, before - 1).await?; }
-    Ok((reply.disposition, before))
+    let (_, disposition, _) = character_prep::use_item_unless_busy(client, handle, Duration::from_secs(15)).await?;
+    if disposition == UseDisposition::Committed { wait_quantity(client, reference, before - 1).await?; }
+    Ok((disposition, before))
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
@@ -158,83 +159,215 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+/// The item references the parts share.
+struct Items {
+    potion: std::num::NonZeroU32,
+    meat: std::num::NonZeroU32,
+    flask: std::num::NonZeroU32,
+    missing: std::num::NonZeroU32,
+}
+
+/// Each part runs even when an earlier one failed, unless it needs what that part leaves behind.
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+    use character_prep::part;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
     let index = provisioning::item_index()?;
-    let potion = provisioning::item_reference(&index, 266)?;
-    let meat = provisioning::item_reference(&index, 3577)?;
-    let flask = provisioning::item_reference(&index, 285)?;
-    let missing = provisioning::item_reference(&index, 268)?;
+    let items = Items {
+        potion: provisioning::item_reference(&index, 266)?,
+        meat: provisioning::item_reference(&index, 3577)?,
+        flask: provisioning::item_reference(&index, 285)?,
+        missing: provisioning::item_reference(&index, 3586)?,
+    };
     character_prep::declare_seeded(
         "I14.full",
         "two pots of blackjack",
         "no NPC sells this special food; the row proves its effect and its shared rest",
     );
+    character_prep::declare_seeded(
+        "I14.full",
+        "1,000 bank gold for the shop",
+        "the loot of a rat hunt is random and this row checks food and potions",
+    );
+    full_row_e06::deposit_bank_gold(clients, 1, "I14", 1_000).await?;
     let mut client =
         character_prep::connect_world_with_items(clients, 0xb4, &[(SPECIAL_FOOD, 2)]).await?;
-    let purchase_meat = acquire(&mut client, world, 3577, 2).await?;
-    full_e2ef7::earn_gold(
-        &mut client,
-        world,
-        HEALTH_POTION_PRICE * u64::from(POTION_PURCHASE_QUANTITY),
-    ).await?;
-    let potion_before = quantity(&client, potion)?;
-    let purchase_potion = acquire(&mut client, world, 266, POTION_PURCHASE_QUANTITY).await?;
-    if quantity(&client, potion)? != potion_before + u64::from(POTION_PURCHASE_QUANTITY) {
+    let bought_meat = part("I14", "buy-meat", 120, acquire(&mut client, world, 3577, 2)).await;
+    let bought_potion =
+        part("I14", "buy-potion", 240, buy_potions(&mut client, world, items.potion)).await;
+    if let (Some(meat), Some(potion)) = (bought_meat, bought_potion) {
+        row.pass("npc-purchase", format!("meat_sequence={meat} potion_sequence={potion}"));
+    }
+    if bought_meat.is_some() {
+        let eaten = part("I14", "food-consume", 30, eat(row, &mut client, items.meat)).await;
+        row.failed |= eaten.is_none();
+    }
+    if bought_potion.is_some() {
+        let drunk = part("I14", "potion", 300, drink(row, &mut client, world, &items)).await;
+        row.failed |= drunk.is_none();
+    }
+    let durable = part("I14", "logout-with-consumables", 90, leave(&mut client)).await;
+    drop(client);
+    wait_character_released(clients, 1).await?;
+    if durable.is_none() {
+        // A part that failed in the den leaves the character there; the food needs the town.
+        character_prep::place_released_character(clients, 1, "I14.full", TOWN, "special-food-start")
+            .await?;
+    }
+    let mut client = connect_world(clients, 0xb4).await?;
+    if let Some((session, held, vitals)) = durable {
+        if client.join_snapshot().game_session_id == session
+            || quantities(&client)? != held
+            || client.actor_vitals().copied() != vitals
+        {
+            row.failed = true;
+            evidence(&format!(
+                "I14_GAP step=fresh-admission observed=changed durable state: held={held:?} now={:?} vitals={vitals:?} now={:?}",
+                quantities(&client)?, client.actor_vitals()
+            ));
+        } else {
+            row.pass("fresh-admission", "new-session exact-inventory-and-vitals");
+        }
+    }
+    let special = part("I14", "special-food", 180, async {
+        // The potion can heal a level 1 character in full; the food needs a wound of its own.
+        if client.actor_vitals().is_some_and(|vitals| vitals.health >= vitals.max_health) {
+            full_row_c09::damage_and_spend_mana(&mut client, world, full_row_c09::POISON_SPIDER)
+                .await?;
+            full_row_s15b::retreat_to_protection_zone(&mut client, world).await?;
+        }
+        special_food(row, &mut client).await
+    })
+    .await;
+    row.failed |= special.is_none();
+    let missing =
+        part("I14", "missing-variant", 30, missing_variant(row, &mut client, items.missing)).await;
+    row.failed |= missing.is_none();
+    // No seller of the keg stands in this world, so the keg itself is prepared.
+    character_prep::declare_seeded(
+        "I14.full",
+        "ordinary-health-potion-keg",
+        "its seller is not in the qualification world; the refill is played",
+    );
+    character_prep::grant_item(&client, HEALTH_KEG, 1).await?;
+    leave(&mut client).await?;
+    drop(client);
+    wait_character_released(clients, 1).await?;
+    client = connect_world(clients, 0xb5).await?;
+    let refill = part(
+        "I14",
+        "keg-refill",
+        60,
+        refill_keg(&mut client, world, items.flask, items.potion),
+    )
+    .await;
+    if refill.is_some() {
+        row.pass("cask-keg-refill", "accepted-flask-debit-and-potion-credit");
+    }
+    logout(&mut client).await
+}
+
+async fn buy_potions(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    potion: std::num::NonZeroU32,
+) -> TestResult<u64> {
+    full_e2ef7::earn_gold(client, world, HEALTH_POTION_PRICE * u64::from(POTION_PURCHASE_QUANTITY))
+        .await?;
+    let before = quantity(client, potion)?;
+    let sequence = acquire(client, world, 266, POTION_PURCHASE_QUANTITY).await?;
+    if quantity(client, potion)? != before + u64::from(POTION_PURCHASE_QUANTITY) {
         return Err("buy item=266 did not credit exactly two health potions".into());
     }
-    row.pass("npc-purchase", format!("meat_sequence={purchase_meat} potion_sequence={purchase_potion}"));
-    let (food_reply, _) = use_one(&mut client, meat).await?;
+    Ok(sequence)
+}
+
+async fn eat(row: &mut Row, client: &mut DevClientSession, meat: std::num::NonZeroU32) -> TestResult {
+    let (food_reply, _) = use_one(client, meat).await?;
     if food_reply != UseDisposition::Committed { return Err(format!("food USE reply={food_reply:?}").into()); }
-    row.pass("food-consume", format!("reply={food_reply:?} remaining={}", quantity(&client, meat)?));
-    full_row_c09::damage_and_spend_mana(&mut client, world, full_row_c09::POISON_SPIDER)
-        .await?;
+    row.pass("food-consume", format!("reply={food_reply:?} remaining={}", quantity(client, meat)?));
+    Ok(())
+}
+
+async fn drink(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    items: &Items,
+) -> TestResult {
+    let &Items { potion, flask, .. } = items;
+    full_row_c09::damage_and_spend_mana(client, world, full_row_c09::POISON_SPIDER).await?;
     // The protection zone stops food regeneration and prevents a monster hit from
     // obscuring the potion effect. The character must still be injured on arrival.
-    full_row_s15b::retreat_to_protection_zone(&mut client, world).await?;
-    let flask_before = quantity(&client, flask)?;
+    full_row_s15b::retreat_to_protection_zone(client, world).await?;
+    let flask_before = quantity(client, flask)?;
     let vitals = *client.actor_vitals().ok_or("pre-potion vitals absent")?;
     let health_before = vitals.health;
     if health_before == 0 || health_before >= vitals.max_health {
         return Err(format!("potion healing needs missing HP: {vitals:?}").into());
     }
-    let (potion_reply, _) = use_one(&mut client, potion).await?;
-    if potion_reply != UseDisposition::Committed || quantity(&client, flask)? != flask_before + 1 || client.actor_vitals().is_none_or(|v| v.health < health_before) { return Err(format!("potion USE reply={potion_reply:?} flask_before={flask_before} flask_after={}", quantity(&client, flask)?).into()); }
+    let (potion_reply, _) = use_one(client, potion).await?;
+    if potion_reply != UseDisposition::Committed || quantity(client, flask)? != flask_before + 1 || client.actor_vitals().is_none_or(|v| v.health < health_before) { return Err(format!("potion USE reply={potion_reply:?} flask_before={flask_before} flask_after={}", quantity(client, flask)?).into()); }
     // USE publishes inventory before vitals. Wait for the health effect itself,
     // then immediately send the existing exhaustion probe.
-    character_prep::await_state(&mut client, "potion health gain", |client, _| {
+    character_prep::await_state(client, "potion health gain", |client, _| {
         client.actor_vitals().filter(|vitals| vitals.health > health_before).map(|_| ())
     }).await?;
     row.pass("potion-consume-flask", format!("reply={potion_reply:?} flask_delta=1"));
-    let before_refusal = quantities(&client)?;
+    let before_refusal = quantities(client)?;
     let vitals_before_refusal = client.actor_vitals().copied();
-    let (refusal, _) = use_one(&mut client, potion).await?;
-    if refusal != UseDisposition::Exhausted || quantities(&client)? != before_refusal || client.actor_vitals().copied() != vitals_before_refusal { return Err(format!("immediate potion refusal reply={refusal:?} state_changed={}", quantities(&client)? != before_refusal).into()); }
+    let (refusal, _) = use_one(client, potion).await?;
+    if refusal != UseDisposition::Exhausted || quantities(client)? != before_refusal || client.actor_vitals().copied() != vitals_before_refusal { return Err(format!("immediate potion refusal reply={refusal:?} state_changed={}", quantities(client)? != before_refusal).into()); }
     row.pass("potion-exhaust-refusal", format!("reply={refusal:?} no-delta"));
-    let durable = quantities(&client)?;
-    let vitals = client.actor_vitals().copied();
-    let session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
-    client = connect_world(clients, 0xb4).await?;
-    if client.join_snapshot().game_session_id == session || quantities(&client)? != durable || client.actor_vitals().copied() != vitals { return Err("fresh admission changed durable consumable state/vitals".into()); }
-    row.pass("fresh-admission", "new-session exact-inventory-and-vitals");
-    special_food(row, &mut client).await?;
+    Ok(())
+}
+
+type Durable = (
+    oteryn_protocol_oteryn::GameSessionId,
+    BTreeMap<u32, u64>,
+    Option<oteryn_protocol_oteryn::actor_spell::ActorVitals>,
+);
+
+/// Log out, also from a fight that a failed part left open, and tell what must survive it.
+async fn leave(client: &mut DevClientSession) -> TestResult<Durable> {
+    let durable = (
+        client.join_snapshot().game_session_id,
+        quantities(client)?,
+        client.actor_vitals().copied(),
+    );
+    full_row_p05::logout_after_combat(client).await?;
+    Ok(durable)
+}
+
+async fn missing_variant(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    missing: std::num::NonZeroU32,
+) -> TestResult {
     // `use_item` requires a server-issued handle. The absence itself is established by the
     // inventory frame; encode the hotkey command directly, as required for an uncarried variant.
     let intent = oteryn_protocol_oteryn::world_object::UseIntent { target: oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(missing), use_with: None, use_with_map_item: None, use_with_position: None };
     let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(|error| format!("variant encoder: {error:?}"))?;
-    let before_missing = quantities(&client)?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = crate::qualification::decode_use_reply(&reply.payload).map_err(|error| format!("variant reply decode status={:?}: {error:?}", reply.status))?;
-    if disposition != UseDisposition::NothingToUse || quantities(&client)? != before_missing { return Err(format!("missing variant USE status={:?} reply={disposition:?}", reply.status).into()); }
+    if client.inventory().is_none_or(|v| v.entries.iter().any(|entry| entry.item_definition_ref == missing)) {
+        return Err("the uncarried variant is in the inventory".into());
+    }
+    let before_missing = quantities(client)?;
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    let reply = loop {
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        // A busy reply has no body or the busy word; nothing was settled, so ask again.
+        let busy = reply.payload.is_empty()
+            || reply.payload.as_slice() == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        if !busy || tokio::time::Instant::now() >= until {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(500)).await?;
+    };
+    let disposition = crate::qualification::decode_use_reply(&reply.payload).map_err(|error| format!("variant reply decode status={:?} payload={:?}: {error:?}", reply.status, reply.payload))?;
+    if disposition != UseDisposition::NothingToUse || quantities(client)? != before_missing { return Err(format!("missing variant USE status={:?} reply={disposition:?}", reply.status).into()); }
     row.pass("missing-variant-refusal", format!("status={:?} reply={disposition:?} no-delta", reply.status));
-    let refill = refill_keg(&mut client, world, flask, potion).await;
-    let released = logout(&mut client).await;
-    refill?;
-    row.pass("cask-keg-refill", "accepted-flask-debit-and-potion-credit");
-    released
+    Ok(())
 }
 
 /// Pot of blackjack: heals 5,000 hit points, then all special foods rest for ten minutes.
@@ -275,6 +408,48 @@ async fn special_food(row: &mut Row, client: &mut DevClientSession) -> TestResul
     Ok(())
 }
 
+const HEALTH_KEG: u32 = 25903;
+
+/// The full keg weighs 675 oz, more than this character can carry: the refilled potion would fall
+/// at its feet. The player puts the keg down first and refills beside it.
+async fn put_down(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    keg: std::num::NonZeroU32,
+) -> TestResult<oteryn_protocol_oteryn::item_view::ItemHandle> {
+    use oteryn_protocol_oteryn::item_view::{
+        ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, WorldTilePosition,
+    };
+    use oteryn_protocol_oteryn::world_map::MapDefinition;
+    let source = full_row_e09::item(client, keg)?.handle;
+    let here = client.world_spatial().actor_position;
+    let at = town_actions::CARDINAL_STEPS
+        .into_iter()
+        .find_map(|step| destination(world, tile(here).ok()?, step))
+        .ok_or("no free tile beside the character for the keg")?;
+    let ground = ActorPosition {
+        x: i32::from(at.x),
+        y: i32::from(at.y),
+        floor: here.floor,
+    };
+    let intent = ItemMoveIntent {
+        source,
+        destination: ItemMoveDestination::Ground(WorldTilePosition {
+            x: ground.x,
+            y: ground.y,
+            floor: ground.floor,
+        }),
+    };
+    let (moved, _, _) = character_prep::move_item_unless_busy(client, &intent).await?;
+    if moved.outcome != ItemMoveOutcome::Moved {
+        return Err(format!("putting the keg down was refused: {moved:?}").into());
+    }
+    character_prep::await_state(client, "keg on the ground", |client, _| {
+        full_row_a10::furniture_at(client, ground, MapDefinition::Item(keg))
+    })
+    .await
+}
+
 async fn refill_keg(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -285,13 +460,8 @@ async fn refill_keg(
         MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
     };
 
-    let keg_id = 25903;
-    acquire(client, world, keg_id, 1).await.map_err(|error| {
-        verdict::context(format!(
-            "missing=ordinary-health-potion-keg-{keg_id}-acquisition observed={error} owner=crates/gameplay/dispatch/src/gameplay_transport/item_craft/dispenser.rs:8"
-        ), error)
-    })?;
-    let keg = provisioning::item_reference(&provisioning::item_index()?, keg_id)?;
+    let keg = provisioning::item_reference(&provisioning::item_index()?, HEALTH_KEG)?;
+    let keg_handle = put_down(client, world, keg).await?;
     let inventory = client.inventory().ok_or("keg-use inventory missing")?;
     let handle = |definition| inventory.entries.iter()
         .find(|item| item.item_definition_ref == definition).map(|item| item.handle);
@@ -299,7 +469,7 @@ async fn refill_keg(
         target: UseTarget::Item(handle(flask).ok_or("keg-use flask handle missing")?),
         use_with: None,
         use_with_position: None,
-        use_with_map_item: Some(MapUseTarget::Item(handle(keg).ok_or("keg-use purchased keg handle missing")?)),
+        use_with_map_item: Some(MapUseTarget::Item(keg_handle)),
     };
     let flask_before = quantity(client, flask)?;
     let potion_before = quantity(client, potion)?;

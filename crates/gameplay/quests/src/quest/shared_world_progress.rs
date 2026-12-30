@@ -255,6 +255,9 @@ pub fn accept_key(index: usize) -> String {
     format!("{ACCEPT_PREFIX}{index}")
 }
 pub fn accepted_task(key: &str) -> Option<u8> {
+    if !key.starts_with(ACCEPT_PREFIX) {
+        return None;
+    }
     (0..HIVE_TASKS as u8).find(|index| key == accept_key(usize::from(*index)))
 }
 pub fn completed_action(key: &str, changes: &[QuestTrackChange]) -> Option<SharedAction> {
@@ -984,6 +987,12 @@ mod native_cycle_tests {
                     ("oteryn:achievement/minor_disturbance", 10),
                     ("oteryn:achievement/dazzler", 50),
                     ("oteryn:achievement/hive_blinder", 100),
+                ]
+            } else if index == 4 {
+                &[
+                    ("oteryn:achievement/guard_killer", 10),
+                    ("oteryn:achievement/hive_infiltrator", 50),
+                    ("oteryn:achievement/exterminator", 100),
                 ]
             } else {
                 &[]

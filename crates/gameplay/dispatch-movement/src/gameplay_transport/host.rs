@@ -346,6 +346,7 @@ pub trait MovementHost: ImbuementHost + Sync {
         access: Option<PaleCountAccess>,
         generation: ScopeOwnershipGeneration,
         from: Option<MovementLocalPosition>,
+        party_walkthrough: bool,
     ) -> impl CellBlocker + 'b;
     fn primal_pods_step(
         &self,
@@ -638,6 +639,9 @@ pub trait MovementHost: ImbuementHost + Sync {
 
     /// The street tile of the House with this key.
     fn house_entrance(&self, key: &str) -> Option<LocalPosition>;
+
+    /// The key of the House with this source identity on the map.
+    fn source_house_key(&self, id: u32) -> Option<&'static str>;
 
     fn present_conditions(
         &self,

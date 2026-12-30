@@ -1,0 +1,152 @@
+Source: tibiawiki.com.br page source, read 2026-12-29. Text by the TibiaWiki BR contributors.
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+I Smell a Rat Quest
+￼
+Há algo de podre sob Thais, e não é só o esgoto! Infiltre-se na cidade dos ratos, liberte um rei esquecido e enfrente o poder da ganância. Nosso spoiler mostra o caminho!
+Saiba mais ➔
+￼
+Winter Update 2026
+￼
+Explore as novas quests, bosses, criaturas e equipamentos. Confira nossos spoilers e guias e prepare-se para o lançamento oficial do Update de Inverno 2026!
+Saiba mais ➔
+￼
+Banner's Return Quest
+￼
+Desvende a traição contra Banner e conquiste seu Omega Knight Outfit! Confira mapas e estratégias do boss em nosso guia com Modo História e Modo Expresso.
+Saiba mais ➔
+￼
+Exibir código-fonte para Deeplings World Change
+← Deeplings World Change
+￼
+￼
+Ir para navegação
+Ir para pesquisar
+Você não possui permissão para editar esta página, pelo seguinte motivo:
+A ação que você tentou executar está limitada a usuários de um dos seguintes grupos: Usuários, Membros_Honorários, Ajudantes, Editores, Revisores, Burocratas, Administradores.
+￼
+Você pode ver e copiar o código desta página.
+{{Infobox_World_Change|List={{{1|}}}|GetValue={{{GetValue|}}}
+| name        = Deeplings World Change
+| reward      = [[Arquivo:Outfit Deepling Male.gif|link=]] [[Arquivo:Outfit Deepling Female.gif|link=]]</br>[[Deepling Outfits]], [[Addons]], possibilidade de enfrentar bosses diários, possibilidade de domar a [[Manta Ray]], [[True Heart of the Sea]], 10 [[Platinum Coin]]s, [[Necklace of the Deep]], [[Deepling Backpack]], [[Heavy Trident]], [[Deepling Staff]].
+| location    = [[Ancestorial Grounds]], [[Fiehonja]].
+| type        = wchange
+| lvl         = 0
+| lvlreq      = 150
+| duration    = Longa
+| dif         = 3
+| premium     = sim
+| imgleg      = Warrior's Shield
+| dangers     = [[Deepling Brawler]], [[Deepling Elite]], [[Deepling Guard]], [[Deepling Master Librarian]], [[Deepling Scout]], [[Deepling Spellsinger]], [[Deepling Tyrant]], [[Deepling Warrior]], [[Deepling Worker]], [[Jellyfish]] e [[Shark]].
+| mini        = Nenhum.
+| bosses      = [[Jaul]], [[Obujos]] e [[Tanjis]].
+| legend      = Na misteriosa Quirefang, uma enorme escadaria foi descoberta no meio do oceano. Enfrente as profundezas e desvende os segredos de um civilização antiga.
+| implemented = 9.4
+| spoiler     =
+__NOTOC__
+= Requerimentos =
+* Ter completado a missão ''The First Visitor'' da [[Liquid Black Quest]].
+
+= Método =
+{{:Quest:Fiehonja}}
+}}
+
+Predefinições usadas nesta página:
+￼
+Quest:Fiehonja (ver código-fonte) (protegida)
+￼
+Predefinição:Achievement (ver código-fonte) (protegida)
+￼
+Predefinição:Aviso World Change (ver código-fonte) (protegida)
+￼
+Predefinição:DASH (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox World Change (ver código-fonte) (protegida)
+￼
+Predefinição:Mapa (ver código-fonte) (protegida)
+￼
+Predefinição:Menu Quest (ver código-fonte) (protegida)
+￼
+Predefinição:Transcrições (ver código-fonte) (protegida)
+￼
+Predefinição:Voltar (ver código-fonte) (protegida)
+Retornar para Deeplings World Change.
+Menu de navegação
+Crie uma conta
+Entrar
+Página
+Discussão
+Ler
+Ver código-fonte
+Ver histórico
+Pesquisa
+Pesquisar em Tibia Wiki - A Enciclopédia do Tibia
+Pesquisar
+Ir
+￼
+Home
+Mudanças recentes
+Página aleatória
+Rank Editores
+Contato
+Sobre Tibia
+O que é Tibia
+Guia Rapido
+Manual
+Dicas de Segurança
+Cyclopedia
+Itens
+Bestiary
+Charms
+Mapa
+Casas
+Guildhalls
+Bosstiary
+Store
+Magical Archive
+Utilidades
+Calculadoras
+Imbuement Tool
+Outfitter
+Menu
+Achievements
+Bibliotecas
+Cidades
+Construções
+Criaturas
+Locais de Caça
+Magias
+Mini World Changes
+Montarias
+NPCs
+Objetos
+Outfits
+Quests
+Runas
+Servidores
+Tasks Diárias
+Tibiadrome
+Updates
+World Changes
+World Quests
+Ferramentas
+Páginas afluentes
+Mudanças relacionadas
+Páginas especiais
+Informações da página
+
+
+
+
+￼
+Nossa política
+Sobre o Tibia Wiki - A Enciclopédia do Tibia
+Alerta de conteúdo
+￼
+￼
+￼

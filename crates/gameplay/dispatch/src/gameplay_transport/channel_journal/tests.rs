@@ -237,6 +237,7 @@ fn item(number: u8, actor: u8, touches: &[u8]) -> QueuedItem {
         lifted: None,
         corpse: None,
         beside: false,
+        values: false,
         write: Arc::new(NoStatements),
     }
 }
@@ -252,6 +253,7 @@ fn inventory(sign: u16) -> ItemUseInventory {
         keys: vec![([9; 16], sign)],
         fluids: BTreeMap::new(),
         bound: Default::default(),
+        timed: Default::default(),
         torches: Default::default(),
     }
 }
@@ -898,6 +900,112 @@ async fn an_outage_brakes_at_seven_seconds_and_holds_at_ten() {
     .await;
 }
 
+/// A step right after a look is collected five seconds later. Its age counts from the look.
+#[tokio::test(start_paused = true)]
+async fn a_movement_is_as_old_as_the_look_before_it() {
+    let journal = journal();
+    let look = Instant::now();
+    seconds(5).await;
+    journal
+        .record_position_since(session(A), position(1, 100), look, Instant::now())
+        .expect("step");
+    assert_eq!(journal.play(), Play::Normal);
+    seconds(5).await;
+    assert_eq!(journal.play(), Play::Held);
+}
+
+/// What another writer has to save holds play like an entry, until it is saved.
+#[tokio::test(start_paused = true)]
+async fn what_the_list_cannot_carry_holds_play_too() {
+    let journal = journal();
+    journal.unsaved_beside(Some(Instant::now()));
+    seconds(10).await;
+    assert_eq!(journal.play(), Play::Held);
+    journal.unsaved_beside(None);
+    assert_eq!(journal.play(), Play::Held, "the countdown");
+    seconds(4).await;
+    assert_eq!(journal.play(), Play::Normal);
+}
+
+/// What ran before a hold goes on where it stood: the length of the hold is told once, and no body
+/// is older for it, neither in memory nor in the store.
+#[tokio::test(start_paused = true)]
+async fn a_hold_ages_nothing() {
+    let journal = journal();
+    load(&journal, A);
+    journal.unsaved_beside(Some(Instant::now()));
+    seconds(5).await;
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), 0).expect("a kill");
+    seconds(5).await;
+    assert_eq!(journal.play(), Play::Held);
+    seconds(27).await;
+    assert_eq!(journal.age_held_corpses(), AgedCorpses::default());
+    // Made two seconds before the hold, with four to lie.
+    assert!(!journal.stored_corpse_is_over((71_000, 75_000), 100_000));
+    journal.unsaved_beside(None);
+    assert_eq!(journal.play(), Play::Held, "the countdown");
+    seconds(3).await;
+    assert_eq!(journal.play(), Play::Normal);
+    assert!(journal.hold_to_end());
+    assert_eq!(journal.end_hold(), Duration::from_secs(30));
+    assert!(!journal.hold_to_end());
+    assert_eq!(journal.end_hold(), Duration::ZERO, "once");
+    assert!(!journal.stored_corpse_is_over((71_000, 75_000), 103_000));
+    seconds(1).await;
+    assert_eq!(journal.age_held_corpses(), AgedCorpses::default());
+    assert!(!journal.corpse_is_free(id(CORPSE)));
+    seconds(1).await;
+    assert!(journal.stored_corpse_is_over((71_000, 75_000), 105_000));
+    seconds(3).await;
+    assert_eq!(journal.age_held_corpses().changed.len(), 1);
+    assert!(journal.corpse_is_free(id(CORPSE)));
+}
+
+/// A place that no look can take is told once in a hold, and again in the next one.
+#[tokio::test(start_paused = true)]
+async fn a_place_that_holds_play_is_told_once() {
+    let journal = journal();
+    let since = Instant::now();
+    journal.unsaved_beside(Some(since));
+    seconds(5).await;
+    assert!(!journal.tells_left_out(since));
+    seconds(5).await;
+    assert_eq!(journal.play(), Play::Held);
+    assert!(journal.tells_left_out(since));
+    assert!(!journal.tells_left_out(since));
+    journal.unsaved_beside(None);
+    assert_eq!(journal.play(), Play::Held, "the countdown");
+    assert!(journal.tells_left_out(since));
+}
+
+/// The database never lets the owner in. The steps that players make meanwhile are collected, so
+/// that their age holds play.
+#[tokio::test(start_paused = true)]
+async fn steps_before_the_store_opens_hold_play() {
+    let (journal, store) = (journal(), Store::default());
+    store.with(|durable| durable.closed = usize::MAX);
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    tokio::select! {
+        biased;
+        () = seconds(16) => {}
+        end = journal.run(&store, &Stroller, &sequencer, &shutdown) => {
+            unreachable!("the saver ended with {end:?}")
+        }
+    }
+    assert_eq!(journal.play(), Play::Held);
+}
+
+/// As [`Walker`], and a list that takes nothing more is no failure.
+struct Stroller;
+
+impl ChannelOwner for Stroller {
+    async fn collect(&self, journal: &ChannelJournal) {
+        let _ = journal.record_position(session(A), position(1, 100));
+    }
+
+    fn report(&self, _: SaveReport) {}
+}
+
 /// What the loops and the admission ask. The brake keeps new sessions out while everybody plays,
 /// a hold stops all until its countdown is over, and without a list nothing is ever stopped.
 #[tokio::test(start_paused = true)]
@@ -1082,7 +1190,7 @@ async fn a_saver_that_starts_after_a_newer_owner_stops() {
     let end = tokio::time::timeout(Duration::from_secs(1), run).await;
     assert_eq!(end.expect("it does not go on"), RunEnd::LostRight);
     assert!(
-        owner.with(|reports| reports.contains(&SaveReport::LostRight)),
+        owner.with(|reports| reports.contains(&SaveReport::LostRight { site: "unknown" })),
         "never silent"
     );
     assert_eq!(journal.ending(session(A)), Some(Ended::LostRight));
@@ -3214,6 +3322,149 @@ async fn an_entry_waits_for_every_save_that_shares_an_owner() {
     assert_eq!(cut_items(&journal, 0), Some([3, 4].map(id).to_vec()));
 }
 
+/// Item actions with values take a save number, also when the store ends the save behind them. The
+/// next save has the number after it, or the store takes it for the save of another owner. Each
+/// action is saved with the HP that it alone left, also when the save ends between them.
+#[tokio::test(start_paused = true)]
+async fn a_shorter_save_of_item_actions_with_values_keeps_its_number() {
+    let journal = journal();
+    load(&journal, A);
+    for number in [1, 2] {
+        heal(&journal, number, A, &[50 + number]);
+        journal
+            .record_position(
+                session(A),
+                position(u64::from(number), 100 * i32::from(number)),
+            )
+            .expect("the HP after this one");
+    }
+    let number = |save: &ChannelSave| save.batch.as_ref().map(|batch| batch.number);
+    let first = cut(&journal, 0).expect("both actions");
+    assert_eq!((first.items.len(), number(&first)), (2, Some(1)));
+    let shorter = first.up_to(1).expect("the first action alone");
+    assert_eq!((shorter.items.len(), number(&shorter)), (1, Some(1)));
+    assert_eq!(places(&first), [200], "both with the HP after both");
+    assert_eq!(places(&shorter), [100], "the first with its own HP");
+    settle(&journal, 0, saved(1));
+    let second = cut(&journal, 0).expect("the second action");
+    assert_eq!((second.items.len(), number(&second)), (1, Some(2)));
+    assert_eq!(places(&second), [200]);
+}
+
+/// One look cannot tell what the first of two potions did alone. The second one waits for the look
+/// of the first, or a save that ends between them would have the healing of both and the items of
+/// one.
+#[tokio::test(start_paused = true)]
+async fn a_second_potion_waits_for_the_healing_of_the_first() {
+    let journal = journal();
+    load(&journal, A);
+    heal(&journal, 1, A, &[51]);
+    let from = journal
+        .carried(session(A))
+        .expect("the carried items are known");
+    let second = || item(2, A, &[52]).with_values();
+    assert_eq!(
+        journal.record_item(second(), &from, inventory(2)),
+        Err(NotRecorded::Held)
+    );
+    // What changes no HP goes on.
+    act(&journal, 3, A, &[53]).expect("an action without values");
+    journal
+        .record_position(session(A), position(1, 100))
+        .expect("the HP after the first");
+    heal(&journal, 2, A, &[52]);
+    journal
+        .record_position(session(A), position(2, 200))
+        .expect("the HP after the second");
+    let all = cut(&journal, 0).expect("all three");
+    assert_eq!((all.items.len(), places(&all)), (3, vec![200]));
+    let shorter = all.up_to(1).expect("the first action alone");
+    assert_eq!((shorter.items.len(), places(&shorter)), (1, vec![100]));
+}
+
+/// The look at everybody read the HP, then a potion healed and brought its own HP, and only then
+/// the look records. Its older HP must not come after the potion.
+#[tokio::test(start_paused = true)]
+async fn an_older_look_never_takes_back_a_healing() {
+    let journal = journal();
+    load(&journal, A);
+    let mut old = conditions();
+    let read = Instant::now();
+    seconds(1).await;
+    heal(&journal, 1, A, &[50]);
+    let now = Instant::now();
+    assert_eq!(
+        journal.record_conditions(session(A), conditions()),
+        Ok(true)
+    );
+    assert_eq!(
+        journal.record_position_since(session(A), position(2, 100), read, now),
+        Ok(true)
+    );
+    assert_eq!(
+        journal.record_position_since(session(A), position(1, 40), read, read),
+        Ok(false),
+        "the HP from before the potion"
+    );
+    old.taken_at = old
+        .taken_at
+        .checked_sub(Duration::from_secs(1))
+        .expect("before");
+    assert_eq!(journal.record_conditions(session(A), old), Ok(false));
+    let save = cut(&journal, 0).expect("the potion");
+    assert_eq!((save.items.len(), places(&save)), (1, vec![100]));
+    settle(&journal, 0, saved(1));
+    assert_eq!(
+        journal.lock().expect("on").unsaved(),
+        0,
+        "nothing older waits"
+    );
+}
+
+/// The first looks cannot take the HP of a player. Later ones can.
+struct HeldAtFirst(Mutex<u8>);
+
+impl ChannelOwner for HeldAtFirst {
+    async fn collect(&self, journal: &ChannelJournal) {
+        let look = {
+            let mut looks = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            *looks += 1;
+            *looks
+        };
+        if look < 3 {
+            journal.values_left_out();
+        } else {
+            journal
+                .record_position(session(A), position(u64::from(look), 100))
+                .expect("HP");
+        }
+    }
+
+    fn report(&self, _: SaveReport) {}
+}
+
+/// A look that could not take the HP of a potion is not the last one of its round: the potion
+/// would keep the round open, and an open round asks nobody.
+#[tokio::test(start_paused = true)]
+async fn a_potion_whose_look_was_held_is_looked_at_again() {
+    for streams in [1, 3] {
+        let (journal, store) = (journal(), Store::default());
+        store.with(|durable| durable.streams = streams);
+        let owner = HeldAtFirst(Mutex::new(0));
+        load(&journal, A);
+        heal(&journal, 1, A, &[50]);
+        let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+        tokio::select! {
+            _ = journal.run(&store, &owner, &sequencer, &shutdown) => panic!("the saver ended"),
+            () = seconds(8) => {}
+        }
+        store.with(|durable| assert_eq!(durable.items, [id(1)], "{streams}"));
+        assert!(!journal.owes_values(session(A).game_session));
+        let looks = *owner.0.lock().unwrap_or_else(PoisonError::into_inner);
+        assert!((3..=5).contains(&looks), "{looks} looks");
+    }
+}
+
 /// The Ground is one owner of the store: a drop waits while another save under the lane is on its
 /// way, and so does the later play of its Character. Who waits for a third one alone goes on.
 #[tokio::test(start_paused = true)]
@@ -3387,7 +3638,7 @@ async fn a_lost_scope_ends_every_stream() {
         assert_eq!((durable.sends, durable.out.len()), (2, 0));
         assert!(durable.items.is_empty());
     });
-    let told = |report: &&SaveReport| matches!(report, SaveReport::LostRight);
+    let told = |report: &&SaveReport| matches!(report, SaveReport::LostRight { .. });
     assert_eq!(owner.with(|reports| reports.iter().filter(told).count()), 1);
 }
 
@@ -3622,4 +3873,200 @@ async fn the_save_of_everything_needs_the_values_of_everybody() {
         end = journal.save_all(soon()) => end,
     };
     assert_eq!(end, SavedAll::Unsaved(0));
+}
+
+fn heal(journal: &ChannelJournal, number: u8, actor: u8, touches: &[u8]) {
+    let from = journal
+        .carried(session(actor))
+        .expect("the carried items are known");
+    journal
+        .record_item(
+            item(number, actor, touches).with_values(),
+            &from,
+            inventory(u16::from(number)),
+        )
+        .expect("a potion");
+}
+
+fn places(save: &ChannelSave) -> Vec<i32> {
+    let batch = save.batch.as_ref();
+    batch.map_or_else(Vec::new, |batch| {
+        let saves = batch.characters.iter();
+        saves
+            .filter_map(|save| save.position.as_ref())
+            .map(|value| value.record.cell.x)
+            .collect()
+    })
+}
+
+/// Two potions of one stack cannot share a save. The HP of the first one is saved with the first,
+/// and that of the second with the second.
+#[tokio::test(start_paused = true)]
+async fn each_potion_is_saved_with_its_healing() {
+    let journal = journal();
+    load(&journal, A);
+    heal(&journal, 1, A, &[50]);
+    assert!(journal.owes_values(session(A).game_session));
+    assert!(cut(&journal, 0).is_none(), "the healing did not come yet");
+    journal
+        .record_position(session(A), position(1, 11))
+        .expect("HP");
+    assert!(!journal.owes_values(session(A).game_session));
+    heal(&journal, 2, A, &[50]);
+    journal
+        .record_position(session(A), position(2, 12))
+        .expect("HP");
+    let first = cut(&journal, 0).expect("the first");
+    assert_eq!((first.items.len(), places(&first)), (1, vec![11]));
+    settle(&journal, 0, saved(1));
+    let second = cut(&journal, 0).expect("the second");
+    assert_eq!((second.items.len(), places(&second)), (1, vec![12]));
+    settle(&journal, 0, saved(1));
+    assert_eq!(journal.lock().expect("on").unsaved(), 0);
+}
+
+/// The healing may come after the round began. It still goes with its potion.
+#[tokio::test(start_paused = true)]
+async fn a_round_takes_the_healing_that_came_after_it_began() {
+    let journal = journal();
+    load(&journal, A);
+    heal(&journal, 1, A, &[50]);
+    journal.lock().expect("on").begin_round();
+    journal
+        .record_conditions(session(A), conditions())
+        .expect("conditions");
+    journal
+        .record_position(session(A), position(1, 11))
+        .expect("HP");
+    let save = journal
+        .lock()
+        .expect("on")
+        .cut(0, true, &mut new_id)
+        .expect("both");
+    assert_eq!((save.items.len(), places(&save)), (1, vec![11]));
+}
+
+/// A potion whose healing could not be taken waits for the next look. It is never saved alone.
+#[tokio::test(start_paused = true)]
+async fn a_potion_is_never_saved_without_its_healing() {
+    let journal = journal();
+    load(&journal, A);
+    heal(&journal, 1, A, &[50]);
+    seconds(3).await;
+    assert!(cut(&journal, 0).is_none(), "the healing did not come yet");
+    // A look from before the potion does not show its healing.
+    journal
+        .record_position_since(
+            session(A),
+            position(1, 10),
+            Instant::now(),
+            Instant::now()
+                .checked_sub(Duration::from_secs(4))
+                .expect("before"),
+        )
+        .expect("an old look");
+    assert!(cut(&journal, 0).is_none());
+    journal
+        .record_position(session(A), position(2, 11))
+        .expect("HP");
+    let save = cut(&journal, 0).expect("both");
+    assert_eq!((save.items.len(), places(&save)), (1, vec![11]));
+}
+
+/// A hold takes no new place. The potion that waits gets its healing all the same, or neither
+/// would ever be saved.
+#[tokio::test(start_paused = true)]
+async fn the_healing_of_a_potion_comes_during_a_hold() {
+    let journal = journal();
+    load(&journal, A);
+    heal(&journal, 1, A, &[50]);
+    seconds(11).await;
+    assert_eq!(journal.play(), Play::Held);
+    assert_eq!(
+        journal.record_position(session(A), position(1, 11)),
+        Err(NotRecorded::Held)
+    );
+    let save = cut(&journal, 0).expect("both");
+    assert_eq!((save.items.len(), places(&save)), (1, vec![11]));
+    settle(&journal, 0, saved(1));
+    assert_eq!(journal.lock().expect("on").unsaved(), 0);
+}
+
+/// The refusal of a group names one potion. It goes alone next, still with its healing.
+#[tokio::test(start_paused = true)]
+async fn a_potion_that_is_looked_at_alone_keeps_its_healing() {
+    let journal = journal();
+    for actor in [A, B] {
+        load(&journal, actor);
+        heal(&journal, actor, actor, &[50 + actor]);
+        journal
+            .record_position(session(actor), position(1, i32::from(actor)))
+            .expect("HP");
+    }
+    let both = cut(&journal, 0).expect("both");
+    assert_eq!((both.items.len(), places(&both).len()), (2, 2));
+    let refusal = SaveRefusal {
+        characters: Vec::new(),
+        item: Some(id(A)),
+        reason: SaveRefusalReason::ItemChanged,
+    };
+    settle(&journal, 0, SaveOutcome::Refused(refusal));
+    let alone = cut(&journal, 0).expect("alone");
+    assert_eq!(alone.items.len(), 1);
+    assert_eq!(places(&alone), [i32::from(A)]);
+}
+
+/// One item action with many places that never end within their time is made smaller as well.
+#[tokio::test(start_paused = true)]
+async fn a_slow_group_with_one_item_is_halved() {
+    let journal = journal();
+    load(&journal, A);
+    act(&journal, 1, A, &[50]).expect("potion");
+    for actor in 2..=9 {
+        journal
+            .record_position(session(actor), position(1, i32::from(actor)))
+            .expect("place");
+    }
+    for _ in 0..3 {
+        let save = cut(&journal, 0).expect("all");
+        assert_eq!((save.items.len(), places(&save).len()), (1, 8));
+        settle(&journal, 0, SaveOutcome::Retry);
+    }
+    let first = cut(&journal, 0).expect("the item");
+    assert_eq!((first.items.len(), places(&first).len()), (1, 0));
+    settle(&journal, 0, saved(1));
+    assert!(places(&cut(&journal, 0).expect("a part")).len() < 8);
+}
+
+/// A group of places that never ends within its time is sent in halves.
+#[tokio::test(start_paused = true)]
+async fn a_slow_group_of_values_is_halved() {
+    let journal = journal();
+    for actor in 1..=8 {
+        journal
+            .record_position(session(actor), position(1, i32::from(actor)))
+            .expect("place");
+    }
+    for _ in 0..3 {
+        assert_eq!(places(&cut(&journal, 0).expect("all")).len(), 8);
+        settle(&journal, 0, SaveOutcome::Retry);
+    }
+    assert_eq!(places(&cut(&journal, 0).expect("half")).len(), 4);
+}
+
+/// A session whose play was refused is known as one until its release.
+#[tokio::test(start_paused = true)]
+async fn a_dropped_session_is_known_until_its_release() {
+    let journal = journal();
+    load(&journal, A);
+    act(&journal, 1, A, &[50]).expect("potion");
+    let own = session(A).game_session;
+    for _ in 0..2 {
+        assert!(!journal.went_back(own));
+        assert!(cut(&journal, 0).is_some());
+        settle(&journal, 0, SaveOutcome::Refused(item_changed(id(1))));
+    }
+    assert!(journal.went_back(own));
+    journal.lock().expect("on").released(session(A));
+    assert!(!journal.went_back(own));
 }

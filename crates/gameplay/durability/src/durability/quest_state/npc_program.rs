@@ -607,7 +607,9 @@ impl DurabilityRoot {
                 return Ok(Ok(result));
             }
             let mut plan=match evaluated {
-                Ok(Some(plan)) if plan.selected_rule_keys.first()==Some(&request.transition_key) && (!plan.track_changes.is_empty() || plan.completes)=>plan,
+                Ok(Some(plan)) if plan.selected_rule_keys.first()==Some(&request.transition_key) && (!plan.track_changes.is_empty() || plan.completes
+                    || (generic_items && items::changes_items(&plan)
+                        && request.transition_key == "oteryn:quest-npc/blood_brothers/julius/replace-map"))=>plan,
                 _=>return Ok(Ok(refused(QuestRefusal::StageMismatch))),
             };
             let olrik_roll = request.transition_key == postman_olrik::ROLL;
@@ -716,6 +718,7 @@ impl DurabilityRoot {
                 super::lost_palace_raider::earn(&mut tx, character).await?;
             }
             achievements::grant(&mut tx, character, &request, &achievement_keys).await?;
+            super::map_marks::record_rule(&mut tx, fence, &request.transition_key, quest, &plan.effects, revision).await?;
             if let Some(admission) = teleport { teleport::insert(&mut tx, character, &request, &plan, admission).await?; }
             if experience > 0 {
                 insert_xp_obligation(&mut tx, character, &q, experience, &pin).await?;

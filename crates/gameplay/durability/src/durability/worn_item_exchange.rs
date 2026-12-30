@@ -11,6 +11,9 @@ use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::CommandRef;
 use sqlx::Row;
 
+pub const HOMECOMING_READY: &str = "oteryn:item.tibia.i22773";
+pub const HOMECOMING_SPENT: &str = "oteryn:item.tibia.i22774";
+
 pub struct WornItemExchange {
     /// Of the player's own session. The same command never exchanges twice.
     pub command: CommandRef,
@@ -18,6 +21,7 @@ pub struct WornItemExchange {
     pub to: String,
     /// The places on the body that both items may take.
     pub slots: Vec<i16>,
+    pub source: Option<[u8; 16]>,
     pub content_digest: [u8; 32],
 }
 
@@ -66,6 +70,29 @@ impl DurabilityRoot {
                         Err(EquipmentError::Rejected(_)) => return Ok(WornItemExchanged::Refused),
                         Err(EquipmentError::Database(error)) => return Err(error.into()),
                         Err(EquipmentError::Durability(error)) => return Err(error),
+                    }
+                    if let Some(source) = request.source {
+                        let exact: bool = sqlx::query_scalar(
+                            "SELECT COALESCE((
+                                SELECT item_instance_id=encode($1,'hex')::uuid
+                                FROM game_worn_item_exchanges
+                                WHERE game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric
+                            ), EXISTS (
+                                SELECT 1 FROM game_character_equipment_slots
+                                WHERE character_id=encode($4,'hex')::uuid AND slot=ANY($5)
+                                  AND item_instance_id=encode($1,'hex')::uuid
+                            ))",
+                        )
+                        .bind(source.as_slice())
+                        .bind(fence.game_session_id.as_bytes().as_slice())
+                        .bind(request.command.command_id().get().to_string())
+                        .bind(fence.character_id.as_bytes().as_slice())
+                        .bind(&request.slots)
+                        .fetch_one(&mut **tx)
+                        .await?;
+                        if !exact {
+                            return Ok(WornItemExchanged::NotWorn);
+                        }
                     }
                     let row = sqlx::query(
                         "SELECT outcome,transaction_ref::text AS transaction_ref,\

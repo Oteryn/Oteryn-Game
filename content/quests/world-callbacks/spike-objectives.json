@@ -12143,14 +12143,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z11-x125-y126.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -12205,14 +12206,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z11-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -12267,14 +12269,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z11-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -12329,14 +12332,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z11-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -12391,6 +12395,7 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/movements_geomantic_charges.lua",
         "content/world/placements/region-z11-x125-y127.b3"
       ],
@@ -12398,7 +12403,7 @@
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 6,
+          "maximum": 8,
           "set": 1,
           "preserve": true
         }
@@ -12446,6 +12451,7 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/movements_geomantic_charges.lua",
         "content/world/placements/region-z11-x125-y127.b3"
       ],
@@ -12453,7 +12459,7 @@
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 6,
+          "maximum": 8,
           "set": 1,
           "preserve": true
         }
@@ -12501,14 +12507,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z11-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -12563,14 +12570,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z11-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -12625,14 +12633,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z11-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -12687,14 +12696,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z11-x126-y126.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -12749,14 +12759,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z11-x126-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -12811,14 +12822,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z11-x126-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -12873,14 +12885,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z11-x126-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -12935,14 +12948,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z11-x126-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -12997,14 +13011,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13059,14 +13074,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13121,14 +13137,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13183,14 +13200,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13245,14 +13263,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13307,14 +13326,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13369,14 +13389,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13431,14 +13452,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x125-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13493,14 +13515,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x126-y126.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13555,14 +13578,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x126-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13617,14 +13641,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x126-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13679,14 +13704,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x126-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13741,14 +13767,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x126-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13803,14 +13830,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x126-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13865,14 +13893,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x126-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13927,14 +13956,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x126-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -13989,14 +14019,15 @@
       "offerings": [],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/actions_nests.lua",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_nests.lua:4-29",
         "content/world/placements/region-z12-x126-y127.b3"
       ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }

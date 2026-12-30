@@ -80,7 +80,10 @@ pub(super) fn prepare<H: NpcHost>(
     let (service, quest_stage, line) = if let Some((catalogue, callback)) = quest_callback {
         let terms = callback.blessing_purchase.as_ref()?;
         let transition = catalogue.transition(&callback.key)?;
-        if catalogue.evaluate(transition, &quest_tracks?, 0).is_err() {
+        if catalogue
+            .evaluate(transition, quest_tracks.as_deref()?, 0)
+            .is_err()
+        {
             return Some(Step::Reply(LINES.premium_purchase_stop.into()));
         }
         let source = entry
@@ -427,11 +430,11 @@ pub(super) async fn apply<H: NpcHost>(
         Step::QuoteWisdom(pending) => {
             return quote_wisdom(admission, actor, &intent, *pending)
                 .await
-                .unwrap_or_else(|| NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
+                .unwrap_or_else(|| crate::gameplay_transport::npc_command::refused_talk());
         }
         Step::Buy(pending) => *pending,
     };
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let unknown = || NpcTalkOutcome {
         unknown: true,
         ..rejected()

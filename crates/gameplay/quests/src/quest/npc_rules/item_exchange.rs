@@ -102,7 +102,7 @@ impl NpcRuleCatalog {
                     NpcRuleEffect::TakeItem {
                         item,
                         count: count @ 1..=100,
-                        subtype: None,
+                        subtype: _,
                         optional,
                     } if !optional || (bigfoot_daily && *count == 1) => {
                         keys.insert(item.clone());
@@ -114,6 +114,11 @@ impl NpcRuleCatalog {
                     } if rule.key == NPC_RULES.olrik_roll => {
                         items = true;
                     }
+                    // No owner takes this fee yet, so the rule answers that the money is missing.
+                    NpcRuleEffect::TakeMoney {
+                        include_bank: false,
+                        ..
+                    } if rule.quest == crate::quest::isle_of_evil::QUEST => {}
                     NpcRuleEffect::TakeAllItems { items: ingredients } => {
                         keys.extend(ingredients.iter().cloned());
                         items = true;
@@ -142,6 +147,27 @@ impl NpcRuleCatalog {
     }
 
     pub fn optimistic_item_inventory(&self, npc: &str) -> Option<NpcInventorySnapshot> {
+        // A flask of one fluid is another key than the plain item.
+        let fluids = self
+            .programs
+            .iter()
+            .flat_map(|program| &program.document.rules)
+            .filter(|rule| rule.npc == npc)
+            .flat_map(|rule| &rule.effects)
+            .filter_map(|effect| match effect {
+                NpcRuleEffect::TakeItem {
+                    item,
+                    subtype: subtype @ Some(_),
+                    ..
+                } => Some((
+                    NpcItemKey {
+                        item: item.clone(),
+                        subtype: *subtype,
+                    },
+                    100,
+                )),
+                _ => None,
+            });
         Some(NpcInventorySnapshot {
             items: self
                 .item_exchange_keys(npc)?
@@ -155,6 +181,7 @@ impl NpcRuleCatalog {
                         100,
                     )
                 })
+                .chain(fluids)
                 .collect(),
             money: if npc == NPC_RULES.olrik { WAGER } else { 0 },
             equipped: self.equipped_requirements(npc)?,
@@ -269,6 +296,22 @@ impl NpcRuleCatalog {
         (keys.len() <= 8).then(|| keys.into_iter().collect())
     }
 
+    /// Whether a Spike rule of `npc` answers `message` to the question which mission to report.
+    #[must_use]
+    pub fn answers_spike_report(&self, npc: &str, message: &str) -> bool {
+        self.programs
+            .iter()
+            .flat_map(|program| &program.document.rules)
+            .filter(|rule| rule.npc == npc && rule.key.starts_with("oteryn:quest-npc/spike/"))
+            .filter(|rule| {
+                rule.topics
+                    .as_ref()
+                    .is_some_and(|topics| topics.contains(&1))
+            })
+            .flat_map(|rule| &rule.keywords)
+            .any(|keyword| message.trim().eq_ignore_ascii_case(keyword))
+    }
+
     pub fn plan_outfit_exchange(
         &self,
         input: &NpcRuleInput<'_>,
@@ -327,6 +370,7 @@ fn outfit_effect_owned(effect: &NpcRuleEffect) -> bool {
             subtype: None,
             ..
         } => true,
+        NpcRuleEffect::MapMark { mark, .. } => *mark == crate::quest::map_marks::NPC_RULE_CROSS,
         NpcRuleEffect::MagicEffect { effect } => effect == "CONST_ME_MAGIC_BLUE",
         _ => false,
     }

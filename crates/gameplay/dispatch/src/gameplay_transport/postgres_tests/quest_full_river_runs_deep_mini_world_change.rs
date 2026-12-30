@@ -272,6 +272,35 @@ fn scenario(with_bait: bool) -> TestResult {
         .await?
         .0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
+        // Fandom 887153, MWC Messages: the board and the Towncryer announce the same reset.
+        let (change, _) = flowing_key.split_once('/').ok_or("river layer key")?;
+        let board: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../content/encounters/world-changes/world-board.json"
+        ))?;
+        let cryer: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../content/npcs/towncryer.json"
+        ))?;
+        let notices = harness
+            .root
+            .world_board_announcements(&authority, &harness.node, fence, epoch)
+            .await
+            .map_err(debug)?;
+        let calls = harness
+            .root
+            .towncryer_announcements(
+                &authority,
+                &harness.node,
+                fence.runtime_scope,
+                fence.scope_ownership_generation,
+                epoch,
+            )
+            .await
+            .map_err(debug)?;
+        let notice = board["changes"][change].as_str().ok_or("river notice")?;
+        let call = cryer["changes"][change].as_str().ok_or("river call")?;
+        assert!(notices.iter().any(|line| line.as_ref() == notice));
+        assert!(calls.contains(&call));
+
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
 
         let mut entries = vec![(rod, 1)];

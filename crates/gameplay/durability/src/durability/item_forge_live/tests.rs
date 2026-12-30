@@ -210,3 +210,80 @@ fn forge_history_fifty_maximum_receipts_fit_command181()
     }
     Ok(())
 }
+
+struct Containers;
+
+impl crate::durability::item_transfer::ItemWeightLookup for Containers {
+    fn generation_digest(&self) -> [u8; 32] {
+        [1; 32]
+    }
+
+    fn weight_of(
+        &self,
+        _definition: &TypedDefinitionRef,
+    ) -> std::result::Result<u32, crate::durability::item_transfer::ItemWeightRefused> {
+        Ok(1)
+    }
+}
+
+impl crate::durability::item_loop_move::ItemLoopContent for Containers {
+    fn loop_content_digest(&self) -> [u8; 32] {
+        [1; 32]
+    }
+
+    fn loop_facts(
+        &self,
+        _definition: &TypedDefinitionRef,
+    ) -> Option<crate::domain::item_definition::ItemDefinitionFacts> {
+        None
+    }
+
+    fn is_quiver(&self, definition: &TypedDefinitionRef) -> bool {
+        definition.production_key == "quiver"
+    }
+}
+
+#[test]
+fn a_new_forge_output_never_goes_into_a_quiver_or_the_gold_pouch() {
+    let pouch = crate::durability::item_loop_move::CUSTODY_ITEMS.pouch;
+    let facts = |key: &str| crate::domain::item_definition::ItemDefinitionFacts {
+        weight: Some(1),
+        definition: TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: key.into(),
+            revision_ref: "r".into(),
+        },
+        stack: crate::durability::item_transfer::ItemStackClass::NonStackable,
+        container_capacity: Some(3),
+        container_slot_equip_pattern: false,
+    };
+    // The main backpack is full: three containers in three places.
+    let of = |keys: [&str; 3]| inventory::Inventory {
+        bag_identity: "main".into(),
+        bag_facts: facts("backpack"),
+        items: keys
+            .iter()
+            .zip(1_u8..)
+            .map(|(key, place)| inventory::Item {
+                id: [place; 16],
+                identity: place.to_string(),
+                before: Value::Null,
+                facts: facts(key),
+                tier: ItemTier::ZERO,
+                location: json!({"parent": "main", "ordinal": place.to_string(), "depth": 1}),
+                plain: true,
+                imbued: false,
+                scheduled: false,
+                quantity: 1,
+            })
+            .collect(),
+    };
+    assert_eq!(
+        of(["quiver", pouch, "quiver"]).free_slot(&Containers, &[]),
+        None
+    );
+    assert_eq!(
+        of(["quiver", pouch, "bag"]).free_slot(&Containers, &[]),
+        Some(("3".to_owned(), 2, 1))
+    );
+}

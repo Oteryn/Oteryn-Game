@@ -2834,7 +2834,15 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 let projected =
                     oteryn_gameplay_quests::quest::world_callbacks::timira_water::is_sparkle_callback(callback)
                         || callback.key
-                            == oteryn_gameplay_quests::quest::shards_laboratory::MAGNOLIA_ROPE;
+                            == oteryn_gameplay_quests::quest::shards_laboratory::MAGNOLIA_ROPE
+                        || oteryn_gameplay_items::event_planting::world_change_item_source(key)
+                            .is_some_and(|(appearance, x, y, z)| {
+                                let floor = -(z as i8);
+                                callback.is_world_change_station(
+                                    oteryn_gameplay_quests::quest::world_callbacks::Position { x, y, floor },
+                                    appearance,
+                                )
+                            });
                 let matched = if projected {
                     context.with_selected_projected_tool(source, intent, key)
                 } else {
@@ -3392,9 +3400,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     self.states.loop_ground.invalidate();
                     self.schedule_quest_refresh(session);
                 }
-                Err(ref error) if matches!(error, crate::durability::character_progression::CharacterProgressionError::Unavailable(_)) => {
+                Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(ref error)) => {
                     #[cfg(any(test, feature = "test-support"))]
                     eprintln!("quest callback {} unavailable: {error:?}", callback.key);
+                    crate::gameplay_transport::quest_callbacks::refusal::note_unavailable(
+                        error,
+                        matches!(cause, QuestCause::Step(_)),
+                    );
                     // A storage error can hide a committed receipt; reconcile its original cause.
                     return refused();
                 }

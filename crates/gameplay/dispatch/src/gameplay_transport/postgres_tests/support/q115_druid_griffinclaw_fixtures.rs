@@ -91,6 +91,18 @@ pub(super) async fn exercise(
     cycle.tick(map, end, || Some(0));
     assert!(matches(map, callback, key));
 
+    // The plant only gives the flower to a druid on the Druid Hat errand.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(
+            "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon".into(),
+            1,
+        )],
+        91,
+    )
+    .await?;
     super::quest_world_callbacks_fixtures::input_item(
         owner,
         fence.item_fence(),

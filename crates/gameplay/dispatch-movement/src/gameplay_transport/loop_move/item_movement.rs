@@ -129,6 +129,66 @@ tokio::task_local! {
     pub static DOOR_RELOCATION_PROOF: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
+/// A drop from the Channel onto a House tile needs the character's current access to that House.
+/// A resident moves items under the House's own fence and is not decided here.
+async fn admit_outside_house_drop(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
+    command: UseCommand,
+    target: LoopTarget,
+) -> Result<(), LoopMoveResult> {
+    let (LoopTarget::Ground(to), Some(map), Some(fence)) =
+        (target, admission.host.bundle_map(), command.item_fence)
+    else {
+        return Ok(());
+    };
+    if !matches!(
+        fence.runtime_scope,
+        crate::foundation::RuntimeScopeRefV1::Channel { .. }
+    ) {
+        return Ok(());
+    }
+    let (Ok(x), Ok(y), Ok(floor)) = (
+        u16::try_from(to.x),
+        u16::try_from(to.y),
+        i8::try_from(to.floor),
+    ) else {
+        return Ok(());
+    };
+    let at = TilePos { x, y, floor };
+    if !map.facts.house_tile(at) {
+        return Ok(());
+    }
+    let denied = LoopMoveResult::Refused(LoopMoveRefusal::HouseAccess);
+    let Some(house) = map
+        .facts
+        .house_id(at)
+        .and_then(|id| admission.host.source_house_key(id))
+        .and_then(|key| {
+            crate::durability::house_scope_handoff::HouseId::new(
+                fence.runtime_scope.world_id(),
+                key,
+            )
+        })
+    else {
+        return Err(denied);
+    };
+    use crate::durability::house_management::HouseManagementError;
+    match admission
+        .root
+        .house_admits_outside_item(admission.character, admission.holder, fence, house)
+        .await
+    {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(denied),
+        Err(HouseManagementError::Unavailable(error)) => Err(super::checkout_outcome(&error)
+            .map_or(
+                LoopMoveResult::Refused(LoopMoveRefusal::Rejected),
+                LoopMoveResult::HolderBusy,
+            )),
+        Err(_) => Err(LoopMoveResult::Refused(LoopMoveRefusal::Rejected)),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn move_loop_item_attempt(
     admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
@@ -142,6 +202,10 @@ async fn move_loop_item_attempt(
     receipt_owner: &mut LoopMoveReceiptOwner,
 ) -> LoopMoveResult {
     let refused = LoopMoveResult::Refused;
+    // The look can wait for the holder, so it runs before the lane.
+    if let Err(result) = admit_outside_house_drop(admission, command, request.target).await {
+        return result;
+    }
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the move is a key-33
     // writer. `None` is retryable with no side effect while the lane is fenced.
     let permit = match move_lane(admission, None).await {
@@ -284,10 +348,7 @@ async fn move_loop_item_attempt(
         return refused(LoopMoveRefusal::Rejected);
     };
     if inbox_entry {
-        if request.target != LoopTarget::MainBackpack
-            || request.count.is_some()
-            || request.slot.is_some()
-        {
+        if !withdraws_inbox_entry(&request) {
             return refused(LoopMoveRefusal::NotSupported);
         }
         if !admission.host.at_locker(actor, fence).await {
@@ -572,7 +633,7 @@ async fn move_loop_item_attempt(
                 admission.holder,
                 (&fence, command_ref),
                 &weights,
-                (loop_request, request.slot),
+                (loop_request.clone(), request.slot),
                 &reprove,
             )
             .await;
@@ -589,6 +650,19 @@ async fn move_loop_item_attempt(
         // projection changed, retry the source lookup for a possible pickup.
         if result == refused(LoopMoveRefusal::Stale) && !ground_current() {
             return LoopMoveResult::Busy;
+        }
+        if result == refused(LoopMoveRefusal::Stale)
+            && let Some(moved) = move_in_ground_container(
+                admission,
+                actor,
+                (fence, command_ref),
+                (native, index),
+                encounter_pending,
+                (loop_request, request.slot),
+            )
+            .await
+        {
+            return moved;
         }
         return result;
     };
@@ -1016,4 +1090,40 @@ async fn move_loop_item_attempt(
         .await
         .forget_weapon(actor, command.game_session_id);
     result
+}
+
+/// An inbox entry goes whole into the main backpack. A requested slot of the view does not refuse
+/// the withdrawal: it puts the entry first.
+fn withdraws_inbox_entry(request: &LoopMove) -> bool {
+    request.target == LoopTarget::MainBackpack && request.count.is_none()
+}
+
+#[cfg(test)]
+mod inbox_entry_tests {
+    use super::{ItemKey, LoopMove, LoopTarget, withdraws_inbox_entry};
+
+    #[test]
+    fn a_backpack_slot_does_not_refuse_an_inbox_withdrawal() {
+        let request = |target, count, slot| LoopMove {
+            item: ItemKey::InboxEntry([7; 16]),
+            count,
+            target,
+            slot,
+        };
+        assert!(withdraws_inbox_entry(&request(
+            LoopTarget::MainBackpack,
+            None,
+            Some(2)
+        )));
+        assert!(!withdraws_inbox_entry(&request(
+            LoopTarget::MainBackpack,
+            Some(1),
+            None
+        )));
+        assert!(!withdraws_inbox_entry(&request(
+            LoopTarget::Container(ItemKey::Instance([8; 16])),
+            None,
+            None
+        )));
+    }
 }

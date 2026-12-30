@@ -96,12 +96,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         self.refresh_quest_session_with(session, false, true).await;
     }
 
-    pub async fn refresh_quest_session_with(
+    pub(crate) async fn refresh_quest_session_with(
         &self,
         session: GameSessionId,
         insert: bool,
         makeshift_recovery: bool,
-    ) {
+    ) -> bool {
         let mut deferred = false;
         let mut unread = false;
         let mut marks_unread = false;
@@ -208,6 +208,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let retry_at = retry.then(|| std::time::Instant::now() + backoff);
         let mut log_deferred = false;
+        let mut fresh = false;
         if let Ok(mut sessions) = self.states.quest_sessions.lock()
             && (insert || sessions.contains_key(&session))
         {
@@ -226,6 +227,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
             if let Some(copy) = copy {
                 entry.replace_copy(copy);
+                fresh = entry.copy.is_some();
             }
             entry.retry_at = match (entry.retry_at, retry_at) {
                 (Some(a), Some(b)) => Some(a.min(b)),
@@ -250,5 +252,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let retry = std::time::Instant::now() + std::time::Duration::from_secs(5);
             entry.retry_at = Some(entry.retry_at.map_or(retry, |existing| existing.min(retry)));
         }
+        fresh
     }
 }

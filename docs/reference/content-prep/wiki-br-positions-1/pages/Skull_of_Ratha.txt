@@ -1,0 +1,160 @@
+Source: tibiawiki.com.br page source, read 2026-12-29. Text by the TibiaWiki BR contributors.
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+I Smell a Rat Quest
+￼
+Há algo de podre sob Thais, e não é só o esgoto! Infiltre-se na cidade dos ratos, liberte um rei esquecido e enfrente o poder da ganância. Nosso spoiler mostra o caminho!
+Saiba mais ➔
+￼
+Winter Update 2026
+￼
+Explore as novas quests, bosses, criaturas e equipamentos. Confira nossos spoilers e guias e prepare-se para o lançamento oficial do Update de Inverno 2026!
+Saiba mais ➔
+￼
+Banner's Return Quest
+￼
+Desvende a traição contra Banner e conquiste seu Omega Knight Outfit! Confira mapas e estratégias do boss em nosso guia com Modo História e Modo Expresso.
+Saiba mais ➔
+￼
+Exibir código-fonte para Skull of Ratha
+← Skull of Ratha
+￼
+￼
+Ir para navegação
+Ir para pesquisar
+Você não possui permissão para editar esta página, pelo seguinte motivo:
+A ação que você tentou executar está limitada a usuários de um dos seguintes grupos: Usuários, Membros_Honorários, Ajudantes, Editores, Revisores, Burocratas, Administradores.
+￼
+Você pode ver e copiar o código desta página.
+<noinclude>{{DASH|img=desambig|Se este não é item que você procura, veja a página: [[Skull|Skull (Desambiguação)]].}}</noinclude>
+{{Infobox_Item|List={{{1|}}}|GetValue={{{GetValue|}}}
+| name           = Skull of Ratha
+| flavortext     =
+| itemclass      = Outros Itens
+| primarytype    = Itens de Quest
+| secondarytype  =
+| stackable      = sim
+| attrib         =
+| weight         = 21.80
+| value          =
+| npcvalue       = 250
+| droppedby      = Ninguém.
+| buyfrom        = Jogadores.
+| sellto         = Angus, Mortimer
+| implemented    = 7.24
+| notes          = Ratha era um ótimo explorador e era ainda melhor com as mulheres. Infelizmente ele nunca voltou de uma visita às Amazons. Provavelmente ele está morto. Mesma aparência de uma [[Skull (item)|skull]]. Pode ser vendido apenas '''uma vez''' por jogador.
+<noinclude><p><spoiler>
+* Recompensa da [[Skull of Ratha Quest]].
+* A [[Tibian Explorer Society]] oferece uma boa quantia pelos restos mortais de Ratha.
+</spoiler></p></noinclude>
+}}
+
+Predefinições usadas nesta página:
+￼
+Predefinição:DASH (ver código-fonte) (protegida)
+￼
+Predefinição:Delivery Task Item (ver código-fonte) (protegida)
+￼
+Predefinição:Extension DPL (ver código-fonte) (protegida)
+￼
+Predefinição:ImagemOuUpload (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Item (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Item/Template/Itens de Quest (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Item/Voc Category (ver código-fonte)
+￼
+Predefinição:Itens (ver código-fonte) (protegida)
+￼
+Predefinição:NPC Trades (ver código-fonte) (protegida)
+￼
+Predefinição:NPC Trades/City (ver código-fonte) (protegida)
+￼
+Predefinição:NPC Trades/Format (ver código-fonte) (protegida)
+￼
+Predefinição:NPC Trades/Notes (ver código-fonte) (protegida)
+￼
+Predefinição:NPC Trades/Table (ver código-fonte) (protegida)
+￼
+Predefinição:Version Date (ver código-fonte) (protegida)
+Retornar para Skull of Ratha.
+Menu de navegação
+Crie uma conta
+Entrar
+Página
+Discussão
+Ler
+Ver código-fonte
+Ver histórico
+Pesquisa
+Pesquisar em Tibia Wiki - A Enciclopédia do Tibia
+Pesquisar
+Ir
+￼
+Home
+Mudanças recentes
+Página aleatória
+Rank Editores
+Contato
+Sobre Tibia
+O que é Tibia
+Guia Rapido
+Manual
+Dicas de Segurança
+Cyclopedia
+Itens
+Bestiary
+Charms
+Mapa
+Casas
+Guildhalls
+Bosstiary
+Store
+Magical Archive
+Utilidades
+Calculadoras
+Imbuement Tool
+Outfitter
+Menu
+Achievements
+Bibliotecas
+Cidades
+Construções
+Criaturas
+Locais de Caça
+Magias
+Mini World Changes
+Montarias
+NPCs
+Objetos
+Outfits
+Quests
+Runas
+Servidores
+Tasks Diárias
+Tibiadrome
+Updates
+World Changes
+World Quests
+Ferramentas
+Páginas afluentes
+Mudanças relacionadas
+Páginas especiais
+Informações da página
+
+
+
+
+￼
+Nossa política
+Sobre o Tibia Wiki - A Enciclopédia do Tibia
+Alerta de conteúdo
+￼
+￼

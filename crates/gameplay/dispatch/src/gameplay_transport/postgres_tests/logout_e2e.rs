@@ -182,7 +182,7 @@ fn nbeof_logout_busy_holder_postgres() -> TestResult {
             let mut hold = FenceHold::new(dependencies.admitted.game_session_id, token);
             assert!(matches!(
                 owner
-                    .fence_transition(dependencies.actor, &mut hold, true)
+                    .fence_transition(dependencies.actor, &mut hold, true, true)
                     .await,
                 FenceStep::Fenced
             ));

@@ -163,7 +163,7 @@ pub(super) async fn apply<H: NpcHost>(
         {
             state.benevola = None;
         }
-        NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+        crate::gameplay_transport::npc_command::refused_talk()
     };
     let Some(permit) = admission.host.optional_spell_lane_permit().await else {
         return rejected();
@@ -379,7 +379,7 @@ pub(super) async fn resume<H: NpcHost>(
             {
                 state.benevola = None;
             }
-            Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+            Some(crate::gameplay_transport::npc_command::refused_talk())
         }
         Err(_) => Some(NpcTalkOutcome {
             unknown: true,

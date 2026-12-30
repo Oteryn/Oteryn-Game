@@ -13,7 +13,7 @@
 //!    the fixture grants one full recipe before the first USE. The mount itself is never granted.
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::world_object::{self, UseDisposition, UseIntent, UseTarget};
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 use sqlx::Connection;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -60,23 +60,13 @@ async fn unlocked(clients: &SeamClients<'_>, grant: &str) -> TestResult<bool> {
     Ok(count > 0)
 }
 
-async fn use_by_definition(
+async fn use_carried(
     client: &mut DevClientSession,
     definition: std::num::NonZeroU32,
 ) -> TestResult<(CommandStatus, UseDisposition)> {
-    let payload = world_object::encode_item_use_intent(&UseIntent {
-        target: UseTarget::ItemByDefinition(definition),
-        use_with: None,
-        use_with_map_item: None,
-        use_with_position: None,
-    })
-    .map_err(|error| format!("step=encode observed={error:?}"))?;
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
-    let disposition = crate::qualification::decode_use_reply(&reply.payload)
-        .map_err(|error| format!("step=use observed=reply-decode:{error:?}"))?;
+    let handle = full_row_e09::item(client, definition)?.handle;
+    let (reply, disposition, _) =
+        character_prep::use_item_unless_busy(client, handle, Duration::from_secs(10)).await?;
     Ok((reply.status, disposition))
 }
 
@@ -168,7 +158,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if let Some(missing) = pieces.iter().find(|(_, _, before)| *before == 0) {
             return Err(format!("step=seed item={id} observed=piece-not-carried:{}", missing.0).into());
         }
-        let (status, disposition) = use_by_definition(&mut client, definition).await?;
+        let (status, disposition) = use_carried(&mut client, definition).await?;
         if status == CommandStatus::Accepted && disposition == UseDisposition::Committed {
             if !unlocked(clients, rule.grant).await? {
                 return Err(format!("step=use item={id} observed=committed,unlock-row-absent").into());

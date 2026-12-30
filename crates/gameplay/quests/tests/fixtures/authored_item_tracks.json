@@ -35,5 +35,36 @@
     "tracks": {
       "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": "canary:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter"
     }
+  },
+  "oteryn:quest-callback/authored-krailos": {
+    "quest": "oteryn:quest.krailos_quest",
+    "tracks": {
+      "oteryn:quest-progress/krailos/hunger": null,
+      "oteryn:quest-progress/krailos/hungry": null,
+      "oteryn:quest-progress/krailos/mill-1": null,
+      "oteryn:quest-progress/krailos/mill-2": null,
+      "oteryn:quest-progress/krailos/mill-3": null,
+      "oteryn:quest-progress/krailos/mills": null,
+      "oteryn:quest-progress/krailos/repaired": null,
+      "oteryn:quest-progress/krailos/revolt": null,
+      "oteryn:quest-progress/krailos/rune/corner": null,
+      "oteryn:quest-progress/krailos/rune/right": null,
+      "oteryn:quest-progress/krailos/rune/single": null,
+      "oteryn:quest-progress/krailos/rune/two": null,
+      "oteryn:quest-progress/krailos/rune/up": null,
+      "oteryn:quest-progress/krailos/sabotaged": null,
+      "oteryn:quest-progress/krailos/survival": null,
+      "oteryn:quest-progress/krailos/well-1": null,
+      "oteryn:quest-progress/krailos/well-2": null
+    }
+  },
+  "oteryn:quest-callback/authored-royal-bounacean-advisor": {
+    "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+    "tracks": {
+      "oteryn:quest-progress/royal-bounacean-advisor/forest": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua:1-30;https://tibia.fandom.com/wiki/Royal_Bounacean_Advisor_Outfits_Quest",
+      "oteryn:quest-progress/royal-bounacean-advisor/kettle-bark": null,
+      "oteryn:quest-progress/royal-bounacean-advisor/kettle-fingers": null,
+      "oteryn:quest-progress/royal-bounacean-advisor/kettle-teeth": null
+    }
   }
 }

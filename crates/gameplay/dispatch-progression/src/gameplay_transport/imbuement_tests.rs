@@ -298,22 +298,32 @@ fn imbuement_scroll_use_applies_imbuement() {
 }
 
 #[test]
-fn unsupported_basic_imbuement_scrolls_have_no_use_with_write() {
+fn basic_loot_scrolls_apply_to_compatible_targets() -> Result<(), &'static str> {
     for id in [
         53_751, 53_752, 53_753, 53_758, 53_759, 53_762, 53_763, 53_767, 53_770,
     ] {
-        let scroll = imbuement_scroll(id).expect("registered Basic scroll");
+        let scroll = imbuement_scroll(id).ok_or("registered Basic scroll")?;
+        let recipe = imbuement_recipe(scroll.family, scroll.tier).ok_or("Basic recipe")?;
         let mut target = two_slots();
         target.offers[0].family = scroll.family;
         target.offers[0].tier = scroll.tier;
         assert!(
             matches!(
                 imbuement_item_write(id, Some(&target), &[]),
-                Err(UseDisposition::NothingToUse)
+                Ok(Some(ImbuementItemWrite::ApplyScroll {
+                    slot: 0,
+                    category,
+                    tier: 1,
+                    imbuement_key,
+                    imbuement_revision,
+                })) if category == scroll.family - 1
+                    && imbuement_key == recipe.key
+                    && imbuement_revision == IMBUEMENT_CATALOGUE_REVISION
             ),
             "{id}"
         );
     }
+    Ok(())
 }
 
 #[test]

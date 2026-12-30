@@ -161,6 +161,10 @@ where
             return Err(Rejected);
         }
         if candidate.has_owning_loss {
+            // Shutdown closes this gate before it saves the owner's actors.
+            let Some(_input) = owner.states.input_gate.enter().await else {
+                return Err(Unavailable);
+            };
             // The verified old-session alias may locate an unused successor;
             // its old stream's high-water is never applied to this new stream.
             // resume_lost independently repeats credential and current-loss checks.

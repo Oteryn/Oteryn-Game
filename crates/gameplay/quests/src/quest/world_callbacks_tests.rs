@@ -854,7 +854,12 @@ mod tests {
 
     #[test]
     fn registry_accepts_only_disjoint_phases_of_one_quest() -> Result<(), String> {
-        let mut phase_zero = load()?.into_iter().next().ok_or("callback")?;
+        // The Adventurers Guild magic door now sorts first and uses a Use trigger.
+        let mut phase_zero = load()?
+            .into_iter()
+            .find(|row| row.key == "oteryn:quest-callback/alawars-vault-entrance")
+            .ok_or("Alawar step entrance")?;
+        assert_eq!(phase_zero.trigger, Trigger::StepIn);
         phase_zero.storage = vec![Storage {
             track: "oteryn:quest-progress/fixture/phase".into(),
             minimum: 0,
@@ -1654,6 +1659,9 @@ mod tests {
                         } else if callback
                             .key
                             .starts_with("oteryn:quest-callback/authored-q115-face-")
+                            || callback
+                                .key
+                                .starts_with("oteryn:quest-callback/authored-q115-spring-water")
                         {
                             assert_eq!(callback.quest, "oteryn:quest.roshamuul_quest");
                             "oteryn:quest-progress/roshamuul/dream-warden/"
@@ -1816,8 +1824,17 @@ mod tests {
             ),
             (4, 5, true)
         );
-        // MISSING: the Annihilator lever (Crystal `annihilator.lua`, uid 30015).
-        assert!(callbacks.iter().all(|c| c.selector.unique != Some(30015)));
+        // uid 30015 is the third switch of the Queen of the Banshees (Crystal `lever.lua`),
+        // and nothing else uses it.
+        let third_switch: Vec<_> = callbacks
+            .iter()
+            .filter(|c| c.selector.unique == Some(30015))
+            .map(|c| c.key.as_str())
+            .collect();
+        assert_eq!(
+            third_switch,
+            ["oteryn:quest-callback/banshees-third-switch-30015"]
+        );
         Ok(())
     }
     #[test]
@@ -1827,6 +1844,19 @@ mod tests {
         for edit in 0..3 {
             let mut value: serde_json::Value =
                 serde_json::from_str(source).map_err(|e| e.to_string())?;
+            // Isolate the outfit-only Crystal citation. The second, general
+            // 201189f citation independently admits a message-only callback.
+            let sources = value["callbacks"][0]["sources"]
+                .as_array_mut()
+                .ok_or("sources")?;
+            assert_eq!(sources.len(), 2);
+            assert!(
+                sources[1]
+                    .as_str()
+                    .is_some_and(|source| source.starts_with("crystal:201189f"))
+            );
+            sources.truncate(1);
+            assert_eq!(parse(&value.to_string())?.len(), 2);
             match edit {
                 0 => value["callbacks"][0]["effects"]["outfit_reward"] = serde_json::Value::Null,
                 1 => value["callbacks"][0]["effects"]["outfit_reward"]["addons"] = 4.into(),
@@ -1853,6 +1883,19 @@ mod tests {
         for edit in 0..3 {
             let mut value: serde_json::Value =
                 serde_json::from_str(source).map_err(|e| e.to_string())?;
+            // Isolate the outfit-only Crystal citation. The second, general
+            // 201189f citation independently admits a message-only callback.
+            let sources = value["callbacks"][0]["sources"]
+                .as_array_mut()
+                .ok_or("sources")?;
+            assert_eq!(sources.len(), 2);
+            assert!(
+                sources[1]
+                    .as_str()
+                    .is_some_and(|source| source.starts_with("crystal:201189f"))
+            );
+            sources.truncate(1);
+            assert_eq!(parse(&value.to_string())?.len(), 2);
             match edit {
                 0 => value["callbacks"][0]["effects"]["outfit_reward"] = serde_json::Value::Null,
                 1 => value["callbacks"][0]["effects"]["outfit_reward"]["addons"] = 4.into(),
@@ -2366,7 +2409,7 @@ mod spike_daily_tests {
         for (task, appearance, targets, steps) in [
             ("upper-pacifier", 19208, 18, 2),
             ("middle-mushroom", 19215, 10, 2),
-            ("middle-charge", 19217, 6, 4),
+            ("middle-charge", 19217, 6, 5),
         ] {
             let selected: Vec<_> = callbacks
                 .iter()
@@ -2391,6 +2434,8 @@ mod spike_daily_tests {
                 assert_eq!(callback.selector.appearance, Some(appearance));
                 let transition = primary_transition(callback)?;
                 assert!(loaded.catalogue().transition(&transition.key).is_some());
+                let last_charge =
+                    callback.key.ends_with("-3") || callback.key.ends_with("-3-saved");
                 let report = match task {
                     "upper-pacifier" if callback.key.ends_with("-final") => {
                         Some("Report the task to Gnomilly.")
@@ -2398,6 +2443,9 @@ mod spike_daily_tests {
                     "middle-mushroom" if callback.key.ends_with("-final") => {
                         Some("Report the task to Gnombold.")
                     }
+                    "middle-charge" if last_charge => Some(
+                        "You have charged your body with geomantic energy and can report about it.",
+                    ),
                     _ => None,
                 };
                 assert_eq!(
@@ -2419,11 +2467,11 @@ mod spike_daily_tests {
                 }
                 if task == "middle-charge" && tool.item == "oteryn:item.tibia.i19207" {
                     let guard = &callback.storage[0];
-                    assert_eq!((guard.minimum, guard.maximum, guard.set), (-1, 2, 1));
+                    assert_eq!((guard.minimum, guard.maximum, guard.set), (0, 2, 1));
                 }
-                if task == "middle-charge"
-                    && tool.replacement.as_deref() == Some("oteryn:item.tibia.i19218")
-                {
+                if task == "middle-charge" && last_charge {
+                    // A charge that is spent leaves no magnet behind.
+                    assert!(!tool.reusable && tool.replacement.is_none());
                     assert!(callback.effects.magic.is_none());
                     assert!(callback.effects.random_relocation.is_none());
                 } else if task == "middle-charge" {

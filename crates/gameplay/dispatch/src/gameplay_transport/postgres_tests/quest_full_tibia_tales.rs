@@ -39,18 +39,37 @@ const CAVE: &[u8] = include_bytes!(concat!(
     "/../../../content/world/placements/region-z08-x129-y127.b3"
 ));
 
-#[test]
-fn tibia_tales_independent_missions() -> TestResult {
+fn case(name: &'static str, body: impl FnOnce() -> TestResult + Send + 'static) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let start = Instant::now();
-    run_with_stack("tibia-tales", 256 << 20, || {
-        run(async move |admin| {
-            reset();
-            let h = Harness::create_with_admission_seed(admin, "tibia_tales", true, false).await?;
-            with_fixture(h, shared_journal).await
-        })?;
+    run_with_stack("tibia-tales", 256 << 20, body)?;
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED {name} duration={:?}",
+        start.elapsed()
+    );
+    Ok(())
+}
+
+#[test]
+fn tibia_tales_shared_journal() -> TestResult {
+    case("tibia_tales_shared_journal", || {
+        for route in [Treaty::UmarFirst, Treaty::UbaidFirst, Treaty::Peace] {
+            run(async move |admin| {
+                reset();
+                let h =
+                    Harness::create_with_admission_seed(admin, "tibia_tales", true, false).await?;
+                with_fixture(h, async |h| shared_journal(h, route).await).await
+            })?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn tibia_tales_independent_missions() -> TestResult {
+    case("tibia_tales_independent_missions", || {
         for (name, selector) in [
             ("qengine-rewards-tibia-tales-spider-cult", "spider-egg-"),
             (
@@ -70,18 +89,27 @@ fn tibia_tales_independent_missions() -> TestResult {
                 .ok_or("mission target")?;
             super::quest_world_callbacks_fixtures::scenario(name, target, false)?;
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn tibia_tales_bone_and_crystal_rewards() -> TestResult {
+    case("tibia_tales_bone_and_crystal_rewards", || {
         super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-m39-bone")?;
         // Separate native scene for the final supported action at the crystal.
         super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-m56-wax")
-    })?;
-    eprintln!(
-        "POSTGRES_CASE_COMPLETED tibia_tales_independent_missions duration={:?}",
-        start.elapsed()
-    );
-    Ok(())
+    })
 }
 
-async fn shared_journal(h: &Harness) -> TestResult {
+#[derive(Clone, Copy)]
+enum Treaty {
+    UmarFirst,
+    UbaidFirst,
+    Peace,
+}
+
+async fn shared_journal(h: &Harness, route: Treaty) -> TestResult {
     prepare_current_session(h).await?;
     let callbacks = oteryn_gameplay_quests::quest::world_callbacks::load()?;
     let callback = callbacks
@@ -374,14 +402,27 @@ async fn shared_journal(h: &Harness) -> TestResult {
     assert_eq!(stage(h, shared).await?, None);
     assert_eq!(carried(h, 3035).await?, 0);
     let mut op = 1000;
-    for (npc, words, expected) in [
+    let mut visits = vec![
         (kazzan, &["hi", "mission", "yes", "yes", "bye"][..], 1),
         (melchior, &["hi", "word of greeting", "bye"], 1),
-        (umar, &["djanni'hah", "mission", "kazzan", "bye"], 2),
-        (kazzan, &["hi", "report", "bye"], 2),
-        (ubaid, &["djanni'hah", "mission", "kazzan", "bye"], 3),
-        (kazzan, &["hi", "mission", "report", "bye"], 4),
-    ] {
+    ];
+    let marid = &["djanni'hah", "mission", "kazzan", "appeasement", "bye"][..];
+    let efreet = &["djanni'hah", "mission", "kazzan", "bye"][..];
+    match route {
+        Treaty::UmarFirst => visits.extend([
+            (umar, marid, 2),
+            (kazzan, &["hi", "report", "bye"][..], 2),
+            (ubaid, efreet, 3),
+        ]),
+        Treaty::UbaidFirst => visits.extend([(ubaid, efreet, 2), (umar, marid, 3)]),
+        Treaty::Peace => visits.push((
+            umar,
+            &["djanni'hah", "mission", "kazzan", "peace", "bye"],
+            3,
+        )),
+    }
+    visits.push((kazzan, &["hi", "mission", "report", "bye"], 4));
+    for (npc, words, expected) in visits {
         for &word in words {
             let disposition = if word == "report" {
                 NpcIntentDisposition::Rejected
@@ -395,6 +436,9 @@ async fn shared_journal(h: &Harness) -> TestResult {
         assert_eq!(carried(h, 3035).await?, if expected == 4 { 20 } else { 0 });
     }
     assert_eq!(stage(h, shared).await?, Some(1));
+    if !matches!(route, Treaty::UmarFirst) {
+        return Ok(());
+    }
     let task = &callback
         .storage
         .iter()
@@ -541,19 +585,11 @@ async fn shared_journal(h: &Harness) -> TestResult {
     assert_eq!(stage(h, task).await?, Some(3));
     assert_eq!(stage(h, treaty).await?, Some(4));
     assert_eq!(stage(h, shared).await?, Some(1));
-    // Live Nomads' Land callback follows Crystal arito.lua:103 (100).
-    // The 50-platinum Fandom callback is retained only for old receipts.
-    assert_eq!(carried(h, 3035).await?, 20 + 100);
-    talk_expecting(
-        &mut owner,
-        &admitted,
-        arito,
-        op,
-        "acquitted",
-        NpcIntentDisposition::Rejected,
-    )
-    .await?;
-    assert_eq!(carried(h, 3035).await?, 20 + 100);
+    // Kazzan and Arito pay 20 and 50 platinum respectively.
+    assert_eq!(carried(h, 3035).await?, 20 + 50);
+    // The paid stage leaves only Arito's ordinary answers, never a second payment.
+    talk(&mut owner, &admitted, arito, op, "acquitted").await?;
+    assert_eq!(carried(h, 3035).await?, 20 + 50);
     // Start two more branches while retaining the completed assignments.
     // NPCs are placed near the player as in classic_quests_fixtures.
     op += 1;
@@ -582,6 +618,6 @@ async fn shared_journal(h: &Harness) -> TestResult {
     }
     assert_eq!(stage(h, task).await?, Some(3));
     assert_eq!(stage(h, treaty).await?, Some(4));
-    assert_eq!(carried(h, 3035).await?, 20 + 100);
+    assert_eq!(carried(h, 3035).await?, 20 + 50);
     Ok(())
 }

@@ -126,20 +126,20 @@ fn searoutes_and_palimuth_sewer_assignment() -> TestResult {
                     assert_eq!(stage(h, line).await?, Some(4));
                     assert_eq!(stage(h, mission).await?, None);
                     // Crystal palimuth.lua:79-91 bundles four marks and both writes.
-                    // The storage planner refuses MapMark. Verify atomic refusal on retry.
-                    for id in [26, 27] {
-                        talk_expecting(owner, player, palimuth, id, "mission", Rejected).await?;
-                        assert_eq!(stage(h, line).await?, Some(4));
-                        assert_eq!(stage(h, mission).await?, None);
-                        let marks: i64 = sqlx::query_scalar(
-                            "SELECT count(*) FROM game_character_quest_map_marks",
-                        )
-                        .fetch_one(&h.pool)
-                        .await?;
-                        assert_eq!(marks, 0);
-                    }
+                    // The marks and both writes commit together; a repeated ask adds nothing.
+                    talk(owner, player, palimuth, 26, "mission").await?;
+                    assert_eq!(stage(h, line).await?, Some(5));
+                    assert_eq!(stage(h, mission).await?, Some(1));
+                    let marks: Vec<(i32, i32, i16, String)> = sqlx::query_as(
+                        "SELECT x,y,floor,label FROM game_character_quest_map_marks ORDER BY label",
+                    )
+                    .fetch_all(&h.pool)
+                    .await?;
+                    assert_eq!(marks.len(), 4, "{marks:?}");
+                    assert_eq!(marks[0], (32823, 31161, -8, "Sewer Problem 1".to_owned()));
+                    assert_eq!(marks[1], (32795, 31152, -8, "Sewer Problem 2".to_owned()));
                     eprintln!(
-                        "POSTGRES_EXECUTED Yalahar rank gate, refused honey exchange, Palimuth 3 -> 4 and atomic assignment refusal"
+                        "POSTGRES_EXECUTED Yalahar rank gate, refused honey exchange, Palimuth 3 -> 5 and four map marks"
                     );
                     Ok(())
                 })
@@ -152,4 +152,79 @@ fn searoutes_and_palimuth_sewer_assignment() -> TestResult {
         result.is_ok()
     );
     result
+}
+
+// Fandom, Wyrdin's Apprentice/Transcripts, Access to Yalahar. Stage both NPCs
+// beside the player in Yalahar to exercise the handoff without simulating a sail.
+#[test]
+fn free_account_apprentice_password_and_research_notes() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "yalahar-apprentice",
+        256 << 20,
+        || {
+            quest_npc_scenario(start()?, Some(80), false, 16, |owner, player, h| {
+                Box::pin(async move {
+                    let [apprentice, timothy] = install(
+                        owner,
+                        player,
+                        ["oteryn:npc.wyrdins_apprentice", "oteryn:npc.timothy"],
+                    )
+                    .await?;
+                    let password =
+                        "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/whizzkid";
+                    let way =
+                        "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/the_way_to_yalahar";
+                    // Carry exactly two platinum and fifty gold coins for the one-time fee.
+                    for (id, count, ordinal) in [(3035, 2, 81), (3031, 50, 82)] {
+                        let fence = owner
+                            .current_quest_fence(player.game_session_id)
+                            .await
+                            .map_err(|_| "quest fence")?
+                            .ok_or("quest fence")?;
+                        input_item(
+                            owner,
+                            fence.item_fence(),
+                            &Offering {
+                                position: start()?,
+                                item: format!("oteryn:item.tibia.i{id}"),
+                                count,
+                            },
+                            ordinal,
+                            true,
+                        )
+                        .await?;
+                        assert_eq!(carried(h, id).await?, i64::from(count));
+                    }
+                    talk(owner, player, apprentice, 1, "hi").await?;
+                    talk(owner, player, apprentice, 2, "yalahar").await?;
+                    let price = talk(owner, player, apprentice, 3, "yes").await?;
+                    assert!(
+                        price.iter().any(|line| line.contains("250 gold")),
+                        "{price:?}"
+                    );
+                    // The talk may store the unset track as 0; only 1 knows the password.
+                    assert_eq!(stage(h, password).await?.unwrap_or(0), 0);
+                    let receipt = talk(owner, player, apprentice, 4, "yes").await?;
+                    assert!(
+                        receipt.iter().any(|line| line.contains("whizzkid")),
+                        "{receipt:?}"
+                    );
+                    assert_eq!(carried(h, 3035).await?, 0);
+                    assert_eq!(carried(h, 3031).await?, 0);
+                    assert_eq!(stage(h, password).await?, Some(1));
+                    assert_eq!(stage(h, way).await?, Some(1));
+                    talk(owner, player, apprentice, 5, "bye").await?;
+                    talk(owner, player, timothy, 6, "hi").await?;
+                    talk(owner, player, timothy, 7, "research notes").await?;
+                    talk(owner, player, timothy, 8, "yes").await?;
+                    assert_eq!(stage(h, way).await?, Some(2));
+                    assert_eq!(carried(h, 9171).await?, 1);
+                    Ok(())
+                })
+            })
+        },
+    )
 }

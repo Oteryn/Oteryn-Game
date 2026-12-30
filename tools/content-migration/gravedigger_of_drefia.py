@@ -227,7 +227,10 @@ def world_content():
                  failure_teleport=dict(x=fail_x, y=fail_y, floor=floor))
     callback('brain-heater', 4631, 'actions_brain', progress(8, 9),
              requires_world_admission=True,
-             effects=dict(carried_inputs=[amount(9659, 2)], item_reward=amount(19078)),
+             offerings=[dict(position=dict(x=x, y=32332, floor=-10), **amount(9659))
+                        for x in (33020, 33025)],
+             sources=[source(scene('actions_brain'), '3-15')],
+             effects=dict(item_reward=amount(19078)),
              failure_message='No brains', success_message='<brzzl> <frzzp> <fsssh>')
     callback('hallow-bone', 4633, 'actions_bones', progress(17, 19),
              requires_world_admission=True, item_on_target=tool(19090, replacement=19089))
@@ -305,7 +308,17 @@ def world_content():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--brain-heater', action='store_true',
+                        help='Project only the heater into the split Drefia world document')
     args = parser.parse_args()
+    if args.brain_heater:
+        path = ROOT / f'content/quests/world-callbacks/{SLUG}.json'
+        packet = json.loads(path.read_bytes())
+        heater, = (row for row in world_content() if row['key'].endswith('-brain-heater'))
+        index, = (i for i, row in enumerate(packet['callbacks']) if row['key'] == heater['key'])
+        packet['callbacks'][index] = heater
+        write(path, packet, args.check)
+        return
     offers, callbacks = npc_content(ROOT)
     world = world_content()
     packet = json.loads((ROOT / WORLD).read_bytes())

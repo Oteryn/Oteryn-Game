@@ -388,6 +388,35 @@ fn evaluation_defaults_do_not_seed_unrelated_live_progress() {
 }
 
 #[test]
+fn the_evaluation_view_is_built_once_and_dropped_by_a_committed_receipt()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    use oteryn_gameplay_quests::quest::QuestTrack;
+    let key = "oteryn:quest-progress/storage/4500";
+    let catalogue = QuestStateCatalogue::new("content-1", vec![QuestTrack {
+        key: key.into(), quest: "oteryn:quest/initials".into(), initial: 0, min: -1, max: 1,
+    }], vec![]).map_err(|error| format!("{error:?}"))?;
+    let mut copy = QuestStateCopy::default();
+    let first = copy.read_tracks(&catalogue).ok_or("bounded defaults")?;
+    let again = copy.read_tracks(&catalogue).ok_or("bounded defaults")?;
+    assert!(Arc::ptr_eq(&first, &again), "one line's owners share one view");
+    let committed = CommittedQuestTransition {
+        hoard_reward: None,
+        reward_roll: None,
+        character_id: CharacterId::from_bytes(id(1)).map_err(|error| format!("{error:?}"))?,
+        cause: QuestCause::Command(command(5, 1)),
+        transition_key: "oteryn:t/initials".into(), quest_key: "oteryn:quest/initials".into(),
+        original_character_revision: CharacterRevision::new(1).map_err(|error| format!("{error:?}"))?,
+        committed_character_revision: CharacterRevision::new(2).map_err(|error| format!("{error:?}"))?,
+        pinned_content_revision: "content-1".into(), definition_hash: [7; 32], completes: false,
+        changes: vec![QuestTrackChange { track: key.into(), before: 0, after: 1 }], experience: None,
+    };
+    assert!(copy.apply(&committed));
+    assert_eq!(copy.read_tracks(&catalogue).ok_or("bounded defaults")?.get(key), Some(&1));
+    assert_eq!(first.get(key), Some(&0), "a view already read stays as it was");
+    Ok(())
+}
+
+#[test]
 fn srx3_rotten_area_source_think_cause_has_its_own_occurrence_namespace() {
     let cause = QuestCause::stored("source_think", id(24), 0)
         .expect("server-owned source think must decode its own immutable occurrence namespace");

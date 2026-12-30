@@ -123,6 +123,10 @@ pub(super) fn scene(
     let (bytes, mut pins) = crate::map::boot::tests::bundle();
     let mut data = bundle::read(&bytes)?;
     data.manifest.palette.truncate(1);
+    if entry.key.contains("/hive_outpost/") {
+        // Combat needs a source appearance to resolve both protection zones.
+        data.manifest.palette[0].key = "oteryn:terrain.tibia.i100".into();
+    }
     for callback in [entry, marker] {
         let appearance = callback.selector.appearance.ok_or("appearance")?;
         data.manifest.palette.push(bundle::PaletteEntry {
@@ -335,6 +339,8 @@ pub(super) async fn step(
 ) -> TestResult {
     // Each helper call reconnects the transport, retaining the real movement cadence.
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    // Cases number their own commands and may skip some; the wire accepts no gap.
+    let command = command.min(admitted.continuity.next_command_id);
     super::quest_world_callbacks_fixtures::wire(
         owner,
         admitted,

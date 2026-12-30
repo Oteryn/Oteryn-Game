@@ -211,6 +211,10 @@ fn qstep_guard_on_an_authored_teleport_keeps_source_for_step_in() -> TestResult 
 #[cfg(not(oteryn_pg_shard_secondary))]
 const GUARDED_TELEPORT_GATES: &[(&str, Position)] = &[
     (
+        "oteryn:quest-callback/ancient-tombs-mahrdis-room",
+        position(33183, 32757, -15),
+    ),
+    (
         "oteryn:quest-callback/authored-ferumbras-exit/mazoran",
         position(33585, 32699, -14),
     ),
@@ -245,6 +249,10 @@ const GUARDED_TELEPORT_GATES: &[(&str, Position)] = &[
     (
         "oteryn:quest-callback/authored-within-the-tides/reef-dive",
         position(33743, 32778, -7),
+    ),
+    (
+        "oteryn:quest-callback/dream-courts/dream-scar-portal",
+        position(32208, 32033, -13),
     ),
     (
         "oteryn:quest-callback/dream-courts/nexus-rubble",

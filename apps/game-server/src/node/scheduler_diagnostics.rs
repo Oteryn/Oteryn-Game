@@ -43,6 +43,12 @@ impl Pass {
         self.finish(success);
     }
 
+    /// The work did not get its turn yet and is asked for again. That is no failure.
+    pub(in crate::node) fn defer(mut self, delay: Duration) {
+        self.span.set_outcome("deferred");
+        workers::complete(self.worker, Some(delay), None);
+    }
+
     pub(in crate::node) fn finish(mut self, success: bool) {
         let error = (!success).then(|| SchedulerErrorKind::JobFailed.code());
         if let Some(code) = error {
@@ -65,6 +71,11 @@ mod tests {
     {
         let success = capture(|| pass(Worker::Journal, "journal_test", None).finish(true));
         assert!(success.is_empty(), "{success:?}");
+
+        let deferred = capture(|| {
+            pass(Worker::Journal, "journal_test", None).defer(Duration::from_secs(1));
+        });
+        assert!(deferred.is_empty(), "{deferred:?}");
 
         let retry = capture(|| pass(Worker::Journal, "journal_test", None).finish(false));
         let [line] = retry.as_slice() else {

@@ -113,7 +113,7 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn talk(
         commands,
         Some(NpcIntentDisposition::Ok),
         None,
-        None,
+        &[],
     )
     .await
 }
@@ -125,6 +125,17 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn talk_with_
     commands: &[(u64, &str)],
     reply: &str,
 ) -> TestResult {
+    talk_with_replies(owner, admitted, npc, commands, &[reply]).await
+}
+
+/// `replies` belong to the last commands, in their order.
+pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn talk_with_replies(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: EntityRef,
+    commands: &[(u64, &str)],
+    replies: &[&str],
+) -> TestResult {
     conversation(
         owner,
         admitted,
@@ -132,7 +143,7 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn talk_with_
         commands,
         Some(NpcIntentDisposition::Ok),
         None,
-        Some(reply),
+        replies,
     )
     .await
 }
@@ -150,7 +161,7 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn talk_refus
         commands,
         Some(NpcIntentDisposition::Rejected),
         None,
-        None,
+        &[],
     )
     .await
 }
@@ -173,7 +184,7 @@ pub(super) async fn talk_refused_with_parked_confirmation(
         commands,
         Some(NpcIntentDisposition::Rejected),
         Some(ConfirmationBlock::ParkLane(*command_id)),
-        None,
+        &[],
     )
     .await
 }
@@ -205,7 +216,7 @@ pub(super) async fn talk_with_busy_holder(
             command_id: 2,
             exhaust,
         }),
-        None,
+        &[],
     )
     .await
 }
@@ -216,7 +227,7 @@ pub(super) async fn talk_interrupted(
     npc: EntityRef,
     commands: &[(u64, &str)],
 ) -> TestResult {
-    conversation(owner, admitted, npc, commands, None, None, None).await
+    conversation(owner, admitted, npc, commands, None, None, &[]).await
 }
 
 async fn conversation(
@@ -226,7 +237,7 @@ async fn conversation(
     commands: &[(u64, &str)],
     expected_last: Option<NpcIntentDisposition>,
     block: Option<ConfirmationBlock>,
-    expected_reply: Option<&str>,
+    expected_replies: &[&str],
 ) -> TestResult {
     owner.clock_origin = owner
         .clock_origin
@@ -269,6 +280,9 @@ async fn conversation(
         let mut sent = 0_usize;
         for (offset, (command_id, text)) in commands.iter().enumerate() {
             let last = offset + 1 == commands.len();
+            let expected_reply = (offset + expected_replies.len())
+                .checked_sub(commands.len())
+                .and_then(|reply| expected_replies.get(reply));
             let replay = *command_id < expected_next;
             if !replay {
                 expected_next = command_id.checked_add(1).ok_or("command exhaustion")?;
@@ -326,6 +340,7 @@ async fn conversation(
             }
             let mut result_received = false;
             let mut lines = None;
+            let mut answered = false;
             loop {
                 let frame = match read_frame(&mut client).await {
                     Err(error)
@@ -369,22 +384,28 @@ async fn conversation(
                         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
                     }
                     result_received = true;
-                } else if expected_reply.is_some()
+                } else if !expected_replies.is_empty()
                     && envelope.message_type() == MessageType::StateDelta
                 {
                     let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
                     if delta.domain_id == STATE_DOMAIN_NPC_CONVERSATION {
                         let reply = decode_npc_conversation(delta.payload).map_err(debug)?;
+                        // An NPC without a greeting line opens the talk with an empty reply.
+                        answered = true;
                         if !reply.lines.is_empty() {
                             lines = Some(reply.lines);
                         }
                     }
                 }
-                if result_received && (expected_reply.is_none() || lines.is_some()) {
+                if result_received
+                    && (expected_replies.is_empty()
+                        || lines.is_some()
+                        || (expected_reply.is_none() && answered))
+                {
                     break;
                 }
             }
-            if let Some(expected) = expected_reply.filter(|_| last) {
+            if let Some(&expected) = expected_reply {
                 assert_eq!(lines.ok_or("Grizzly reply")?, [expected], "{text}");
             }
         }

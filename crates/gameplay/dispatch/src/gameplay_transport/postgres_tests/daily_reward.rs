@@ -247,18 +247,33 @@ async fn remote_case(
     }
     sqlx::raw_sql("DROP TRIGGER remote_claim_fail ON game_character_daily_reward_lines; DROP FUNCTION remote_claim_fail()")
         .execute(&harness.pool).await?;
-    let (_, output) = serve(
-        owner,
-        admitted,
-        &[(6322, &[]), (6321, &[]), (6321, &[]), (6322, &[])],
+    let (_, output) = serve(owner, admitted, &[(6322, &[])]).await?;
+    assert!(results(&output)?[0].2.ends_with(&[56, 1, 64, 2]));
+    let command = crate::gameplay_transport::connection::UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id: admitted.continuity.next_command_id,
+        item_fence: admitted.item_fence,
+    };
+    let reference = crate::foundation::CommandRef::new(
+        command.game_session_id,
+        crate::foundation::CommandId::new(command.command_id).map_err(debug)?,
+    );
+    let capabilities = admitted.continuity.selected_capabilities.to_vec();
+    // Scope the fault to the claim route, after the connection's join writes.
+    let (reply, lost) = super::holder_wait_fixtures::lose_commit_reply(
+        owner.root,
+        reference,
+        crate::gameplay_transport::daily_reward::dispatch(owner, actor, command, 6321, &[], &capabilities),
     )
     .await?;
+    assert!(lost, "the daily claim committed before losing its reply");
+    let (status, reply) = crate::gameplay_transport::daily_reward::result(6321, reply);
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(reply.get(1), Some(&1));
+    let (_, output) = serve(owner, admitted, &[(6321, &[]), (6322, &[])]).await?;
     let values = results(&output)?;
-    assert!(values[0].2.ends_with(&[56, 1, 64, 2]));
-    assert_eq!(values[1].1, CommandStatus::Accepted);
-    assert_eq!(values[1].2.get(1), Some(&1));
-    assert_eq!(values[2].2, [8, 2]);
-    assert!(values[3].2.ends_with(&[56, 0, 64, 1]));
+    assert_eq!(values[0].2, [8, 2]);
+    assert!(values[1].2.ends_with(&[56, 0, 64, 1]));
     let binding: Vec<u8> =
         sqlx::query_scalar("SELECT request_binding FROM game_character_daily_reward_claims")
             .fetch_one(&harness.pool)
@@ -278,7 +293,7 @@ async fn remote_case(
         .bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
     assert_eq!(tokens, 1);
     if targuna {
-        targuna_tasks::assert_task(&harness.pool, CommittedAction::DailyReward, Some(values[1].0)).await?;
+        targuna_tasks::assert_task(&harness.pool, CommittedAction::DailyReward, Some(command.command_id)).await?;
     }
     Ok(())
 }

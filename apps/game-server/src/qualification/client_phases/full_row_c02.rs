@@ -329,12 +329,14 @@ pub(super) async fn clear_bow_offhand(client: &mut DevClientSession) -> TestResu
     };
     let handle = offhand.item.handle;
     client.take_events();
-    let moved = client
-        .move_item(&items::ItemMoveIntent {
+    let (moved, _, _) = character_prep::move_item_unless_busy(
+        client,
+        &items::ItemMoveIntent {
             source: handle,
             destination: items::ItemMoveDestination::MainBackpack,
-        })
-        .await?;
+        },
+    )
+    .await?;
     wait_moved_inventory(client, moved, |view| {
         !view
             .equipment
@@ -352,12 +354,14 @@ pub(super) async fn equip(
 ) -> TestResult {
     let source = carried(client, key)?;
     client.take_events();
-    let reply = client
-        .move_item(&items::ItemMoveIntent {
+    let (reply, _, _) = character_prep::move_item_unless_busy(
+        client,
+        &items::ItemMoveIntent {
             source,
             destination: items::ItemMoveDestination::Equipment(slot),
-        })
-        .await?;
+        },
+    )
+    .await?;
     wait_moved_inventory(client, reply, |view| {
         view.equipment
             .iter()

@@ -360,6 +360,12 @@ pub(super) struct SessionSnapshot {
     pub(super) combat_sent: Option<(u64, ActorCombatState)>,
 }
 
+/// Names the part of the join snapshot that could not be read; the client only sees the end.
+fn unread(part: &str) -> ServeEnd {
+    operator_event(&format!("event=join_snapshot_unread part={part}"));
+    ServeEnd::Disconnected
+}
+
 pub(super) async fn sessions<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
@@ -464,7 +470,7 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             authority
                 .prepare_snapshot_chat(actor, *admitted, chat_active, npc_active)
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?,
+                .map_err(|_| unread("chat"))?,
         )
     } else {
         None
@@ -538,7 +544,7 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
         let state = authority
             .observe_expert_modes(actor, admitted.game_session_id)
             .await
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| unread("expert_modes"))?;
         let combat = &mut admitted.continuity.combat;
         combat.expert_revision = combat
             .expert_revision
@@ -564,7 +570,7 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             .observe_combat_state(actor, admitted.game_session_id)
             .await
         else {
-            return Err(ServeEnd::Disconnected);
+            return Err(unread("combat_state"));
         };
         let Some((revision, payload)) = admitted.continuity.combat.snapshot(&state) else {
             return Err(ServeEnd::Disconnected);
@@ -626,8 +632,13 @@ pub(super) async fn world<A: FreshAdmissionAuthority>(
             );
         let observed = authority.observe_world_map(actor, &mut view, items).await;
         admitted.continuity.item_view = items.continuity();
-        let Some(Ok(Some(MapUpdate::Snapshot(snapshot)))) = observed else {
-            return Err(ServeEnd::Disconnected);
+        let snapshot = match observed {
+            Some(Ok(Some(MapUpdate::Snapshot(snapshot)))) => snapshot,
+            Some(Err(error)) => {
+                operator_event(&format!("event=join_map_refused outcome={error:?}"));
+                return Err(ServeEnd::Disconnected);
+            }
+            _ => return Err(unread("world_map")),
         };
         admitted.continuity.world_map_revision = view.revision();
         map_snapshot = snapshot;

@@ -77,8 +77,28 @@ async fn pick_berry(
     admitted: AdmittedSession,
     h: &Harness,
     command: u64,
+    busy_season_lookup: bool,
 ) -> TestResult {
-    super::qengine_kill_stories_fixtures::death(owner, &admitted, WOLF, command).await?;
+    use crate::gameplay_transport::kill_reward::{DrainOutcome, VINTAGE_LOOT_BUSY};
+    if busy_season_lookup {
+        let target =
+            super::qengine_kill_stories_fixtures::queue_death(owner, &admitted, WOLF, command)
+                .await?;
+        let result = VINTAGE_LOOT_BUSY
+            .scope(
+                (),
+                Box::pin(owner.drain_kill_rewards(admitted.game_session_id)),
+            )
+            .await;
+        assert_eq!(
+            result,
+            DrainOutcome::Deferred,
+            "the busy season read defers the loot roll"
+        );
+        super::qengine_kill_stories_fixtures::drain_deaths(owner, &admitted, &[target]).await?;
+    } else {
+        super::qengine_kill_stories_fixtures::death(owner, &admitted, WOLF, command).await?;
+    }
     let found: Option<(sqlx::types::Uuid, sqlx::types::Uuid)> = sqlx::query_as(
         "SELECT item_instance_id, parent_item_instance_id
          FROM game_item_corpse_container_entries
@@ -205,7 +225,14 @@ pub(super) async fn exercise(
 
     arrive(owner, admitted, tile(HUNT)).await?;
     for total in 1..=10 {
-        pick_berry(owner, *admitted, h, 300 + u64::try_from(total)? * 2).await?;
+        pick_berry(
+            owner,
+            *admitted,
+            h,
+            300 + u64::try_from(total)? * 2,
+            total == 1,
+        )
+        .await?;
         assert_eq!(stage(h, COLLECTED).await?, Some(total));
         assert_eq!(carried(h, 12252).await?, total);
     }
@@ -260,16 +287,13 @@ pub(super) async fn exercise(
     assert_eq!(stage(h, BATCH).await?, Some(12));
     let settled_at = stage(h, SETTLED_AT).await?.ok_or("settled vintage clock")?;
     assert!(settled_at <= h.root.read_quest_clock().await?);
-    for (command, text) in [(502, "vintage"), (503, "next vintage")] {
-        talk_expecting(
-            owner,
-            admitted,
-            gruffy,
-            command,
-            text,
-            NpcIntentDisposition::Rejected,
-        )
-        .await?;
+    // The settled batch has no answer left; a new one still waits for the next day.
+    for (command, text, expected) in [
+        (502, "vintage", NpcIntentDisposition::Ok),
+        (503, "next vintage", NpcIntentDisposition::Rejected),
+    ] {
+        let lines = talk_expecting(owner, admitted, gruffy, command, text, expected).await?;
+        assert!(lines.is_empty(), "{text}: {lines:?}");
     }
     assert_eq!(stage(h, BATCH).await?, Some(12));
     assert_eq!(carried(h, 266).await?, 3);

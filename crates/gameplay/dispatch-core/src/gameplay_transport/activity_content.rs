@@ -23,6 +23,23 @@ pub enum AssignmentReadFault {
     UnavailableOnceThenActivation,
     Unavailable,
     InvalidStoredState,
+    /// The first read of the room registration, after the content was published.
+    RegistrationUnavailableOnce,
+}
+
+/// Fail the first registration read of a room, as a busy database would.
+#[cfg(any(test, feature = "test-support"))]
+pub fn registration_read_fault() -> Option<crate::durability::DurabilityError> {
+    ASSIGNMENT_READ_FAILURES
+        .try_with(|(fault, failures)| {
+            (*fault == AssignmentReadFault::RegistrationUnavailableOnce && failures.get() == 0)
+                .then(|| {
+                    failures.set(1);
+                    crate::durability::DurabilityError::RootNotReady
+                })
+        })
+        .ok()
+        .flatten()
 }
 
 impl<'a, 'f, 's> AdmissionOwners<'a, 'f, 's> {
@@ -33,6 +50,9 @@ impl<'a, 'f, 's> AdmissionOwners<'a, 'f, 's> {
         #[cfg(any(test, feature = "test-support"))]
         if let Ok(Some(error)) = ASSIGNMENT_READ_FAILURES.try_with(|(fault, failures)| {
             use crate::durability::DurabilityError;
+            if *fault == AssignmentReadFault::RegistrationUnavailableOnce {
+                return None;
+            }
             if matches!(
                 fault,
                 AssignmentReadFault::UnavailableOnce
@@ -45,6 +65,7 @@ impl<'a, 'f, 's> AdmissionOwners<'a, 'f, 's> {
             Some(match fault {
                 AssignmentReadFault::UnavailableOnce
                 | AssignmentReadFault::UnavailableOnceThenActivation
+                | AssignmentReadFault::RegistrationUnavailableOnce
                 | AssignmentReadFault::Unavailable => DurabilityError::RootNotReady,
                 AssignmentReadFault::InvalidStoredState => DurabilityError::InvalidStoredState,
             })

@@ -1,4 +1,4 @@
-//! Earn the outfit through weekly deliveries and expose the separate journal gap.
+//! Complete all three hunts and pay for each outfit piece with weekly delivery points.
 use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult,
     creature_death_fixtures::death,
@@ -98,11 +98,11 @@ async fn play(
         "../../../../../../content/quests/authored-bindings/qmech-m01c-feral-trappers.json"
     ))?;
     let quest = &binding["quests"][0];
-    let counter = &quest["stages"][1]["trigger"]["counter"];
-    let route = counter["gate"].as_str().ok_or("route")?;
-    let kills = counter["track"].as_str().ok_or("kills")?;
-    let creature = counter["creature"].as_str().ok_or("creature")?;
-    let goal = counter["maximum"].as_i64().ok_or("goal")?;
+    let key = quest["quest"].as_str().ok_or("quest key")?;
+    let stages = quest["stages"].as_array().ok_or("hunting programme")?;
+    let route = stages[1]["trigger"]["counter"]["gate"]
+        .as_str()
+        .ok_or("route")?;
     let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
     owner.quest_catalogue = Some(std::sync::Arc::new(
@@ -140,26 +140,36 @@ async fn play(
     assert_eq!((started.refusal, started.points), (0, 0));
     assert!(started.weekly.started);
     assert_eq!(track(h, route).await?, Some(1));
-    assert_eq!(track(h, kills).await?, None);
     let early = board(owner, admitted, 88001, 16, offers[1].id).await?;
     assert_eq!((early.refusal, early.points), (8, 0));
-    for n in 1..=goal {
-        death(owner, admitted, creature, 88001 + u64::try_from(n)?).await?;
-        assert_eq!(track(h, kills).await?, Some(n));
-        assert_eq!(track(h, route).await?, Some(if n == goal { 2 } else { 1 }));
-    }
-    // No authored s3 exchange. The ordinary shop still requires Hunting Task Points.
-    let refused = board(owner, admitted, 89000, 16, offers[0].id).await?;
-    assert_eq!((refused.refusal, refused.points), (4, 0));
-    assert_eq!(track(h, route).await?, Some(2));
-    eprintln!("{}: {goal} kills, first exchange refused", quest["quest"]);
-
-    // Continue independently through the published weekly shop, using earned points only.
-    let mut state = refused;
-    let mut id = 90000;
+    let mut state = early;
+    let mut id = 88001;
     let mut weeks = 0_u32;
     for (part, offer) in offers.iter().enumerate() {
         assert_eq!(usize::from(offer.addon), part);
+        let gate = part * 2 + 1;
+        let counter = &stages[gate]["trigger"]["counter"];
+        let kills = counter["track"].as_str().ok_or("kills")?;
+        let creature = counter["creature"].as_str().ok_or("creature")?;
+        let goal = counter["maximum"].as_i64().ok_or("goal")?;
+        let start = i64::try_from(gate)?;
+        assert_eq!(goal, 25);
+        assert_eq!(track(h, route).await?, Some(start));
+        assert_eq!(track(h, kills).await?, None);
+        for n in 1..=goal {
+            id += 1;
+            death(owner, admitted, creature, id).await?;
+            assert_eq!(track(h, kills).await?, Some(n));
+            if n == goal {
+                super::creature_death_fixtures::clear_hunting_ground(&h.pool).await?;
+            }
+            assert_eq!(track(h, route).await?, Some(start + i64::from(n == goal)));
+        }
+        // Hunt credit alone never pays the shop's price.
+        id += 1;
+        let refused = board(owner, admitted, id, 16, offer.id).await?;
+        assert_eq!((refused.refusal, refused.points), (4, state.points));
+        assert_eq!(track(h, route).await?, Some(start + 1));
         let price = u64::from(offer.points);
         while state.points < price {
             if !state.weekly.started {
@@ -181,14 +191,16 @@ async fn play(
             && row.price == offer.points
             && row.primary == u32::from(offer.appearance_or_item)
             && row.addon == offer.addon));
-        assert_eq!(
-            track(h, route).await?,
-            Some(2),
-            "shop did not advance journal"
-        );
+        let after = [3, 5, 8][part];
+        assert_eq!(track(h, route).await?, Some(after));
+        let completed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_character_quest_states WHERE quest_key=$1 AND completed_character_revision IS NOT NULL)",
+        ).bind(key).fetch_one(&h.pool).await?;
+        assert_eq!(completed, part == 2);
         id += 1;
         let replay = board(owner, admitted, id, 16, offer.id).await?;
         assert_eq!((replay.refusal, replay.points), (7, state.points));
+        assert_eq!(track(h, route).await?, Some(after));
         let grants: Vec<String> = sqlx::query_scalar("SELECT r.unlock_key FROM game_account_appearance_unlock_receipts r
             JOIN game_account_appearance_unlocks u USING(account_id, unlock_key, grant_occurrence_id)
             WHERE r.source_kind='task_board' ORDER BY r.unlock_key LIMIT 4")

@@ -5,21 +5,26 @@ use super::classic_quest_native_fixtures::{use_object, use_tool};
 use super::classic_quests_fixtures::{install_positions, progress};
 use super::fixture::{Harness, debug, id, run};
 use super::qengine_kill_stories_fixtures::move_actor;
-use super::qengine_outfit_stories_fixtures::{quantity, select_outfit_capabilities};
+use super::qengine_outfit_stories_fixtures::quantity;
 use super::qengine_rewards_fixtures::{counts, wire_reward};
 use super::quest_world_callbacks_fixtures::{local, world_cells};
-use super::{ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session};
+use super::{
+    AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
+};
 use crate::content::{NativeEntryStart, channel_content_pin::ChannelContentPin};
 use crate::foundation::{ChannelRuntimeV1, NodeId};
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use oteryn_gameplay_quests::quest::{
     loader, reward_callbacks,
     world_callbacks::{self, Position, Trigger},
 };
+use oteryn_protocol_oteryn::world_object::{
+    MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
+};
 use oteryn_protocol_oteryn::{
     npc_service::NpcIntentDisposition, world_object::UseDisposition, world_spatial::StepDirection,
 };
-use std::time::Instant;
+use std::{num::NonZeroU64, time::Instant};
 
 const NAME: &str = "dream_warden_outfits_journey";
 
@@ -91,6 +96,14 @@ fn journey() -> TestResult {
             .find(|r| r.key == format!("oteryn:quest-callback/authored-q115-{name}"))
             .ok_or_else(|| format!("site {name}"))
     };
+    let native_site = |name: &str| {
+        let row = world_rows
+            .iter()
+            .find(|r| r.key == format!("oteryn:quest-callback/roshamuul-{name}"))
+            .ok_or_else(|| format!("site {name}"))?;
+        let target = row.selector.native.as_ref().ok_or("native site")?;
+        Ok::<_, String>((row, target))
+    };
     let first = site("tea-cup")?;
     let trigger = first.selector.position.ok_or("cup position")?;
     let mut cells = Vec::new();
@@ -109,10 +122,25 @@ fn journey() -> TestResult {
             {
                 objects.push((at, appearance));
             }
-            if let Some(tool) = &row.item_on_target {
+            if let Some(tool) = &row.item_on_target
+                && !tool.reusable
+            {
                 purchases.push((tool.item.as_str(), i64::from(tool.count)));
             }
         }
+    }
+    // Retain the intervening map layers below each native use target.
+    for (name, layers) in [
+        ("morax-pillow", &[19959, 19958][..]),
+        ("stony-pond", &[19867][..]),
+        ("pond-chest", &[][..]),
+    ] {
+        let (_, target) = native_site(name)?;
+        let at = target.position;
+        cells.extend([at, beside(at)]);
+        assert_eq!(usize::from(target.ordinal), layers.len() + 1);
+        objects.extend(layers.iter().map(|&appearance| (at, appearance)));
+        objects.push((at, target.appearance));
     }
     // Keep a spare claw so a replay cannot fail merely for lack of an item.
     for exchange in [mask, claw, claw] {
@@ -233,7 +261,17 @@ fn journey() -> TestResult {
         }
         // The use evidence names the World day the holder serves.
         owner.reset_epoch = 2;
-        select_outfit_capabilities(&owner, &mut admitted)?;
+        // Tea preparation needs carried-item and world targets as well as outfit grants.
+        let offered = crate::gameplay_transport::appearance_change::offer::offered(
+            owner.offered_capabilities(),
+            owner.appearance_available(),
+        );
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                &offered,
+                &[3, 4, 6, 11, 15, 18, 25],
+            )
+            .ok_or("capabilities")?;
         assert!(owner.track_restored(
             session,
             deps.actor,
@@ -250,6 +288,22 @@ fn journey() -> TestResult {
         );
         for (mission, npc, sites) in missions {
             for name in sites {
+                if *name == "spring-water" {
+                    let blend = reward("q115-blend")?;
+                    let leaves = blend.carried_item.as_deref().ok_or("leaves")?;
+                    let cup = blend.carried_target.as_deref().ok_or("cup")?;
+                    craft(&mut owner, &mut admitted, leaves, cup).await?;
+                    assert_eq!(quantity(&h, leaves).await?, 0);
+                    assert_eq!(quantity(&h, cup).await?, 0);
+                    assert_eq!(
+                        quantity(&h, &blend.give.as_ref().ok_or("blend")?.item).await?,
+                        1
+                    );
+                    assert_eq!(
+                        progress(&owner, &admitted, &authority, &blend.storage[0].track).await?,
+                        1
+                    );
+                }
                 let row = site(name)?;
                 let at = row.selector.position.ok_or("site")?;
                 move_actor(&owner, deps.actor, local(beside(at))).await?;
@@ -267,6 +321,10 @@ fn journey() -> TestResult {
                         .ok_or("broken dream")?
                         .parse()?;
                     let before = quantity(&h, &tool.item).await?;
+                    tokio::time::sleep(
+                        crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN,
+                    )
+                    .await;
                     assert_eq!(
                         use_tool(&mut owner, &mut admitted, item, at, 1, 0).await?,
                         UseDisposition::Committed,
@@ -274,7 +332,12 @@ fn journey() -> TestResult {
                     );
                     assert_eq!(
                         quantity(&h, &tool.item).await?,
-                        before - i64::from(tool.count)
+                        before
+                            - if tool.reusable {
+                                0
+                            } else {
+                                i64::from(tool.count)
+                            }
                     );
                 } else {
                     let gift = row.item_reward.as_ref().ok_or("site reward")?;
@@ -295,6 +358,29 @@ fn journey() -> TestResult {
                     "{name}"
                 );
             }
+            if mission.key == tea.key {
+                let stir = reward("q115-stir")?;
+                let spoon = stir.carried_item.as_deref().ok_or("spoon")?;
+                let cup = stir.carried_target.as_deref().ok_or("filled cup")?;
+                craft(&mut owner, &mut admitted, spoon, cup).await?;
+                assert_eq!(quantity(&h, spoon).await?, 0);
+                assert_eq!(quantity(&h, cup).await?, 1);
+                assert_eq!(
+                    progress(&owner, &admitted, &authority, &stir.storage[0].track).await?,
+                    1
+                );
+                let (pillow, target) = native_site("morax-pillow")?;
+                move_actor(&owner, deps.actor, local(beside(target.position))).await?;
+                assert_eq!(
+                    use_object(&mut owner, &mut admitted, target.position, target.ordinal).await?,
+                    UseDisposition::Committed
+                );
+                assert_eq!(
+                    progress(&owner, &admitted, &authority, &pillow.storage[0].track).await?,
+                    1
+                );
+                assert_eq!(mission.keywords, ["parched"]);
+            }
             move_actor(&owner, deps.actor, local(beside(places[npc]))).await?;
             for cost in &mission.take {
                 assert_eq!(quantity(&h, &cost.item).await?, i64::from(cost.count));
@@ -311,6 +397,34 @@ fn journey() -> TestResult {
             for cost in &mission.take {
                 assert_eq!(quantity(&h, &cost.item).await?, 0);
             }
+            if mission.key == tea.key || mission.key == ancient.key {
+                let gift = mission.give.as_ref().ok_or("mission reward")?;
+                assert_eq!(gift.count, 1);
+                assert_eq!(quantity(&h, &gift.item).await?, 1);
+            }
+            if mission.key == mend.key {
+                for name in ["stony-pond", "pond-chest"] {
+                    let (row, target) = native_site(name)?;
+                    move_actor(&owner, deps.actor, local(beside(target.position))).await?;
+                    assert_eq!(
+                        use_object(&mut owner, &mut admitted, target.position, target.ordinal)
+                            .await?,
+                        UseDisposition::Committed,
+                        "{name}"
+                    );
+                    assert_eq!(
+                        progress(&owner, &admitted, &authority, &row.storage[0].track).await?,
+                        1
+                    );
+                }
+                let gift = native_site("pond-chest")?
+                    .0
+                    .item_reward
+                    .as_ref()
+                    .ok_or("pond reward")?;
+                assert_eq!(gift.count, 2);
+                assert_eq!(quantity(&h, &gift.item).await?, 2);
+            }
         }
         move_actor(&owner, deps.actor, local(beside(places[2]))).await?;
         let achievement = || async {
@@ -320,6 +434,19 @@ fn journey() -> TestResult {
         assert_eq!(outfit, "oteryn:outfit.dream_warden");
         let mut addons = 0;
         for exchange in [base, mask, claw] {
+            if exchange.key == mask.key {
+                let before = counts(&h).await?;
+                wire_reward(&mut owner, &mut admitted, npcs[2], claw, false).await?;
+                assert_eq!(counts(&h).await?, before, "claw before mask");
+                assert_eq!(
+                    progress(&owner, &admitted, &authority, &claw.storage[0].track).await?,
+                    0
+                );
+                assert_eq!(
+                    quantity(&h, &claw.take[0].item).await?,
+                    2 * i64::from(claw.take[0].count)
+                );
+            }
             let (result, views, _) =
                 wire_reward(&mut owner, &mut admitted, npcs[2], exchange, true).await?;
             assert_eq!(result, NpcIntentDisposition::Ok, "{}", exchange.key);
@@ -404,5 +531,42 @@ async fn world_reset(
             .bind(world.as_bytes().as_slice()).bind(key).bind(firing.as_slice()).execute(&mut *tx).await?;
     }
     tx.commit().await?;
+    Ok(())
+}
+async fn craft(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    p: &mut AdmittedSession,
+    source: &str,
+    target: &str,
+) -> TestResult {
+    o.clock_origin -= std::time::Duration::from_millis(500);
+    let index = o
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .ok_or("item index")?;
+    let reference = |key: &str| {
+        index
+            .definition_ref("Item", key, "definition-r1")
+            .ok_or("craft ingredient")
+    };
+    let intent = UseIntent {
+        target: UseTarget::Item(NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(NonZeroU64::new(2).ok_or("target")?)),
+        use_with_position: None,
+    };
+    let payload = encode_item_use_intent(&intent).map_err(debug)?;
+    let (next, result, _) = super::item_craft_fixtures::exchange_carried(
+        o,
+        *p,
+        p.continuity.next_command_id,
+        &payload,
+        Some(reference(source)?),
+        Some(reference(target)?),
+    )
+    .await?;
+    assert_eq!(result, UseDisposition::Committed, "{source} on {target}");
+    *p = next;
     Ok(())
 }

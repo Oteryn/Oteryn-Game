@@ -205,7 +205,7 @@ super::native_facts::objects::facts!("reward-callbacks.json",
     makeshift_base_stage: i64 => i64,
     makeshift_final_stage: i64 => i64,
     qb_prefixes: [&'static str; 3] => texts,
-    later_outfit_rewards: [&'static str; 9] => texts,
+    later_outfit_rewards: [&'static str; 11] => texts,
     quest_prefix: &'static str => text,
     progress_prefix: &'static str => text,
     reward_prefix: &'static str => text,
@@ -1681,7 +1681,6 @@ pub fn offered_rows(catalogue: &QuestStateCatalogue) -> Result<Vec<&RewardCallba
                 && catalogue.transition(&callback.key).is_some()
                 && !phantom_army_source_only(&callback.key)
                 && !superseded_arito_offer(&callback.key)
-                && super::authored_bindings::personal_event_offered(callback)
         })
         .collect();
     retain_offered_callbacks(&mut callbacks);

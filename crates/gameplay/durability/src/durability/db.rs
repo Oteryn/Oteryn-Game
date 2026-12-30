@@ -104,6 +104,7 @@ struct HolderCheckout {
     owner: HolderOwner,
     slot: Arc<StdMutex<Option<HolderOwner>>>,
     queue: Arc<StdMutex<HolderQueue>>,
+    priority: Arc<HolderPriority>,
     recovery: Arc<HolderRecovery>,
     generation: u64,
     disposition: PoolConnectionReturnDisposition,
@@ -117,6 +118,7 @@ impl Drop for HolderCheckout {
         {
             *current = None;
         }
+        self.priority.returned(Instant::now());
         if let Ok(mut queue) = self.queue.lock() {
             queue.returned(TokioInstant::now());
         }
@@ -1941,6 +1943,8 @@ pub struct DurabilityRoot {
     /// Recent acknowledged equipment placements, for databases without commit timestamps.
     pub(super) equipment_placements:
         Arc<StdMutex<super::character_equipment::EquipmentPlacementTimes>>,
+    /// Coin reservation attempts of a scheduling write without an acknowledged COMMIT.
+    pub(super) unsent_coin_attempts: super::coin_market::UnsentAttempts,
     _root_i_charge: Option<Arc<RootICharge>>,
     pub(super) staff_trust: Arc<
         std::sync::OnceLock<Option<Arc<oteryn_gameplay_durability::durability::staff::StaffTrust>>>,
@@ -2145,6 +2149,7 @@ impl DurabilityRoot {
             retained_receipt_publisher_pool: Arc::default(),
             read_pool,
             equipment_placements: Arc::default(),
+            unsent_coin_attempts: Arc::default(),
             _root_i_charge: root_i_charge,
             staff_trust: Arc::default(),
         })
@@ -2306,6 +2311,7 @@ impl DurabilityRoot {
             retained_receipt_publisher_pool: Arc::default(),
             read_pool: Arc::new(read_pool::ReadPool::new(0)),
             equipment_placements: Arc::default(),
+            unsent_coin_attempts: Arc::default(),
             _root_i_charge: None,
             staff_trust: Arc::default(),
         })
@@ -2628,6 +2634,7 @@ impl DurabilityRoot {
             owner,
             slot: Arc::clone(&self.holder_owner),
             queue: Arc::clone(&self.holder_queue),
+            priority: Arc::clone(&self.holder_priority),
             recovery: Arc::clone(&self.recovery),
             generation,
             disposition: PoolConnectionReturnDisposition::NoEvidence,
@@ -3002,6 +3009,49 @@ impl DurabilityRoot {
         &self,
     ) -> Result<IssuedSemanticPass, DurabilityError> {
         Self::legacy_checkout(self.checkout_background_semantic_pass())
+    }
+
+    /// [`Self::try_issue_background_semantic_pass`] for a job that must not starve: once its
+    /// attempts have been refused for too long, one attempt waits for the holder's next return
+    /// ahead of foreground owners.
+    #[track_caller]
+    pub(crate) fn issue_overdue_background_semantic_pass(
+        &self,
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> + Send + '_ {
+        let caller = std::panic::Location::caller();
+        async move {
+            let first =
+                Self::legacy_checkout(self.checkout_background_semantic_pass_at(caller, None));
+            let now = Instant::now();
+            if !matches!(first, Err(DurabilityError::RootNotReady))
+                || holder_wait_forbidden()
+                || !self.holder_priority.refused_too_long(caller, now)
+            {
+                if first.is_ok() {
+                    self.holder_priority.had_turn(caller);
+                }
+                return first;
+            }
+            let end = now + foreground::OVERDUE_WAIT;
+            loop {
+                let mut returned = std::pin::pin!(self.recovery.readiness.notified());
+                returned.as_mut().enable();
+                self.holder_priority
+                    .claim_background_turn(Instant::now(), end);
+                let pass =
+                    Self::legacy_checkout(self.checkout_background_semantic_pass_at(caller, None));
+                if !matches!(pass, Err(DurabilityError::RootNotReady)) {
+                    self.holder_priority.had_turn(caller);
+                    return pass;
+                }
+                if tokio::time::timeout_at(TokioInstant::from_std(end), returned)
+                    .await
+                    .is_err()
+                {
+                    return pass;
+                }
+            }
+        }
     }
 
     #[track_caller]
@@ -3561,6 +3611,8 @@ impl IssuedSemanticPass {
             self.deadline,
             pass_locks::owned(keys, operation(&mut self.holder, self.deadline, context)),
         );
+        #[cfg(any(test, feature = "test-support"))]
+        let future = STORE_COMMIT_ACK_SITE.scope(self.owner.caller, future);
         let completed = if let Some(hold) = &mut self.owner.measurement {
             hold.dispatch = self.owner.issued.elapsed();
             hold.observe(future).await
@@ -3745,6 +3797,27 @@ pub(super) async fn begin_sculpture_observation<'a>(
 
 /// PostgreSQL's smallest nonzero lock timeout also covers locks acquired inside
 /// security-definer functions and triggers, where callers cannot append NOWAIT.
+/// [`DurabilityError::Unavailable`] for a refusal inside a pass, whose cause goes to the log.
+#[track_caller]
+pub(super) fn pass_refused(cause: &dyn std::fmt::Debug) -> DurabilityError {
+    let at = std::panic::Location::caller();
+    let cause: String = format!("{cause:?}").chars().take(160).collect();
+    oteryn_error_codes::emit(
+        DIAGNOSTIC_PROCESS,
+        &oteryn_error_codes::Line::new(
+            oteryn_error_codes::Level::Warn,
+            "durability",
+            "pass_refused",
+        )
+        .field(
+            "at",
+            oteryn_error_codes::FieldValue::Owned(format!("{}:{}", at.file(), at.line())),
+        )
+        .field("cause", oteryn_error_codes::FieldValue::Owned(cause)),
+    );
+    DurabilityError::Unavailable
+}
+
 pub(super) async fn bound_periodic_lock_wait(
     tx: &mut Transaction<'_, Postgres>,
 ) -> Result<(), DurabilityError> {
@@ -3918,6 +3991,11 @@ pub async fn commit_semantic_transaction(
     commit_holder_transaction(transaction, deadline).await?;
     #[cfg(any(test, feature = "test-support"))]
     if STORE_COMMAND_ISSUED.try_with(|_| ()).is_ok()
+        && STORE_COMMIT_ACK_FILTER
+            .try_with(|suffix| {
+                STORE_COMMIT_ACK_SITE.try_with(|site| site.file().ends_with(suffix)) == Ok(true)
+            })
+            .unwrap_or(true)
         && LOSE_STORE_COMMIT_ACK.try_with(|armed| armed.replace(false)) == Ok(true)
     {
         return Err(DurabilityError::CommitOutcomeUnknown);
@@ -4002,6 +4080,8 @@ tokio::task_local! {
     static STALL_COMMIT_RESPONSE: std::cell::Cell<CommitStall>;
     static LOSE_COMMIT_TRANSPORT: Arc<AtomicBool>;
     static LOSE_STORE_COMMIT_ACK: std::cell::Cell<bool>;
+    static STORE_COMMIT_ACK_FILTER: &'static str;
+    static STORE_COMMIT_ACK_SITE: Site;
     static STALL_FOOD_MINT_RESPONSE: std::cell::Cell<bool>;
 }
 
@@ -4120,6 +4200,17 @@ pub async fn with_store_commit_ack_loss<F: Future>(operation: F) -> (F::Output, 
             let result = operation.await;
             (result, !LOSE_STORE_COMMIT_ACK.with(std::cell::Cell::get))
         })
+        .await
+}
+
+/// Target the writer's pass when connection setup also commits transactions.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_store_commit_ack_loss_at<F: Future>(
+    caller_suffix: &'static str,
+    operation: F,
+) -> (F::Output, bool) {
+    STORE_COMMIT_ACK_FILTER
+        .scope(caller_suffix, with_store_commit_ack_loss(operation))
         .await
 }
 

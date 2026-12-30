@@ -172,7 +172,7 @@ async fn scenario(h: &Harness) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        2,
+        32,
         pin,
     )
     .map_err(debug)?;
@@ -292,9 +292,34 @@ async fn scenario(h: &Harness) -> TestResult {
         );
         Ok(())
     };
+    // Entry checks the Draconia chest record, independently of carried items.
+    let portal = loaded
+        .catalogue()
+        .transition(&entry.key)
+        .ok_or("Realm entry")?;
+    let before = o
+        .root
+        .read_character_quest_state(o.character, fence.character_id)
+        .await
+        .map_err(debug)?;
+    assert!(matches!(
+        loaded.catalogue().evaluate(portal, before.tracks(), 0),
+        Err(oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch)
+    ));
     // The CQ07 helper checks the exact written book, quantity, receipt and replay.
     super::cq07_source_rewards::exercise(o, a, h, book).await?;
     checkpoint(o, book).await?;
+    let after = o
+        .root
+        .read_character_quest_state(o.character, fence.character_id)
+        .await
+        .map_err(debug)?;
+    assert!(
+        loaded
+            .catalogue()
+            .evaluate(portal, after.tracks(), 0)
+            .is_ok()
+    );
     relocate(o, a, west(at(fire)?)).await?;
     let key = &entry.present[0];
     let rune = fire.item_on_target.as_ref().ok_or("Destroy Field")?;

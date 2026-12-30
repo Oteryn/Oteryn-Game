@@ -126,10 +126,17 @@ impl CaptureQueue {
             return None;
         }
         state.last_clock = Some(now_ms);
+        // A full batch follows after a second, or the queue could overflow. Otherwise the days'
+        // sums need no write more often than this, with or without kills.
+        let pace = if state.pending.len() >= KILL_BATCH_MAX {
+            1_000
+        } else {
+            5_000
+        };
         if !force
             && state
                 .last_attempt_ms
-                .is_some_and(|last| now_ms.saturating_sub(last) < 1000)
+                .is_some_and(|last| now_ms.saturating_sub(last) < pace)
         {
             return None;
         }

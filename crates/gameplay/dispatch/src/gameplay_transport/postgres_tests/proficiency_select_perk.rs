@@ -304,6 +304,82 @@ fn scenario() -> TestResult {
             .ok_or("durable track")?;
         assert_eq!(stored.state.selections(), &chosen[..]);
         assert_eq!(stored.state.progress(), u64::from(progress));
+        use crate::durability::character_proficiency::{
+            CommittedProficiencyChange, ProficiencyCause,
+        };
+        let fence = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(|_| "fence")?
+            .ok_or("fence")?;
+        let (checkpoint, receipt) = {
+            let mut states = owner.states.proficiencies.lock().map_err(|_| "states")?;
+            let state = states.get_mut(&session).ok_or("live proficiency")?;
+            state.pending_progress.insert(SWORD.to_owned(), 1);
+            let checkpoint = state
+                .prepare_checkpoint(fence, &tracks, catalogue.as_ref())
+                .ok_or("training checkpoint")?;
+            let receipt = CommittedProficiencyChange {
+                character_id: fence.character_id,
+                occurrence_id: *checkpoint.request.occurrence().as_bytes(),
+                original_character_revision: fence.expected_character_revision,
+                committed_character_revision: crate::domain::CharacterRevision::new(
+                    fence.expected_character_revision.get() + 1,
+                )
+                .map_err(debug)?,
+                cause: ProficiencyCause::Training,
+                command_binding: checkpoint
+                    .request
+                    .command_binding(fence.character_id, fence.expected_character_revision)
+                    .to_vec(),
+                policy_digest: *checkpoint.request.policy_digest(),
+                lines: checkpoint.request.lines().to_vec(),
+            };
+            state.checkpoint = Some(checkpoint.clone());
+            (checkpoint, receipt)
+        };
+
+        sqlx::query("ALTER TABLE game_durability_reconnect_sessions RENAME TO unavailable_proficiency_sessions")
+            .execute(&harness.pool).await?;
+        let selection = FreshAdmissionAuthority::weapon_proficiency_select(
+            &owner,
+            actor,
+            crate::gameplay_transport::connection::UseCommand {
+                command_id: 10,
+                ..command
+            },
+            request(Some(0)),
+        )
+        .await;
+        sqlx::query("ALTER TABLE unavailable_proficiency_sessions RENAME TO game_durability_reconnect_sessions")
+            .execute(&harness.pool).await?;
+
+        let selections = {
+            let mut states = owner.states.proficiencies.lock().map_err(|_| "states")?;
+            let state = states.get_mut(&session).ok_or("live proficiency")?;
+            let mut live = state.track(SWORD).cloned().ok_or("live sword")?;
+            let first = live.selections.first_mut().ok_or("perk level")?;
+            *first = first.is_none().then_some(0);
+            let newer = live.selections.clone();
+            catalogue
+                .refresh_effects(SWORD, &mut live)
+                .ok_or("newer perk effects")?;
+            state.install_selections(SWORD, live);
+            assert!(state.acknowledge_checkpoint(checkpoint, receipt, &catalogue));
+            (
+                state
+                    .track(SWORD)
+                    .ok_or("acknowledged sword")?
+                    .selections
+                    .clone(),
+                newer,
+            )
+        };
+        assert_eq!(
+            (selection, selections.0),
+            (Some(reply(SelectPerkResult::Busy, &[])), selections.1),
+            "unknown training blocks selections, and acknowledgment retains newer choices"
+        );
         eprintln!("proficiency_select_perk: wire cases executed (in_zone={in_zone})");
         Ok(())
     })

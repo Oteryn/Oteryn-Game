@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/m01c-illuminator-horn-drop",
+      "quest": "oteryn:quest.illuminator_outfits_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "content/quests/definitions/quests-00200-00299.json:oteryn:quest.illuminator_outfits_quest:s3",
+        "https://tibia.fandom.com/index.php?curid=109156&oldid=1119531",
+        "content/items/definitions/items-28000-28499.json:oteryn:item.tibia.i51657"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/m01c-illuminator-route",
+      "quest": "oteryn:quest.illuminator_outfits_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 5,
+      "writable": true,
+      "sources": [
+        "content/quests/authored-bindings/qmech-m01c-illuminator.json",
+        "https://tibia.fandom.com/index.php?curid=109156&oldid=1119531"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/m01c-illuminator-shell-drop",
+      "quest": "oteryn:quest.illuminator_outfits_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "content/quests/definitions/quests-00200-00299.json:oteryn:quest.illuminator_outfits_quest:s1",
+        "https://tibia.fandom.com/index.php?curid=109156&oldid=1119531",
+        "content/items/definitions/items-28000-28499.json:oteryn:item.tibia.i51656"
+      ]
+    }
+  ],
+  "callbacks": []
+}

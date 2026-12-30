@@ -2905,6 +2905,38 @@ pub mod tests {
     }
 
     #[test]
+    fn a_private_map_has_the_facts_of_every_tile_in_its_windows() -> Result<(), Box<dyn Error>> {
+        let source = door_world()?;
+        let world = WorldId::decode(&id(1))?;
+        let room = crate::content::qualify_native_entry_room(world)?;
+        let cells = source.movement_cells(room.movement_cells())?;
+        let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+            cells.index()
+        else {
+            return Err("bundle cells".into());
+        };
+        let scope = crate::foundation::RuntimeScopeRefV1::instance(world, id(9))
+            .map_err(|error| format!("{error:?}"))?;
+        // The door past these bounds has a compact id that an item and a terrain share.
+        let activity = index
+            .fork_activity(scope, [0, 0, 4, 0, 7, 7])
+            .ok_or("private activity map")?;
+        let map = activity.map();
+        let mut composed = 0;
+        for pos in crate::map::view::window(TilePos {
+            x: 4,
+            y: 0,
+            floor: -7,
+        }) {
+            let tile = crate::map::view::compose_tile(&map.overlay, &map.facts, pos)
+                .map_err(|error| format!("{pos:?}: {error:?}"))?;
+            composed += usize::from(tile.is_some_and(|tile| tile.pos == DOOR_AT));
+        }
+        assert_eq!(composed, 1, "the door past the bounds is in the window");
+        Ok(())
+    }
+
+    #[test]
     fn soulpit_common_static_collision_controls_real_bundle_movement() -> Result<(), Box<dyn Error>>
     {
         for walkable in [Some(false), Some(true), None] {

@@ -839,7 +839,11 @@ fn purchase_answer(answer: Result<PurchaseResult, ProtocolError>) -> Option<Purc
     match answer {
         Ok(answer) => Some(answer),
         Err(ProtocolError::InvalidInput) => Some(PurchaseResult::PurchaseDisabled),
-        Err(_) => None,
+        Err(error) => {
+            // The player's purchase stays open: the log names what the Platform answered.
+            host::operator_event(&format!("event=store_platform_unanswered error={error:?}"));
+            None
+        }
     }
 }
 
@@ -1530,10 +1534,25 @@ async fn purchase_retained_or_new(
             };
             state
         }
+    } else if let Some(answer) = owner
+        .root
+        .read_store_purchase_answer(journal.clone())
+        .await
+        .inspect_err(purchase_recovery::flag)
+        .ok()?
+    {
+        PurchaseRequestState::Answered(answer)
     } else {
+        let current = gameplay_fence(owner, admitted).await?;
         owner
             .root
-            .record_purchase_checkout(journal.clone(), Some(checkout_world))
+            .record_purchase_checkout(
+                owner.character,
+                owner.holder,
+                current,
+                journal.clone(),
+                checkout_world,
+            )
             .await
             .inspect_err(purchase_recovery::flag)
             .ok()?
@@ -1541,8 +1560,13 @@ async fn purchase_retained_or_new(
     let saved = match request_state {
         PurchaseRequestState::Answered(saved) => saved,
         PurchaseRequestState::Sent => {
+            // The session that sends the request is the one that may keep its answer.
+            let answer_fence = match service_fence {
+                Some(fence) => fence,
+                None => gameplay_fence(owner, admitted).await?,
+            };
             let reserved = if cosmetic.is_some() {
-                let fence = gameplay_fence(owner, admitted).await?;
+                let fence = answer_fence;
                 let content = owner
                     .active_generation?
                     .native_gameplay()?
@@ -1606,7 +1630,7 @@ async fn purchase_retained_or_new(
             } else {
                 PurchaseResult::OfferUnavailable
             };
-            retain_platform_answer(owner, &binding, &journal, &answer, service_fence)
+            retain_platform_answer(owner, &binding, &journal, &answer, answer_fence)
                 .await
                 .ok()?
         }
@@ -1615,11 +1639,14 @@ async fn purchase_retained_or_new(
     let code = answer.code()?;
     if code != wire::StorePurchaseCode::Accepted {
         if service.is_some() {
-            services::release(owner, journal).await.ok()?;
+            services::release(owner, service_fence?, journal)
+                .await
+                .ok()?;
         } else if cosmetic.is_some() {
+            let fence = gameplay_fence(owner, admitted).await?;
             owner
                 .root
-                .release_store_cosmetic(journal)
+                .release_store_cosmetic(owner.character, owner.holder, fence, journal)
                 .await
                 .inspect_err(purchase_recovery::flag)
                 .ok()?;
@@ -1852,7 +1879,7 @@ async fn retain_platform_answer(
     binding: &rules::PurchaseStoreOffer,
     journal: &PurchaseRequest,
     answer: &PurchaseResult,
-    recovery_fence: Option<CurrentCharacterGameplayFence>,
+    fence: CurrentCharacterGameplayFence,
 ) -> Result<Vec<u8>, crate::durability::store::StoreDurabilityError> {
     #[cfg(any(test, feature = "test-support"))]
     if let Ok(probe) = STORE_REDISPATCH_PROBE.try_with(Arc::clone)
@@ -1879,26 +1906,18 @@ async fn retain_platform_answer(
         )
     })?;
     let write = async {
-        if let Some(fence) = recovery_fence {
-            owner
-                .root
-                .record_fenced_store_answer_with_history(
-                    owner.character,
-                    owner.holder,
-                    fence,
-                    journal.clone(),
-                    bytes,
-                    history,
-                )
-                .await
-                .inspect_err(purchase_recovery::flag)
-        } else {
-            owner
-                .root
-                .record_store_answer_with_history(journal.clone(), bytes, history)
-                .await
-                .inspect_err(purchase_recovery::flag)
-        }
+        owner
+            .root
+            .record_fenced_store_answer_with_history(
+                owner.character,
+                owner.holder,
+                fence,
+                journal.clone(),
+                bytes,
+                history,
+            )
+            .await
+            .inspect_err(purchase_recovery::flag)
     };
     #[cfg(any(test, feature = "test-support"))]
     if purchase_recovery::STALL_ANSWER_WRITE

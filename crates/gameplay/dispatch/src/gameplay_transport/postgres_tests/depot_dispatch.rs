@@ -1021,7 +1021,7 @@ fn scenario_with_premium(
             None
         };
         let mut first_page_item = None;
-        let seeded: u32 = if managed {
+        let seeded: u32 = if managed || mode == Mode::MailPostCapacity {
             4
         } else if mode == Mode::List {
             5
@@ -1054,6 +1054,7 @@ fn scenario_with_premium(
                 || (ground_container && ordinal <= 2)
                 || (contents && ordinal == 2)
                 || (batch && ordinal == 1)
+                || (mode == Mode::MailPostCapacity && ordinal == 4)
                 || (managed && ordinal == 2);
             let mut seed = harness
                 .root
@@ -1425,6 +1426,17 @@ fn scenario_with_premium(
                 };
                 mail_cases::exercise_royal(&owner, admitted, &harness.pool, letter, mailbox).await?;
             } else {
+                if mode == Mode::MailPostCapacity {
+                    mail_cases::reject_nested_parcel(
+                        &owner,
+                        admitted,
+                        &harness.pool,
+                        parcel,
+                        label,
+                        *stacks.get(3).ok_or("carried source bag")?,
+                    )
+                    .await?;
+                }
                 mail_cases::exercise(
                     &owner,
                     admitted,

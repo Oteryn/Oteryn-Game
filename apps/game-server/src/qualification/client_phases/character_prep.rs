@@ -9,6 +9,24 @@ pub(super) fn declare_seeded(row: &str, prerequisites: &str, reason: &str) {
     ));
 }
 
+/// One part of a long row. A part that fails is printed and its row fails at the end, but the
+/// parts that do not need it still run, so one round shows every defect and not only the first.
+pub(super) async fn part<T>(
+    row: &str,
+    name: &str,
+    budget_s: u64,
+    action: impl Future<Output = TestResult<T>>,
+) -> Option<T> {
+    let budget = Duration::from_secs(budget_s);
+    let error = match verdict::indexed_timeout(budget, verdict::observe(action)).await {
+        Ok(Ok(value)) => return Some(value),
+        Ok(Err(error)) => error.to_string(),
+        Err(_) => format!("deadline exceeded ({budget_s}s)"),
+    };
+    evidence(&format!("{row}_GAP step={name} observed={error:?}"));
+    None
+}
+
 pub(super) struct Seeded {
     pub(super) profile: &'static str,
     pub(super) reason: &'static str,
@@ -350,6 +368,53 @@ pub(super) async fn use_item_unless_busy(
     }
 }
 
+/// The revision that the player's map shows for the authored object behind a placement key.
+pub(super) fn published_revision(
+    client: &mut oteryn_dev_client::DevClientSession,
+    placement: &[u8],
+) -> TestResult<u64> {
+    use oteryn_protocol_oteryn::world_map::MapOrigin;
+    let (at, wanted) = placement
+        .last_chunk::<8>()
+        .and_then(|key| crate::map::view::placement_of(u64::from_be_bytes(*key)))
+        .ok_or("placement without a map key")?;
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("no live map")?;
+    map.tiles
+        .iter()
+        .find(|shown| tile(shown.position).ok() == Some(at))
+        .and_then(|shown| {
+            shown.items.iter().find_map(|item| match item.origin {
+                MapOrigin::BaseOrdinal {
+                    ordinal,
+                    object_revision,
+                } if ordinal == wanted => Some(object_revision),
+                _ => None,
+            })
+        })
+        .ok_or_else(|| format!("the map shows no object {wanted} at {at:?}").into())
+}
+
+/// Send one encoded USE. A busy refusal changed nothing, so the same USE is sent again for up to
+/// 15 seconds. Any other answer is returned as it came.
+pub(super) async fn use_payload_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    payload: &[u8],
+) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let reply = client.session_mut().world_context_use(payload).await?;
+        if !is_busy_refusal(reply.status, &reply.payload) || tokio::time::Instant::now() >= deadline
+        {
+            return Ok(reply);
+        }
+        evidence("ITEM_USE busy, sent again");
+        client.service_liveness(Duration::from_millis(100)).await?;
+    }
+}
+
 pub(super) async fn grant_item(
     client: &oteryn_dev_client::DevClientSession,
     id: u32,
@@ -587,6 +652,21 @@ pub(super) async fn place_released_character(
     write_released_position(clients, index, row, at, purpose).await
 }
 
+async fn has_saved_position(clients: &SeamClients<'_>, index: usize) -> TestResult<bool> {
+    let read = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM game_character_last_positions
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid)",
+        )
+        .bind(clients.characters[index].as_slice())
+        .bind(clients.world.as_slice())
+        .fetch_one(&mut db)
+        .await
+    };
+    Ok(within_fixture_database("saved position read", read).await??)
+}
+
 async fn write_released_position(
     clients: &SeamClients<'_>,
     index: usize,
@@ -619,6 +699,36 @@ async fn write_released_position(
         "FIXTURE_PLACEMENT row={row} purpose={purpose} tile={at:?}"
     ));
     Ok(())
+}
+
+/// The temple where this character respawns: that of its stored home town, or of the world's
+/// default town while none is stored.
+pub(super) async fn home_temple(
+    clients: &SeamClients<'_>,
+    index: usize,
+    world: &BundleWorld,
+) -> TestResult<TilePos> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let stored: Option<i32> = sqlx::query_scalar(
+        "SELECT town_id FROM game_character_home_towns WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[index].as_slice())
+    .fetch_optional(&mut db)
+    .await?;
+    db.close().await?;
+    let towns = &world.base().subareas;
+    let temple = match stored {
+        Some(id) => Some(u32::try_from(id)?),
+        None => towns.default_town,
+    }
+    .and_then(|id| towns.town(id))
+    .and_then(|town| town.temple)
+    .ok_or("the character's home town has no compiled temple")?;
+    Ok(TilePos {
+        x: temple.x,
+        y: temple.y,
+        floor: temple.floor,
+    })
 }
 
 /// Set one quest track of a released character. Rows declare it as seeded and never use it for
@@ -785,10 +895,23 @@ impl PositionFixture {
         self.origin.get_or_insert(origin);
         place_released_character(clients, self.index, self.row, at, purpose).await?;
         *client = connect_character(clients, 0xd5, self.index).await?;
-        if tile(client.world_spatial().actor_position)? != at {
-            return Err(
-                format!("{} admission did not restore fixture tile {at:?}", self.row).into(),
-            );
+        let admitted = tile(client.world_spatial().actor_position)?;
+        let near = |one: TilePos, other: TilePos| {
+            one.floor == other.floor && one.x.abs_diff(other.x).max(one.y.abs_diff(other.y)) <= 1
+        };
+        // The server admits a character beside its saved tile when a creature stands there.
+        let taken = near(admitted, at)
+            && client.world_entities().is_some_and(|entities| {
+                entities
+                    .others()
+                    .any(|entry| tile(entry.position).is_ok_and(|held| near(held, at)))
+            });
+        if admitted != at && !taken {
+            return Err(format!(
+                "{} admission did not restore fixture tile {at:?}, admitted at {admitted:?}",
+                self.row
+            )
+            .into());
         }
         Ok(())
     }
@@ -829,7 +952,14 @@ pub(super) async fn restore_pending_origin(clients: &SeamClients<'_>, index: usi
     let Some((row, at)) = pending_origins().get(&need).copied() else {
         return Ok(());
     };
-    write_released_position(clients, index, row, at, "restore-start").await?;
+    // A character that never left its first position has no saved one to move.
+    if has_saved_position(clients, index).await? {
+        write_released_position(clients, index, row, at, "restore-start").await?;
+    } else {
+        evidence(&format!(
+            "FIXTURE_PLACEMENT row={row} purpose=restore-start saved=none"
+        ));
+    }
     pending_origins().remove(&need);
     Ok(())
 }

@@ -455,7 +455,8 @@ async fn mode_attack(
             armor_block.seen = blocked;
         }
         if target_damage && (attributed.is_some() || armor_block.seen) && targeted { break; }
-        if target_damage && target_died(client, creature) { return Ok(None); }
+        // Dead or gone from the view: neither can still give a damage delta.
+        if target_died(client, creature) { return Ok(None); }
         if !targeted && attacking.is_some_and(|until| tokio::time::Instant::now() >= until) {
             return Err("step=attack observed=no-target-delta need=accepted-target-delta".into());
         }

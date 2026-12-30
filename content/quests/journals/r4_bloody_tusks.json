@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.bloody_tusks_quest",
+      "title": "Bloody Tusks Quest",
+      "kind": "storyline",
+      "replaces_bound_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/questline",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Into the grave",
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/into_the_grave",
+          "start_value": 1,
+          "end_value": 2,
+          "text": "Find the strange grave the bat was talking about. It can't be that far."
+        },
+        {
+          "name": "Through the mist",
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/through_the_mist",
+          "start_value": 1,
+          "end_value": 2,
+          "text": "You were sent to investigate a looming threat of some kind of orcish vampire and his offspring. Locate the Norcferatu fortress in Vengoth and find a way to enter it."
+        },
+        {
+          "name": "The wrath of the ancestors",
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/the_wrath_of_the_ancestorst",
+          "start_value": 1,
+          "end_value": 2,
+          "text": "You first have to gain the assistance of the angered spirits of the orcish ancestors. Find the ancient burial cave and find a way to contact and appease them."
+        },
+        {
+          "name": "Dance of death",
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/dance_of_death",
+          "start_value": 1,
+          "end_value": 2,
+          "text": "Apeease the Norcferatu ancestors by participating in the ancient orcish ritual dance. Dance the dance of the red full moon and gain their approval."
+        },
+        {
+          "name": "The next step",
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/the_next_step",
+          "start_value": 1,
+          "end_value": 2,
+          "text": "With the ancestor spirits on your side, it's time to learn hat to do next to gain entrance to Vladdrukhs underground lair. Report back to Anaztassja."
+        },
+        {
+          "name": "Bloodbath",
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/bloodbath",
+          "start_value": 1,
+          "end_value": 2,
+          "text": "To fool the magic wards of the fortress, you must first befoul yourself. Gain entrance to the bloodbath and let the Norcferatu's tainted blood seep into your flesh."
+        }
+      ]
+    }
+  ]
+}

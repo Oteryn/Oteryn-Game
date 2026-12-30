@@ -3,8 +3,12 @@ use super::*;
 use crate::durability::character_authority::observe_recovery_fence;
 use crate::durability::character_progression::observe_gameplay_fence;
 use crate::durability::db::{begin_observation_transaction, commit_semantic_read};
-use oteryn_gameplay_quests::quest::map_marks::{MAX_PERSONAL_QUEST_MAP_MARKS, QuestMapMark};
+use oteryn_gameplay_quests::quest::map_marks::{
+    MAX_NPC_RULE_MAP_MARKS, MAX_PERSONAL_QUEST_MAP_MARKS, MapMarkKind, NPC_RULE_CROSS, QuestMapMark,
+};
+use oteryn_gameplay_quests::quest::npc_rules::NpcRuleEffect;
 use oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback;
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersonalQuestMapMark {
@@ -28,6 +32,63 @@ pub(super) async fn record(
     let Some(mark) = &callback.map_mark else {
         return Ok(());
     };
+    store(
+        tx,
+        fence,
+        &callback.key,
+        &callback.quest,
+        mark,
+        committed_revision,
+    )
+    .await
+}
+
+/// The marks of one NPC dialogue rule. Every mark has its own key below the key of the rule.
+pub(super) async fn record_rule(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterGameplayFence,
+    rule: &str,
+    quest: &str,
+    effects: &[NpcRuleEffect],
+    committed_revision: u64,
+) -> StoredResult<()> {
+    let marks = effects.iter().filter_map(|effect| match effect {
+        NpcRuleEffect::MapMark {
+            position,
+            mark,
+            text,
+        } => Some((position, *mark, text)),
+        _ => None,
+    });
+    for (index, (position, kind, text)) in marks.enumerate() {
+        // The planner admits only the cross.
+        if kind != NPC_RULE_CROSS || index >= MAX_NPC_RULE_MAP_MARKS {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let invalid = |_| DurabilityError::InvalidStoredState;
+        let mark = QuestMapMark {
+            position: Position {
+                x: u16::try_from(position.x).map_err(invalid)?,
+                y: u16::try_from(position.y).map_err(invalid)?,
+                floor: i8::try_from(position.floor).map_err(invalid)?,
+            },
+            kind: MapMarkKind::Cross,
+            text: text.clone(),
+        };
+        let key = format!("{rule}/mark-{}", index + 1);
+        store(tx, fence, &key, quest, &mark, committed_revision).await?;
+    }
+    Ok(())
+}
+
+async fn store(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterGameplayFence,
+    source: &str,
+    quest: &str,
+    mark: &QuestMapMark,
+    committed_revision: u64,
+) -> StoredResult<()> {
     if !mark.valid() {
         return Err(DurabilityError::InvalidStoredState);
     }
@@ -41,9 +102,9 @@ pub(super) async fn record(
          WHERE character_id=encode($1,'hex')::uuid AND source_key=$2 FOR SHARE",
     )
     .bind(id)
-    .bind(&callback.key)
+    .bind(source)
     .bind(world.as_bytes().as_slice())
-    .bind(&callback.quest)
+    .bind(quest)
     .bind(payload)
     .fetch_optional(&mut **tx)
     .await?;
@@ -55,7 +116,7 @@ pub(super) async fn record(
     sqlx::query("INSERT INTO game_character_quest_map_marks \
         (character_id,source_key,quest_key,world_id,x,y,floor,kind,label,committed_character_revision) \
         VALUES(encode($1,'hex')::uuid,$2,$3,encode($4,'hex')::uuid,$5,$6,$7,'cross',$8,$9::text::numeric(20,0))")
-        .bind(id).bind(&callback.key).bind(&callback.quest).bind(world.as_bytes().as_slice())
+        .bind(id).bind(source).bind(quest).bind(world.as_bytes().as_slice())
         .bind(i32::from(mark.position.x)).bind(i32::from(mark.position.y))
         .bind(i16::from(mark.position.floor)).bind(&mark.text).bind(committed_revision.to_string())
         .execute(&mut **tx).await?;

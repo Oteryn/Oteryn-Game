@@ -382,18 +382,54 @@ impl ChannelJournal {
         self.push(vec![session], Change::Position(value))
     }
 
-    /// The conditions, the logout block and the spell cooldowns.
+    /// As [`Self::record_position`], for a movement that may have happened at any time after
+    /// `since`: the age that holds play counts from there, not from the collection. It was read
+    /// from the running game at `taken`. `false` when the list knows a newer one: this one is no
+    /// longer what the player has, and nothing was taken.
+    pub fn record_position_since(
+        &self,
+        session: SaveSession,
+        value: PositionValue,
+        since: Instant,
+        taken: Instant,
+    ) -> Result<bool, NotRecorded> {
+        self.lock().ok_or(NotRecorded::Off)?.push_since(
+            vec![session],
+            Change::Position(value),
+            Instant::now(),
+            since,
+            taken,
+        )
+    }
+
+    /// The oldest value that another writer has to save because the list cannot carry it, or
+    /// `None` when all of them are saved. Its age holds play like the age of an entry.
+    pub fn unsaved_beside(&self, since: Option<Instant>) {
+        if let Some(mut list) = self.lock() {
+            list.beside = since;
+        }
+    }
+
+    /// The conditions, the logout block and the spell cooldowns. `false` as in
+    /// [`Self::record_position_since`].
     pub fn record_conditions(
         &self,
         session: SaveSession,
         value: ConditionValue,
-    ) -> Result<(), NotRecorded> {
-        self.push(vec![session], Change::Conditions(value))
+    ) -> Result<bool, NotRecorded> {
+        let taken = value.taken_at.into();
+        self.lock().ok_or(NotRecorded::Off)?.push_taken(
+            vec![session],
+            Change::Conditions(value),
+            Instant::now(),
+            taken,
+        )
     }
 
     /// One item action that was planned from the carried items `from` and leaves `after`. It is
     /// answered to the player at once. Every entry of an action comes from here, so the list and
-    /// the carried items never differ.
+    /// the carried items never differ. [`NotRecorded::Held`] also for an action with values while an
+    /// earlier one of the session waits for its own.
     pub fn record_item(
         &self,
         item: QueuedItem,
@@ -403,6 +439,36 @@ impl ChannelJournal {
         self.lock()
             .ok_or(NotRecorded::Off)?
             .push_item(item, from, after, Instant::now())
+    }
+
+    /// Whether unsaved play of `session` was dropped. Until its release is committed its memory
+    /// shows what is not stored.
+    pub fn went_back(&self, session: GameSessionId) -> bool {
+        self.lock().is_some_and(|list| list.went_back(session))
+    }
+
+    /// A refused save dropped the play of `session`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn drop_play_for_test(&self, session: GameSessionId) {
+        if let Some(mut list) = self.lock() {
+            list.drop_play_for_test(session);
+        }
+    }
+
+    /// Whether an item action of `session` still waits for the values of its command, see
+    /// [`QueuedItem::with_values`].
+    pub fn owes_values(&self, session: GameSessionId) -> bool {
+        self.lock().is_some_and(|list| list.owes_values(session))
+    }
+
+    /// The item actions of `session` up to `taken` changed no value that is not saved, or the end
+    /// of its player writes it.
+    pub fn values_came(&self, session: GameSessionId, taken: Instant) {
+        if let Some(mut list) = self.lock() {
+            list.values_came(session, taken);
+        }
+        // A save that left the action behind takes it now.
+        self.wake.notify_one();
     }
 
     /// An action beside what the copy of the carried items names: a shot out of the worn quiver, or
@@ -914,6 +980,35 @@ impl ChannelJournal {
     pub fn play(&self) -> Play {
         self.lock()
             .map_or(Play::Normal, |mut list| list.play(Instant::now()))
+    }
+
+    /// Whether the clocks of play still count a hold, see [`Self::end_hold`].
+    #[must_use]
+    pub fn hold_to_end(&self) -> bool {
+        self.lock().is_some_and(|list| list.hold_to_end())
+    }
+
+    /// Play goes on. Once per hold: how long everybody stood still, for the clocks of play.
+    #[must_use]
+    pub fn end_hold(&self) -> Duration {
+        self.lock()
+            .map_or(Duration::ZERO, |mut list| list.end_hold(Instant::now()))
+    }
+
+    /// Whether the time of a stored corpse, from `materialized_at` to `decay_at` by the clock of
+    /// the store, is over without the time that play stood still.
+    #[must_use]
+    pub fn stored_corpse_is_over(&self, times: (i64, i64), database_now: i64) -> bool {
+        self.lock().map_or(times.1 <= database_now, |list| {
+            list.stored_corpse_is_over(times, database_now, Instant::now())
+        })
+    }
+
+    /// A place that no look can take is unsaved since `since`: whether to tell it now.
+    #[must_use]
+    pub fn tells_left_out(&self, since: Instant) -> bool {
+        self.lock()
+            .is_some_and(|mut list| list.tells_left_out(since, Instant::now()))
     }
 
     #[must_use]

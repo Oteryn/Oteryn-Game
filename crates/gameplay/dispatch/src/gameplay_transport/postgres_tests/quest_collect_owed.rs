@@ -925,7 +925,7 @@ async fn occurrence(
         .iter()
         .find(|binding| binding.quest == SWAMP_FEVER)
         .ok_or("Swamp Fever binding")?;
-    let [stage] = binding.stages.as_slice() else {
+    let Some(stage) = binding.stages.iter().find(|stage| stage.key == "s2") else {
         return Err("expected the Medicine Pouch collection slice".into());
     };
     let Trigger::Collect { collection } = &stage.trigger else {

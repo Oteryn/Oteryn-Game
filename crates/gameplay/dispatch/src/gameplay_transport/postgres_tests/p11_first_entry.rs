@@ -71,15 +71,26 @@ fn p11_first_entry_after_release_reaches_live_start_postgres() -> TestResult {
 /// three such attempts the login keeps the lane for its proof.
 #[test]
 fn first_entry_keeps_its_loaded_state_across_monster_casts_postgres() -> TestResult {
+    proves_its_state_under_the_lane("first_entry_lane", 0)
+}
+
+/// A login that keeps the lane may not queue for the connection. A busy one is asked again
+/// within the lane turn; it does not end the entry and load the whole state anew.
+#[test]
+fn first_entry_asks_again_for_a_busy_connection_under_the_lane_postgres() -> TestResult {
+    proves_its_state_under_the_lane("first_entry_lane_busy", 3)
+}
+
+fn proves_its_state_under_the_lane(name: &'static str, refusals: u32) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("first-entry-lane", || {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("first-entry-lane", move || {
         run(async |admin| {
-            let harness =
-                Harness::create_with_admission_seed(admin, "first_entry_lane", true, false).await?;
+            let harness = Harness::create_with_admission_seed(admin, name, true, false).await?;
             let probe = FirstEntryLaneProbe {
                 casts: usize::MAX,
+                refusals: std::cell::Cell::new(refusals),
                 ..FirstEntryLaneProbe::default()
             };
             let result = FIRST_ENTRY_LANE
@@ -91,6 +102,9 @@ fn first_entry_keeps_its_loaded_state_across_monster_casts_postgres() -> TestRes
                             "a monster cast restarted the state load: loads at each cast {loads:?}"
                         )
                         .into());
+                    }
+                    if FIRST_ENTRY_LANE.with(|probe| probe.refusals.get()) != 0 {
+                        return Err("the kept lane never met the busy connection".into());
                     }
                     Ok(())
                 })

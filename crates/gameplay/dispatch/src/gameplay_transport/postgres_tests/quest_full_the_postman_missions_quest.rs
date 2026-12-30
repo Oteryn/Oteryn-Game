@@ -414,9 +414,19 @@ fn scenario() -> TestResult {
         check!("mission07", 3);
         say!("benjamin", ["hi", "measurements", "bye"]);
         check!("mission07", 4);
+        // Ask Lokur before the remaining officers. His referral may only
+        // count once, including when we visit another office before Kroox.
+        say!("lokur", ["hi", "measurements", "bye"]);
+        check!("mission07", 5);
+        check!("measurements_kroox", 2);
         say!("dove", ["hi", "measurements", "yes", "bye"]);
         item!(3592, 0);
-        check!("mission07", 5);
+        check!("mission07", 6);
+        say!("lokur", ["hi", "measurements", "bye"]);
+        check!("mission07", 6);
+        say!("kroox", ["hi", "lokurs measurements", "bye"]);
+        check!("measurements_kroox", 1);
+        check!("mission07", 7);
         say!("olrik", ["hi", "measurements"]);
         // Real paid die rolls. Stop on the first win, with a finite budget.
         for roll in 1..=200_i64 {
@@ -427,11 +437,8 @@ fn scenario() -> TestResult {
                 break;
             }
         }
-        check!("mission07", 6);
+        check!("measurements_olrik", 1);
         say!("olrik", ["bye"]);
-        say!("lokur", ["hi", "measurements", "bye"]);
-        check!("mission07", 7);
-        say!("kroox", ["hi", "lokurs measurements", "bye"]);
         check!("mission07", 8);
         say!("kevin", ["hi", "mission", "yes", "yes", "bye"]);
         check!("mission07", 9);
@@ -547,6 +554,12 @@ async fn use_target(
             &[4, 6, 11, 15, 18],
         )
         .ok_or("USE capabilities")?;
+    // The intervening NPC and travel commands ran directly, outside the wire ledger.
+    owner
+        .states
+        .command_ingress
+        .start_at_for_test(admitted.game_session_id, command)
+        .ok_or("Postman USE command continuity")?;
     admitted.continuity.next_command_id = command;
     owner.clock_origin -= Duration::from_secs(2);
     let (next, result, _) =

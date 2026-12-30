@@ -14,7 +14,7 @@ use super::{
 };
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
 use crate::gameplay_transport::{
-    connection::{FirstEntryOutcome, FreshAdmissionAuthority, UseCommand},
+    connection::{FirstEntryOutcome, UseCommand},
     spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},
 };
 use oteryn_gameplay_quests::quest::{

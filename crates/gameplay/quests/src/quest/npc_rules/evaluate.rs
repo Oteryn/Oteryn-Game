@@ -30,6 +30,7 @@ pub fn remaining_time(seconds: u64) -> String {
     parts.join(", ")
 }
 
+#[derive(Clone)]
 struct Staged<'a> {
     definitions: BTreeMap<&'a str, &'a NpcTrackDefinition>,
     original: &'a BTreeMap<String, i64>,
@@ -518,7 +519,12 @@ fn plan_inner(
                 } else {
                     (rule.effects.as_slice(), rule.reply.as_slice())
                 };
-            for effect in rule_effects {
+            // What a first rule that names a refusal line staged before its removal failed.
+            let untouched = (selected_rule_keys.is_empty()
+                && !rule.inventory_failure_reply.is_empty())
+            .then(|| state.clone());
+            let mut missing = false;
+            'effects: for effect in rule_effects {
                 // A receipt binds the first selected rule. The hit must come from
                 // that rule so a locked reevaluation binds the same damage.
                 if matches!(effect, NpcRuleEffect::DamagePlayer { .. })
@@ -571,13 +577,31 @@ fn plan_inner(
                     _ => std::slice::from_ref(effect),
                 };
                 for effect in concrete {
-                    if state.effect(effect, input.now_epoch_seconds)? {
+                    let applied = match state.effect(effect, input.now_epoch_seconds) {
+                        Err(NpcRuleError::MissingItems(_) | NpcRuleError::MissingMoney)
+                            if untouched.is_some() =>
+                        {
+                            missing = true;
+                            break 'effects;
+                        }
+                        applied => applied?,
+                    };
+                    if applied {
                         effects.push(effect.clone());
                         if effects.len() > MAX_NPC_EFFECTS {
                             return Err(NpcRuleError::LimitExceeded);
                         }
                     }
                 }
+            }
+            if missing && let Some(before) = untouched {
+                // The donor answers, takes nothing and closes the question.
+                state = before;
+                state.topic = 0;
+                effects.clear();
+                selected_rule_keys.push(rule.key.clone());
+                reply.clone_from(&rule.inventory_failure_reply);
+                break;
             }
             completes |= rule.completes;
             selected_rule_keys.push(rule.key.clone());

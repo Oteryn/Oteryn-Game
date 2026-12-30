@@ -26,15 +26,56 @@ const OPEN_LANE_PROOFS: u32 = 3;
 /// The longest time one proof keeps the spell lane; it covers two short reads.
 const LANE_PROOF_TURN: std::time::Duration = std::time::Duration::from_millis(250);
 
-/// `None` when the proof did not end in its lane turn.
-async fn proof_within<F: Future>(
+/// Whether the test wants this ask under the kept lane to find the connection busy.
+#[cfg(test)]
+fn proof_refused() -> bool {
+    FIRST_ENTRY_LANE
+        .try_with(|probe| {
+            let left = probe.refusals.get();
+            probe.refusals.set(left.saturating_sub(1));
+            left > 0
+        })
+        .unwrap_or(false)
+}
+
+/// The pause between two asks for a busy connection while a proof keeps the spell lane.
+const LANE_PROOF_PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// One proof read. With the lane open it waits for the connection within `budget`. Whoever keeps
+/// the lane may not queue for the connection, so there a busy one is asked again until the lane
+/// turn ends. `None` when the proof did not end in its lane turn.
+async fn proof_within<T, F, Fut>(
+    budget: &AdmissionRetryBudget<'_>,
     ends: Option<tokio::time::Instant>,
-    proof: F,
-) -> Option<F::Output> {
-    match ends {
-        Some(ends) => tokio::time::timeout_at(ends, proof).await.ok(),
-        None => Some(proof.await),
-    }
+    stage: &'static str,
+    mut step: F,
+) -> Option<Result<T, crate::durability::DurabilityError>>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, crate::durability::DurabilityError>>,
+{
+    let Some(ends) = ends else {
+        return Some(budget.retry_durability(stage, step).await);
+    };
+    let proof = async {
+        loop {
+            #[cfg(test)]
+            let asked = if proof_refused() {
+                Err(crate::durability::DurabilityError::RootNotReady)
+            } else {
+                step().await
+            };
+            #[cfg(not(test))]
+            let asked = step().await;
+            match asked {
+                Err(error) if error.is_holder_unavailable() => {
+                    tokio::time::sleep(LANE_PROOF_PAUSE).await;
+                }
+                proven => return proven,
+            }
+        }
+    };
+    tokio::time::timeout_at(ends, proof).await.ok()
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -434,8 +475,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let on_premium_tile = self.saved_premium_tile(&decided).await;
         let temple = match account {
             Some(account) => {
-                self.premium_ended_entry_temple(account, game_session_id, on_premium_tile)
+                match self
+                    .premium_ended_entry_temple(account, game_session_id, on_premium_tile)
                     .await
+                {
+                    Ok(temple) => temple,
+                    Err(cause) => return phase.unavailable(cause),
+                }
             }
             None => None,
         };
@@ -446,9 +492,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if temple.is_none()
                     && !fight_stored(saved_conditions.as_ref(), std::time::Instant::now()) =>
             {
-                self.store_teleport_temple(game_session_id, &decided)
-                    .await
-                    .map(|(town, temple)| (purchase, town, temple))
+                match self.store_teleport_temple(game_session_id, &decided).await {
+                    Ok(temple) => temple.map(|(town, temple)| (purchase, town, temple)),
+                    Err(cause) => return phase.unavailable(cause),
+                }
             }
             _ => None,
         };
@@ -525,7 +572,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     probe.interventions.borrow_mut().push(probe.loads.get());
                 }
             });
-            let read = budget.retry_durability("entry_character", async || {
+            let read = proof_within(budget, proof_ends, "entry_character", async || {
                 match self
                     .root
                     .observe_current_character(self.character, character_id)
@@ -539,9 +586,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     current => Ok(current),
                 }
             });
-            let latest = match proof_within(proof_ends, read).await {
+            let latest = match read.await {
                 None => {
-                    if tokio::time::Instant::now() >= budget.deadline {
+                    // Others get the lane while this login waits for its turn.
+                    drop(held);
+                    if !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
                         return phase.unavailable("spell_lane_proof_timeout");
                     }
                     continue;
@@ -554,12 +606,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
             }
             phase.set("final_session");
-            let read = budget.retry_durability("entry_session", async || {
+            let read = proof_within(budget, proof_ends, "entry_session", async || {
                 store.observe_committed_admission(request.operation()).await
             });
-            let fresh = match proof_within(proof_ends, read).await {
+            let fresh = match read.await {
                 None => {
-                    if tokio::time::Instant::now() >= budget.deadline {
+                    drop(held);
+                    if !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
                         return phase.unavailable("spell_lane_proof_timeout");
                     }
                     continue;
@@ -652,23 +708,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // actor's first command, and only from Character-owned facts; a monk's Serene is
         // evaluated here too (§8.2). CHAR-VITALS-1: a newly placed actor whose last-position row
         // saved its health and mana takes them, capped at its maxima, in this same step.
-        let saved_vitals = (outcome == FirstEntryOutcome::Positioned)
-            .then(|| {
-                respawn_vitals
-                    .map(|vitals| (vitals.health(), vitals.mana()))
-                    .or_else(|| {
-                        // A level gained before the logout and not installed there fills the
-                        // pools (Crystal player.cpp:3675-3677). The mark stays for the refresh.
-                        let level_gained = item_fence.is_some_and(|fence| {
-                            self.states.level_refresh.is_marked(fence.character_id)
-                        });
-                        if level_gained {
-                            return None;
-                        }
-                        last_position::admitted_vitals(placement, self.world_id)
-                    })
-            })
-            .flatten();
+        let stored_vitals = respawn_vitals
+            .map(|vitals| (vitals.health(), vitals.mana()))
+            .or_else(|| {
+                // A level gained before the logout and not installed there fills the
+                // pools (Crystal player.cpp:3675-3677). The mark stays for the refresh.
+                let level_gained = item_fence
+                    .is_some_and(|fence| self.states.level_refresh.is_marked(fence.character_id));
+                if level_gained {
+                    return None;
+                }
+                last_position::admitted_vitals(placement, self.world_id)
+            });
+        // A retry finds its actor placed and keeps its pools, but a relocation that its first
+        // attempt did not store still writes them.
+        let saved_vitals = stored_vitals.filter(|_| outcome == FirstEntryOutcome::Positioned);
         let admitted_rest = (outcome == FirstEntryOutcome::Positioned)
             .then(|| bed_regen::admitted_rest(placement, self.world_id))
             .flatten();
@@ -821,7 +875,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return phase.channel_refused("channel_relocation");
             };
             let mut placed = self.placed_record(&runtime, position.position());
-            placed.record.vitals = saved_vitals.and_then(|(health, mana)| {
+            placed.record.vitals = stored_vitals.and_then(|(health, mana)| {
                 crate::durability::character_last_position::LastVitals::new(health, mana)
             });
             placed.record.rest = bed_regen::admitted_rest(placement, self.world_id);

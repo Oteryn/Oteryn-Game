@@ -79,7 +79,6 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/item_craft/soulpit.rs", "place_output"),
     ("crates/gameplay/durability/src/durability/item_decay_retire.rs", "apply_retire"),
     ("crates/gameplay/durability/src/durability/item_loop_move.rs", "apply_loop_move_with_source_policy"),
-    ("crates/gameplay/durability/src/durability/item_loop_move.rs", "read_item_loop_ground_container"),
     ("crates/gameplay/durability/src/durability/item_loop_move.rs", "write_loop_ground"),
     ("crates/gameplay/durability/src/durability/item_loop_move/altar_arrival.rs", "commit_item_loop_altar_arrival"),
     ("crates/gameplay/durability/src/durability/item_loop_move/dreamer_ring.rs", "commit_item_loop_dreamer_ring"),
@@ -116,14 +115,12 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
 ];
 
 /// Non-lane readers use key 33 to stabilize custody, never to write a key-33 table.
-// WRITE-1: the container view rereads ancestry/placement after item locks; TEXT checks
-// Ground custody under its Character fence and writes only text state/receipts.
+// WRITE-1: TEXT checks Ground custody under its Character fence and writes only text state/receipts.
 // Keep each registration on one line so parallel additions remain insert-only.
 #[rustfmt::skip]
 const NON_LANE_KEY33_READS: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/consume_transform/dispenser.rs", "prepare"),
     ("crates/gameplay/durability/src/durability/consume_transform_ground.rs", "dispenser_row"),
-    ("crates/gameplay/durability/src/durability/item_loop_move.rs", "read_item_loop_ground_container"),
     ("crates/gameplay/durability/src/durability/item_text.rs", "lock_ground_text_item"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_read.rs", "matches"),
     ("crates/gameplay/durability/src/durability/spell_item_transaction.rs", "lock_ground_scope"),

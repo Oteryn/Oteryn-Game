@@ -78,35 +78,35 @@
     },
     {
       "npc": "oteryn:npc.norman_the_foreman",
-      "greet": "Greetings, |PLAYERNAME|. Ask about construction jobs.",
+      "greet": "Hello friend. You lookin' for a job? I could use a hand here.",
       "farewell": "Farewell.",
       "walkaway": "Farewell.",
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61789&oldid=845862",
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089",
-        "OTERYN_AUTHORED_APPROXIMATION: chosen sequential daily construction circuit; supplies use pinned source Item facts."
+        "oteryn-authored:venore-daily-independent"
       ]
     },
     {
       "npc": "oteryn:npc.scott_the_scout",
-      "greet": "Greetings, |PLAYERNAME|. Ask about construction jobs.",
+      "greet": "Hello, |PLAYERNAME|. Norman sends our supplies from the central construction site.",
       "farewell": "Farewell.",
       "walkaway": "Farewell.",
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61789&oldid=845862",
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089",
-        "OTERYN_AUTHORED_APPROXIMATION: chosen sequential daily construction circuit; supplies use pinned source Item facts."
+        "oteryn-authored:venore-daily-independent"
       ]
     },
     {
       "npc": "oteryn:npc.frank_the_plank",
-      "greet": "Greetings, |PLAYERNAME|. Ask about construction jobs.",
+      "greet": "Hello, friend! Norman sends our supplies from the central construction site.",
       "farewell": "Farewell.",
       "walkaway": "Farewell.",
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61789&oldid=845862",
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089",
-        "OTERYN_AUTHORED_APPROXIMATION: chosen sequential daily construction circuit; supplies use pinned source Item facts."
+        "oteryn-authored:venore-daily-independent"
       ]
     },
     {

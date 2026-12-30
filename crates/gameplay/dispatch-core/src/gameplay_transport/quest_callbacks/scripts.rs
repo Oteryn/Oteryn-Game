@@ -108,6 +108,7 @@ pub struct Running {
 
 /// The conditions of this command hold, so its repeat is not asked again.
 pub struct Passed {
+    pub turn: Turn,
     pub command: CommandRef,
     pub callback: String,
     ran: bool,
@@ -209,11 +210,13 @@ impl Scripts {
             locks.push((key, until));
         }
         if self.passed.len() >= MAX_PASSED {
-            self.passed.clear();
+            // Whose row may still commit keeps its turn, or its script would never run.
+            self.passed.retain(|_, passed| !passed.ran);
         }
         self.passed.insert(
             command.game_session_id(),
             Passed {
+                turn: turn.clone(),
                 command,
                 callback: callback.to_owned(),
                 ran: false,

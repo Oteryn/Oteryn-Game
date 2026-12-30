@@ -71,7 +71,29 @@ pub(super) async fn exercise(
         0
     );
     talk(owner, admitted, oldrak, 29005, "demon oak").await?;
-    let accepted = talk(owner, admitted, oldrak, 29006, "yes").await?;
+    let doubted = talk(owner, admitted, oldrak, 29006, "yes").await?;
+    assert_eq!(
+        doubted,
+        ["I don't believe a word of it! How rude to lie to a monk!"]
+    );
+    assert_eq!(
+        progress(owner, admitted, authority, &format!("{PREFIX}progress")).await?,
+        0
+    );
+    // Walking into the infested area is the only step that sets the first stage.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(format!("{PREFIX}progress"), 1)],
+        220,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    talk(owner, admitted, oldrak, 29007, "demon oak").await?;
+    let accepted = talk(owner, admitted, oldrak, 29008, "yes").await?;
     assert!(accepted.iter().any(|line| line.contains("hallowed axe")));
     assert_eq!(
         progress(owner, admitted, authority, &format!("{PREFIX}progress")).await?,
@@ -81,8 +103,8 @@ pub(super) async fn exercise(
         progress(owner, admitted, authority, &format!("{PREFIX}done")).await?,
         0
     );
-    talk(owner, admitted, oldrak, 29007, "mission").await?;
-    talk(owner, admitted, oldrak, 29008, "yes").await?;
+    talk(owner, admitted, oldrak, 29009, "mission").await?;
+    talk(owner, admitted, oldrak, 29010, "yes").await?;
     let grants: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key LIKE 'oteryn:quest-npc/demon_oak/oldrak/%'")
         .fetch_one(&h.pool).await?;
     assert_eq!(

@@ -90,21 +90,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         #[cfg(test)]
         pvp_live::faults::equipment_read(pvp_live::faults::EquipmentCheckpoint::Selection).await;
-        let permit = if target.is_some() {
-            match self.try_spell_lane_permit().await.checkout_outcome() {
-                super::CheckoutOutcome::Acquired(permit) => Some(permit),
-                super::CheckoutOutcome::Busy(busy) => {
-                    super::flag_busy(busy);
-                    return Err(RefusalDetail::Busy);
-                }
-                super::CheckoutOutcome::Failed(error) => {
-                    super::report_checkout_failure(&error);
-                    return Err(crate::gameplay_transport::pvp_expert::root_refusal(&error));
-                }
-            }
-        } else {
-            None
-        };
+        // Only the legality of another player is read from the database, so only that takes the
+        // spell lane. A creature is attacked while someone else holds it.
+        let mut permit = None;
         let room = self.rooms().gate_attack_target();
         // The legality of another player is read with only the lane held, then the choice is
         // checked again under the Channel guards. A target that moved meanwhile is read again.
@@ -157,11 +145,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && runtime
                     .player_control_facts(actor, game_session_id)
                     .is_ok_and(|facts| facts.control_loss.is_some());
-            let Some((permit, player)) = permit
-                .as_ref()
-                .zip(target.and_then(|named| pvp_live::selected_player(&runtime, actor, named)))
+            let Some(player) =
+                target.and_then(|named| pvp_live::selected_player(&runtime, actor, named))
             else {
                 break (now, runtime, states, control_lost);
+            };
+            let Some(permit) = permit.as_ref() else {
+                // The lane is never taken under a Channel guard: release both and check again.
+                drop(states);
+                drop(runtime);
+                permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+                    super::CheckoutOutcome::Acquired(permit) => Some(permit),
+                    super::CheckoutOutcome::Busy(busy) => {
+                        super::flag_busy(busy);
+                        return Err(RefusalDetail::Busy);
+                    }
+                    super::CheckoutOutcome::Failed(error) => {
+                        super::report_checkout_failure(&error);
+                        return Err(crate::gameplay_transport::pvp_expert::root_refusal(&error));
+                    }
+                };
+                continue;
             };
             let room = room.ok_or(RefusalDetail::Unavailable)?;
             let not_allowed = if control_lost {
