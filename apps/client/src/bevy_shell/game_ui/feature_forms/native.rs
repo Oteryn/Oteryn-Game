@@ -11,6 +11,7 @@ use bevy::ui_widgets::ValueChange;
 use oteryn_client_ui::localization::tr;
 use std::collections::BTreeMap;
 
+mod events;
 mod guild;
 mod hireling;
 mod houses;
@@ -44,6 +45,12 @@ const HOUSE_TABS: &[Tab] = &[
     ),
 ];
 
+const EVENT_TABS: &[Tab] = &[
+    (Kind::Raids, "Raid schedule", PlayLink::raid_schedule_open),
+    (Kind::Event, "World events", PlayLink::world_event_open),
+    (Kind::Boost, "Daily boost", PlayLink::daily_boost_open),
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Guild,
@@ -54,6 +61,9 @@ pub(super) enum Kind {
     Transfer,
     Hirelings,
     Banker,
+    Raids,
+    Event,
+    Boost,
 }
 
 impl Kind {
@@ -63,6 +73,9 @@ impl Kind {
             title if title == tr!("Guild") => Self::Guild,
             title if title == tr!("Hireling management") => Self::Hirelings,
             title if title == tr!("Banker Hireling") => Self::Banker,
+            title if title == tr!("World events — Ctrl+N") => Self::Event,
+            title if title == tr!("Daily boost (Ctrl+Alt+Shift+D)") => Self::Boost,
+            "Raid schedule" => Self::Raids,
             "Guild bank" => Self::Bank,
             "Guild wars" => Self::Wars,
             "Guildhall leadership" => Self::Guildhall,
@@ -76,6 +89,7 @@ impl Kind {
         match self {
             Self::Guild | Self::Bank | Self::Wars | Self::Guildhall => GUILD_TABS,
             Self::MoveOut | Self::Transfer => HOUSE_TABS,
+            Self::Raids | Self::Event | Self::Boost => EVENT_TABS,
             Self::Hirelings | Self::Banker => &[],
         }
     }
@@ -90,6 +104,9 @@ impl Kind {
             Self::Transfer => houses::transfer(body),
             Self::Hirelings => hireling::management(body),
             Self::Banker => hireling::banker(body),
+            Self::Raids => events::raids(body),
+            Self::Event => events::world(body),
+            Self::Boost => events::boost(body),
         }
     }
 
@@ -103,6 +120,9 @@ impl Kind {
             Self::Transfer => houses::transfer_content(link),
             Self::Hirelings => hireling::management_content(link),
             Self::Banker => hireling::banker_content(link),
+            Self::Raids => events::raids_content(link),
+            Self::Event => events::world_content(link),
+            Self::Boost => events::boost_content(link),
         }
     }
 
@@ -133,12 +153,13 @@ impl Kind {
     }
 }
 
-/// The caption of a form window; a native one is translated.
+/// The caption of a form window; a native one is translated and names no key.
 pub(super) fn caption(title: &'static str) -> &'static str {
-    if Kind::of(title).is_some() {
-        tr(title)
-    } else {
-        title
+    match Kind::of(title) {
+        Some(Kind::Event) => tr!("World events"),
+        Some(Kind::Boost) => tr!("Daily boost"),
+        Some(_) => tr(title),
+        None => title,
     }
 }
 
@@ -390,7 +411,7 @@ fn fill(
         return;
     };
     if row.picture != Picture::None {
-        parts::picture(&mut commands, &skins, event.cell, &row.picture, 16.);
+        parts::picture(&mut commands, &skins, event.cell, &row.picture, columns.1);
     }
     if let Some([red, green, blue]) = row.colour {
         commands.spawn((

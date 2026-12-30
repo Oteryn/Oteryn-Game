@@ -1,5 +1,5 @@
 //! The Raid schedule window: the last raid, a refusal and the switch of the announcements.
-use super::{captioned, press, reads};
+use super::{super::native::picks::tab, captioned, press, reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -91,6 +91,16 @@ fn the_raid_window_refreshes_and_switches_the_announcements() -> TestResult {
             ] {
                 assert!(played.unread(kind).is_empty(), "{kind}");
             }
+            // The other events stand on their own tabs, also where the session has none.
+            tab(&mut played.client, "World events")?;
+            reads(
+                &mut played.client,
+                "World events unavailable in this session",
+            )?;
+            tab(&mut played.client, "Daily boost")?;
+            reads(&mut played.client, "Unavailable")?;
+            tab(&mut played.client, "Raid schedule")?;
+            reads(&mut played.client, "raid:badger | Running")?;
         }
         Ok(())
     })

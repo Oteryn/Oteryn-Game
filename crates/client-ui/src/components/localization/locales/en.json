@@ -1824,5 +1824,8 @@
   "Load hireling prices first": "Load hireling prices first",
   "This service is already unlocked": "This service is already unlocked",
   "Configuration submitted; refresh after the purchase result": "Configuration submitted; refresh after the purchase result",
-  "Enter a different name of 3–18 letters/spaces": "Enter a different name of 3–18 letters/spaces"
+  "Enter a different name of 3–18 letters/spaces": "Enter a different name of 3–18 letters/spaces",
+  "World events": "World events",
+  "Daily boost": "Daily boost",
+  "Reset epoch: {}": "Reset epoch: {}"
 }

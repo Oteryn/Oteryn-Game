@@ -1824,5 +1824,8 @@
   "Load hireling prices first": "Carga primero los precios",
   "This service is already unlocked": "Este servicio ya está desbloqueado",
   "Configuration submitted; refresh after the purchase result": "Enviado; actualiza tras la compra",
-  "Enter a different name of 3–18 letters/spaces": "Escribe otro nombre de 3 a 18 letras"
+  "Enter a different name of 3–18 letters/spaces": "Escribe otro nombre de 3 a 18 letras",
+  "World events": "Eventos del mundo",
+  "Daily boost": "Bonificación diaria",
+  "Reset epoch: {}": "Época de reinicio: {}"
 }

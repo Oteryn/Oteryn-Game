@@ -15,8 +15,12 @@ impl PlayLink {
         if !oteryn_client_ui::world_event::open_key(events) {
             return false;
         }
+        self.world_event_open();
+        true
+    }
+    /// Opens the window and asks for the event of today.
+    pub fn world_event_open(&self) {
         self.world_event_request();
         lock(&self.mailbox).world_event.open = true;
-        true
     }
 }

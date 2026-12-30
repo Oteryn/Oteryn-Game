@@ -1824,5 +1824,8 @@
   "Load hireling prices first": "Hämta priserna först",
   "This service is already unlocked": "Tjänsten är redan upplåst",
   "Configuration submitted; refresh after the purchase result": "Skickat; uppdatera efter köpet",
-  "Enter a different name of 3–18 letters/spaces": "Ange ett annat namn på 3–18 bokstäver"
+  "Enter a different name of 3–18 letters/spaces": "Ange ett annat namn på 3–18 bokstäver",
+  "World events": "Världshändelser",
+  "Daily boost": "Daglig bonus",
+  "Reset epoch: {}": "Återställningsepok: {}"
 }

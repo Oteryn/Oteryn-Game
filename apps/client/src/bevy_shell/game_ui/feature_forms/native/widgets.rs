@@ -10,12 +10,15 @@ pub(in super::super) struct Line(pub usize);
 /// Where the portrait of the chosen character goes.
 #[derive(Component, Clone, Copy, Debug)]
 pub(in super::super) struct Portrait;
-/// The widths of a list's columns; 0 takes the rest of the row.
+/// The widths of a list's columns, where 0 takes the rest of the row, and the edge of its
+/// pictures.
 #[derive(Component, Clone, Copy, Debug)]
-pub(super) struct Columns(pub &'static [f32]);
+pub(super) struct Columns(pub &'static [f32], pub f32);
 
 /// The height of a list row.
 const ROW: f32 = 18.;
+/// The height of a row with a large picture.
+const CARD: f32 = 52.;
 const GAP: f32 = 5.;
 
 /// The window under construction.
@@ -178,19 +181,24 @@ impl Body<'_, '_, '_> {
 
     /// A list with these columns; the player chooses one row of it.
     pub fn list(&mut self, parent: Entity, slot: usize, columns: &'static [f32], height: f32) {
-        self.cells(parent, slot, columns, Cells::Rows(ROW), height);
+        self.cells(parent, slot, (columns, 16.), Cells::Rows(ROW), height);
     }
 
     /// A list of tiles of this size, each with the colour or the short text of its row.
     pub fn tiles(&mut self, parent: Entity, slot: usize, size: Vec2, height: f32) {
-        self.cells(parent, slot, &[0.], Cells::Tiles(size), height);
+        self.cells(parent, slot, (&[0.], 16.), Cells::Tiles(size), height);
+    }
+
+    /// A list of this many high rows with one text, each with a large picture.
+    pub fn cards(&mut self, parent: Entity, slot: usize, count: f32) {
+        self.cells(parent, slot, (&[0.], 48.), Cells::Rows(CARD), CARD * count);
     }
 
     fn cells(
         &mut self,
         parent: Entity,
         slot: usize,
-        columns: &'static [f32],
+        (columns, picture): (&'static [f32], f32),
         cells: Cells,
         height: f32,
     ) {
@@ -218,7 +226,7 @@ impl Body<'_, '_, '_> {
         );
         self.commands
             .entity(list)
-            .try_insert((Slot(slot), Columns(columns)))
+            .try_insert((Slot(slot), Columns(columns, picture)))
             .observe(picked)
             .observe(fill);
     }
