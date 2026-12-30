@@ -149,6 +149,13 @@ pub struct ConsumeTransformResult {
 }
 
 impl ConsumeTransformResult {
+    pub(super) fn outfit_required(item_id: u32) -> Self {
+        Self {
+            effects: json!({"outfit_required": item_id}),
+            ..Self::refused(UseDisposition::RequirementNotMet)
+        }
+    }
+
     fn refused(disposition: UseDisposition) -> Self {
         Self {
             disposition,
@@ -763,6 +770,7 @@ async fn write<C: ItemLoopContent>(
         // use the same checks as other multi-piece recipes.
         match cosmetics::prepare(tx, fence, request, &definition, native, premium).await? {
             Preparation::Ready(plan) => Some(plan),
+            Preparation::OutfitRequired(id) => return Ok(ConsumeTransformResult::outfit_required(id)),
             Preparation::Refused(disposition) => {
                 return Ok(ConsumeTransformResult::refused(disposition));
             }
@@ -928,6 +936,7 @@ async fn write<C: ItemLoopContent>(
         } else {
             match cosmetics::prepare(tx, fence, request, &definition, native, premium).await? {
                 Preparation::Ready(plan) => plan,
+                Preparation::OutfitRequired(id) => return Ok(ConsumeTransformResult::outfit_required(id)),
                 Preparation::Refused(disposition) => {
                     return Ok(ConsumeTransformResult::refused(disposition));
                 }
