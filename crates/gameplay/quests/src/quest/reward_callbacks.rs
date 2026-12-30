@@ -552,6 +552,8 @@ impl ProgressRequirements {
 pub struct BlessingPurchase {
     pub service: String,
     pub discount_gold: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_map_marks: Vec<QuestMapMark>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -1332,6 +1334,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
     include_str!("../../../../../content/quests/npc-callbacks/quest-handoffs.json"),
     QUESTPC7_PROGRAMMES,
+    include_str!("../../../../../content/quests/npc-callbacks/repenters.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rift-runner.json"),
     include_str!("../../../../../content/quests/npc-callbacks/ripptor.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
@@ -2301,7 +2304,10 @@ fn validate_document_with_capacity(
                 || c.creation_sex.is_some()
                 || !c.inventory.is_empty()
                 || !c.present.is_empty()
-                || c.map_mark.is_some()
+                || (c.map_mark.is_some() && c.key.len() + "/mark-1".len() > 128)
+                || (!purchase.additional_map_marks.is_empty() && c.map_mark.is_none())
+                || purchase.additional_map_marks.len() >= super::map_marks::MAX_NPC_RULE_MAP_MARKS
+                || purchase.additional_map_marks.iter().any(|mark| !mark.valid())
                 || c.account_reservation.is_some()
                 || c.blessing_turn_in.is_some()
                 || c.give.is_some()

@@ -123,6 +123,7 @@ pub(crate) async fn apply(
     fence: CurrentCharacterGameplayFence,
     request: &QuestTransitionRequest,
     callback: &RewardCallback,
+    inactive_outcome: Option<usize>,
     admission: QuestRewardAdmission<'_>,
     achievement: Option<&AchievementGrantRequest>,
     catalogue: &oteryn_gameplay_quests::quest::QuestStateCatalogue,
@@ -697,13 +698,19 @@ pub(crate) async fn apply(
     // A historical quest receipt returns before this transaction reaches the
     // draw. A failed mint rolls back consumption, progress and the whole draw.
     let weighted = if let Some(exchange) = &callback.weighted_exchange {
-        let draw: i64 = sqlx::query_scalar("SELECT random(1::bigint, $1::bigint)")
-            .bind(exchange.total_weight()).fetch_one(&mut **tx).await?;
-        let outcome = exchange.outcome(draw).ok_or(DurabilityError::InvalidStoredState)?;
+        let (outcome, receipt) = if let Some(index) = inactive_outcome {
+            let outcome = exchange.outcomes.get(index).ok_or(DurabilityError::InvalidStoredState)?;
+            (outcome, serde_json::json!({"inactive": true, "reply": outcome.reply}))
+        } else {
+            let draw: i64 = sqlx::query_scalar("SELECT random(1::bigint, $1::bigint)")
+                .bind(exchange.total_weight()).fetch_one(&mut **tx).await?;
+            let outcome = exchange.outcome(draw).ok_or(DurabilityError::InvalidStoredState)?;
+            (outcome, serde_json::json!({"draw": draw, "reply": outcome.reply}))
+        };
         let mut selected = callback.clone();
         selected.give = Some(outcome.give.clone());
         selected.repeatable = exchange.world_change.is_some();
-        Some((selected, serde_json::json!({"draw": draw, "reply": outcome.reply})))
+        Some((selected, receipt))
     } else {
         None
     };

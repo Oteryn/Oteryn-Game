@@ -99,7 +99,7 @@ impl<'a> Stage<'a> {
             transition_key: self.transition.key.clone(),
             cause: QuestCause::Command(command),
         };
-        persist::persist_at_successor(tx, persist::QuestWrite {
+        let revision = persist::persist_at_successor(tx, persist::QuestWrite {
             character: fence.character_id,
             root_revision: fence.expected_character_revision.get(),
             request: &request,
@@ -110,7 +110,7 @@ impl<'a> Stage<'a> {
             binding: &request_binding(fence.character_id, &request),
             state_exists: true,
         }).await?;
-        Ok(())
+        crate::durability::quest_state::blessing_marks::record(tx, *fence, self.callback, revision).await
     }
 }
 

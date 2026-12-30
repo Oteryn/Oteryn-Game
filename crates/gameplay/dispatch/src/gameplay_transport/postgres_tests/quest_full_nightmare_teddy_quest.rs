@@ -1,5 +1,5 @@
 //! Slice from an active island's ladder landing. Fandom Nightmare_Teddy_Quest/Spoiler
-//! requires six Terrorsleeps. No Teddy participation track currently gates the drawers.
+//! requires participation in six Terrorsleep kills before using the drawers.
 use super::{
     TestResult, classic_quest_native_fixtures as classic,
     fixture::debug,
@@ -82,7 +82,7 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         chest.appearance,
         Some(chest.unique),
     )?;
-    // Wire USE would automatically walk to the drawers and claim before combat.
+    // The distant check precedes the wire command with automatic approach.
     // Check the production owner's reach requirement before that automatic retry.
     let target = super::questpc8_authored_programmes_fixtures::object_target(
         owner,
@@ -122,6 +122,17 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         .iter()
         .find(|g| g.key.ends_with("/nightmare-isles"))
         .ok_or("island spawns")?;
+    let counter = "oteryn:quest-progress/nightmare-teddy/participations";
+    classic::walk_to(owner, admitted, drawer, 1).await?;
+    assert_ne!(
+        classic::use_object(owner, admitted, drawer, ordinal).await?,
+        oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+    );
+    assert!(
+        super::explorer_brooch_journey_fixtures::rewards(w.h, admitted)
+            .await?
+            .is_empty()
+    );
     let mut visited = std::collections::BTreeSet::new();
     for p in island
         .origins
@@ -152,6 +163,17 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
             .await
             .remove_test_actor(target)
             .map_err(debug)?;
+        assert_eq!(
+            super::quest_collect_owed_fixtures::track(w.h, counter).await?,
+            i64::try_from(visited.len())?
+        );
+        if visited.len() == 5 {
+            classic::walk_to(owner, admitted, drawer, 1).await?;
+            assert_ne!(
+                classic::use_object(owner, admitted, drawer, ordinal).await?,
+                oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+            );
+        }
     }
     assert_eq!(visited.len(), 6);
     assert!(

@@ -128,6 +128,7 @@ pub mod falcon;
 pub(in crate::durability) mod fathers_burden;
 mod fluid;
 mod grizzly;
+mod kill_gate;
 mod monk;
 pub(crate) mod quest;
 mod quest_actor_conditions;
@@ -1269,6 +1270,11 @@ async fn admit(
     let granter =
         FencedGrantingCharacter::after_fence(tx, fence.character_id, RewardClaimFenceChecked(()))
             .await?;
+    if !kill_gate::permits(tx, fence.character_id, &request.claim.production_key).await? {
+        return Ok(Err(RewardClaimMintError::Refused(
+            RewardClaimRefusal::AlreadyClaimed,
+        )));
+    }
     if whisper_moss::is_replacement(&request.claim.production_key)
         && !whisper_moss::permits(tx, fence.character_id, &reservation.world_id, request).await?
     {

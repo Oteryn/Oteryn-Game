@@ -126,3 +126,17 @@ fn every_shipped_counter_list_has_rows() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn automatic_hunts_require_a_bounded_area_and_unique_claim() -> Result<(), String> {
+    let mut hunt = row();
+    hunt["unlock_claim"] = "oteryn:reward-claim.test".into();
+    assert!(parse(&[(NAME, &document(&[hunt.clone()]))]).is_err());
+    hunt["death_area"] = serde_json::json!({"minimum": [1, 2, 7], "maximum": [3, 4, 7]});
+    let table = parse(&[(NAME, &document(&[hunt.clone()]))])?;
+    assert_eq!(table.claims.len(), 1);
+    let mut other = hunt.clone();
+    other["transition"] = "oteryn:quest-transition/native-kills/another".into();
+    assert!(parse(&[(NAME, &document(&[hunt, other]))]).is_err());
+    Ok(())
+}

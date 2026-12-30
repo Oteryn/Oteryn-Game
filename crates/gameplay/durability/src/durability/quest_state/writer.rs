@@ -1,6 +1,8 @@
 #[cfg(feature = "test-support")]
 mod world_fixture;
 
+mod inactive_exchange;
+
 use super::super::db::begin_type2_transaction;
 use super::super::reward_claim_mint::quest::QuestRewardAdmission;
 use super::*;
@@ -1928,6 +1930,7 @@ impl DurabilityRoot {
                             return Ok(Ok(super::stage_refusal::at_exit(&request)));
                         }
                     }
+                    let mut inactive_outcome = None;
                     if scenario_progress.is_none() && let Some(change) = transition.world_change.as_deref() {
                         let active = if change.starts_with("raid:") {
                             super::super::raid_runner::quest_raid_is_active(&mut tx, &fence, change).await?
@@ -1946,12 +1949,18 @@ impl DurabilityRoot {
                             super::super::world_event::change_active(&mut tx, fence.runtime_scope.world_id(), change).await?
                         };
                         if !active {
-                            return Ok(Ok(super::stage_refusal::at_exit(&request)));
+                            let Some(exchange) = reward_callback.as_ref().and_then(|c| c.weighted_exchange.as_ref())
+                                .filter(|e| e.world_change.as_deref() == Some(change) && e.inactive_outcome.is_some())
+                            else { return Ok(Ok(super::stage_refusal::at_exit(&request))); };
+                            if !inactive_exchange::available(&mut tx, fence, &transition.key, save_event_epoch.as_deref()).await? {
+                                return Ok(Ok(super::stage_refusal::at_exit(&request)));
+                            }
+                            inactive_outcome = exchange.inactive_outcome;
                         }
                     }
                     // The Character root lock serializes competing commands. An exact
                     // replay returned above even if this World occurrence has since ended.
-                    if let Some(change) = reward_callback.as_ref()
+                    if inactive_outcome.is_none() && let Some(change) = reward_callback.as_ref()
                         .and_then(|row| row.weighted_exchange.as_ref())
                         .and_then(|exchange| exchange.world_change.as_deref())
                     {
@@ -2755,7 +2764,7 @@ impl DurabilityRoot {
                     if let (Some(callback), Some(admission), Some(tuple)) = (&reward_callback, *reward_admission, reward_tuple)
                         && let Err(mut reason) = super::super::reward_claim_mint::quest::apply(
                             &mut tx, tuple, (&reward_root, &recovery), &node, fence, &request,
-                            callback, admission, reward_achievement.as_ref(), &catalogue, now, stored_state.is_none(),
+                            callback, inactive_outcome, admission, reward_achievement.as_ref(), &catalogue, now, stored_state.is_none(),
                         ).await?
                     {
                         // Gnomally reports a missing payment before a destination problem.
@@ -3237,7 +3246,7 @@ impl DurabilityRoot {
                     // The same native receipt that owns shared Hive/Deeplings credit
                     // also owns personal progress in this World occurrence. Historical
                     // replay returned earlier, so it cannot attach to a later save.
-                    if save_event_epoch.is_some() || transition.world_change.is_some()
+                    if inactive_outcome.is_none() && (save_event_epoch.is_some() || transition.world_change.is_some())
                         || oteryn_gameplay_quests::quest::shared_world_progress::records_counter_progress(transition)
                     {
                         let projected = sqlx::query("INSERT INTO game_character_event_quest_progress(character_id,world_id,reset_epoch,committed_character_revision,quest_key,transition_key,completes,track_keys,values_after) SELECT r.character_id,a.world_id,a.reset_epoch,r.committed_character_revision,r.quest_key,r.transition_key,r.completes,r.track_keys,r.values_after FROM game_character_quest_receipts r JOIN game_world_reset_active a ON a.world_id=encode($3,'hex')::uuid WHERE r.character_id=encode($1,'hex')::uuid AND r.committed_character_revision=$2::text::numeric AND ($4::text IS NULL OR a.reset_epoch=$4::text::numeric)")

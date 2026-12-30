@@ -26,15 +26,88 @@
                 "completes": false,
                 "key": "s1",
                 "trigger": {
+                  "alternatives": [
+                    {
+                      "achievement": null,
+                      "completes": false,
+                      "give": null,
+                      "key": "oteryn:quest-reward/m01c-pilgrimage-s1-offer",
+                      "keywords": [
+                        "mission",
+                        "pilgrimage",
+                        "quest"
+                      ],
+                      "next_topic": 1,
+                      "npc": "oteryn:npc.guide_jonathan",
+                      "outfit": null,
+                      "quest": "oteryn:quest.pilgrimage_of_ashes",
+                      "reply": [
+                        "Looking at you, young wanderer, makes me want to help you protect yourself in case you encounter a tragic fate. Death strikes quickly sometimes. I can send you on the guided Pilgrimage of Ashes. What do you say?"
+                      ],
+                      "requires_premium": false,
+                      "sources": [
+                        "content/quests/definitions/quests-00100-00199.json:s1",
+                        "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.guide_jonathan",
+                        "https://www.tibiawiki.com.br/index.php?oldid=432012",
+                        "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler",
+                        "content/world/npc-placements/placements-00500-00999.json:oteryn:npc_placement.norf.x32345_y32363_z6"
+                      ],
+                      "storage": [
+                        {
+                          "maximum": 0,
+                          "minimum": 0,
+                          "preserve": true,
+                          "set": 0,
+                          "track": "oteryn:quest-progress/m01c-pilgrimage-route"
+                        }
+                      ],
+                      "take": [],
+                      "topic": 0
+                    },
+                    {
+                      "achievement": null,
+                      "completes": false,
+                      "give": null,
+                      "key": "oteryn:quest-reward/m01c-pilgrimage-s1-terms",
+                      "keywords": [
+                        "yes"
+                      ],
+                      "next_topic": 2,
+                      "npc": "oteryn:npc.guide_jonathan",
+                      "outfit": null,
+                      "quest": "oteryn:quest.pilgrimage_of_ashes",
+                      "reply": [
+                        "That's a wise choice. Doing this mission will lead you to five sacred places, where you can buy all blessings for 1000 gold coins less each. So much cheaper than what you will have to pay later on. ...",
+                        "However note that you need a Premium account to reach the last sacred place - as a free account you can only get four of the five blessings, still cheaper than usual though. So, just to make sure, are you still interested?"
+                      ],
+                      "requires_premium": false,
+                      "sources": [
+                        "content/quests/definitions/quests-00100-00199.json:s1",
+                        "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.guide_jonathan",
+                        "https://www.tibiawiki.com.br/index.php?oldid=432012",
+                        "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler",
+                        "content/world/npc-placements/placements-00500-00999.json:oteryn:npc_placement.norf.x32345_y32363_z6"
+                      ],
+                      "storage": [
+                        {
+                          "maximum": 0,
+                          "minimum": 0,
+                          "preserve": true,
+                          "set": 0,
+                          "track": "oteryn:quest-progress/m01c-pilgrimage-route"
+                        }
+                      ],
+                      "take": [],
+                      "topic": 1
+                    }
+                  ],
                   "callback": {
                     "achievement": null,
                     "completes": false,
                     "give": null,
                     "key": "oteryn:quest-reward/m01c-pilgrimage-s1",
                     "keywords": [
-                      "mission",
-                      "pilgrimage",
-                      "quest"
+                      "yes"
                     ],
                     "map_mark": {
                       "kind": "cross",
@@ -50,8 +123,8 @@
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "On the Pilgrimage of Ashes, each of the five blessings costs 1000 gold less. You need Premium to reach the last one.",
-                      "Follow the white flowers south of Thais to the Whiteflower Temple. I marked it on your map. Ask Norf about your mission."
+                      "The first sacred place you have to travel to is the Whiteflower Temple located to the far south of Thais. Talk to the monk Norf about your mission. ...",
+                      "I placed a mark on your map, however depending on where you are standing right now you might only see it once you get closer to the temple. Wander to the south of Thais for now, following the white flowers."
                     ],
                     "requires_premium": false,
                     "sources": [
@@ -70,7 +143,7 @@
                       }
                     ],
                     "take": [],
-                    "topic": 0
+                    "topic": 2
                   },
                   "kind": "npc_dialogue"
                 }
@@ -92,19 +165,29 @@
                       "mission",
                       "pilgrimage"
                     ],
+                    "map_mark": {
+                      "kind": "cross",
+                      "position": {
+                        "floor": -6,
+                        "x": 32358,
+                        "y": 31688
+                      },
+                      "text": "Humphrey"
+                    },
                     "next_topic": 0,
                     "npc": "oteryn:npc.norf",
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Visit Humphrey near the stone circle north of Carlin."
+                      "North of Carlin lies a great stone circle. To the right of that, the druid Humphrey will provide you with the embrace of Tibia. I also mark the spot on your map. Good luck on your pilgrimage."
                     ],
                     "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s2",
                       "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.norf",
                       "https://www.tibiawiki.com.br/index.php?oldid=432012",
-                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler"
+                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler",
+                      "content/world/npc-placements/placements-00500-00999.json:oteryn:npc_placement.humphrey.x32358_y31688_z6"
                     ],
                     "storage": [
                       {
@@ -172,6 +255,17 @@
                   "callback": {
                     "achievement": null,
                     "blessing_purchase": {
+                      "additional_map_marks": [
+                        {
+                          "kind": "cross",
+                          "position": {
+                            "floor": -11,
+                            "x": 32650,
+                            "y": 31894
+                          },
+                          "text": "Pydar"
+                        }
+                      ],
                       "discount_gold": 1000,
                       "service": "oteryn:service.blessing.the_fire_of_the_suns"
                     },
@@ -182,19 +276,30 @@
                       "mission",
                       "pilgrimage"
                     ],
+                    "map_mark": {
+                      "kind": "cross",
+                      "position": {
+                        "floor": -12,
+                        "x": 32643,
+                        "y": 31969
+                      },
+                      "text": "Kawill"
+                    },
                     "next_topic": 0,
                     "npc": "oteryn:npc.edala",
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "For the Spark of the Phoenix, visit Kawill in the earth temple of Kazordoon, then Pydar in the fire temple."
+                      "Travel to Kazordoon and find the dwarven temples of earth and fire, tended by the priests Pydar and Kawill. Both are needed to cast the spark of the phoenix on you, first earth, then fire. I mark both locations on your map. Safe pilgrimage!"
                     ],
                     "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s4",
                       "content/npcs/definitions/npcs-00000-00499.json:oteryn:npc.edala",
                       "https://www.tibiawiki.com.br/index.php?oldid=432012",
-                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler"
+                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler",
+                      "content/world/npc-placements/placements-00500-00999.json:oteryn:npc_placement.kawill.x32643_y31969_z12",
+                      "content/world/npc-placements/placements-00500-00999.json:oteryn:npc_placement.pydar.x32650_y31894_z11"
                     ],
                     "storage": [
                       {
@@ -272,19 +377,29 @@
                       "mission",
                       "pilgrimage"
                     ],
+                    "map_mark": {
+                      "kind": "cross",
+                      "position": {
+                        "floor": -7,
+                        "x": 33327,
+                        "y": 31882
+                      },
+                      "text": "Eremo"
+                    },
                     "next_topic": 0,
                     "npc": "oteryn:npc.pydar",
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Sail from Edron to Cormaya. Ask Pemaret for passage to Eremo’s island."
+                      "Travel to Edron, and from there use the ship to the island of Cormaya. Ask the ferryman Pemaret for a passage to the island of the hermit Eremo. I place a mark on your map. Safe travels!"
                     ],
                     "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s6",
                       "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.pydar",
                       "https://www.tibiawiki.com.br/index.php?oldid=432012",
-                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler"
+                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler",
+                      "content/world/npc-placements/placements-00000-00055.json:oteryn:npc_placement.eremo.x33327_y31882_z7"
                     ],
                     "storage": [
                       {
