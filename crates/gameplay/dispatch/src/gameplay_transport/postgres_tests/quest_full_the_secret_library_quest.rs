@@ -41,7 +41,8 @@ fn dedoras_high_and_dry_postgres() -> TestResult {
     ))?;
     let scroll = &aliases["aliases"][0];
     let chest = position(&scroll["project_position"])?;
-    let ordinal = serde_json::from_value(scroll["ordinal"].clone())?;
+    let ordinal: u8 = serde_json::from_value(scroll["ordinal"].clone())?;
+    let native = serde_json::from_value::<u16>(scroll["native_appearance"].clone())?;
     let claims: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../content/interactions/reward_claims/reward-claims-00100-00199.json"
     ))?;
@@ -137,8 +138,7 @@ fn dedoras_high_and_dry_postgres() -> TestResult {
             assert_eq!(receipts().await?, fare);
             j.seat(beside(chest)).await?;
             assert_eq!(carried(j.h, 28650).await?, 0);
-            // World skips provisional 28828. The alias must never mint from
-            // an absent target. No scroll is supplied to bypass the gap.
+            // An absent adjacent ordinal cannot redeem the native placement alias.
             let tile = j
                 .owner
                 .bundle_map()
@@ -147,9 +147,15 @@ fn dedoras_high_and_dry_postgres() -> TestResult {
                 .base()
                 .tile(chest.x, chest.y, chest.floor)
                 .ok_or("scroll tile")?;
-            assert_eq!(tile.appearance(ordinal), None);
-            j.use_at(chest, ordinal, NothingToUse).await?;
+            let absent = ordinal.checked_add(1).ok_or("chest ordinal")?;
+            assert_eq!(tile.appearance(absent), None);
+            assert_eq!(tile.appearance(ordinal), Some(native));
+            j.use_at(chest, absent, NothingToUse).await?;
             assert_eq!(carried(j.h, 28650).await?, 0);
+            j.use_at(chest, ordinal, Committed).await?;
+            assert_eq!(carried(j.h, 28650).await?, 1);
+            j.use_at(chest, ordinal, NothingToUse).await?;
+            assert_eq!(carried(j.h, 28650).await?, 1);
             assert_eq!(stage(j.h, isle).await?, Some(1));
             j.seat(beside(scope.position)).await?;
             LIGHT_TEST_TIME
