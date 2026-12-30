@@ -312,6 +312,48 @@
           "maximum": 2
         },
         {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 6
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_behemoth",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_carrion_worm",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_orc",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_shark",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_vampire",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_werewolf",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tired_tree",
           "initial": 0,
           "minimum": 0,
@@ -5621,7 +5663,7 @@
                 "fang"
               ],
               "topic": 0,
-              "next_topic": 2,
+              "next_topic": 0,
               "storage": [
                 {
                   "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
@@ -5636,8 +5678,7 @@
               "achievement": null,
               "reply": [
                 "As I'm the tooth fairy it should not surprise you to hear that I have a small collection. Yes, a tooth collection, of course. But I'm still lacking some special specimens. ...",
-                "I would give you a little reward if you bring me all of the following: an orc tooth, a shark tooth, a vampire tooth, a behemoth fang, a carrion worm fang or a werewolf fangs.",
-                "Did you brought all the teeth for my collection?"
+                "I would give you a little reward if you bring me one of the following - or all of them: an orc tooth, a shark tooth, a vampire tooth, a behemoth fang, a carrion worm fang or a werewolf fangs."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:107-118",
@@ -5665,56 +5706,43 @@
           "trigger": {
             "kind": "npc_dialogue",
             "callback": {
-              "key": "oteryn:quest-reward/threatened-dreams/tooth-collection-report",
+              "key": "oteryn:quest-reward/threatened-dreams/tooth-orc",
               "quest": "oteryn:quest.threatened_dreams_quest",
               "npc": "oteryn:npc.tooth_fairy",
               "keywords": [
-                "yes"
+                "orc"
               ],
-              "topic": 2,
+              "topic": 0,
               "next_topic": 0,
               "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_orc",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                },
                 {
                   "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
                   "minimum": 1,
                   "maximum": 1,
-                  "set": 2
+                  "set": 1,
+                  "preserve": true
                 }
               ],
               "take": [
                 {
                   "item": "oteryn:item.tibia.i10196",
                   "count": 1
-                },
-                {
-                  "item": "oteryn:item.tibia.i22649",
-                  "count": 1
-                },
-                {
-                  "item": "oteryn:item.tibia.i9685",
-                  "count": 1
-                },
-                {
-                  "item": "oteryn:item.tibia.i5893",
-                  "count": 1
-                },
-                {
-                  "item": "oteryn:item.tibia.i10275",
-                  "count": 1
-                },
-                {
-                  "item": "oteryn:item.tibia.i22052",
-                  "count": 1
                 }
               ],
               "give": {
                 "item": "oteryn:item.tibia.i3026",
-                "count": 6
+                "count": 1
               },
               "outfit": null,
-              "achievement": "oteryn:achievement/toothfairy_assistant",
+              "achievement": null,
               "reply": [
-                "Oh, I see! You really found all the teeth for me! Thank you, human being! Please take this in return."
+                "Oh, I see! You really found an orc tooth for me! Thank you, human being! Please take this in return."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
@@ -5727,13 +5755,732 @@
                   "maximum": 2
                 }
               ],
-              "msg_contains": true,
-              "failure_reply": [
-                "You don't have all of the teeth I need for my collection."
-              ],
-              "failure_topic": 0,
-              "clear_topic_on_refusal": true
-            }
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 0,
+                    "maximum": 4
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 1
+                  }
+                }
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-orc-last",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "orc"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_orc",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i10196",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": "oteryn:achievement/toothfairy_assistant",
+                "reply": [
+                  "Oh, I see! You really found an orc tooth for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 5,
+                      "maximum": 5
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-shark",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "shark"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_shark",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i22649",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Oh, I see! You really found shark teeth for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-shark-last",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "shark"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_shark",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i22649",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": "oteryn:achievement/toothfairy_assistant",
+                "reply": [
+                  "Oh, I see! You really found shark teeth for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 5,
+                      "maximum": 5
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-vampire",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "vampire"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_vampire",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i9685",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Oh, I see! You really found vampire teeth for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-vampire-last",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "vampire"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_vampire",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i9685",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": "oteryn:achievement/toothfairy_assistant",
+                "reply": [
+                  "Oh, I see! You really found vampire teeth for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 5,
+                      "maximum": 5
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-behemoth",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "behemoth"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_behemoth",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i5893",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Oh, I see! You really found a behemoth fang for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-behemoth-last",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "behemoth"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_behemoth",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i5893",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": "oteryn:achievement/toothfairy_assistant",
+                "reply": [
+                  "Oh, I see! You really found a behemoth fang for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 5,
+                      "maximum": 5
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-carrion-worm",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "carrion worm"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_carrion_worm",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i10275",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Oh, I see! You really found a carrion worm fang for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-carrion-worm-last",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "carrion worm"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_carrion_worm",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i10275",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": "oteryn:achievement/toothfairy_assistant",
+                "reply": [
+                  "Oh, I see! You really found a carrion worm fang for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 5,
+                      "maximum": 5
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-werewolf",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "werewolf"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_werewolf",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i22052",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Oh, I see! You really found werewolf fangs for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-werewolf-last",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "werewolf"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_werewolf",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i22052",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": "oteryn:achievement/toothfairy_assistant",
+                "reply": [
+                  "Oh, I see! You really found werewolf fangs for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 5,
+                      "maximum": 5
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              }
+            ]
           }
         },
         {

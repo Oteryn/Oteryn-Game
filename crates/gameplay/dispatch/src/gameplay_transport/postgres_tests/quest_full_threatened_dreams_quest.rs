@@ -1153,7 +1153,15 @@ async fn trade_collected_teeth(
         talk(owner, admitted, tooth_fairy, command, keyword).await?;
         assert_eq!(quantity(h, COLLECTION_TEETH[index]).await?, 0);
         assert_eq!(quantity(h, WHITE_PEARL).await?, earned);
-        talk(owner, admitted, tooth_fairy, command + 1, keyword).await?;
+        talk_expecting(
+            owner,
+            admitted,
+            tooth_fairy,
+            command + 1,
+            keyword,
+            NpcIntentDisposition::Rejected,
+        )
+        .await?;
         assert_eq!(quantity(h, WHITE_PEARL).await?, earned);
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
