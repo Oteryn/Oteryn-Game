@@ -253,6 +253,7 @@ mod tests {
         };
         let npc = "oteryn:npc.fixture_postman";
         let source = quest_shops::Offer {
+            single_purchase: false,
             item: ProjectV2DefinitionRef {
                 family: crate::content::ProjectV2Family::Item,
                 key: "oteryn:item.tibia.i3503".into(),
@@ -269,6 +270,7 @@ mod tests {
             }],
         };
         let shops = [quest_shops::Shop {
+            native_stock: false,
             npc: npc.into(),
             service: "oteryn:service.quest_shop.fixture_postman".into(),
             offers: vec![source.clone()],

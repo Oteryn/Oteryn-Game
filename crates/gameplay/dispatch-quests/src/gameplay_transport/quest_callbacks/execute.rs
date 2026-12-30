@@ -810,6 +810,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
             Err(disposition) => return disposition,
         };
+        let paired = callback
+            .effects
+            .scene
+            .as_ref()
+            .filter(|s| s.opposite_lever.is_some());
+        if let Some(scene) = paired
+            && native(expected.position())
+                .is_none_or(|at| super::scene::opposite::occupied(runtime, actor, at, scene, close))
+        {
+            return UseDisposition::Occupied;
+        }
         if callback.chayenne_timed_lever()
             && let Some([resting, _]) = callback.lever
         {
@@ -1010,7 +1021,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return UseDisposition::NothingToUse;
         }
         if let Some(pair) = callback.lever {
-            let appearance = pair[usize::from(!close && !lever_on)];
+            let appearance = pair[usize::from((!close || paired.is_some()) && !lever_on)];
             if callback.effects.paired_transform.is_some() {
                 if !pair.contains(&before.appearance_id) || before.pickupable {
                     return UseDisposition::NothingToUse;

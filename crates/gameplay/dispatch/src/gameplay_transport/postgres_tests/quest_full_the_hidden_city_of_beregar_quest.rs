@@ -1,4 +1,4 @@
-//! Slice. Royal Rescue's crane and the mine side rewards are outside this route.
+//! Native route through the mine, crane station, Pythius and boots.
 //! Premium characters travel from Mistrock through Fenrock to the lair at
 //! levels 99 and 100 with a pick and mug. A level 130 character takes the
 //! mine missions and defeats Pythius. Travel between distant sites is staged.
@@ -71,6 +71,45 @@ async fn install_world(
     boss.bounds = (arena.x - 1, arena.y - 5, arena.x + 14, arena.y + 10);
     let mut north = crop!(portal, "z15-x127-y122");
     north.bounds = (portal.x - 10, portal.y - 1, portal.x + 2, portal.y + 7);
+    let mut tunnel = crop!(
+        Position {
+            x: 32616,
+            y: 31513,
+            floor: -9
+        },
+        "z09-x127-y123"
+    );
+    tunnel.bounds = (32614, 31512, 32625, 31515);
+    let gates = |x| -> TestResult<NativeCrop> {
+        let mut gate = crop!(
+            Position {
+                x,
+                y: 31422,
+                floor: -9
+            },
+            "z09-x127-y122"
+        );
+        gate.bounds = (x - 1, 31421, x + 2, 31423);
+        Ok(gate)
+    };
+    let mut station = crop!(
+        Position {
+            x: 32699,
+            y: 31492,
+            floor: -11
+        },
+        "z11-x127-y123"
+    );
+    station.bounds = (32689, 31490, 32719, 31498);
+    let mut maze = crop!(
+        Position {
+            x: 32687,
+            y: 31470,
+            floor: -13
+        },
+        "z13-x127-y122"
+    );
+    maze.bounds = (32681, 31454, 32693, 31473);
     let map = native_scene_with_appearances(
         native,
         vec![
@@ -79,12 +118,36 @@ async fn install_world(
             crop!(landing, "z10-x127-y122"),
             crop!(wagon, "z09-x127-y122"),
             crop!(lair, "z14-x127-y122"),
+            gates(32569)?,
+            gates(32600)?,
+            station,
+            crop!(
+                Position {
+                    x: 32660,
+                    y: 31494,
+                    floor: -13
+                },
+                "z13-x127-y123"
+            ),
+            maze,
+            crop!(
+                Position {
+                    x: 32638,
+                    y: 31960,
+                    floor: -10
+                },
+                "z10-x127-y124"
+            ),
+            tunnel,
             cave,
             boss,
             north,
         ],
         &[],
-        &[1949, 5815],
+        &[
+            1272, 1608, 1613, 1624, 1949, 5815, 7121, 7122, 7123, 7124, 7125, 7126, 7127, 7128,
+            7129, 7130, 7132, 7813, 7921, 8914, 9120, 9126,
+        ],
     )?;
     let start = local(entry);
     let (_, activated) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -246,6 +309,333 @@ async fn opening(
     Ok(())
 }
 
+async fn crane(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+) -> TestResult {
+    use super::classic_quest_native_fixtures::{use_object, use_tool};
+    use super::l6_native_signs_fixtures::relocate;
+    use UseDisposition::{Committed, Rejected};
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let at = |x, y| Position { x, y, floor: -11 };
+
+    let oven = at(32699, 31494);
+    let fence = owner
+        .current_quest_fence(a.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("fence")?;
+    for (id, tool) in [(520, 3457), (521, 5467)] {
+        input_item(
+            owner,
+            fence.item_fence(),
+            &Offering {
+                position: oven,
+                item: format!("oteryn:item.tibia.i{tool}"),
+                count: 1,
+            },
+            id,
+            true,
+        )
+        .await?;
+    }
+    owner.admit_quest_session(a).await;
+    for rail in [32692, 32694] {
+        let wagon = at(rail, 31495);
+        let lever = at(rail + 1, 31495);
+        relocate(owner, actor, a.game_session_id, at(rail, 31496)).await?;
+        assert_eq!(
+            use_object(owner, a, wagon, 1).await?,
+            Rejected,
+            "bare track"
+        );
+        assert_eq!(
+            use_object(owner, a, lever, 1).await?,
+            Rejected,
+            "cold engine"
+        );
+        relocate(owner, actor, a.game_session_id, at(32699, 31493)).await?;
+        assert_eq!(
+            use_tool(owner, a, 5467, oven, 1, 0).await?,
+            Rejected,
+            "no fuel"
+        );
+        for x in [32699, 32702, 32705, 32708, 32711, 32714] {
+            relocate(owner, actor, a.game_session_id, at(x, 31491)).await?;
+            let ordinal = if x == 32699 { 2 } else { 1 };
+            assert_eq!(
+                use_object(owner, a, at(x, 31492), ordinal).await?,
+                Committed,
+                "outbound {x}"
+            );
+            assert_eq!(
+                use_object(owner, a, at(x, 31492), ordinal).await?,
+                Rejected,
+                "vacated {x}"
+            );
+        }
+        relocate(owner, actor, a.game_session_id, at(32716, 31492)).await?;
+        owner.clock_origin -= std::time::Duration::from_secs(2);
+        assert_eq!(
+            use_tool(owner, a, 3457, at(32717, 31492), 1, 0).await?,
+            Committed,
+            "load"
+        );
+        for x in [32717, 32715, 32712, 32709, 32706, 32703, 32700] {
+            // The north wall occupies the tile directly above the last bend.
+            let stand = if x == 32703 { 32702 } else { x.min(32716) };
+            relocate(owner, actor, a.game_session_id, at(stand, 31491)).await?;
+            assert_eq!(
+                use_object(owner, a, at(x, 31492), 1).await?,
+                Committed,
+                "return {x}"
+            );
+        }
+        relocate(owner, actor, a.game_session_id, at(32699, 31493)).await?;
+        owner.clock_origin -= std::time::Duration::from_secs(2);
+        assert_eq!(
+            use_tool(owner, a, 3457, at(32699, 31492), 2, 0).await?,
+            Committed,
+            "unload"
+        );
+        owner.clock_origin -= std::time::Duration::from_secs(2);
+        assert_eq!(
+            use_tool(owner, a, 5467, oven, 1, 0).await?,
+            Committed,
+            "ignite"
+        );
+        for ready in [false, true] {
+            relocate(owner, actor, a.game_session_id, at(32699, 31496)).await?;
+            step(owner, a, StepDirection::North).await?;
+            assert_eq!(
+                super::l6_paradox_native_fixtures::at(owner, a).await?,
+                at(32699, 31495)
+            );
+            step(owner, a, StepDirection::South).await?;
+            relocate(owner, actor, a.game_session_id, at(rail, 31496)).await?;
+            assert_eq!(
+                use_object(owner, a, lever, 1).await?,
+                if ready { Committed } else { Rejected },
+                "pressure"
+            );
+        }
+        assert_eq!(
+            use_object(owner, a, lever, 1).await?,
+            Rejected,
+            "cannot duplicate wagon"
+        );
+        assert_eq!(use_object(owner, a, wagon, 1).await?, Committed);
+        if rail == 32694 {
+            let patch = Position {
+                x: 32659,
+                y: 31493,
+                floor: -13,
+            };
+            assert_eq!(
+                super::l6_paradox_native_fixtures::at(owner, a).await?,
+                Position {
+                    x: 32661,
+                    y: 31495,
+                    floor: -13
+                }
+            );
+            relocate(
+                owner,
+                actor,
+                a.game_session_id,
+                Position {
+                    x: 32660,
+                    y: 31494,
+                    floor: -13,
+                },
+            )
+            .await?;
+            assert_eq!(use_object(owner, a, patch, 2).await?, Committed);
+            owner.admit_quest_session(a).await;
+            assert_ne!(use_object(owner, a, patch, 2).await?, Committed);
+            let mushrooms:i64=sqlx::query_scalar("SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i3725'").fetch_one(&h.pool).await?;
+            assert_eq!(mushrooms, 10);
+            continue;
+        }
+        assert_eq!(
+            super::l6_paradox_native_fixtures::at(owner, a).await?,
+            Position {
+                x: 32687,
+                y: 31470,
+                floor: -13
+            }
+        );
+        pathfinder(owner, a, h).await?;
+    }
+    Ok(())
+}
+
+async fn pathfinder(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::classic_quest_native_fixtures::use_object;
+    use super::l6_native_signs_fixtures::relocate;
+    let actor = a.runtime_actor.ok_or("maze actor")?;
+    let pos = |x, y| Position { x, y, floor: -13 };
+    let wagon = pos(32688, 31471);
+    let awards = || {
+        sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/unlikely_pathfinder'").fetch_one(&h.pool)
+    };
+    assert_ne!(
+        use_object(owner, a, wagon, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(awards().await?, 0);
+    // Native starting forms 7129, 7127, 7125, 7123. Crystal cycles 7121..7130.
+    for (x, y, turns) in [
+        (32689, 31470, 5),
+        (32691, 31464, 8),
+        (32685, 31465, 7),
+        (32683, 31455, 1),
+    ] {
+        relocate(owner, actor, a.game_session_id, pos(x, y + 1)).await?;
+        for turn in 0..turns {
+            assert_eq!(
+                use_object(owner, a, pos(x, y), 1).await?,
+                UseDisposition::Committed,
+                "lever {x} turn {turn}"
+            );
+        }
+    }
+    for _ in 0..2 {
+        relocate(owner, actor, a.game_session_id, pos(32687, 31470)).await?;
+        assert_eq!(
+            use_object(owner, a, wagon, 2).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            super::l6_paradox_native_fixtures::at(owner, a).await?,
+            Position {
+                x: 32638,
+                y: 31960,
+                floor: -10
+            }
+        );
+        assert_eq!(awards().await?, 1);
+        owner.admit_quest_session(a).await;
+    }
+    Ok(())
+}
+
+async fn tavern_gates(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+) -> TestResult {
+    use super::classic_quest_native_fixtures::use_object;
+    use super::l6_native_signs_fixtures::relocate;
+    use crate::map::{overlay::TilePos, view::MapFacts};
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let at = |x, y| Position { x, y, floor: -9 };
+    for gate in [32569, 32600] {
+        // Each lever must operate the same two bars, regardless of its own orientation.
+        for (x, closed) in [
+            (gate - 1, true),
+            (gate + 1, false),
+            (gate + 1, true),
+            (gate - 1, false),
+        ] {
+            relocate(owner, actor, a.game_session_id, at(x, 31422)).await?;
+            assert_eq!(
+                use_object(owner, a, at(x, 31421), 1).await?,
+                UseDisposition::Committed
+            );
+            for y in [31421, 31422] {
+                let mut objects: Vec<_> = owner
+                    .bundle_map()
+                    .ok_or("gate map")?
+                    .facts
+                    .movement_items(TilePos {
+                        x: gate,
+                        y,
+                        floor: -9,
+                    })
+                    .iter()
+                    .map(|item| item.facts.appearance_id)
+                    .collect();
+                objects.sort_unstable();
+                assert_eq!(objects, if closed { vec![1608, 1613] } else { vec![] });
+            }
+        }
+        relocate(owner, actor, a.game_session_id, at(gate, 31422)).await?;
+        assert_eq!(
+            use_object(owner, a, at(gate - 1, 31421), 1).await?,
+            UseDisposition::Occupied
+        );
+    }
+    Ok(())
+}
+
+async fn tunnel_repair(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::classic_quest_native_fixtures::{use_object, use_tool};
+    use super::l6_native_signs_fixtures::relocate;
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let at = |x, y| Position { x, y, floor: -9 };
+    let rubble = at(32619, 31514);
+    let wall = at(32617, 31513);
+    relocate(owner, actor, a.game_session_id, at(32618, 31514)).await?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    assert_eq!(
+        use_tool(owner, a, 3456, rubble, 3, 0).await?,
+        UseDisposition::Rejected,
+        "unsupported rubble must hold up the tunnel"
+    );
+    let fence = owner
+        .current_quest_fence(a.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("fence")?;
+    let kit = Offering {
+        position: wall,
+        item: "oteryn:item.tibia.i7785".into(),
+        count: 1,
+    };
+    for id in [510, 511] {
+        input_item(owner, fence.item_fence(), &kit, id, true).await?;
+    }
+    owner.admit_quest_session(a).await;
+    for expected in [UseDisposition::Committed, UseDisposition::NothingToUse] {
+        owner.clock_origin -= std::time::Duration::from_secs(2);
+        assert_eq!(use_tool(owner, a, 7785, wall, 0, 0).await?, expected);
+    }
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE lifecycle=1 AND definition_production_key=$1",
+    ).bind(&kit.item).fetch_one(&h.pool).await?;
+    assert_eq!(remaining, 1);
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    assert_eq!(
+        use_tool(owner, a, 3456, rubble, 3, 0).await?,
+        UseDisposition::Committed
+    );
+    relocate(owner, actor, a.game_session_id, at(32616, 31513)).await?;
+    assert_eq!(
+        use_object(owner, a, at(32615, 31514), 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        super::l6_paradox_native_fixtures::at(owner, a).await?,
+        at(32624, 31514)
+    );
+    relocate(owner, actor, a.game_session_id, at(32618, 31514)).await?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    assert_eq!(
+        use_tool(owner, a, 3456, rubble, 3, 0).await?,
+        UseDisposition::Rejected
+    );
+    Ok(())
+}
+
 async fn step(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
@@ -325,6 +715,11 @@ async fn lair(
     .await?;
     let [maris, npc] = install_positions(owner, a, keys, [contact(keys[0])?, p]).await?;
     opening(owner, a, h, maris).await?;
+    if can_enter {
+        tunnel_repair(owner, a, h).await?;
+        tavern_gates(owner, a).await?;
+        crane(h, owner, a).await?;
+    }
     eprintln!(
         "POSTGRES_BEREGAR Fenrock and wagon discovery committed, chamber eligible={can_enter}"
     );
@@ -504,7 +899,7 @@ fn play() -> TestResult {
     quest_npc_scenario(approach, Some(100), true, 16, |owner, a, h| {
         Box::pin(lair(true, owner, a, h))
     })?;
-    // This route prepares three gear wheels, cake, ale, mug and pick. It earns
+    // This route prepares three gear wheels, cake, coins, mug and pick. It earns
     // the ring, fights Pythius, checks one pair, refuses a second USE and equips it.
     let entry = railway::lift_callback()?.selector.position.ok_or("lift")?;
     scenario(railway::NAME, entry, false)
