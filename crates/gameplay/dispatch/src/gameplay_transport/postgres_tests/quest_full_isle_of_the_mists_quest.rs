@@ -280,6 +280,12 @@ async fn journey(h: &Harness, vocation: &'static str) -> TestResult {
         item_view::ItemKey,
     };
     let inscription = text.to_owned();
+    assert!(
+        !map.facts
+            .base_entry(tile(page), book_slot, id)
+            .ok_or("book view")?
+            .bound
+    );
     let request = LoopMove {
         item: ItemKey::MapBase {
             bundle_digest: map.overlay.base().digest(),
