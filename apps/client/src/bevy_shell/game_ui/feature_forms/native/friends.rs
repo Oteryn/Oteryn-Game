@@ -75,7 +75,8 @@ fn numbers(text: &str) -> [bool; 3] {
 fn joined(shown: [bool; 3]) -> String {
     let numbers: Vec<String> = (1..)
         .zip(shown)
-        .filter_map(|(number, shown): (u8, bool)| shown.then(|| number.to_string()))
+        .filter(|(_, shown): &(u8, bool)| *shown)
+        .map(|(number, _)| number.to_string())
         .collect();
     numbers.join(",")
 }

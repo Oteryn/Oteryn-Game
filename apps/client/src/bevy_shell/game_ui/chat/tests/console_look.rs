@@ -90,7 +90,9 @@ fn the_tabs_the_log_and_the_input_stand_where_the_original_has_them() -> TestRes
             let (_, second) = client.shown("the other tab", |app| tab(app, &conversation()))?;
             assert_eq!(first.size(), Vec2::new(96., 18.));
             assert_eq!(first.min.x - left, 18.);
-            assert_eq!(second.min.x - first.min.x, 96.);
+            // The rooms the session opened stand between the two.
+            let between = second.min.x - first.min.x;
+            assert!(between >= 96. && between % 96. == 0., "{between}");
 
             let log = place::<With<HistoryScroll>>(&mut client, "the log")?;
             assert_eq!(log.min.y - first.max.y, 2.);

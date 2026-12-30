@@ -5,6 +5,14 @@ use bevy::{prelude::*, text::TextLayoutInfo, ui::UiGlobalTransform};
 
 pub(in crate::bevy_shell) use crate::bevy_shell::click_harness::SCREENS;
 
+/// How far to the right the glyphs of a text go. Its size counts the space after a wrapped line.
+pub(in crate::bevy_shell) fn drawn_width(text: &TextLayoutInfo) -> f32 {
+    text.glyphs
+        .iter()
+        .map(|glyph| glyph.position.x + glyph.atlas_info.rect.width() / 2.)
+        .fold(0., f32::max)
+}
+
 impl Client {
     /// Where the named part stands once it stops moving.
     pub fn part(&mut self, name: &str) -> TestResult<Rect> {
@@ -45,7 +53,7 @@ impl Client {
                 };
                 // A hidden text has no size.
                 let fits = own.width() == 0.
-                    || (drawn.size.x <= own.width() + 1.
+                    || (drawn_width(drawn) <= own.width() + 1.
                         && own.min.x >= outer.min.x - 1.
                         && own.max.x <= outer.max.x + 1.);
                 if !fits {

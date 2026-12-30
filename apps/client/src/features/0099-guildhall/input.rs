@@ -141,11 +141,33 @@ impl PlayLink {
     }
     pub fn guildhall_open(&self) {
         let mut mailbox = lock(&self.mailbox);
-        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::Guildhall, &self.commands, |mailbox, commands| {
-            if mailbox.properties.guildhall.selected && mailbox.guild.own.is_none() {
-                request_locked(mailbox, commands, guild::Intent::RefreshOwn);
-            }
-        });
+        mailbox.open_panel_read(
+            crate::play::activity_scope::PanelRead::Guildhall,
+            &self.commands,
+            |mailbox, commands| {
+                if mailbox.properties.guildhall.selected && mailbox.guild.own.is_none() {
+                    request_locked(mailbox, commands, guild::Intent::RefreshOwn);
+                }
+            },
+        );
+    }
+    /// The leader chose this vice leader in the list; the transfer itself is a separate request.
+    pub fn guildhall_choose(&self, character: [u8; 16]) {
+        let mut mailbox = lock(&self.mailbox);
+        let mailbox = &mut *mailbox;
+        let chosen = leadership_guild(&mailbox.guild)
+            .zip(successors(&mailbox.guild).find(|member| member.character == character))
+            .map(|(own, member)| GuildhallLeadershipIntent {
+                guild: own.guild,
+                successor: member.character,
+                expected_revision: own.revision,
+            });
+        let panel = &mut mailbox.properties.guildhall;
+        if panel.pending || chosen.is_none() {
+            return;
+        }
+        panel.successor = chosen;
+        panel.feedback.clear();
     }
     pub fn guildhall_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if !oteryn_client_ui::guildhall::open_key(events) {

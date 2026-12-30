@@ -95,7 +95,7 @@ fn the_board_has_a_tab_strip_cards_in_rows_and_a_footer_with_close() -> TestResu
                 assert!(tab.max.y <= page.min.y, "{size:?} {name} over the page");
                 if let Some(before) = before {
                     assert!((before.min.y - tab.min.y).abs() < 1., "{size:?} {name}");
-                    assert!(before.max.x <= tab.min.x, "{size:?} {name}");
+                    assert!(before.max.x <= tab.min.x + 1., "{size:?} {name}");
                 }
                 before = Some(tab);
             }

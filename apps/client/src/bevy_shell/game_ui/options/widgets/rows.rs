@@ -232,7 +232,12 @@ pub(super) fn choice(
         skins,
         localized(field.label),
         look,
-        vec![GridTrack::auto(), GridTrack::auto(), GridTrack::flex(1.)],
+        // The caption stays in one line.
+        vec![
+            GridTrack::max_content(),
+            GridTrack::auto(),
+            GridTrack::flex(1.),
+        ],
     );
     let editor = button(
         commands,

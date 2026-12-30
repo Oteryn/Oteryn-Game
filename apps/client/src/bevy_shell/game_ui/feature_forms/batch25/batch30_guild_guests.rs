@@ -101,7 +101,7 @@ fn opened(size: [u32; 2], answers: &[ChatDisposition]) -> TestResult<Played> {
         Live::play(app).is_some_and(|play| play.link.guild_panel().selected)
     })?;
     played.client.press_chord("Ctrl+G")?;
-    reads(&mut played.client, "2. Aurelia\n3. Berenike")?;
+    reads(&mut played.client, "Aurelia\nVice\nBerenike\nMember")?;
     Ok(played)
 }
 

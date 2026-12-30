@@ -35,17 +35,17 @@ pub(super) fn build(
             },
         ))
         .id();
+    let height = if panel.window.is_some() && selection.picker.is_none() {
+        super::super::otui::IMBUING[1]
+    } else {
+        layout::EMPTY
+    };
     let window = commands
         .spawn((
             Name::new("imbuing.window"),
             crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(super::super::otui::IMBUING[0]),
-                height: px(if panel.window.is_some() && selection.picker.is_none() {
-                    super::super::otui::IMBUING[1]
-                } else {
-                    layout::EMPTY
-                }),
                 max_width: percent(95.),
                 max_height: percent(95.),
                 padding: UiRect {
@@ -80,8 +80,9 @@ pub(super) fn build(
         .spawn((
             ScrollArea,
             Node {
+                // The page gives the window its height until the player sizes it.
+                height: px(height - layout::AROUND),
                 flex_grow: 1.,
-                flex_basis: px(0.),
                 min_height: px(0.),
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,

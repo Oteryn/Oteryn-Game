@@ -1,5 +1,6 @@
 //! Where the parts of a window lie at UI scale 1, for the tests of the windows' layouts.
 use crate::bevy_shell::click_harness::{TestResult, options_page::named};
+use crate::bevy_shell::game_ui::live_client_tests::batch36_layout::drawn_width;
 use bevy::{prelude::*, text::TextLayoutInfo, ui::UiGlobalTransform};
 
 pub(in crate::bevy_shell::game_ui) use crate::bevy_shell::click_harness::SCREENS;
@@ -57,7 +58,7 @@ pub(in crate::bevy_shell::game_ui) fn texts_fit(app: &mut App, window: &str) -> 
             };
             let drawn = world
                 .get::<TextLayoutInfo>(*child)
-                .map_or(0., |info| info.size.x * node.inverse_scale_factor());
+                .map_or(0., |info| drawn_width(info) * node.inverse_scale_factor());
             if drawn > own.width() + 1.
                 || own.min.x < parent.min.x - 1.
                 || own.max.x > parent.max.x + 1.

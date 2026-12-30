@@ -38,6 +38,7 @@ fn set(app: &mut App, index: usize, value: &str) {
         app.world_mut()
             .resource_mut::<native::State>()
             .draft(index, value);
+        services::pick(app, index, value);
     }
 }
 
@@ -63,7 +64,7 @@ fn pick(app: &mut App, list: usize, row: usize) -> TestResult {
 fn summary(app: &mut App) -> String {
     app.update();
     app.world_mut()
-        .query_filtered::<&Text, With<Summary>>()
+        .query_filtered::<&Text, Or<(With<Summary>, With<services::Line>)>>()
         .iter(app.world())
         .map(|text| text.0.clone())
         .collect()
@@ -436,8 +437,8 @@ fn item_hotkey_clear_removes_the_typed_key() -> TestResult {
     Ok(())
 }
 
-/// The Drome buttons send controls 200-204, Buy sends the typed reward and the reward
-/// buttons send the typed rank; out-of-range numbers are refused with feedback, never a panic.
+/// The Drome buttons send controls 200-204, Buy sends the chosen reward and the reward
+/// buttons send the chosen rank; a missing choice is refused with feedback, never a panic.
 #[test]
 fn arena_buttons_map_to_drome_and_reward_actions() -> TestResult {
     use oteryn_protocol_oteryn::arena::{ArenaAction, DromeAction, encode_match_request};
@@ -486,13 +487,13 @@ fn arena_buttons_map_to_drome_and_reward_actions() -> TestResult {
         set(&mut app, 1, reward);
         click(&mut app, Some(16))?;
         assert!(commands.try_recv().is_err(), "reward {reward:?} was bought");
-        assert!(summary(&mut app).contains("Enter a Drome reward number from 1 to 18"));
+        assert!(summary(&mut app).contains("Choose a Drome reward"));
     }
     for rank in ["", "4", "0"] {
         set(&mut app, 0, rank);
         click(&mut app, Some(5))?;
         assert!(commands.try_recv().is_err(), "rank {rank:?} was claimed");
-        assert!(summary(&mut app).contains("Enter a reward rank from 1 to 3"));
+        assert!(summary(&mut app).contains("Choose the rank of the reward"));
     }
     Ok(())
 }
@@ -542,11 +543,11 @@ fn guild_rows_map_to_members_and_invitations() -> TestResult {
         app.update();
     }
     for (action, row, level, message) in [
-        (4, "1", "", "Enter a row number from the list"),
-        (4, "9", "", "Enter a row number from the list"),
-        (6, "3", "", "Enter a row number from the list"),
-        (10, "1", "", "Enter a member row and a rank level"),
-        (10, "9", "1", "Enter a member row and a rank level"),
+        (4, "1", "", "Choose a row in the list"),
+        (4, "9", "", "Choose a row in the list"),
+        (6, "3", "", "Choose a row in the list"),
+        (10, "1", "", "Choose a member and a rank"),
+        (10, "9", "1", "Choose a member and a rank"),
     ] {
         set(&mut app, 1, level);
         set(&mut app, 2, row);
@@ -900,7 +901,7 @@ fn hireling_management_buttons_map_to_configuration_purchases() -> TestResult {
     for row in ["9", "0", ""] {
         set(&mut app, 0, row);
         click(&mut app, Some(0))?;
-        assert!(summary(&mut app).contains("Enter a hireling number from the list"));
+        assert!(summary(&mut app).contains("Choose a hireling in the list"));
         assert_eq!(
             with_link(&app, |link| link.hireling_management_panel())?.identity,
             None
@@ -978,7 +979,9 @@ fn oversized_replacements_reject_the_entire_form_action() -> TestResult {
         // A valid sibling draft makes partial application observable even when
         // the feature would refuse the command for a separate reason.
         set(&mut app, 0, "01010101010171018101010101010101");
-        set(&mut app, 1, &"9".repeat(length));
+        // The move-out date is chosen, so its one typed text is the house.
+        let field = usize::from(title != "House move-out");
+        set(&mut app, field, &"9".repeat(length));
         for &action in actions {
             click(&mut app, Some(action))?;
             assert!(commands.try_recv().is_err(), "{title} action {action}");

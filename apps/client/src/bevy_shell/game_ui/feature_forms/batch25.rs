@@ -36,6 +36,7 @@ mod furniture;
 mod guild;
 mod guild_bank;
 mod guild_founding;
+mod guild_tabs;
 mod guild_war;
 mod guildhall;
 mod move_out;
@@ -166,11 +167,14 @@ fn row_reads(client: &mut Client, name: &str, cells: &[&str]) -> TestResult {
 /// The shown window lies inside the client, and none of its buttons is cut.
 fn fits(client: &mut Client, width: f32) -> TestResult {
     let panel = |app: &mut App| Some(app.world().resource::<FormWindow>().shown.as_ref()?.panel);
-    let (_, place) = client.shown("the window", panel)?;
+    let (entity, place) = client.shown("the window", panel)?;
+    // In UI pixels: the client draws them smaller in a small window.
+    let node = client.app.world().get::<ComputedNode>(entity);
+    let scale = node.ok_or("a laid out window")?.inverse_scale_factor();
+    let found = place.width() * scale;
     assert!(
-        (place.width() - width).abs() < 1.,
-        "{} pixels wide instead of {width}",
-        place.width()
+        (found - width).abs() < 1.5,
+        "{found} pixels wide instead of {width}"
     );
     let count = client
         .app

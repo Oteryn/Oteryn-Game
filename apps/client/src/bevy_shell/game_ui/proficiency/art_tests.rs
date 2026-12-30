@@ -23,8 +23,24 @@ fn window(
     if let Some(folder) = folder {
         app.insert_resource(LocalArt::at(folder));
     }
-    // The grid of weapons fills its cells once it knows its room, and the pictures follow.
-    for _ in 0..12 {
+    app.update();
+    app.update();
+    // Nothing lays the window out here, so the grid of weapons is told its room.
+    let world = app.world_mut();
+    let areas: Vec<Entity> = world
+        .query_filtered::<(Entity, &ChildOf), With<bevy::ui_widgets::ScrollArea>>()
+        .iter(world)
+        .filter(|(_, above)| world.get::<parts::List>(above.parent()).is_some())
+        .map(|(area, _)| area)
+        .collect();
+    for area in areas {
+        world.entity_mut(area).insert(ComputedNode {
+            size: Vec2::new(300., 200.),
+            inverse_scale_factor: 1.,
+            ..default()
+        });
+    }
+    for _ in 0..8 {
         app.update();
     }
     Ok(app)

@@ -25,6 +25,7 @@ pub(super) struct PodiumPreview {
 #[derive(Component)]
 pub(super) struct PodiumImage;
 
+#[allow(clippy::too_many_arguments)] // The preview needs the shown form, its artwork and its stage.
 pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,

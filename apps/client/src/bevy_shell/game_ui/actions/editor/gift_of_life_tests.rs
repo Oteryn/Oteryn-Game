@@ -91,7 +91,7 @@ fn gift_of_life_native_editor_menu_routes_and_tile() -> TestResult {
                 .any(|(slot, text)| slot.0 == 0 && text.0.lines().next() == Some("Gift"))
         );
 
-        let close = captioned(&mut app, "Cancel")?;
+        let close = control(&mut app, |edit| matches!(edit, Edit::Close))?;
         app.world_mut().trigger(Activate { entity: close });
         app.update();
         let tile = slot(&mut app, 0)?;
@@ -167,7 +167,7 @@ fn gift_of_life_deferred_editor_uses_assignment_identity() -> TestResult {
                 ));
             }
             "close" => {
-                let close = captioned(&mut app, "Cancel")?;
+                let close = control(&mut app, |edit| matches!(edit, Edit::Close))?;
                 app.world_mut().trigger(Activate { entity: close });
             }
             "escape" => {

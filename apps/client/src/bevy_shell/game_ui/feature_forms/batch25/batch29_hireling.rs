@@ -1,6 +1,6 @@
 //! The Hireling management window with two hirelings: every order names the chosen one, and a
 //! paid service is bought only after its confirmation.
-use super::{fill, id, press, reads};
+use super::{super::services::picks::row, fill, id, press, reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -22,6 +22,10 @@ const CATALOGUE: u32 = 183;
 const PURCHASE: u32 = 185;
 const ANTON: [u8; 16] = id(1);
 const MILA: [u8; 16] = id(2);
+/// The lists of the hirelings, of the outfits and of the head colours.
+const HIRELINGS: usize = 0;
+const OUTFITS: usize = 1;
+const HEAD: usize = 2;
 const REVISION: &str = "hireling-prices-1";
 /// The offers of `rulesets/economy/store/hirelings.json`.
 const RENAME: (&str, &str, u64) = ("store:hireling:25438", "Hireling Name Change", 250);
@@ -88,7 +92,7 @@ fn sell(kind: u32, payload: &[u8]) -> Result<Answer, String> {
     bytes.map(Answer::accept).map_err(fault)
 }
 
-/// The window, opened with its keys, with the second hireling chosen by its number.
+/// The window, opened with its keys, with the second hireling chosen in the list.
 fn opened(size: [u32; 2]) -> TestResult<Played> {
     let conversation =
         npc_service::encode_npc_conversation(&NpcConversation::default()).map_err(fault)?;
@@ -119,11 +123,12 @@ fn opened(size: [u32; 2]) -> TestResult<Played> {
         Live::play(app).is_some_and(|play| play.link.hireling_management_panel().selected)
     })?;
     client.press_chord("CTRL+SHIFT+H")?;
-    reads(client, "2. Mila")?;
-    fill(client, 0, "2")?;
+    reads(client, "Anton")?;
+    row(client, HIRELINGS, "Mila")?;
+    // The choice alone takes the hireling; its sex and its dresses stand beside the list.
+    reads(client, "Female")?;
     press(client, "Select hireling")?;
-    // The dresses of the chosen hireling stand below its own row.
-    reads(client, "2. Mila\n   1. Citizen\n   2. Cook")?;
+    reads(client, "Citizen")?;
     Ok(played)
 }
 
@@ -142,8 +147,8 @@ fn the_second_hireling_is_dressed_and_sent_back_and_a_full_inbox_is_named() -> T
     scenario(|| {
         for size in SIZES {
             let mut played = opened(size)?;
-            fill(&mut played.client, 1, "2")?;
-            fill(&mut played.client, 2, "78")?;
+            row(&mut played.client, OUTFITS, "Cook")?;
+            row(&mut played.client, HEAD, "15")?;
             press(&mut played.client, "Save outfit")?;
             // A female cook wears 1113 (`hireling.lua`).
             assert_eq!(
@@ -151,7 +156,7 @@ fn the_second_hireling_is_dressed_and_sent_back_and_a_full_inbox_is_named() -> T
                 Some(Request::Outfit {
                     hireling: MILA,
                     look_type: 1113,
-                    colors: [78, 20, 30, 40],
+                    colors: [15, 20, 30, 40],
                 })
             );
             reads(&mut played.client, "Outfit saved")?;

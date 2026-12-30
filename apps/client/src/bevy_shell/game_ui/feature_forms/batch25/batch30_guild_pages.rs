@@ -189,12 +189,13 @@ fn shown(client: &mut Client) -> TestResult<String> {
 }
 
 #[test]
-fn more_asks_for_the_page_after_the_last_member_and_numbers_its_rows() -> TestResult {
+fn more_asks_for_the_page_after_the_last_member_and_shows_its_rows() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut played = opened(size)?;
-            let last = format!("100. {}\n", rider(110));
-            reads(&mut played.client, &last)?;
+            // The list draws the rows in view; the first of the riders is one of them.
+            let first = format!("{}\nMember", rider(12));
+            reads(&mut played.client, &first)?;
             opening_queries_read(&mut played)?;
             let more = encode_guild_query(&GuildQuery::Roster {
                 guild: GUILD,
@@ -205,12 +206,12 @@ fn more_asks_for_the_page_after_the_last_member_and_numbers_its_rows() -> TestRe
             press(&mut played.client, "More")?;
             sent(&mut played, &more)?;
             reads(&mut played.client, "Guild request refused by the server")?;
-            assert!(shown(&mut played.client)?.contains(&last));
+            assert!(shown(&mut played.client)?.contains(&first));
 
             press(&mut played.client, "More")?;
             sent(&mut played, &more)?;
-            reads(&mut played.client, "1. Yvette\n2. Zora\n")?;
-            reads(&mut played.client, "Zora —  (rank 3)")?;
+            reads(&mut played.client, "Yvette\nMember\nZora\nMember")?;
+            reads(&mut played.client, "Roster (2):")?;
             assert!(!shown(&mut played.client)?.contains("Rider"));
             assert!(!shown(&mut played.client)?.contains("refused"));
         }

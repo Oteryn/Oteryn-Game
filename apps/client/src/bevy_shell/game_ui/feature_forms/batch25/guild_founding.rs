@@ -113,7 +113,7 @@ fn a_guild_is_founded_under_the_typed_name_once_the_server_agrees() -> TestResul
                 reads(&mut played.client, state)?;
             }
             reads(&mut played.client, "Night Watch")?;
-            reads(&mut played.client, "Knight —  (rank 1)")?;
+            reads(&mut played.client, "Knight\nLeader")?;
             assert!(played.unread(COMMAND_TYPE_GUILD_INTENT).is_empty());
         }
         Ok(())

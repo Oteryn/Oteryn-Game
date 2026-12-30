@@ -52,6 +52,7 @@ fn the_wheel_window_has_the_places_of_the_original() -> TestResult {
                 );
             }
 
+            played.reads("Wheel preview unavailable for the current scope or state.")?;
             played.press("Gem Atelier")?;
             played.wait("the vessels", |app| {
                 control(app, &Kind::Vessel(11)).is_some()

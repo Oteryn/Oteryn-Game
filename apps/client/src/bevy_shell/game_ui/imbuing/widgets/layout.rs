@@ -4,6 +4,8 @@ use oteryn_client_runtime::imbuement_details::Material;
 
 /// The height of the window before an item is chosen.
 pub(super) const EMPTY: f32 = 392.;
+/// What the window has above and below its page: the edges, the line and the footer.
+pub(super) const AROUND: f32 = 87.;
 
 pub(super) fn tier_name(tier: u8) -> String {
     match tier {

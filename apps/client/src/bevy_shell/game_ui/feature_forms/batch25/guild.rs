@@ -1,5 +1,8 @@
 //! The Guild window on a real session: whom an action names, and what the window then shows.
-use super::{fill, id, press, reads};
+use super::{
+    super::services::picks::{choose, row},
+    fill, id, press, reads,
+};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -146,7 +149,7 @@ fn opened(size: [u32; 2], codes: &[u8]) -> TestResult<Played> {
         Live::play(app).is_some_and(|play| play.link.guild_panel().selected)
     })?;
     client.press_chord("Ctrl+G")?;
-    reads(client, "2. Aurelia\n3. Berenike")?;
+    reads(client, "Aurelia\nVice\nBerenike\nMember")?;
     Ok(played)
 }
 
@@ -170,18 +173,18 @@ fn a_rank_goes_to_the_second_member_and_the_new_roster_shows() -> TestResult {
                 level: 3,
                 expected_revision: REVISION,
             };
-            fill(&mut played.client, 1, "3")?;
-            fill(&mut played.client, 2, "2")?;
+            choose(&mut played.client, 2, "Member")?;
+            row(&mut played.client, 0, "Aurelia")?;
             press(&mut played.client, "Set rank")?;
             sent(&mut played, &change)?;
             reads(
                 &mut played.client,
                 "The guild has changed. Refresh and try again",
             )?;
-            reads(&mut played.client, "Aurelia —  (rank 2)")?;
+            reads(&mut played.client, "Aurelia\nVice")?;
             press(&mut played.client, "Set rank")?;
             sent(&mut played, &change)?;
-            reads(&mut played.client, "Aurelia —  (rank 3)")?;
+            reads(&mut played.client, "Aurelia\nMember")?;
             reads(&mut played.client, "Guild action accepted")?;
             assert!(played.unread(COMMAND_TYPE_GUILD_INTENT).is_empty());
         }
@@ -237,7 +240,7 @@ fn leaving_names_the_own_guild_and_the_window_shows_the_answer() -> TestResult {
             press(&mut played.client, "Leave guild")?;
             sent(&mut played, &GuildIntent::Leave { guild: GUILD })?;
             reads(&mut played.client, "You cannot perform this guild action")?;
-            reads(&mut played.client, "2. Aurelia\n3. Berenike")?;
+            reads(&mut played.client, "Aurelia\nVice\nBerenike\nMember")?;
             press(&mut played.client, "Leave guild")?;
             sent(&mut played, &GuildIntent::Leave { guild: GUILD })?;
             reads(&mut played.client, "No guild")?;
@@ -253,13 +256,12 @@ fn values_no_guild_request_can_carry_leave_the_session_running() -> TestResult {
     scenario(|| {
         let mut played = opened(SIZES[0], &[])?;
         fill(&mut played.client, 0, "Abcdefghij Abcdefghij Abcdefghij")?;
-        fill(&mut played.client, 2, "2")?;
-        for (button, level, reason) in [
-            ("Found guild", "1", "Enter a valid guild name"),
-            ("Invite", "1", "Enter a valid character name"),
-            ("Set rank", "0", "Enter a member row and a rank level"),
+        row(&mut played.client, 0, "Aurelia")?;
+        for (button, reason) in [
+            ("Found guild", "Enter a valid guild name"),
+            ("Invite", "Enter a valid character name"),
+            ("Set rank", "Choose a member and a rank"),
         ] {
-            fill(&mut played.client, 1, level)?;
             press(&mut played.client, button)?;
             reads(&mut played.client, reason)?;
         }

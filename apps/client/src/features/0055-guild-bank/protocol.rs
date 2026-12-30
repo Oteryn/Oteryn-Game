@@ -88,6 +88,7 @@ pub(in crate::play) fn apply(
     // Changing the selected guild invalidates that view in the editor.
     if result.status != CommandStatus::Rejected {
         panel.summary.clear();
+        panel.claims.clear();
         panel.next = None;
         panel.next_claim = None;
     }
@@ -182,6 +183,7 @@ pub(in crate::play) fn apply(
         panel
             .summary
             .push_str(&lfmt!("\r\nOpen claim: {id} — {}", claim.amount, id = id));
+        panel.claims.push((id, claim.amount.to_string()));
     }
     panel.feedback = tr!("Guild bank confirmed by the server").into();
 }

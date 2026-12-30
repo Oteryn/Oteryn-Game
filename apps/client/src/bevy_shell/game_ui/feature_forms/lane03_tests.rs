@@ -92,13 +92,7 @@ fn lane03_hireling_outfit_preview_is_visible_before_saving() -> TestResult {
 }
 
 fn edit(app: &mut App, index: usize, value: &str) -> TestResult {
-    let world = app.world_mut();
-    let (_, mut text) = world
-        .query::<(&Field, &mut EditableText)>()
-        .iter_mut(world)
-        .find(|(field, _)| field.0 == index)
-        .ok_or("hireling field")?;
-    *text = EditableText::new(value);
+    services::pick(app, index, value);
     app.update();
     Ok(())
 }

@@ -82,6 +82,7 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<FormWindow>()
         .init_resource::<podium::PodiumArtwork>()
         .init_resource::<native::State>()
+        .init_resource::<services::Native>()
         .add_message::<KeyboardInput>()
         .add_systems(
             Update,
@@ -89,6 +90,7 @@ pub(super) fn install(app: &mut App) {
                 keyboard,
                 project.after(super::cyclopedia::Projection),
                 update_communication,
+                services::update,
                 communication_buttons,
                 native::update,
                 podium::project,
@@ -301,6 +303,7 @@ fn finish(
     mut state: ResMut<FormWindow>,
     fields: Query<(&Field, &EditableText)>,
     mut native: ResMut<native::State>,
+    services: Res<services::Native>,
 ) {
     let Some((root, action)) = state.request else {
         return;
@@ -351,6 +354,7 @@ fn finish(
             *value = text.value().to_string();
         }
     }
+    services.values(shown.layout.title, action, &play.link, &mut values);
     if communication && matches!(action, 1 | 10) {
         values.swap(0, 1);
     }
@@ -476,8 +480,23 @@ fn build(
             commands.entity(parent).add_child(panel);
             (panel, panel)
         }
-        Host::Window(_) => build_window(commands, skin, layout.title),
+        Host::Window(_) => build_window(commands, skin, services::caption(layout.title)),
     };
+    if let (Host::Window(_), Some(kind)) = (layout.host, services::Kind::of(layout.title)) {
+        services::build(
+            kind,
+            &mut services::Body {
+                commands,
+                skin,
+                root,
+                panel,
+                generation,
+                layout,
+                pending,
+            },
+        );
+        return (root, panel);
+    }
     let content = commands
         .spawn((
             ScrollArea,
@@ -622,7 +641,8 @@ struct HirelingPreview {
 
 #[derive(SystemParam)]
 struct HirelingPreviewWidgets<'w, 's> {
-    fields: Query<'w, 's, (&'static Field, &'static EditableText)>,
+    services: Res<'w, services::Native>,
+    places: Query<'w, 's, Entity, With<services::Portrait>>,
     previews: Query<'w, 's, (Entity, &'static HirelingPreview)>,
     images: ResMut<'w, Assets<Image>>,
 }
@@ -647,12 +667,11 @@ fn hireling_preview(
             .entries
             .iter()
             .find(|entry| Some(entry.hireling) == panel.identity)?;
-        let mut draft = [None; 5];
-        for (field, text) in &widgets.fields {
-            if let Some(slot) = field.0.checked_sub(1).and_then(|i| draft.get_mut(i)) {
-                *slot = text.value().to_string().trim().parse::<u16>().ok();
-            }
-        }
+        let mut values = shown.layout.fields.clone();
+        widgets
+            .services
+            .values(shown.layout.title, 1, &play.link, &mut values);
+        let draft: [Option<u16>; 5] = std::array::from_fn(|i| values.get(i + 1)?.parse().ok());
         let (look_type, colors) = match panel.pending {
             Some(wire::Request::Outfit {
                 hireling,
@@ -690,7 +709,7 @@ fn hireling_preview(
                 ])
             });
         Some(HirelingPreview {
-            panel: shown.panel,
+            panel: widgets.places.single().unwrap_or(shown.panel),
             look_type,
             colours,
         })
@@ -764,6 +783,7 @@ fn hireling_preview(
 
 #[path = "feature_forms/podium.rs"]
 mod podium;
+mod services;
 
 mod native;
 
