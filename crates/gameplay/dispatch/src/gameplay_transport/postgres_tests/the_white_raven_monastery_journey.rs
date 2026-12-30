@@ -190,6 +190,19 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     j.check_monks_pack(false).await?;
     assert_eq!(j.talk(costello, &["hi", "diary", "yes"]).await?, Accepted);
     j.check_monks_pack(true).await?;
+    assert_journal(
+        j,
+        false,
+        &[
+            ("Access to the Isle of Kings", true),
+            ("The Investigation", true),
+        ],
+    )
+    .await?;
+    let claims = j.claim_keys().await?;
+    j.reconnect().await?;
+    assert_eq!(j.talk(costello, &["hi", "diary"]).await?, Accepted);
+    assert_eq!(j.claim_keys().await?, claims);
     assert_completed(j).await?;
     j.reconnect().await?;
     assert_eq!(j.position().await?, costello_contact);

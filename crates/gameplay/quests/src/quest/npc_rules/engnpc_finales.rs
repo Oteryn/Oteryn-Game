@@ -105,7 +105,7 @@ fn m04_white_raven_final_hand_in_keeps_topic_and_exact_items() -> Result<(), Str
         1,
     );
     let outfits = BTreeMap::new();
-    let evaluate = |message: &str, topic| {
+    let choose = |message: &str, topic, saved: &BTreeMap<String, i64>| {
         source
             .plan_item_exchange(&NpcRuleInput {
                 npc: "oteryn:npc.costello",
@@ -113,7 +113,7 @@ fn m04_white_raven_final_hand_in_keeps_topic_and_exact_items() -> Result<(), Str
                 message,
                 player_name: None,
                 topic,
-                tracks: &tracks,
+                tracks: saved,
                 inventory: &inventory,
                 now_epoch_seconds: 1_799_999_999,
                 calendar_month: 11,
@@ -125,11 +125,12 @@ fn m04_white_raven_final_hand_in_keeps_topic_and_exact_items() -> Result<(), Str
             })
             .map_err(|e| e.to_string())
     };
+    let evaluate = |message: &str, topic| choose(message, topic, &tracks);
     let offer = evaluate("diary", 0)?.ok_or("diary prompt")?;
     assert!(!offer.completes);
     assert_eq!(offer.next_topic, 2);
     let finish = evaluate("yes", 2)?.ok_or("final hand-in")?;
-    assert!(finish.completes);
+    assert!(!finish.completes);
     assert_eq!(
         finish.next_topic, 2,
         "source deliberately retains its topic"
@@ -153,6 +154,12 @@ fn m04_white_raven_final_hand_in_keeps_topic_and_exact_items() -> Result<(), Str
             .ok_or("diary precedence")?
             .completes
     );
+    let returned = BTreeMap::from([(diary.into(), 2)]);
+    assert!(choose("yes", 2, &returned)?.is_none());
+    let thanks = choose("diary", 0, &returned)?.ok_or("diary acknowledgement")?;
+    assert!(thanks.completes);
+    assert!(thanks.effects.is_empty());
+    assert!(thanks.track_changes.is_empty());
     Ok(())
 }
 

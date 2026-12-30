@@ -140,6 +140,26 @@ pub(in super::super) async fn white_raven(
     assert_eq!(quantity(h,3212).await?,0);
     assert_eq!(quantity(h,3214).await?,1);
     assert_eq!(white_track(h,"diary").await?,2);
+    let before=counts(h).await?;
+    let payload=oteryn_protocol_oteryn::npc_service::encode_npc_talk_intent(&NpcTalkIntent{npc_actor:costello,text:"yes".into()}).map_err(debug)?;
+    let replay=super::super::quest_world_callbacks_fixtures::wire(owner,admitted,command,7,payload).await?;
+    assert_eq!(oteryn_protocol_oteryn::npc_service::decode_npc_intent_result(&replay).map_err(debug)?,NpcIntentDisposition::Ok);
+    assert_eq!(counts(h).await?,before);
+    assert_eq!(quantity(h,3214).await?,1);
+    let pending: bool = sqlx::query_scalar(
+        "SELECT completed_character_revision IS NULL FROM game_character_quest_states WHERE quest_key=$1",
+    ).bind(&diary.quest).fetch_one(&h.pool).await?;
+    assert!(pending);
+    let first = admitted.continuity.next_command_id;
+    let mut commands = Vec::new();
+    for (offset, text) in ["hi", "diary"].into_iter().enumerate() {
+        let payload = oteryn_protocol_oteryn::npc_service::encode_npc_talk_intent(&NpcTalkIntent {
+            npc_actor: costello,
+            text: text.into(),
+        }).map_err(debug)?;
+        commands.push((first + u64::try_from(offset)?, 7, payload));
+    }
+    super::super::questl2_fixture::wire_sequence(owner, admitted, commands).await?;
     let completions: Vec<String> = sqlx::query_scalar(
         "SELECT transition_key FROM game_character_quest_receipts \
          WHERE quest_key='oteryn:quest.the_white_raven_monastery_quest' AND completes",
@@ -147,8 +167,7 @@ pub(in super::super) async fn white_raven(
     .fetch_all(&h.pool).await?;
     assert!(
         matches!(completions.as_slice(), [key] if matches!(key.as_str(),
-            "oteryn:quest-reward/l2-white-raven-diary"
-            | "oteryn:quest-npc/the_white_raven_monastery_quest/costello/diary-complete")),
+            "oteryn:quest-npc/the_white_raven_monastery_quest/costello/diary-thanks")),
         "expected one Costello completion receipt, got {completions:?}"
     );
     let completed: bool = sqlx::query_scalar(
@@ -157,12 +176,6 @@ pub(in super::super) async fn white_raven(
     )
         .fetch_one(&h.pool).await?;
     assert!(completed);
-    let before=counts(h).await?;
-    let payload=oteryn_protocol_oteryn::npc_service::encode_npc_talk_intent(&NpcTalkIntent{npc_actor:costello,text:"yes".into()}).map_err(debug)?;
-    let replay=super::super::quest_world_callbacks_fixtures::wire(owner,admitted,command,7,payload).await?;
-    assert_eq!(oteryn_protocol_oteryn::npc_service::decode_npc_intent_result(&replay).map_err(debug)?,NpcIntentDisposition::Ok);
-    assert_eq!(counts(h).await?,before);
-    assert_eq!(quantity(h,3214).await?,1);
     Ok(())
 }
 

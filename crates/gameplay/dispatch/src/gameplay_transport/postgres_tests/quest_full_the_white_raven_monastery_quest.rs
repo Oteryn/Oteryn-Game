@@ -208,6 +208,11 @@ fn white_raven_ghostlands_slice() -> TestResult {
                 ("oteryn:item.tibia.i3214".to_owned(), 1),
             ];
             assert_eq!(j.inventory().await?, reward);
+            let handed_in = j.journal().await?.ok_or("missing hand-in journal")?;
+            assert!(!handed_in.completed);
+            assert!(handed_in.missions[1].done);
+            j.reconnect().await?;
+            assert_eq!(j.talk(costello, &["hi", "diary"]).await?, Accepted);
             investigation(j, true).await?;
             let claims = j.claim_keys().await?;
             assert_eq!(claims.len(), 3, "brooch, diary and Ankh");

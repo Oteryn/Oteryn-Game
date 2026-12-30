@@ -193,7 +193,7 @@ fn native_monks_diary_uses_the_ghostlands_corpse_and_earned_access() -> Result<(
         .iter()
         .find(|r| r.key.ends_with("l2-white-raven-diary"))
         .ok_or("Costello report")?;
-    assert!(report.completes);
+    assert!(!report.completes);
     assert!(
         report
             .required_receipts
