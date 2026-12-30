@@ -1,7 +1,7 @@
 //! Fresh Premium character and empty starter backpack. Arrange NPC proximity
 //! and travel between native sites. All quest items and progress are earned.
 use super::classic_quest_native_fixtures::{use_object, walkable};
-use super::classic_quests_fixtures::{install, talk};
+use super::classic_quests_fixtures::{install, talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
 use super::m39_bone_journey_fixtures::carried;
 use super::quest_collect_owed_fixtures::{move_item, track};
@@ -301,7 +301,15 @@ async fn scenario(h: &Harness) -> TestResult {
     assert_eq!(track(h, &mission).await?, 3);
     assert_eq!(carried(h, 21192).await?, 0);
     assert_eq!(carried(h, 21301).await?, 0);
-    talk(o, a, doubleday, 161, "probe").await?;
+    talk_expecting(
+        o,
+        a,
+        doubleday,
+        161,
+        "probe",
+        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+    )
+    .await?;
     assert_eq!(track(h, &mission).await?, 3);
     say(o, a, doubleday, 162, &["exchange", "2", "yes"]).await?;
     assert_eq!(track(h, &votes).await?, 1);
