@@ -1459,10 +1459,15 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                 assert_eq!(revision, "3", "both expiries update the equipment projection");
                 assert!(owner.take_newhaven_inventory_changed(target_session));
                 assert!(!owner.take_newhaven_inventory_changed(target_session));
-                assert!(
-                    owner.observe_character_equipment(target, target_session).await
-                        .ok_or("fenced equipment after combat expiry")?.is_empty()
-                );
+                // A picture read yields to a busy write connection and is asked again.
+                let mut worn = None;
+                crate::gameplay_transport::AdmissionRetryBudget::for_root(&target_session, &h.root)
+                    .retry_until(async || {
+                        worn = owner.observe_character_equipment(target, target_session).await;
+                        worn.is_some()
+                    })
+                    .await;
+                assert!(worn.ok_or("fenced equipment after combat expiry")?.is_empty());
                 let published: bool = sqlx::query_scalar(
                     "SELECT COALESCE((SELECT payload->0->'slots' @> '[{\"slot\":\"Ring\"}]'::jsonb OR payload->0->'slots' @> '[{\"slot\":\"Necklace\"}]'::jsonb FROM game_public_v2_heads WHERE family='character_equipment' AND world_id='' AND subject=encode($1,'hex')::uuid::text), true)",
                 ).bind(id(101).as_slice()).fetch_one(&h.pool).await?;
