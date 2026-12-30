@@ -89,7 +89,7 @@ impl RottenBloodEncounterOwner {
                 targets,
                 vocation,
             } => {
-                let Some((first, rest)) = targets.split_first() else {
+                let Some(first) = targets.first() else {
                     return Err(RottenBloodRefusal::EmptyChain);
                 };
                 if !origin.in_range(first.position, GLOOM_INITIAL_RANGE_TILES) {
