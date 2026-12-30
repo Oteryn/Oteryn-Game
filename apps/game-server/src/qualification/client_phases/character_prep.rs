@@ -956,7 +956,9 @@ pub(super) async fn restore_pending_origin(clients: &SeamClients<'_>, index: usi
     if has_saved_position(clients, index).await? {
         write_released_position(clients, index, row, at, "restore-start").await?;
     } else {
-        evidence(&format!("FIXTURE_PLACEMENT row={row} purpose=restore-start saved=none"));
+        evidence(&format!(
+            "FIXTURE_PLACEMENT row={row} purpose=restore-start saved=none"
+        ));
     }
     pending_origins().remove(&need);
     Ok(())
