@@ -118,7 +118,7 @@ impl NativeLoginClient {
             return Err(NativeLoginError::RecoveryExpired);
         }
         let kid = URL_SAFE_NO_PAD.encode(Sha256::digest(key.public_key()));
-        let input = serde_jcs::to_vec(&serde_json::json!({
+        let input = serde_jcs::strict::to_vec(&serde_json::json!({
             "attempt_ref": attempt_ref.as_str(),
             "character_id": handle.character_id,
             "device_key_thumbprint": kid,

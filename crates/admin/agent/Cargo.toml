@@ -31,7 +31,7 @@ sqlx = { workspace = true, features = ["json"] }
 time = { version = "=0.3.55", features = ["parsing", "formatting"] }
 tokio = { workspace = true, features = ["macros", "process", "test-util"] }
 toml = { workspace = true, features = ["display"] }
-uuid = { version = "=1.29.3", features = ["serde", "v7"] }
+uuid = { version = "=1.30.0", features = ["serde", "v7"] }
 
 [dev-dependencies]
 httparse = "=1.10.1"
