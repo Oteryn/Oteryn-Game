@@ -145,8 +145,9 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     let tile = j.world.base().tile(x, y, floor).ok_or("hole tile")?;
     assert_eq!(tile.appearance(0), Some(chest.appearance));
     assert_eq!(tile.appearance(1), Some(2123));
-    // Slice. Destroy Field cannot select the static fire. Probe the exposed
-    // underlying placement separately to verify the once-only reward.
+    // A client that knows the lower ordinal still cannot reach through the fire.
+    j.use_at(hole, 0, UseDisposition::NothingToUse).await?;
+    j.checkpoint(false).await?;
     destroy_field(j, hole).await?;
     j.checkpoint(false).await?;
     j.use_at(hole, 0, UseDisposition::Committed).await?;
@@ -200,6 +201,19 @@ async fn destroy_field(j: &mut Journey<'_, '_, '_>, hole: TilePos) -> TestResult
         }),
     })
     .map_err(debug)?;
+    let command = j.admitted.continuity.next_command_id;
+    for id in [command, command] {
+        let (admitted, result, _) =
+            super::item_craft_fixtures::exchange(&j.owner, j.admitted, id, &payload, Some(rune))
+                .await?;
+        j.admitted = admitted;
+        assert_eq!(result, UseDisposition::Committed);
+        assert_eq!(
+            super::qengine_voucher_stories_fixtures::quantity(j.h, 3148).await?,
+            2
+        );
+    }
+    j.owner.clock_origin -= std::time::Duration::from_secs(3);
     let (admitted, result, _) = super::item_craft_fixtures::exchange(
         &j.owner,
         j.admitted,
@@ -210,6 +224,10 @@ async fn destroy_field(j: &mut Journey<'_, '_, '_>, hole: TilePos) -> TestResult
     .await?;
     j.admitted = admitted;
     assert_eq!(result, UseDisposition::TargetIllegal);
+    assert_eq!(
+        super::qengine_voucher_stories_fixtures::quantity(j.h, 3148).await?,
+        2
+    );
     Ok(())
 }
 
