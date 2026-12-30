@@ -74,7 +74,7 @@ impl PreferenceStore {
                 .read_to_end(&mut bytes)
         };
         #[cfg(bevy_shell)]
-        crate::bevy_shell::diagnostics::timed("settings_read", read)?;
+        crate::play_trace::timed("settings_read", read)?;
         #[cfg(not(bevy_shell))]
         {
             let mut read = read;
@@ -163,7 +163,7 @@ impl PreferenceStore {
                 .map(|()| bytes.len())
         };
         #[cfg(bevy_shell)]
-        let result = crate::bevy_shell::diagnostics::timed("settings_write_sync", write);
+        let result = crate::play_trace::timed("settings_write_sync", write);
         #[cfg(not(bevy_shell))]
         let result = {
             let mut write = write;

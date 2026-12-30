@@ -38,6 +38,8 @@ pub mod map;
 pub mod native_login;
 pub mod package_integrity;
 pub mod play;
+#[cfg(bevy_shell)]
+mod play_trace;
 #[path = "features/local-premium/mod.rs"]
 pub mod premium;
 pub mod reentry;

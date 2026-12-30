@@ -65,7 +65,7 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
         #[cfg(bevy_shell)]
-        crate::bevy_shell::diagnostics::actions::depth(receiver.len());
+        crate::play_trace::actions::depth(receiver.len());
         if mailbox.scope_pending {
             return Err(discard_source_commands(&mut mailbox, &mut receiver));
         }

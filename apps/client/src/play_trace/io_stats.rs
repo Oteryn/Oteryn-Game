@@ -25,7 +25,7 @@ pub(crate) fn timed(
     }
     r
 }
-pub(super) fn take() -> serde_json::Value {
+pub(crate) fn take() -> serde_json::Value {
     let mut value = serde_json::json!({});
     if let Ok(mut m) = STATS.lock() {
         for (name, c) in std::mem::take(&mut *m) {

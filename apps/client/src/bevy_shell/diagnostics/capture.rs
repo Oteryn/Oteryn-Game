@@ -21,30 +21,6 @@ pub(super) struct Dashboard {
     pub recording: bool,
     pub auto: bool,
 }
-struct Exchange {
-    start: Instant,
-    before: Instant,
-    done: Instant,
-    cap: u64,
-    kind: u64,
-    status: &'static str,
-}
-static EXCHANGES: Mutex<Vec<Exchange>> = Mutex::new(Vec::new());
-pub(crate) fn exchange(start: Instant, before: Instant, cap: u64, kind: u64, status: &'static str) {
-    let done = Instant::now();
-    if let Ok(mut q) = EXCHANGES.lock()
-        && q.len() < 4096
-    {
-        q.push(Exchange {
-            start,
-            before,
-            done,
-            cap,
-            kind,
-            status,
-        });
-    }
-}
 static ISSUES: Mutex<Vec<(&str, &str, u64, String)>> = Mutex::new(Vec::new());
 pub(super) fn issue(level: &'static str, line: &str, site: &str) {
     let code = [
@@ -219,7 +195,7 @@ fn tick(
     let dt = now.duration_since(s.last).as_micros() as u64;
     s.last = now;
     s.id += 1;
-    super::actions::frame();
+    crate::play_trace::actions::frame();
     super::health::heartbeat(s.id);
     let w = windows.iter().next();
     let focus = w.is_some_and(|x| x.focused);
@@ -324,7 +300,7 @@ fn tick(
         dst.extend(src);
     }
     let mut net = super::network::sample();
-    let actions = super::actions::sample();
+    let actions = crate::play_trace::actions::sample();
     let assets = oteryn_client_assets::metrics::drain();
     let heap = s.heap.sample(phase);
     let stalls = super::health::stalls();
@@ -373,14 +349,9 @@ fn tick(
         ));
         s.history.truncate(40)
     }
-    let mut commands = Vec::new();
-    if let Ok(mut q) = EXCHANGES.lock() {
-        for e in q.drain(..) {
-            commands.push(json!({"start_us":e.start.saturating_duration_since(s.start).as_micros() as u64,"preflight_us":e.before.duration_since(e.start).as_micros() as u64,"exchange_us":e.done.duration_since(e.before).as_micros() as u64,"capability":e.cap,"kind":e.kind,"status":e.status}));
-        }
-    }
+    let commands = crate::play_trace::take_exchanges(s.start);
     net["feature_commands"] = json!(commands.len());
-    let files = super::io_stats::take();
+    let files = crate::play_trace::io_stats::take();
     #[cfg(not(feature = "system-profile"))]
     let systems = None;
     #[cfg(feature = "system-profile")]

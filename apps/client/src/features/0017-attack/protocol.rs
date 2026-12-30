@@ -82,7 +82,7 @@ impl crate::play::Outbox {
     ) -> Result<CombatReport, oteryn_session::SessionError> {
         let wire = crate::play::mailbox::lock(&self.0).wire_combat(command);
         #[cfg(bevy_shell)]
-        let mut trace=crate::bevy_shell::diagnostics::actions::Trace::direct(
+        let mut trace=crate::play_trace::actions::Trace::direct(
             "combat",0,0,std::time::Instant::now());
         let report = session.combat(wire).await?;
         #[cfg(bevy_shell)]

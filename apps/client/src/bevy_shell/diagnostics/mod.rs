@@ -1,13 +1,11 @@
 //! Client diagnostics: redacted log files, the crash-last-time flag, the ECS error context and
 //! the diagnostics text and overlay (Options > Diagnostics, or a utility hotkey the player assigns).
-pub(crate) mod actions;
+mod actions;
 mod capture;
 pub(crate) mod gpu;
 mod health;
-pub(crate) use capture::exchange;
-mod io_stats;
 mod machine;
-pub(crate) use io_stats::timed;
+pub(crate) use crate::play_trace::timed;
 mod logging;
 mod network;
 mod overlay;

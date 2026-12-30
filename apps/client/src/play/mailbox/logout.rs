@@ -385,8 +385,8 @@ pub(in crate::play) enum ExchangeCommand {
 
 impl ExchangeCommand {
     #[cfg(bevy_shell)]
-    fn diagnostic_trace(&self) -> crate::bevy_shell::diagnostics::actions::Trace {
-        use crate::bevy_shell::diagnostics::actions::Trace;
+    fn diagnostic_trace(&self) -> crate::play_trace::actions::Trace {
+        use crate::play_trace::actions::Trace;
         match self {
             Self::Step { .. } => Trace::queued("step", 0, 0),
             Self::Chat(_) => Trace::queued("chat", 0, 0),
@@ -458,7 +458,7 @@ impl From<ExchangeRequest> for ExchangeRequest<ExchangeCommand> {
 #[derive(Debug)]
 struct Exchange {
     #[cfg(bevy_shell)]
-    trace: crate::bevy_shell::diagnostics::actions::Trace,
+    trace: crate::play_trace::actions::Trace,
     request: ExchangeRequest<ExchangeCommand>,
     progress: ExchangeProgress,
     held: Option<ExchangeReply>,

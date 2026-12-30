@@ -315,7 +315,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 #[cfg(not(bevy_shell))]
                 let preflight = Ok(true);
                 #[cfg(bevy_shell)]
-                let mut trace=crate::bevy_shell::diagnostics::actions::Trace::direct(
+                let mut trace=crate::play_trace::actions::Trace::direct(
                     "feature",command.capability as u64,command.kind as u64,started);
                 #[cfg(bevy_shell)]
                 let before_exchange=std::time::Instant::now();
@@ -327,7 +327,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 #[cfg(bevy_shell)]
                 trace.answered();
                 #[cfg(bevy_shell)]
-                crate::bevy_shell::diagnostics::exchange(started,before_exchange,command.capability as u64,command.kind as u64,match &result {
+                crate::play_trace::exchange(started,before_exchange,command.capability as u64,command.kind as u64,match &result {
                     Ok(v) if v.status == oteryn_session::CommandStatus::Accepted => "accepted",
                     Ok(_) => "refused",
                     Err(_) => "error",
