@@ -512,6 +512,7 @@ impl Journey<'_, '_, '_, '_> {
     }
 
     async fn healing(&mut self, unlocked: bool) -> TestResult {
+        self.conversation(self.npc, &["hi"]).await?;
         let session = self.admitted.game_session_id;
         let actor = self.admitted.runtime_actor.ok_or("actor")?;
         let owner = &mut *self.owner;
