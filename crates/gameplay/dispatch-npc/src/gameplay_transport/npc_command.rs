@@ -278,6 +278,7 @@ mod stag_beaks;
 mod threatened_dreams;
 mod viola;
 mod world_contributions;
+mod world_news;
 mod wrath_sleeping_dragon;
 #[path = "yeo.rs"]
 mod yeo;
@@ -603,6 +604,30 @@ pub async fn npc_bank_talk<H: NpcHost>(
         }
     } else {
         bank_robbery::clear(admission, session);
+    }
+    if let Some(context) =
+        conversations.current_npc(admission.host.chat(), &runtime, actor, session, &intent)
+        && let Some(question) = world_news::question(&context.2, &intent.text)
+    {
+        drop(runtime);
+        let reply = world_news::reply(admission, command, question).await;
+        runtime = admission.runtime.lock().await;
+        if conversations.current_npc(admission.host.chat(), &runtime, actor, session, &intent)
+            != Some(context)
+        {
+            return rejected();
+        }
+        match reply {
+            Ok(Some(lines)) => {
+                let Some(conversation) = &mut ordinary.conversation else {
+                    return rejected();
+                };
+                conversation.lines = lines;
+                return ordinary;
+            }
+            Ok(None) => {}
+            Err(()) => return rejected(),
+        }
     }
     // A live route quote owns its answer before any quest adapter runs.
     // The paid owner repeats this exact scope and expiry check.

@@ -1,0 +1,16 @@
+[
+  {
+    "change": "noodles_is_gone",
+    "speakers": ["oteryn:npc.king_tibianus"],
+    "keyword": "hail king",
+    "available": "I greet thee, my loyal subject |PLAYERNAME|.",
+    "following": "I greet thee, my loyal subject |PLAYERNAME|."
+  },
+  {
+    "change": "noodles_is_gone",
+    "speakers": ["oteryn:npc.king_tibianus"],
+    "keyword": "noodles",
+    "available": "The royal dog has disappeared AGAIN! I bet he's taking a walk somewhere outside of Thais. If you want to help bringing him back, I could hand you one of his leashes.",
+    "following": "You're one of the loyal citizens who helped bring back the royal dog. You absolutely deserve a reward."
+  }
+]
