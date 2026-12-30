@@ -162,6 +162,7 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
 async fn drive_ritual(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
+    h: &Harness,
     rows: &[oteryn_gameplay_quests::quest::world_callbacks::Callback],
     variant: Option<&str>,
 ) -> TestResult<Option<crate::foundation::ExactActorRef>> {
@@ -176,6 +177,11 @@ async fn drive_ritual(
     let ready = lever.selector.position.ok_or("lever")?;
     let appearance = lever.selector.appearance.ok_or("appearance")?;
     assert_eq!(use_at(owner, a, ready, appearance).await?, UseDisposition::Committed);
+    let deadlines: Vec<i64> = sqlx::query_scalar(
+        "SELECT available_at - floor(extract(epoch FROM clock_timestamp())*1000)::bigint
+         FROM game_character_boss_cooldowns WHERE boss_key = 'oteryn:boss.king_zelos'",
+    ).fetch_all(&h.pool).await?;
+    assert!(matches!(deadlines.as_slice(), [71_940_000..=72_000_000]));
     let started = owner.owner_now().get();
     let king = ritual_actor(owner, "king_zelos").await?;
     let mut outside = GATE;
@@ -190,6 +196,14 @@ async fn drive_ritual(
         assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), EXIT);
         assert!(!runtime.contains_live_creature(king));
         assert!(states.encounter_phases.active.lock().map_err(|_| "registry")?.is_empty());
+        drop(states);
+        drop(runtime);
+        let pad = encounter.players.iter().find(|p| p.from.y == ready.y).ok_or("pad")?;
+        move_ritual_player(owner, a, super::quest_world_callbacks_fixtures::local(pad.from)).await?;
+        for _ in 0..2 {
+            assert_ne!(use_at(owner, a, ready, appearance).await?, UseDisposition::Committed);
+            assert_at(owner, a, pad.from).await?;
+        }
         return Ok(None);
     }
 
@@ -652,7 +666,7 @@ pub(super) async fn exercise(
         let target = if *name == "king_zelos" {
             water::access(owner, a).await?;
             owner.refresh_quest_session(a.game_session_id, true).await;
-            let target = drive_ritual(owner, a, &rows, report_case).await?;
+            let target = drive_ritual(owner, a, h, &rows, report_case).await?;
             if let Some(target) = target {
                 target
             } else {

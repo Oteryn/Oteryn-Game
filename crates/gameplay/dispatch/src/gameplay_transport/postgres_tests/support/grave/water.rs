@@ -193,7 +193,7 @@ pub(super) async fn exercise(
         .find(|p| p.from.y == lever.selector.position.map_or(0, |p| p.y))
         .ok_or("pad")?;
     move_ritual_player(owner, a, go(pad.from)).await?;
-    let king = drive_ritual(owner, a, rows, None).await?.ok_or("king")?;
+    let king = drive_ritual(owner, a, h, rows, None).await?.ok_or("king")?;
     super::super::questpc7_native_deaths_fixtures::lethal_creature(
         owner,
         a,
