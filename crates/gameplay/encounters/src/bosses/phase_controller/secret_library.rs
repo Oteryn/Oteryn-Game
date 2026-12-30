@@ -435,6 +435,13 @@ impl LibraryEncounter {
         }
     }
 
+    pub fn take_announcements(&mut self) -> Vec<&'static str> {
+        match &mut self.mechanic {
+            Mechanic::Finale(fight) => fight.take_messages(),
+            _ => Vec::new(),
+        }
+    }
+
     pub fn take_speech(&mut self) -> Option<(ExactActorRef, &'static str)> {
         match &mut self.mechanic {
             Mechanic::Oberon(fight) => fight.take_cue(),

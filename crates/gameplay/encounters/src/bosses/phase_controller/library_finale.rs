@@ -1,4 +1,5 @@
 //! Ordered Library breaches. Room admission and settlement use the shared phase owner.
+mod breaches;
 type Key = &'static str;
 oteryn_gameplay_world::map::content_constants! {
     "../../../../../../content/encounters/bosses/library-finale.json",
@@ -17,6 +18,10 @@ oteryn_gameplay_world::map::content_constants! {
     raid: [Key; 6],
     form_us: u64,
     scourge_after: u64,
+    books: (Key,usize),
+    bounds:[(i32,i32);2],
+    raids:[Key;6],
+    breaches:[Key;6],
     partial_gates: [u64; 2],
 }
 
@@ -102,6 +107,7 @@ impl ScourgeForm {
 
 #[derive(Debug)]
 pub(super) struct Finale {
+    messages: Vec<Key>,
     gate: u64,
     raid_at: Option<u64>,
     breach_at: Option<u64>,
@@ -133,6 +139,7 @@ impl Finale {
         Ok((
             phase,
             Self {
+                messages: Vec::new(),
                 gate: 0,
                 raid_at: Some(admitted_at.saturating_add(RAID_DELAY_US)),
                 breach_at: None,
@@ -209,20 +216,12 @@ impl Finale {
                     return Err(error);
                 }
             };
+            self.raid_started();
             self.raid_at = None;
             self.breach_at = Some(now.saturating_add(BREACH_DELAY_US));
         }
         if self.breach_at.is_some_and(|due| now >= due) {
-            let roles: Vec<_> = phase.pending().map(|(index, _)| index).collect();
-            for index in roles {
-                let preferred = POSITIONS[index];
-                let at = if index == 5 && !map_admits(runtime, preferred) {
-                    room(FACTS.fallback)
-                } else {
-                    preferred
-                };
-                phase.spawn_role(runtime, index, at, &[], None, &map_admits)?;
-            }
+            self.breach(phase, runtime, map_admits)?;
             self.breach_at = None;
         }
         Ok(())

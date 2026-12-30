@@ -92,5 +92,35 @@
   "partial_gates": [
     7,
     11
+  ],
+  "raids": [
+    "THE MASTERBOOK HAS FILLED UP WITH THE WRATH OF THE LIBRARY!",
+    "After the death of the spellstealer the invasion of the central chamber continues!",
+    "After the death of the scion of havoc the invasion of the central chamber continues!",
+    "",
+    "After the death of the frozen brothers the invasion of the central chamber continues!",
+    "After the death of the devourer of secrets the invasion of the central chamber continues!"
+  ],
+  "breaches": [
+    "THE NORTH EASTERN WING HAS BEEN BREACHED! RUSH TO CRUSH THE INTRUDERS!",
+    "THE SOUTH EASTERN WING HAS BEEN BREACHED! RUSH TO CRUSH THE INTRUDERS!",
+    "THE SOUTH WESTERN WING HAS BEEN BREACHED! RUSH TO CRUSH THE INTRUDERS!",
+    "",
+    "THE NORTH WESTERN WING HAS BEEN BREACHED! RUSH TO CRUSH THE INTRUDERS!",
+    "The Leader of the invasion finally joins the battle! Beware, the scourge of oblivion enters the fray!"
+  ],
+  "bounds": [
+    [
+      32712,
+      32723
+    ],
+    [
+      32738,
+      32748
+    ]
+  ],
+  "books": [
+    "oteryn:creature.the_book_of_secrets",
+    4
   ]
 }
