@@ -784,6 +784,9 @@ pub(super) async fn wire_conversation_with_prefix_refusal(
             if envelope.message_type() == MessageType::StateDelta {
                 let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
                     .map_err(|e| format!("{e:?}"))?;
+                if delta.domain_id == 7 {
+                    said.push(String::from_utf8_lossy(delta.payload).into_owned());
+                }
                 if delta.domain_id == 21
                     && delta.delta_type
                         == oteryn_protocol_oteryn::appearance::DELTA_TYPE_APPEARANCE_CATALOGUE
@@ -1758,6 +1761,14 @@ pub(super) async fn exercise(
                 .execute(&mut *tx)
                 .await?;
             tx.commit().await?;
+            // The dialogue rules read the level of the live Character.
+            let actor = admitted.runtime_actor.ok_or("actor")?;
+            let session = admitted.game_session_id;
+            Box::pin(owner.refresh_level_up_vitals(actor, session)).await;
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let live = states.get(&runtime, actor, session).ok_or("live state")?;
+            assert!(live.character_facts().level >= minimum);
         }
         // Keep the production catalogue so either addon and its completion branch
         // can be reached after the first exchange.

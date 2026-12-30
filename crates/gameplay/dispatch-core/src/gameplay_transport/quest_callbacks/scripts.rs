@@ -211,7 +211,7 @@ impl Scripts {
         }
         if self.passed.len() >= MAX_PASSED {
             // Whose row may still commit keeps its turn, or its script would never run.
-            self.passed.clear();
+            self.passed.retain(|_, passed| !passed.ran);
         }
         self.passed.insert(
             command.game_session_id(),
