@@ -182,6 +182,7 @@ pub(super) async fn at_reset(
     epoch: u64,
     earth_active: bool,
     now_ms: u64,
+    next_save: Option<u64>,
 ) -> Result<(), DurabilityError> {
     let parameters = &bindings()?.parameters;
     for kind in CounterKind::ALL {
@@ -195,6 +196,10 @@ pub(super) async fn at_reset(
         let old = before[kind.index()];
         let next = old
             .at_save(kind, epoch, earth_active, parameters, now_ms)
+            .and_then(|state| match next_save {
+                Some(end) => state.schedule_opening(kind, world.as_bytes(), now_ms, end),
+                None => Ok(state),
+            })
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         if next != old {
             store(tx, world, kind, next).await?;

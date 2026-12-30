@@ -328,9 +328,12 @@ pub(super) async fn record(
         counters::project(tx, world, &mut day).await?;
         return Ok(day);
     }
-    let (timestamp, month, day): (i64, i16, i16) = sqlx::query_as(
+    let (timestamp, month, day, next_save): (i64, i16, i16, i64) = sqlx::query_as(
         "SELECT floor(extract(epoch FROM activated_at)*1000)::bigint,
-                EXTRACT(MONTH FROM save_day)::smallint,EXTRACT(DAY FROM save_day)::smallint
+                EXTRACT(MONTH FROM save_day)::smallint,EXTRACT(DAY FROM save_day)::smallint,
+                CASE WHEN game_server_save_next(activated_at,save_day) > clock_timestamp()
+                     THEN floor(extract(epoch FROM game_server_save_next(activated_at,save_day))*1000)::bigint
+                     ELSE 0 END
          FROM game_world_reset_epochs
          CROSS JOIN LATERAL (
              SELECT game_server_save_day(activated_at,legacy_six_am) AS save_day
@@ -399,6 +402,7 @@ pub(super) async fn record(
         epoch,
         selected.fire_from_the_earth,
         timestamp.max(0) as u64,
+        new_reset.then_some(next_save.max(0) as u64),
     )
     .await?;
     if epoch != 0 {

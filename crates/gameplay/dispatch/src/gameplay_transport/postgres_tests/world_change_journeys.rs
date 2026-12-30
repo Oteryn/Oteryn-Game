@@ -882,7 +882,33 @@ async fn tower(
     assert_eq!(counter(h, kind).await?.deadline_ms, final_state.deadline_ms);
     assert_eq!(earned(h, MAGESLAYER).await?, 1);
     visit(o, p, b).await?;
-    position(o, p, landing(b)?).await
+    position(o, p, landing(b)?).await?;
+    // Publish a future save so this test never races a short random delay.
+    sqlx::raw_sql(
+        "CREATE FUNCTION next_save_clock() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          NEW.activated_at = game_server_save_at(game_server_save_day(clock_timestamp(),false)+1);
+          NEW.reset_month = to_char(NEW.activated_at AT TIME ZONE 'Europe/Berlin','YYYY-MM');
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER next_save_clock BEFORE INSERT ON game_world_reset_epochs
+        FOR EACH ROW EXECUTE FUNCTION next_save_clock()",
+    )
+    .execute(&h.pool)
+    .await?;
+    o.reset_epoch += 1;
+    super::world_journey_day::publish(h, p.world_id, o.reset_epoch).await?;
+    let pending = counter(h, kind).await?;
+    assert_eq!(pending.stage, 4);
+    let opens = pending.deadline_ms.ok_or("missing daily opening")?;
+    assert_eq!(pending.tick(kind, opens - 1).map_err(debug)?.stage, 4);
+    assert_eq!(pending.tick(kind, opens).map_err(debug)?.stage, 1);
+    for _ in 0..2 {
+        visit(o, p, a).await?;
+        position(o, p, landing(b)?).await?;
+        assert_eq!(counter(h, kind).await?, pending);
+    }
+    Ok(())
 }
 
 // Build the immutable stacks using the same ordinals as map/facts/world_change_phases.rs:72-154.
