@@ -905,7 +905,7 @@ async fn tower(
         "GNAAAAAHRRRG!! WHAT? WHAT DID YOU DO TO ME!! I... I feel the energies crawling away... from me... DIE!!!!",
         "I WILL RETURN!! My death will just be a door to await my homecoming, my physical hull will be... my... argh...",
     ] {
-        assert_eq!(messages.iter().filter(|line| matches!(line, oteryn_protocol_oteryn::chat::ChatLine::System { text } if text == expected)).count(), 1, "{messages:?}");
+        assert_eq!(messages.iter().filter(|line| matches!(line, oteryn_protocol_oteryn::chat::ChatLine::Private { speaker_name, text } if speaker_name == "Game" && text == expected)).count(), 1, "{messages:?}");
     }
     // Publish a future save so this test never races a short random delay.
     sqlx::raw_sql(
