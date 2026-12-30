@@ -1,6 +1,7 @@
 //! Source-selected monster creations; the existing source owner retains the
 //! callback clock/count/replay and the canonical carrier owns every admission.
 
+mod charge;
 use super::Digest;
 use super::*;
 use crate::content::QualifiedCallbackSourceContext;
@@ -11,6 +12,7 @@ use crate::foundation::owner_timer::OwnerClock;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::movement::source_placement::SourcePlacementCell;
 use crate::movement::source_placement::SourcePlacementPlan;
+use charge::{in_sight, warn};
 use oteryn_gameplay_encounters::bosses::source_callbacks::source_callback_spawn::CallbackSpawnOwner;
 use oteryn_gameplay_encounters::bosses::source_callbacks::source_callback_spawn::Kind;
 use oteryn_gameplay_encounters::bosses::source_callbacks::source_callback_spawn::SourceCallbackSpawn;
@@ -552,13 +554,22 @@ impl NativeSpawns {
             if self.owner.is_none() {
                 self.owner = Some(CallbackSpawnOwner::new_current(runtime).map_err(|_| ())?);
             }
-            super::callback_scheduled(self.owner.as_mut().ok_or(())?.schedule_current(
+            let callback = self.owner.as_mut().ok_or(())?;
+            let charge = source.kind == Kind::GeneratorRelease
+                && callback.release_sites(proposal.issuer).is_some();
+            if charge && !in_sight(runtime, proposal.issuer)? {
+                continue;
+            }
+            let scheduled = super::callback_scheduled(callback.schedule_current(
                 runtime,
                 stamp,
                 &source,
                 proposal,
                 SemanticTimeMicros::from_micros(now),
             ))?;
+            if charge && scheduled {
+                warn(runtime, room, proposal.issuer);
+            }
         }
         let Some(owner) = self.owner.as_ref() else {
             return Ok(());
@@ -577,7 +588,13 @@ impl NativeSpawns {
                     .pending_due(pending)
                     .is_some_and(|due| due <= now && due <= eligible_through_us)
             })
-            .map(|pending| (pending.source().clone(), pending.proposal().clone(), pending.selection()))
+            .map(|pending| {
+                (
+                    pending.source().clone(),
+                    pending.proposal().clone(),
+                    pending.selection(),
+                )
+            })
             .collect::<Vec<_>>();
         let mut prepared = Vec::new();
         for (source, proposal, selection) in work {
@@ -585,14 +602,24 @@ impl NativeSpawns {
             {
                 continue;
             }
-            let context = source_room(source.kind)
-                .and_then(|kind| self.contexts.iter().find(|(key, _)| *key == kind))
-                .and_then(|(_, context)| context.clone());
+            let sites = owner.release_sites(proposal.issuer);
+            let context = source_room(if sites.is_some() {
+                Kind::Maxxen
+            } else {
+                source.kind
+            })
+            .and_then(|kind| self.contexts.iter().find(|(key, _)| *key == kind))
+            .and_then(|(_, context)| context.clone());
             let draw = selection.map_err(|_| ())?;
-            for location in locations(&source, draw)? {
+            let targets = match sites {
+                Some(sites) => sites.to_vec(),
+                None => locations(&source, draw)?,
+            };
+            for (site, location) in targets.into_iter().enumerate() {
                 for child in &source.children {
                     let token = child.native_source().ok_or(())?;
-                    for ordinal in 0..attempts(source.kind) {
+                    for attempt in 0..attempts(source.kind) {
+                        let ordinal = site + attempt;
                         let center = center(
                             runtime,
                             proposal.issuer,

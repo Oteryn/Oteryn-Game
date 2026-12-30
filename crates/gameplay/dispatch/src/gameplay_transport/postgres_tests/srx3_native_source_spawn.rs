@@ -143,6 +143,7 @@ fn source_spawn_case_with_gaz_heal(
             let started_at = owner.owner_now().get();
             let mut now = started_at;
             let mut generators = Vec::new();
+            let mut released = false;
             let passes = 128;
             let think_interval_us = crate::ai_think::CREATURE_THINK_INTERVAL_MILLIS * 1_000;
             // Keep the former two-second budget per pass and drain every owner deadline
@@ -154,6 +155,10 @@ fn source_spawn_case_with_gaz_heal(
                     // The Energy Pulse can spawn and retire in separate drains at the same instant.
                     let turn = settle_monster_melee_at_until(&owner, now, async || {
                         let runtime = owner.runtime.lock().await;
+                        if slug == "professor_maxxen" && !released
+                            && !runtime.live_creatures_with_key(|key| key == "oteryn:creature.energy_pulse").is_empty() {
+                            return true;
+                        }
                         runtime.visible_entities().creatures.iter().any(|entity|
                             runtime.current_live_creature_identity(entity.actor).ok()
                                 == Some(child_key.as_bytes()))
@@ -199,6 +204,21 @@ fn source_spawn_case_with_gaz_heal(
                             }
                             generators.push((actor, now));
                         }
+                        if !released && let Some(&(issuer, first)) = generators.first() {
+                            let pulses = runtime.live_creatures_with_key(|key| key == "oteryn:creature.energy_pulse");
+                            if !pulses.is_empty() {
+                                assert!((14_000_000..=15_000_000).contains(&(now-first)), "charge time {}", now-first);
+                                assert!(!runtime.contains_live_creature(issuer));
+                                let mut sites = Vec::new();
+                                for pulse in pulses {
+                                    let at = runtime.read_actor_position(pulse).map_err(debug)?.position();
+                                    sites.push((at.x,at.y));
+                                }
+                                sites.sort_unstable();
+                                assert_eq!(sites, [(33708,32042), (33708,32051), (33714,32042), (33714,32051)]);
+                                released = true;
+                            }
+                        }
                         created = generators.len() == 4;
                     }
                     if selected && created {break 'passes;}
@@ -206,6 +226,9 @@ fn source_spawn_case_with_gaz_heal(
                     if next >= time_limit {break 'passes;}
                     now = next;
                 }
+            }
+            if slug == "professor_maxxen" {
+                assert!(released, "first generator must release its pulses");
             }
             assert!(selected,"actual native scheduler must select {ability}");
             assert!(created,"selected {ability} must admit actual source child {child} through the production callback owner");

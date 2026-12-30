@@ -722,6 +722,7 @@ pub struct CallbackSpawnReceipt {
     pub flags: &'static [&'static str],
 }
 pub struct CallbackSpawnOwner {
+    linked: Vec<(ExactActorRef, Vec<SourceSpawnPlacement>)>,
     scope: RuntimeScopeRefV1,
     generation: ScopeOwnershipGeneration,
     timers: OwnerTimerLane<Timer, Work>,
@@ -782,6 +783,7 @@ impl CallbackSpawnOwner {
             scope,
             generation,
             timers,
+            linked: Vec::new(),
             pending: Vec::new(),
             memos: Vec::new(),
             next: 1,
@@ -852,6 +854,16 @@ impl CallbackSpawnOwner {
         self.pending
             .retain(|c| c.source.current(r, c.proposal.issuer));
         self.memos.retain(|m| r.contains_live_creature(m.actor));
+        self.linked
+            .retain(|(actor, _)| r.contains_live_creature(*actor));
+        if s.kind == Kind::GeneratorRelease
+            && self
+                .pending
+                .iter()
+                .any(|pending| pending.proposal.issuer == p.issuer && pending.source.kind == s.kind)
+        {
+            return Ok(false);
+        }
         if let Some(m) = self
             .memos
             .iter()
@@ -869,7 +881,12 @@ impl CallbackSpawnOwner {
             }
         }
         // Later defence rolls cannot start a second cycle for the same boss.
-        if s.kind == Kind::Maxxen && self.memos.iter().any(|m| m.actor == p.issuer && m.ability == p.ability) {
+        if s.kind == Kind::Maxxen
+            && self
+                .memos
+                .iter()
+                .any(|m| m.actor == p.issuer && m.ability == p.ability)
+        {
             return Ok(false);
         }
         if self.pending.len() >= 64 || self.memos.len() >= 1024 {
@@ -1063,6 +1080,11 @@ impl CallbackSpawnOwner {
                 if nearby < SPAWNS.gaz_cap && nearby >= self.gaz_minions_now && count == 1 {
                     // Publish only after all fallible preparation, below.
                     gaz_increment = true;
+                }
+            }
+            Kind::GeneratorRelease if self.release_sites(actor).is_some() => {
+                for site in self.release_sites(actor).into_iter().flatten() {
+                    requests.push((SPAWNS.generatorrelease[0], 1, false, site.clone(), 16));
                 }
             }
             Kind::GeneratorRelease => requests.push((
@@ -1330,6 +1352,7 @@ impl CallbackSpawnOwner {
         } else {
             None
         };
+        let mut sites = self.prepare_sites(s)?;
         let mut attempted = false;
         for (child, intrinsic, spec, location, ordinal) in placements {
             let requested_center = if child.source.is_some() {
@@ -1506,6 +1529,10 @@ impl CallbackSpawnOwner {
                         *new,
                         &child.creature.key,
                     ),
+                    Kind::Maxxen if !sites.is_empty() => {
+                        self.linked.push((*new, std::mem::take(&mut sites)));
+                        Ok(None)
+                    }
                     Kind::Maxxen => {
                         oteryn_gameplay_encounters::bosses::source_callbacks::source_callback_cast::CallbackSpeech::generator_warning(r, *new)
                             .map(Some)

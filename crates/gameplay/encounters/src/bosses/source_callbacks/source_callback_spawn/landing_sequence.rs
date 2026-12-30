@@ -62,3 +62,36 @@ impl CallbackSpawnOwner {
         Ok(())
     }
 }
+
+impl CallbackSpawnOwner {
+    // Standalone summons have no parent room. Only children admitted by the
+    // native boss carry that room's qualified anchors into their own cast.
+    pub(super) fn prepare_sites(
+        &mut self,
+        source: &SourceCallbackSpawn,
+    ) -> Result<Vec<SourceSpawnPlacement>, AttackError> {
+        if source.kind != Kind::Maxxen
+            || !source
+                .children
+                .iter()
+                .any(|child| child.native_source().is_some())
+        {
+            return Ok(Vec::new());
+        }
+        self.linked
+            .try_reserve(1)
+            .map_err(|_| AttackError::LedgerFull)?;
+        SPAWNS
+            .landing_sequence
+            .iter()
+            .map(|(index, _)| source.location(&format!("{}{index}", SPAWNS.landing_prefix), false))
+            .collect()
+    }
+
+    pub fn release_sites(&self, actor: ExactActorRef) -> Option<&[SourceSpawnPlacement]> {
+        self.linked
+            .iter()
+            .find(|(issuer, _)| *issuer == actor)
+            .map(|(_, sites)| sites.as_slice())
+    }
+}
