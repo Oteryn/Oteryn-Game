@@ -27,6 +27,7 @@ pub(super) fn build(
     let root = commands
         .spawn((
             DraggableDialog,
+            Name::new("journal.window"),
             TabGroup {
                 order: 2,
                 modal: true,
@@ -34,17 +35,15 @@ pub(super) fn build(
             crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
                 width: px(785.),
-                height: px(550.),
+                height: px(637.),
                 max_width: percent(96.),
                 max_height: percent(94.),
                 padding: UiRect {
-                    top: px(24.),
-                    bottom: px(10.),
-                    left: px(10.),
-                    right: px(10.),
+                    top: px(29.),
+                    ..px(16.).all()
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
+                row_gap: px(10.),
                 ..default()
             },
         ))
@@ -56,17 +55,6 @@ pub(super) fn build(
         labels::caption("Quest Log"),
         skin.font.clone(),
     );
-    let tabs = row(commands, root);
-    action(
-        commands,
-        skin,
-        tabs,
-        key,
-        Kind::Quests,
-        labels::caption("Quest Log"),
-        100.,
-    );
-    action(commands, skin, tabs, key, Kind::Spells, "Spells", 100.);
     let content = commands
         .spawn(Node {
             width: percent(100.),
@@ -77,97 +65,33 @@ pub(super) fn build(
         })
         .id();
     commands.entity(root).add_child(content);
-    let left = commands
-        .spawn((
-            source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(43.),
-                flex_shrink: 0.,
-                min_width: px(0.),
-                padding: px(5.).all(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
-        ))
-        .id();
-    let right = commands
-        .spawn((
-            source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                padding: px(5.).all(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(content).add_children(&[left, right]);
-    let title = commands
-        .spawn(source::text(
-            labels::caption("Quest Lines"),
-            source::font(skin.font.clone(), false),
-        ))
-        .id();
-    commands.entity(left).add_child(title);
+    let left = pane(commands, skin, content, ("journal.lines", "Quest Lines"));
+    let right = pane(commands, skin, content, ("journal.missions", "Missions"));
+    let rows = scroll(commands, left, true, 0);
+    let options = row(commands, left);
+    option(commands, skin, options, key, Kind::Sort);
+    let search_row = row(commands, left);
     let search = field(
         commands,
         skin,
-        left,
+        search_row,
         Field::Search,
         &quest.list_search,
         512,
-        320.,
     );
-    let search_row = row(commands, left);
-    action(commands, skin, search_row, key, Kind::Search, "Search", 80.);
-    action(
-        commands,
-        skin,
-        search_row,
-        key,
-        Kind::Refresh,
-        "Refresh",
-        80.,
-    );
-    let rows = scroll(commands, left, true, 0);
-    let options = row(commands, left);
-    for kind in [Kind::Sort, Kind::Completed] {
-        let button = action(commands, skin, options, key, kind, "", 154.);
-        if matches!(kind, Kind::Sort) {
-            commands.entity(button).observe(sort_menu);
-        }
-        let label = commands
-            .spawn((
-                source::button_caption("", skin.font.clone()),
-                FilterCaption(kind),
-            ))
-            .id();
-        commands.entity(button).add_child(label);
+    for (kind, label) in [(Kind::Search, "Search"), (Kind::Refresh, "Refresh")] {
+        action(commands, skin, search_row, key, kind, label, 43.);
     }
-    for (kind, label) in [
-        (Kind::Pin, "Pin / unpin selected quest"),
-        (Kind::HideQuest, "Hide / restore selected quest"),
-        (Kind::ShowHidden, "Toggle hidden quests"),
-        (
-            Kind::CleanTracker,
-            if quest.state.mission_tracking {
-                "Remove completed tracked missions"
-            } else {
-                "Remove completed tracked quests"
-            },
-        ),
-        (Kind::ClearTracker, "Clear tracker"),
+    // Tibia's two lines of filters below the search.
+    let filters = row(commands, left);
+    option(commands, skin, filters, key, Kind::Completed);
+    let marks = row(commands, left);
+    for (parent, kind, label) in [
+        (filters, Kind::ShowHidden, "Toggle hidden quests"),
+        (marks, Kind::Pin, "Pin / unpin selected quest"),
+        (marks, Kind::HideQuest, "Hide / restore selected quest"),
     ] {
-        let width = if matches!(kind, Kind::ClearTracker) {
-            313.
-        } else {
-            154.
-        };
-        action(commands, skin, options, key, kind, label, width);
+        action(commands, skin, parent, key, kind, label, 154.);
     }
     let hint = commands
         .spawn(source::text(
@@ -176,7 +100,6 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(left).add_child(hint);
-    heading(commands, skin, right, "Missions");
     let missions = scroll(commands, right, false, 1);
     heading(commands, skin, right, "Journal entry");
     let description = scroll(commands, right, true, 2);
@@ -221,24 +144,113 @@ pub(super) fn build(
         } else {
             "Track / Untrack quest"
         },
-        210.,
+        86.,
     );
     let status = commands
         .spawn((
             source::text("", source::font(skin.font.clone(), false)),
             Status,
         ))
-        .try_insert(TextLayout::default())
+        .try_insert((
+            TextLayout::default(),
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                align_self: AlignSelf::Center,
+                ..default()
+            },
+        ))
         .id();
-    commands.entity(root).add_child(status);
+    commands.entity(controls).add_child(status);
+    separator(commands, root);
     let footer = row(commands, root);
-    action(commands, skin, footer, key, Kind::Close, "Close", 80.);
+    commands
+        .entity(footer)
+        .try_insert(Name::new("journal.footer"));
+    let clean = if quest.state.mission_tracking {
+        "Remove completed tracked missions"
+    } else {
+        "Remove completed tracked quests"
+    };
+    for (kind, label) in [
+        (Kind::ClearTracker, "Clear tracker"),
+        (Kind::CleanTracker, clean),
+        (Kind::Quests, "Quest Log"),
+        (Kind::Spells, "Spells"),
+    ] {
+        action(commands, skin, footer, key, kind, label, 86.);
+    }
+    commands.spawn((
+        Node {
+            flex_grow: 1.,
+            ..default()
+        },
+        ChildOf(footer),
+    ));
+    action(commands, skin, footer, key, Kind::Close, "Close", 43.);
     Widgets {
         root,
         search,
         rows,
         missions,
     }
+}
+/// One of the two equal framed halves, with its title in the frame's head.
+fn pane(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    (name, title): (&'static str, &str),
+) -> Entity {
+    let pane = commands
+        .spawn((
+            Name::new(name),
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                padding: UiRect {
+                    top: px(22.),
+                    ..px(7.).all()
+                },
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5.),
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    source::dialog_caption(commands, pane, labels::caption(title), skin.font.clone());
+    pane
+}
+/// A button whose caption shows its current choice.
+fn option(commands: &mut Commands, skin: &Skins, parent: Entity, key: Key, kind: Kind) {
+    let button = action(commands, skin, parent, key, kind, "", 154.);
+    if matches!(kind, Kind::Sort) {
+        commands.entity(button).observe(sort_menu);
+    }
+    commands.spawn((
+        source::button_caption("", skin.font.clone()),
+        FilterCaption(kind),
+        ChildOf(button),
+    ));
+}
+fn separator(commands: &mut Commands, parent: Entity) {
+    commands.spawn((
+        Node {
+            width: percent(100.),
+            height: px(2.),
+            border: UiRect::bottom(px(1.)),
+            flex_shrink: 0.,
+            ..default()
+        },
+        BackgroundColor(Color::srgb_u8(32, 32, 32)),
+        BorderColor::all(Color::srgb_u8(105, 105, 105)),
+        crate::bevy_shell::local_art::skin::Dress::Groove,
+        ChildOf(parent),
+    ));
 }
 fn heading(c: &mut Commands, skin: &Skins, parent: Entity, title: &str) {
     let title = c
@@ -290,7 +302,8 @@ fn scroll(commands: &mut Commands, parent: Entity, grow: bool, role: u32) -> Ent
                 },
                 padding: UiRect::axes(px(3.), px(2.)),
                 border: px(1.).all(),
-                max_height: if grow { Val::Auto } else { px(200.) },
+                // Tibia's list of missions is 200 high however few there are.
+                height: if grow { Val::Auto } else { px(200.) },
                 flex_shrink: 1.,
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,
@@ -322,7 +335,8 @@ pub(super) fn rows(
                 Node {
                     width: percent(100.),
                     min_height: px(16.),
-                    padding: UiRect::axes(px(4.), px(1.)),
+                    padding: UiRect::axes(px(2.), px(1.)),
+                    column_gap: px(2.),
                     flex_shrink: 0.,
                     align_items: AlignItems::Center,
                     ..default()
@@ -340,8 +354,20 @@ pub(super) fn rows(
         if row.selected {
             commands.entity(button).try_insert(Checked);
         }
+        // The column of the check marks is there in every line.
+        let mark = commands
+            .spawn((
+                Node {
+                    width: px(14.),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                ChildOf(button),
+            ))
+            .id();
         if row.completed {
-            parts::icon(commands, skin, button, DONE, 12.);
+            parts::icon(commands, skin, mark, DONE, 12.);
         }
         let label = commands
             .spawn(source::text(
@@ -351,7 +377,9 @@ pub(super) fn rows(
             .try_insert((
                 TextLayout::default(),
                 Node {
-                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
                     ..default()
                 },
             ))
@@ -375,9 +403,10 @@ pub(super) fn action(
             Action { key, kind },
         ))
         .try_insert(Node {
-            width: px(width),
+            min_width: px(width),
             max_width: percent(100.),
             height: px(20.),
+            padding: px(6.).horizontal(),
             flex_shrink: 0.,
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
@@ -404,16 +433,15 @@ fn field(
     field: Field,
     value: &str,
     limit: usize,
-    width: f32,
 ) -> Entity {
     let frame = commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
-                width: px(width),
-                max_width: percent(100.),
-                min_height: px(25.),
-                flex_shrink: 0.,
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                height: px(20.),
                 ..default()
             },
         ))
@@ -432,8 +460,8 @@ fn field(
             TabIndex(0),
             Node {
                 width: percent(100.),
-                height: px(25.),
-                padding: px(4.).all(),
+                height: px(20.),
+                padding: UiRect::axes(px(4.), px(3.)),
                 ..default()
             },
         ))

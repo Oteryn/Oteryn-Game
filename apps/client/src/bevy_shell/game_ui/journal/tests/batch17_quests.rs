@@ -90,6 +90,28 @@ fn quest_server(kind: u32, payload: &[u8], revision: &mut u64) -> Result<Answer,
     ))
 }
 
+/// The quest log as the player opened it on this screen.
+pub(super) fn opened(size: [u32; 2]) -> TestResult<Played> {
+    let empty = encode_quest_log(&QuestLog::default()).map_err(fault)?;
+    let mut revision = 1;
+    let mut played = Played::new(
+        size,
+        &[6, CAPABILITY_QUEST_LOG_V1],
+        &[DomainSnapshot {
+            domain_id: STATE_DOMAIN_QUEST_LOG,
+            revision,
+            snapshot_type: SNAPSHOT_TYPE_QUEST_LOG_V1,
+            payload: &empty,
+        }],
+        move |kind, payload| quest_server(kind, payload, &mut revision),
+    )?;
+    played.open("shell.quests")?;
+    asked(&mut played, &QuestLogQuery::List)?;
+    played.press("Quest 7")?;
+    entry(&mut played, QUESTS[0].1[0])?;
+    Ok(played)
+}
+
 /// The next query of the player; the open log also reads its list again every five seconds.
 fn asked(played: &mut Played, query: &QuestLogQuery) -> TestResult {
     let expected = encode_quest_log_query(query).map_err(fault)?;

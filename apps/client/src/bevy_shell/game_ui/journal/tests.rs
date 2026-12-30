@@ -522,6 +522,7 @@ mod batch20_filters;
 mod batch24_runes;
 mod batch24_tracker;
 mod batch30_auto_track;
+mod layout;
 mod text_input;
 
 #[test]

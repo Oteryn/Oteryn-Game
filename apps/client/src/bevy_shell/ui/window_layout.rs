@@ -80,7 +80,7 @@ pub(in crate::bevy_shell) const WINDOWS: &[(&str, Geometry)] = &[
     ("highscores", panel(otui::HIGHSCORES, [698., 430.])),
     ("imbuing", panel(otui::IMBUING, [530., 300.])),
     ("item_details", geometry(482., None, [340., 300.])),
-    ("journal", geometry(785., Some(620.), [550., 430.])),
+    ("journal", geometry(785., Some(637.), [550., 430.])),
     ("market", panel(otui::MARKET, [800., 480.])),
     ("minimap", geometry(176., None, [176., 130.])),
     (
