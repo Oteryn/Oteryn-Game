@@ -50,6 +50,8 @@ struct ChatState {
     row_entities: Vec<Entity>,
     source: Option<(u64, ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>)>,
     npc_target: Option<oteryn_session::EntityRef>,
+    /// The NPCs that spoke in this session; one that left the view stays an NPC in the log.
+    npcs: Vec<oteryn_session::ChatSpeaker>,
     menu: Option<Entity>,
     /// The highlighted entry of the channel dialog. Its row number can change under it.
     chosen: Option<ChannelEntry>,
@@ -71,8 +73,22 @@ impl Default for ChatState {
             row_entities: Vec::new(),
             source: None,
             npc_target: None,
+            npcs: Vec::new(),
             menu: None,
             chosen: None,
+        }
+    }
+}
+impl ChatState {
+    /// Notes the NPCs in view that said one of the lines.
+    fn meet_npcs(&mut self, lines: &[oteryn_session::ChatLine], view: &crate::play::PlayView) {
+        for line in lines {
+            if let oteryn_session::ChatLine::Local { speaker, .. } = line
+                && !self.npcs.contains(speaker)
+                && view.is_npc(speaker.identity, speaker.generation.get())
+            {
+                self.npcs.push(*speaker);
+            }
         }
     }
 }
@@ -340,6 +356,7 @@ type MirrorTarget = (u64, ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>
 struct Mirrored {
     target: Option<MirrorTarget>,
     panel: Option<oteryn_client_ui::chat::ChatPanel>,
+    npcs: usize,
     rows: Vec<widgets::RenderedRow>,
 }
 
@@ -348,7 +365,7 @@ struct Mirrored {
 /// other, so neither covers the other and each scrolls within its own width.
 fn mirror(
     owner: NonSend<HostOwner>,
-    (mut commands, skins): (Commands, Res<Skins>),
+    (mut commands, skins, state): (Commands, Res<Skins>, Option<Res<ChatState>>),
     scale: Option<Res<ModuleScale>>,
     mut panes: MirrorPanes<'_, '_>,
     mut histories: Query<&mut Node, (With<HistoryScroll>, Without<MirrorPane>)>,
@@ -389,7 +406,8 @@ fn mirror(
             node.width = width;
         }
     }
-    if !retargeted && (!open || shown.panel == panel) {
+    let npcs = state.as_ref().map_or(&[][..], |state| &state.npcs);
+    if !retargeted && (!open || (shown.panel == panel && shown.npcs == npcs.len())) {
         return;
     }
     let rows = match (&panel, &target) {
@@ -397,7 +415,7 @@ fn mirror(
             let mut view = panel.clone();
             view.console.tab = *tab;
             view.console.current.clone_from(channel);
-            widgets::transcript_rows(&view)
+            widgets::spoken_rows(&view, npcs)
         }
         _ => Vec::new(),
     };
@@ -419,6 +437,7 @@ fn mirror(
     *shown = Mirrored {
         target,
         panel,
+        npcs: npcs.len(),
         rows,
     };
 }
@@ -504,6 +523,7 @@ fn project(
         state.history.leave();
         state.awaiting.clear();
         state.tabs.clear();
+        state.npcs.clear();
         state.rows.clear();
         if let Some(menu) = state.menu.take() {
             commands.entity(menu).try_despawn();
@@ -536,14 +556,16 @@ fn project(
     let switched = previous.as_ref().is_some_and(|old| {
         old.console.tab != panel.console.tab || old.console.current != panel.console.current
     });
+    let met = state.npcs.len();
+    state.meet_npcs(&panel.lines, &play.view);
     // Cache only the last projection; all edits and commands still belong to PlayLink.
-    if previous.as_ref() != Some(&panel) {
+    if previous.as_ref() != Some(&panel) || state.npcs.len() != met {
         state.source = Some((
             panel.scope,
             panel.console.tab,
             panel.console.current.clone(),
         ));
-        let rows = widgets::transcript_rows(&panel);
+        let rows = widgets::spoken_rows(&panel, &state.npcs);
         if state.rows != rows {
             // Lines that stay keep their widget, and with it their marked text.
             let gone = if switched || state.row_entities.len() != state.rows.len() {

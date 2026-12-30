@@ -852,6 +852,8 @@ struct NpcKeywords {
 pub(super) mod messages;
 mod transcript;
 pub(super) use messages::{message_row, mirror_row};
+pub(super) use transcript::spoken_rows;
+#[cfg(test)]
 pub(super) use transcript::transcript_rows;
 
 #[cfg(test)]

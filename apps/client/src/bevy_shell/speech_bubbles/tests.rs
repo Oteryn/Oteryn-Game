@@ -145,6 +145,20 @@ fn what_an_npc_says_is_light_blue_without_the_braces_of_its_keywords() {
             (5, 2, 7)
         ))
     );
+    // A crier yells; the braces go all the same.
+    let mut yelled = line;
+    if let ChatLine::Local { mode, .. } = &mut yelled {
+        *mode = ChatSpeechMode::Yell;
+    }
+    assert_eq!(
+        Speech::from_line(&yelled, |_| true),
+        Some(speech(
+            "Ned",
+            Mode::Yell,
+            "I trade goods, wares for {} {gold",
+            (5, 2, 7)
+        ))
+    );
     assert_eq!(header(Mode::Npc, "Ned"), "Ned says:\n");
     assert_eq!(colour(Mode::Npc), [95, 247, 247]);
 }

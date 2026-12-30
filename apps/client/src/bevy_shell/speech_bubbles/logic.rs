@@ -60,10 +60,14 @@ impl Speech {
         else {
             return None;
         };
-        let npc = *mode == ChatSpeechMode::Say && npc(speaker);
+        let npc = npc(speaker);
         Some(Self {
             name: speaker_name.clone(),
-            mode: if npc { Mode::Npc } else { (*mode).into() },
+            mode: if npc && *mode == ChatSpeechMode::Say {
+                Mode::Npc
+            } else {
+                (*mode).into()
+            },
             text: if npc { npc_line(text).0 } else { text.clone() },
             position: (position.x, position.y, position.floor),
         })

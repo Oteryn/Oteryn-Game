@@ -1,7 +1,27 @@
 use super::*;
+use oteryn_session::{ChatLine, ChatSpeaker};
 
+/// The rows for a player who met no NPC.
+#[cfg(test)]
 pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
     panel: &oteryn_client_ui::chat::ChatPanel,
+) -> Vec<RenderedRow> {
+    spoken_rows(panel, &[])
+}
+
+/// What an NPC of `npcs` says aloud, as the server sent it.
+fn npc_words<'a>(line: &'a ChatLine, npcs: &[ChatSpeaker]) -> Option<&'a str> {
+    match line {
+        ChatLine::Local { speaker, text, .. } if npcs.contains(speaker) => Some(text),
+        _ => None,
+    }
+}
+
+/// The rows of the open tab. The words of `npcs` lose the braces of their keywords, which get
+/// their own colour (`getHighlightedText` in OTClient's console.lua).
+pub(in crate::bevy_shell::game_ui::chat) fn spoken_rows(
+    panel: &oteryn_client_ui::chat::ChatPanel,
+    npcs: &[ChatSpeaker],
 ) -> Vec<RenderedRow> {
     let view = panel.transcript_after_clear(panel.console.tab, panel.console.current.as_ref());
     let panel = &*view;
@@ -56,7 +76,15 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
             continue;
         }
         single.lines.clear();
-        single.lines.push(line.clone());
+        let words = npc_words(line, npcs).map(|source| {
+            let (text, spans) = oteryn_client_ui::chat::npc_line(source);
+            (source, text, spans)
+        });
+        let mut shown = line.clone();
+        if let (ChatLine::Local { text, .. }, Some((_, words, _))) = (&mut shown, &words) {
+            text.clone_from(words);
+        }
+        single.lines.push(shown);
         single.recipients.clear();
         single
             .recipients
@@ -72,14 +100,27 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
             {
                 rows.push(listed(notice));
             }
+            let text = format!(
+                "{}{text}",
+                panel.console.metadata.prefix(panel.console.display, index)
+            );
+            let npc = words.map(|(source, words, spans)| {
+                // The words end the row, before its line break.
+                let start = text.len().saturating_sub(words.len() + 1);
+                NpcKeywords {
+                    source: source.to_owned(),
+                    own: false,
+                    spans: spans
+                        .into_iter()
+                        .map(|range| range.start + start..range.end + start)
+                        .collect(),
+                }
+            });
             rows.push(RenderedRow {
-                text: format!(
-                    "{}{text}",
-                    panel.console.metadata.prefix(panel.console.display, index)
-                ),
+                text,
                 recipient: single.recipients[0].clone(),
                 line: Some(line.clone()),
-                npc: None,
+                npc,
                 notice: None,
                 font_px,
             });
