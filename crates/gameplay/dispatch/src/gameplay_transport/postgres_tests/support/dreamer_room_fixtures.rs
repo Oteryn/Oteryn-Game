@@ -8,6 +8,7 @@ use crate::gameplay_transport::{
     connection::{FreshAdmissionAuthority, UseCommand},
     item_view::ItemKey,
 };
+use crate::map::view::MapFacts;
 use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, UseIntent, UseTarget, WorldObjectTarget,
@@ -182,7 +183,7 @@ pub(super) async fn fire(
 }
 
 pub(super) fn forms(owner: &Owner<'_, '_, '_>, open: bool, portal: bool) -> TestResult {
-    use crate::map::{overlay::TilePos, view::MapFacts};
+    use crate::map::overlay::TilePos;
     let map = owner.bundle_map().ok_or("map")?;
     for (x, y, appearance) in [
         (32873, 32263, 2772 + u16::from(open)),
