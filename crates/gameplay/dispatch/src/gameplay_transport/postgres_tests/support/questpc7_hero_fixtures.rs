@@ -394,6 +394,7 @@ pub(super) fn shared_world(
     let mut objects = Vec::new();
     let mut extra = Vec::new();
     for row in callbacks.iter().filter(|row| row.quest == callback.quest) {
+        extra.extend(row.teleport);
         if let Some(at) = row.selector.position {
             if row.key != callback.key
                 && let Some(item) = row.selector.appearance

@@ -151,7 +151,7 @@ pub(super) async fn exercise(
             assert_eq!(
                 live(owner, child).await.len(),
                 n * 2,
-                "each death splits once"
+                "each {parent} death splits once into {child}, command {id}"
             );
         }
     }

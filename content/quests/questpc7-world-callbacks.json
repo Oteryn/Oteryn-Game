@@ -5610,71 +5610,7 @@
                     "creature": "oteryn:creature.empowered_glooth_horror",
                     "position": {
                       "x": 33554,
-                      "y": 31950,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.empowered_glooth_horror",
-                    "position": {
-                      "x": 33552,
-                      "y": 31950,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.empowered_glooth_horror",
-                    "position": {
-                      "x": 33550,
-                      "y": 31950,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.empowered_glooth_horror",
-                    "position": {
-                      "x": 33554,
-                      "y": 31949,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.empowered_glooth_horror",
-                    "position": {
-                      "x": 33553,
-                      "y": 31949,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.empowered_glooth_horror",
-                    "position": {
-                      "x": 33554,
-                      "y": 31948,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.empowered_glooth_horror",
-                    "position": {
-                      "x": 33556,
-                      "y": 31948,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.empowered_glooth_horror",
-                    "position": {
-                      "x": 33553,
-                      "y": 31948,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.empowered_glooth_horror",
-                    "position": {
-                      "x": 33554,
-                      "y": 31954,
+                      "y": 31951,
                       "floor": -15
                     }
                   },
@@ -5683,6 +5619,14 @@
                     "position": {
                       "x": 33553,
                       "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33553,
+                      "y": 31951,
                       "floor": -15
                     }
                   },
@@ -5691,6 +5635,14 @@
                     "position": {
                       "x": 33557,
                       "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33552,
+                      "y": 31951,
                       "floor": -15
                     }
                   },
@@ -5705,6 +5657,14 @@
                   {
                     "creature": "oteryn:creature.empowered_glooth_horror",
                     "position": {
+                      "x": 33551,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
                       "x": 33554,
                       "y": 31953,
                       "floor": -15
@@ -5713,16 +5673,8 @@
                   {
                     "creature": "oteryn:creature.empowered_glooth_horror",
                     "position": {
-                      "x": 33556,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.empowered_glooth_horror",
-                    "position": {
-                      "x": 33553,
-                      "y": 31953,
+                      "x": 33550,
+                      "y": 31951,
                       "floor": -15
                     }
                   },
@@ -5731,6 +5683,54 @@
                     "position": {
                       "x": 33557,
                       "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33554,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33558,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33552,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33558,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33550,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33555,
+                      "y": 31951,
                       "floor": -15
                     }
                   }
