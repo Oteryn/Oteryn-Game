@@ -1120,7 +1120,8 @@
       ],
       "item": 1680,
       "attribute": "action",
-      "value": 1040,
+      "value": 1030,
+      "level_source": "https://tibia.fandom.com/wiki/The_Djinn_War_-_Marid_Faction/Spoiler",
       "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:86:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
     },
     {
@@ -1131,7 +1132,8 @@
       ],
       "item": 1680,
       "attribute": "action",
-      "value": 1040,
+      "value": 1030,
+      "level_source": "https://tibia.fandom.com/wiki/The_Djinn_War_-_Marid_Faction/Spoiler",
       "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:87:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
     },
     {
