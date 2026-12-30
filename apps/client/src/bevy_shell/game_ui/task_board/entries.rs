@@ -267,8 +267,9 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
             lines.push(tr!("Delivered").into());
         }
         // Without the shared item numbers the reply names a donor item, which has no picture here.
-        let appearance = Some(task.item)
-            .filter(|_| panel.daily_bounty_selected)
+        let appearance = panel
+            .daily_bounty_selected
+            .then_some(task.item)
             .and_then(crate::play::PlayLink::definition_appearance);
         let card = Card {
             title: lfmt!("Item {}", task.item),
