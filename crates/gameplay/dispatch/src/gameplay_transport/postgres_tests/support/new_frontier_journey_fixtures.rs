@@ -20,6 +20,8 @@ use oteryn_protocol_oteryn::world_object::{
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
+#[path = "new_frontier_journey/apologies.rs"]
+mod apologies;
 #[path = "new_frontier_journey/prison.rs"]
 mod prison;
 
@@ -418,11 +420,15 @@ pub(super) async fn exercise(
     state(h, 14, ("mission05_1", 1), 0).await?;
     say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
     state(h, 14, ("mission05_1", 1), 0).await?;
+    let test_apologies = name == POLISHER_RETRY;
     for (npc, (name, _, approach)) in [humgolf, wyrdin, angus, telas]
         .into_iter()
         .zip(CONTACTS.into_iter().skip(3))
     {
         travel_to(owner, a, approach).await?;
+        if test_apologies {
+            apologies::retry(owner, a, h, npc, name, approach).await?;
+        }
         say(owner, a, npc, &["hi", "farmine", "reason"], Spoken).await?;
         state(h, 14, (&format!("mission05/{name}"), 3), 0).await?;
     }
@@ -471,7 +477,12 @@ pub(super) async fn exercise(
     use_object(owner, a, pos(33062, 31527, 12), 2, UseRejected).await?;
     at(owner, a, CITY).await?;
     travel_to(owner, a, CONTACTS[0].2).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
+    state(h, 14, ("mission05/leeland", 1), 0).await?;
     travel_to(owner, a, CONTACTS[8].2).await?;
+    if test_apologies {
+        apologies::retry(owner, a, h, leeland, "leeland", CONTACTS[8].2).await?;
+    }
     say(owner, a, leeland, &["hi", "farmine", "impress"], Spoken).await?;
     state(h, 14, ("mission05/leeland", 3), 0).await?;
     travel_to(owner, a, CONTACTS[0].2).await?;
