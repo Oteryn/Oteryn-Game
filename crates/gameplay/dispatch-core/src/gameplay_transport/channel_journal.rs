@@ -384,14 +384,15 @@ impl ChannelJournal {
 
     /// As [`Self::record_position`], for a movement that may have happened at any time after
     /// `since`: the age that holds play counts from there, not from the collection. It was read
-    /// from the running game at `taken`.
+    /// from the running game at `taken`. `false` when the list knows a newer one: this one is no
+    /// longer what the player has, and nothing was taken.
     pub fn record_position_since(
         &self,
         session: SaveSession,
         value: PositionValue,
         since: Instant,
         taken: Instant,
-    ) -> Result<(), NotRecorded> {
+    ) -> Result<bool, NotRecorded> {
         self.lock().ok_or(NotRecorded::Off)?.push_since(
             vec![session],
             Change::Position(value),
@@ -409,18 +410,26 @@ impl ChannelJournal {
         }
     }
 
-    /// The conditions, the logout block and the spell cooldowns.
+    /// The conditions, the logout block and the spell cooldowns. `false` as in
+    /// [`Self::record_position_since`].
     pub fn record_conditions(
         &self,
         session: SaveSession,
         value: ConditionValue,
-    ) -> Result<(), NotRecorded> {
-        self.push(vec![session], Change::Conditions(value))
+    ) -> Result<bool, NotRecorded> {
+        let taken = value.taken_at.into();
+        self.lock().ok_or(NotRecorded::Off)?.push_taken(
+            vec![session],
+            Change::Conditions(value),
+            Instant::now(),
+            taken,
+        )
     }
 
     /// One item action that was planned from the carried items `from` and leaves `after`. It is
     /// answered to the player at once. Every entry of an action comes from here, so the list and
-    /// the carried items never differ.
+    /// the carried items never differ. [`NotRecorded::Held`] also for an action with values while an
+    /// earlier one of the session waits for its own.
     pub fn record_item(
         &self,
         item: QueuedItem,
