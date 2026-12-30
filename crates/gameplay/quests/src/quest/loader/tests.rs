@@ -439,8 +439,8 @@ fn quest_parity_explorer_society_loads_ordered_enrollment_and_powder_report() ->
         ("uzgod/pickaxe", 3, 3, 4),
         ("angus/pickaxe-report", 1, 4, 5),
         ("mortimer/pickaxe-report", 1, 4, 5),
-        ("angus/orc-powder-report", 33, 33, 35),
-        ("mortimer/orc-powder-report", 33, 33, 35),
+        ("angus/orc-powder-report", 26, 35, 35),
+        ("mortimer/orc-powder-report", 26, 35, 35),
     ] {
         let key = format!("oteryn:quest-reward/explorer-society/{name}");
         let row = callbacks

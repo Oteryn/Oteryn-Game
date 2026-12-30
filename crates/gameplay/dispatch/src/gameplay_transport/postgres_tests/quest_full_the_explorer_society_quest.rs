@@ -64,16 +64,19 @@ fn explorer_society_mine_pickaxe_to_novice_slice() -> TestResult {
                     let plants = track("/the_plant_collection")?;
                     let [angus] = install(owner, player, [ANGUS]).await?;
                     talk(owner, player, angus, 1, "hi").await?;
-                    let question = talk(owner, player, angus, 2, "join").await?;
+                    talk_expecting(owner, player, angus, 2, "plant collection", Rejected).await?;
+                    assert_eq!(stage(h, plants).await?, None);
+                    assert_eq!(carried(h, 4867).await?, 0);
+                    let question = talk(owner, player, angus, 3, "join").await?;
                     assert_eq!(question, ["Do you want to join the explorer society?"]);
                     assert_eq!(stage(h, joining).await?, None);
-                    talk(owner, player, angus, 3, "yes").await?;
-                    assert_eq!(stage(h, joining).await?, None);
                     talk(owner, player, angus, 4, "yes").await?;
+                    assert_eq!(stage(h, joining).await?, None);
+                    talk(owner, player, angus, 5, "yes").await?;
                     assert_eq!(stage(h, joining).await?, Some(1));
                     assert_eq!(stage(h, line).await?, Some(1));
-                    talk(owner, player, angus, 5, "pickaxe").await?;
-                    talk_expecting(owner, player, angus, 6, "yes", Rejected).await?;
+                    talk(owner, player, angus, 6, "pickaxe").await?;
+                    talk_expecting(owner, player, angus, 7, "yes", Rejected).await?;
                     assert_eq!(stage(h, joining).await?, Some(1));
                     let fence = owner
                         .current_quest_fence(player.game_session_id)
@@ -94,16 +97,11 @@ fn explorer_society_mine_pickaxe_to_novice_slice() -> TestResult {
                     .await?;
                     assert_eq!(carried(h, 4845).await?, 1);
                     // Angus keeps the confirmation open after a missing item.
-                    let welcome = talk(owner, player, angus, 7, "yes").await?;
+                    let welcome = talk(owner, player, angus, 8, "yes").await?;
                     assert!(welcome.iter().any(|s| s.contains("Novice")), "{welcome:?}");
                     assert_eq!(carried(h, 4845).await?, 0);
                     assert_eq!(stage(h, joining).await?, Some(5));
                     assert_eq!(stage(h, line).await?, Some(5));
-                    // Fandom permits Plant Collection first. The ordered route
-                    // requires all three butterflies before issuing a container.
-                    talk_expecting(owner, player, angus, 9, "plant collection", Rejected).await?;
-                    assert_eq!(stage(h, plants).await?, None);
-                    assert_eq!(carried(h, 4867).await?, 0);
                     talk(owner, player, angus, 10, "ice delivery").await?;
                     talk(owner, player, angus, 11, "yes").await?;
                     assert_eq!(stage(h, ice).await?, Some(6));
@@ -172,6 +170,21 @@ fn explorer_society_mine_pickaxe_to_novice_slice() -> TestResult {
                         assert_eq!(carried(h, 3035).await?, 2);
                         assert_eq!(carried(h, 3031).await?, 50);
                         assert_eq!(stage(h, line).await?, Some(6));
+                    }
+                    // Collect both kits before finishing either mission or cutting the ice.
+                    for (cmd, keyword, tool) in
+                        [(18, "plant collection", 4867), (20, "butterfly hunt", 4863)]
+                    {
+                        talk(owner, player, angus, cmd, keyword).await?;
+                        talk(owner, player, angus, cmd + 1, "yes").await?;
+                        assert_eq!(carried(h, tool).await?, 1);
+                    }
+                    assert_eq!(stage(h, plants).await?, Some(18));
+                    assert_eq!(stage(h, track("/the_butterfly_hunt")?).await?, Some(9));
+                    assert_eq!(stage(h, line).await?, Some(18));
+                    talk_expecting(owner, player, angus, 22, "plant collection", Rejected).await?;
+                    for tool in [4867, 4863, 4872] {
+                        assert_eq!(carried(h, tool).await?, 1);
                     }
                     eprintln!(
                         "POSTGRES_EXECUTED mine pickaxe, Novice, plant gate, single ice pick, Ratha 250 gp, hammer and refused skull replay"

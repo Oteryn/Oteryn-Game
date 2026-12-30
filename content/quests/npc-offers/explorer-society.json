@@ -11,16 +11,9 @@
       "next_topic": 17,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
-          "minimum": 29,
-          "maximum": 29,
-          "set": 29,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 29,
-          "maximum": 29,
+          "minimum": 26,
+          "maximum": 35,
           "set": 30
         },
         {
@@ -34,6 +27,27 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 17,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
         }
       ],
       "reply": [
@@ -57,8 +71,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 30,
-          "maximum": 30,
+          "minimum": 26,
+          "maximum": 35,
           "set": 32
         }
       ],
@@ -76,16 +90,9 @@
       "next_topic": 7,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
-          "minimum": 8,
-          "maximum": 8,
-          "set": 8,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 8,
-          "maximum": 8,
+          "minimum": 5,
+          "maximum": 26,
           "set": 9
         },
         {
@@ -93,6 +100,13 @@
           "minimum": 0,
           "maximum": 0,
           "set": 9
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
         }
       ],
       "reply": [
@@ -116,8 +130,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 10,
-          "maximum": 10,
+          "minimum": 5,
+          "maximum": 26,
           "set": 11
         }
       ],
@@ -142,8 +156,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 13,
-          "maximum": 13,
+          "minimum": 5,
+          "maximum": 26,
           "set": 14
         }
       ],
@@ -168,8 +182,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 16,
-          "maximum": 16,
+          "minimum": 5,
+          "maximum": 26,
           "set": 17
         }
       ],
@@ -194,8 +208,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 36,
-          "maximum": 36,
+          "minimum": 35,
+          "maximum": 44,
           "set": 38
         }
       ],
@@ -213,16 +227,9 @@
       "next_topic": 21,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
-          "minimum": 35,
-          "maximum": 35,
-          "set": 35,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
           "minimum": 35,
-          "maximum": 35,
+          "maximum": 44,
           "set": 36
         },
         {
@@ -236,6 +243,27 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "set": 32,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 35,
+          "preserve": true
         }
       ],
       "reply": [
@@ -280,16 +308,9 @@
       "next_topic": 4,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
-          "minimum": 5,
-          "maximum": 5,
-          "set": 5,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
           "minimum": 5,
-          "maximum": 5,
+          "maximum": 26,
           "set": 6
         },
         {
@@ -297,6 +318,13 @@
           "minimum": 0,
           "maximum": 0,
           "set": 6
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
         }
       ],
       "reply": [
@@ -327,8 +355,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 7,
-          "maximum": 7,
+          "minimum": 5,
+          "maximum": 26,
           "set": 8
         }
       ],
@@ -379,16 +407,9 @@
       "next_topic": 15,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 26,
-          "maximum": 26,
-          "set": 26,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
           "minimum": 26,
-          "maximum": 26,
+          "maximum": 35,
           "set": 27
         },
         {
@@ -402,6 +423,27 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 17,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
         }
       ],
       "reply": [
@@ -425,8 +467,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 27,
-          "maximum": 27,
+          "minimum": 26,
+          "maximum": 35,
           "set": 29
         }
       ],
@@ -444,16 +486,9 @@
       "next_topic": 23,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
-          "minimum": 38,
-          "maximum": 38,
-          "set": 38,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 0,
-          "maximum": 38,
+          "minimum": 35,
+          "maximum": 44,
           "set": 39
         },
         {
@@ -467,6 +502,27 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "set": 32,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 35,
+          "preserve": true
         }
       ],
       "reply": [
@@ -490,8 +546,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 39,
-          "maximum": 39,
+          "minimum": 35,
+          "maximum": 44,
           "set": 41
         }
       ],
@@ -509,13 +565,6 @@
       "next_topic": 27,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
-          "minimum": 44,
-          "maximum": 44,
-          "set": 44,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
           "minimum": 0,
           "maximum": 0,
@@ -526,6 +575,27 @@
           "minimum": 44,
           "maximum": 44,
           "set": 45
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "set": 38,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 41,
+          "maximum": 41,
+          "set": 41,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
+          "minimum": 44,
+          "maximum": 44,
+          "set": 44,
+          "preserve": true
         }
       ],
       "reply": [
@@ -710,8 +780,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 7,
-          "maximum": 7,
+          "minimum": 5,
+          "maximum": 26,
           "set": 6
         }
       ],
@@ -736,16 +806,9 @@
       "next_topic": 19,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
-          "minimum": 32,
-          "maximum": 32,
-          "set": 32,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 32,
-          "maximum": 32,
+          "minimum": 26,
+          "maximum": 35,
           "set": 33
         },
         {
@@ -759,6 +822,27 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 17,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
         }
       ],
       "reply": [
@@ -782,8 +866,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 33,
-          "maximum": 33,
+          "minimum": 26,
+          "maximum": 35,
           "set": 35
         }
       ],
@@ -827,16 +911,9 @@
       "next_topic": 11,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 17,
-          "maximum": 17,
-          "set": 17,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 17,
-          "maximum": 17,
+          "minimum": 5,
+          "maximum": 26,
           "set": 18
         },
         {
@@ -844,6 +921,13 @@
           "minimum": 0,
           "maximum": 0,
           "set": 18
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
         }
       ],
       "reply": [
@@ -867,8 +951,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 19,
-          "maximum": 19,
+          "minimum": 5,
+          "maximum": 26,
           "set": 20
         }
       ],
@@ -893,8 +977,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 22,
-          "maximum": 22,
+          "minimum": 5,
+          "maximum": 26,
           "set": 23
         }
       ],
@@ -919,8 +1003,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 25,
-          "maximum": 25,
+          "minimum": 5,
+          "maximum": 26,
           "set": 26
         }
       ],
@@ -938,16 +1022,9 @@
       "next_topic": 25,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
-          "minimum": 41,
-          "maximum": 41,
-          "set": 41,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 41,
-          "maximum": 41,
+          "minimum": 35,
+          "maximum": 44,
           "set": 42
         },
         {
@@ -955,6 +1032,27 @@
           "minimum": 0,
           "maximum": 0,
           "set": 42
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "set": 32,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 35,
+          "preserve": true
         }
       ],
       "reply": [
@@ -978,8 +1076,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 43,
-          "maximum": 43,
+          "minimum": 35,
+          "maximum": 44,
           "set": 44
         }
       ],
@@ -1024,13 +1122,6 @@
       "next_topic": 28,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
-          "minimum": 44,
-          "maximum": 44,
-          "set": 44,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
           "minimum": 0,
           "maximum": 0,
@@ -1041,6 +1132,27 @@
           "minimum": 44,
           "maximum": 44,
           "set": 45
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "set": 38,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 41,
+          "maximum": 41,
+          "set": 41,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
+          "minimum": 44,
+          "maximum": 44,
+          "set": 44,
+          "preserve": true
         }
       ],
       "reply": [
