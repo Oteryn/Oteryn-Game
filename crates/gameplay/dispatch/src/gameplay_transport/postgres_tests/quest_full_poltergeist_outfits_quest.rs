@@ -422,6 +422,7 @@ async fn journey(
         );
         if name == "brain-head" {
             norbert(owner, admitted, start, "netherworld").await?;
+            assert!(!owner.has_pending_quest_callback(admitted.game_session_id));
             assert_eq!(
                 actions::value(
                     owner,

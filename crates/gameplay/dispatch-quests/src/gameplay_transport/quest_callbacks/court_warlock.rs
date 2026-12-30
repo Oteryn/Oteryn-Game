@@ -1294,6 +1294,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             {
                 return UseDisposition::Rejected;
             }
+            // Room death credit freezes each member's quest revision. A partial
+            // receipt can invalidate it between fights. Reload before charging.
+            if matches!(encounter.phase, Some(EncounterPhase::RoomDeaths { .. }))
+                && !self.prepare_encounter_quest_copy(fence).await
+            {
+                return UseDisposition::Rejected;
+            }
             party.push(fence.item_fence());
         }
         // Key and revision describe the wire target. Current party fences

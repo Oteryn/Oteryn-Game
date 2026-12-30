@@ -17,7 +17,7 @@ pub struct PrepareDeathReward {
     pub outfit: &'static str,
     pub outfit_grant: &'static str,
     pub outfit_provenance: &'static str,
-    pub achievement: &'static str,
+    pub achievement: Option<&'static str>,
     pub notification: &'static str,
 }
 

@@ -142,8 +142,12 @@ pub(super) async fn grant_prepare_achievement(
     rule: &oteryn_gameplay_content::content::prepare_death_reward::PrepareDeathReward,
     occurrence: &[u8],
 ) -> StoredResult<()> {
+    // An outfit may precede the achievement awarded by a later quest report.
+    let Some(achievement) = rule.achievement else {
+        return Ok(());
+    };
     super::super::account_achievement::grant_missing(
-        tx, character, &[rule.achievement], "oteryn:quest-prepare-death", occurrence,
+        tx, character, &[achievement], "oteryn:quest-prepare-death", occurrence,
     ).await
 }
 
