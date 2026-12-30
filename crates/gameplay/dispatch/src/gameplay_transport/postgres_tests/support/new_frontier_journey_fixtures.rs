@@ -212,6 +212,23 @@ async fn bait_tree(
     .await?;
     *a = resumed;
     assert_eq!(outcome, expected);
+    owner.burn_fuses().await;
+    let runtime = owner.runtime.lock().await;
+    let actors = runtime.current_live_creature_census().map_err(debug)?;
+    let count = |key: &str| {
+        actors
+            .iter()
+            .filter(|actor| runtime.matches_live_creature_identity(**actor, key.as_bytes()))
+            .count()
+    };
+    if p == TREES[0] {
+        assert_eq!(count("oteryn:creature.enraged_squirrel"), 4);
+    } else if p == TREES[1] {
+        assert_eq!(count("oteryn:creature.wolf"), 4);
+        assert_eq!(count("oteryn:creature.war_wolf"), 1);
+    } else {
+        assert_eq!(count("oteryn:creature.thieving_squirrel"), 1);
+    }
     Ok(())
 }
 
@@ -899,21 +916,21 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
         crop!(
             "region-z07-x127-y124.b3",
             (7, 127, 124),
-            (32515, 31927, 32516, 31929),
+            (32513, 31925, 32517, 31929),
             (32515, 31928),
             vec![object(32515, 31927, vec![4515, 3625])]
         ),
         crop!(
             "region-z07-x126-y124.b3",
             (7, 126, 124),
-            (32474, 31947, 32475, 31949),
+            (32472, 31945, 32476, 31949),
             (32474, 31948),
             vec![object(32474, 31947, vec![4517, 3625])]
         ),
         crop!(
             "region-z07-x126-y124.b3",
             (7, 126, 124),
-            (32458, 31997, 32459, 31999),
+            (32456, 31995, 32460, 31999),
             (32458, 31998),
             vec![object(32458, 31997, vec![4517, 3625])]
         ),
