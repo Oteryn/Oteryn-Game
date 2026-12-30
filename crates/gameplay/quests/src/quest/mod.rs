@@ -596,6 +596,7 @@ impl QuestStateCatalogue {
                 && !world_contributions::awash_transition(&transition)
                 && !world_callbacks::shared_offerings::registered_transition(&transition)
                 && !world_callbacks::shared_ritual::registered_transition(&transition)
+                && !world_callbacks::tool_outcomes::registered_transition(&transition)
                 && !(((transition.key == BENEVOLA_HANDOVER && transition.quest == BENEVOLA_QUEST)
                     || transition.key.starts_with(REWARD_PREFIX))
                     && transition.experience.is_none())

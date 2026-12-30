@@ -224,7 +224,7 @@ mod puzzle_tests;
 mod quarry_survey_tests;
 mod questpc7_compat;
 mod random_outcome;
-pub(super) mod tool_outcomes;
+
 pub use random_outcome::RandomOutcome;
 mod remove_item;
 pub use remove_item::remove_item_transform;
@@ -248,6 +248,7 @@ mod target_range;
 pub mod timira_chest;
 pub mod timira_group;
 pub mod timira_water;
+pub mod tool_outcomes;
 pub use target_range::{TARGETS, TargetHit, TargetRange};
 #[cfg(test)]
 mod target_range_tests;
@@ -1688,6 +1689,7 @@ fn load_callback_documents(
     native_callbacks.push(super::dreamer_carrot::callback());
     native_callbacks.push(super::dreamer_death_ring::reset_callback());
     native_callbacks.extend(super::dreamer_fire_bug::callbacks());
+    native_callbacks.extend_from_slice(tool_outcomes::shared()?);
     native_callbacks.push(super::koshei_amulet::callback()?);
     native_callbacks.extend(super::koshei_amulet::catacomb_access()?);
     native_callbacks.push(super::targuna_ram::callback()?);
@@ -2438,6 +2440,7 @@ fn validate_document(
                     .any(|r| r.ground.is_some()))
                 && ((!callback.has_state_writes()
                     && callback.effects.shared_ritual.is_none()
+                    && !tool_outcomes::registered_callback(callback)
                     && super::world_contributions::pump_coal(callback).is_none()
                     && callback.shared_encounter_offering().is_none()
                     && callback.effects.reward_draw.is_none()

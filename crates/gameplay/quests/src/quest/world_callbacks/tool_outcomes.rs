@@ -107,3 +107,37 @@ pub(in crate::quest) fn expand(quest: &mut BoundQuest) -> Result<(), String> {
     quest.stages = stages;
     Ok(())
 }
+
+/// World-only outcomes have no quest tracks. Accept exactly the embedded
+/// operations, with selected-item custody and a USE receipt in the writer.
+pub(super) fn shared() -> Result<&'static [Callback], String> {
+    static ROWS: std::sync::OnceLock<Result<Vec<Callback>, String>> = std::sync::OnceLock::new();
+    ROWS.get_or_init(|| {
+        let mut success: Callback = serde_json::from_str(include_str!(
+            "../../../../../../content/quests/tool-outcomes/mine-web.json"
+        ))
+        .map_err(|e| e.to_string())?;
+        let mut rows = outcomes(&mut success, &policy()?)?;
+        rows.push(success);
+        Ok(rows)
+    })
+    .as_ref()
+    .map(Vec::as_slice)
+    .map_err(Clone::clone)
+}
+
+pub fn registered_callback(callback: &Callback) -> bool {
+    callback.storage.is_empty()
+        && callback.effects.chance_band.is_some()
+        && shared().is_ok_and(|rows| rows.contains(callback))
+}
+
+pub fn registered_transition(transition: &super::QuestTransition) -> bool {
+    transition.effects.is_empty()
+        && shared().is_ok_and(|rows| {
+            rows.iter().any(|row| {
+                row.key == transition.key
+                    && super::primary_transition(row).is_ok_and(|expected| expected == *transition)
+            })
+        })
+}
