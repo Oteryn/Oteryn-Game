@@ -529,6 +529,13 @@ pub(super) async fn exercise(
     at(owner, a, ZAO).await?;
     use_object(owner, a, pos(32994, 31547, 4), 2, Committed).await?;
     at(owner, a, CITY).await?;
+    // Leave stage three, reset the previously pulled surface lever, then return.
+    use_object(owner, a, pos(33062, 31527, 10), 2, Committed).await?;
+    at(owner, a, ZAO).await?;
+    use_object(owner, a, pos(32994, 31547, 4), 2, Committed).await?;
+    at(owner, a, ZAO).await?;
+    use_object(owner, a, pos(32994, 31547, 4), 2, Committed).await?;
+    at(owner, a, CITY).await?;
     services::check(owner, a, swolt, 12, true).await?;
     services::check(owner, a, murim, 13, false).await?;
 
