@@ -2834,6 +2834,8 @@ fn scenario_case(
             } else if name == "questpc7-friends" {
                 // Thirteen selected vendors/priests and one player; charge every actor slot.
                 14
+            } else if name == "questpc7-hero-shared" {
+                256 // Player, Pipes, wave corpses and the overlapping Horror generations.
             } else if paradox_journey {
                 8 // Pilgrim, six contacts, and the lever's timed Ghoul.
             } else if iceberg_journey {

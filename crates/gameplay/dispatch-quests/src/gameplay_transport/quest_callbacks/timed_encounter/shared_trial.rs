@@ -1,5 +1,8 @@
 //! Shared machine windows and wave runs serviced by the quest encounter owner.
 
+mod reactions;
+mod transfer;
+
 use crate::foundation::MovementPositionSnapshot;
 use crate::gameplay_transport::quest_callbacks::timed_encounter::MAX_TIMED_ENCOUNTERS;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::shared_trial::Player;
@@ -47,7 +50,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         run: &mut Run,
         now: u64,
     ) -> bool {
-        if now >= run.poll_at && !run.required.is_empty() && !run.failed {
+        if now >= run.poll_at
+            && (!run.required.is_empty() || !run.reactions.pending.is_empty())
+            && !run.failed
+        {
             let dead: Vec<_> = run
                 .required
                 .iter()
@@ -57,6 +63,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             run.poll_at = now.saturating_add(RETRY_US);
             for actor in dead {
                 run.death(actor, now);
+            }
+            if now < run.timeout && !run.victory {
+                self.spawn_successors(runtime, map, run, now);
+                for (due, _) in &run.reactions.pending {
+                    if *due > now {
+                        run.poll_at = run.poll_at.min(*due);
+                    }
+                }
             }
         }
         if run.victory {
@@ -131,17 +145,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         run.spawned
             .retain(|actor| runtime.contains_live_creature(*actor));
         run.spawned.extend(spawned);
-        run.next += 1;
         run.due = if run.required.is_empty() {
             run.trial
                 .waves
-                .get(run.next)
+                .get(run.next + 1)
                 .map_or(run.timeout, |next| after_ms(now, next.delay_ms))
         } else {
             run.poll_at = now.saturating_add(RETRY_US);
             wave.clear_within_ms
                 .map_or(run.timeout, |limit| after_ms(now, limit).min(run.timeout))
         };
+        reactions::bind_wave(run);
+        run.next += 1;
         false
     }
 }
@@ -176,7 +191,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .get(group)
                 .and_then(|group| group.run.as_ref())
                 .is_some_and(|run| {
-                    run.victory && now < run.due && run.participants.contains(&player)
+                    run.exit_ready(player, expected.position(), now)
                 }) {
                 None
             } else {

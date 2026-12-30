@@ -1,5 +1,7 @@
 //! Core part of `gameplay_transport::quest_callbacks::timed_encounter::shared_trial`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod reactions;
+
 use super::*;
 use std::collections::BTreeMap;
 use world_callbacks::Trial;
@@ -69,6 +71,7 @@ pub struct Run {
     pub next: usize,
     pub center: Position,
     pub spawned: Vec<ExactActorRef>,
+    pub reactions: reactions::Reactions,
     pub required: Vec<ExactActorRef>,
     pub victory: bool,
     pub failed: bool,
@@ -91,6 +94,7 @@ impl Run {
             next: 0,
             center: trial.arrival,
             spawned: Vec::new(),
+            reactions: reactions::Reactions::default(),
             required: Vec::new(),
             victory: false,
             failed: false,
@@ -108,18 +112,34 @@ impl Run {
         at.floor == center.floor && at.x.abs_diff(center.x) <= 13 && at.y.abs_diff(center.y) <= 13
     }
 
+    pub fn exit_ready(&self, player: Player, at: MovementLocalPosition, now: u64) -> bool {
+        self.victory
+            && now < self.due
+            && self.participants.contains(&player)
+            && self.trial.auto_exit_ms.is_none_or(|delay| {
+                self.contains(at)
+                    && now
+                        >= self
+                            .due
+                            .saturating_sub(u64::from(self.trial.victory_ms - delay) * 1_000)
+            })
+    }
+
     pub fn death(&mut self, actor: ExactActorRef, now: u64) -> bool {
         if self.failed || !self.required.contains(&actor) || now >= self.timeout || now > self.due {
             return false;
         }
         self.required.retain(|&required| required != actor);
-        if self.required.is_empty() {
+        if !self.react(actor, now) && self.required.is_empty() {
             if let Some(next) = self.trial.waves.get(self.next) {
                 self.due = after_ms(now, next.delay_ms);
                 self.poll_at = u64::MAX;
             } else {
                 self.victory = true;
-                self.poll_at = u64::MAX;
+                self.poll_at = self
+                    .trial
+                    .auto_exit_ms
+                    .map_or(u64::MAX, |delay| after_ms(now, delay));
                 self.due = after_ms(now, self.trial.victory_ms);
             }
         }
@@ -149,8 +169,10 @@ impl Registry {
                     .values()
                     .copied()
                     .chain(group.run.iter().map(|run| {
-                        if run.victory || run.failed {
+                        if run.failed {
                             run.due
+                        } else if run.victory {
+                            run.due.min(run.poll_at)
                         } else {
                             run.due.min(run.timeout).min(run.poll_at)
                         }

@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "basis": "CHOSEN_OTERYN_APPROXIMATION",
+  "quest": {
+    "key": "oteryn:quest.hero_of_rathleton_quest",
+    "path": "content/quests/definitions/quests-00100-00199.json",
+    "sha256": "8b3c469bf9215068c9ad82e8b67ae213117b0cec1e0b0bd823701f02092b7055"
+  },
+  "sources": [
+    "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:1",
+    "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952",
+    "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Justice_served",
+    "https://tibia.fandom.com/wiki/Box"
+  ],
+  "props": [
+    {
+      "key": "oteryn:world-prop/hero-of-rathleton/reward-box",
+      "item": "oteryn:item.tibia.i2469",
+      "position": {
+        "x": 33707,
+        "y": 32103,
+        "floor": -15
+      },
+      "role": "Jaccus Maxxen reward container"
+    }
+  ]
+}

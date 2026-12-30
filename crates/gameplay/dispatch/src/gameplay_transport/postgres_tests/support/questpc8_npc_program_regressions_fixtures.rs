@@ -406,11 +406,11 @@ pub(super) async fn exercise_scoped(
         .find(|(reference, _)| reference.key == "oteryn:npc.strange_pipe")
         .and_then(|(_, npc)| npc.bank_dialogue.as_ref())
         .and_then(|dialogue| dialogue.greet.first());
-    assert_eq!(source_greeting, None, "pipe inherits NpcHandler greeting");
+    assert_eq!(source_greeting, None, "the Pipe has no bank greeting");
     assert_eq!(
         greeting,
         vec![oteryn_gameplay_npc::quest_greetings::render_player_name(
-            "Greetings, |PLAYERNAME|.",
+            "Greeting, adventurers. The voice that you are hearing is that of a friend, I assure you. I have to ask for your assistance in a matter of utmost importance.",
             "Quest witness"
         )]
     );
