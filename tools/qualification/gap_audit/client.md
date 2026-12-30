@@ -1,39 +1,55 @@
 # Client presentation audit
 
-DIFFERENT 7 · UNSURE 17 · PARTIAL 13 · OK 61 · MISSING 12
+DIFFERENT 10 · UNSURE 1 · PARTIAL 17 · OK 69 · MISSING 13
 
 Static review of CrystalServer `201189f871d23597b82caf88fd611454a2ddefb8` against Oteryn `bc1bfab206f7`. No execution. The donor is a server. Its packets establish available facts but leave frame timing and widget layout open. OK covers the named result only. NONE means no exact assertion identified in client_phases. Conditional fallbacks do not establish missing content in a live installation. OTCR features require that donor extension. Coverage is incomplete for individual windows, refusals and protocol domains outside the presentation and server-message enums.
 
+## Second review
+
+The shared protocol finding survived a search for independent readers and publishers. The outfit request in `crates/protocol-oteryn/src/appearance.rs:27` and mount motion at `crates/protocol-oteryn/src/actor_motion.rs:26` carry neither separate mount dyes nor the OTCR wing, aura, effect and shader choices. RandomMount in `crates/gameplay/items/src/item_cosmetics.rs:243` draws from item rewards. It cannot select among the rider’s owned mounts on demand.
+
+Actor variants at `crates/protocol-oteryn/src/world_spatial_entities.rs:144` carry icons but no shader, attachment list or speech indicator. Chat at `crates/protocol-oteryn/src/chat.rs:69` carries utterances with one monster mode. Presentation at `crates/protocol-oteryn/src/presentation.rs:148` has transient effects and ambient sound but no attach, detach or music-ID command. The title worker stops independently on admission. The two-cue publisher at `crates/gameplay/dispatch-core/src/gameplay_transport/spell_presentation_publisher.rs:334` uses one source for both IDs.
+
+For client-only timing and controls, OK records the specific behaviour implemented. CrystalServer does not establish identical frame schedules, key bindings or text layout. The correction finding describes a code-level snap. Its perceptibility depends on how far prediction advanced.
+
 ## Gaps by cause
 
-### Backpack slot treated as storage
+### Backpack slot and preview
 
+- CLIENT `apps/client/src/bevy_shell/game_ui/inventory/view.rs:241` **Main backpack before opening a container view** — Before a container view opens, an empty backpack has no preview and a populated one gets only entries.len() cells at line 294. Open views reserve capacity at view/slots.rs:520.
 - CLIENT `apps/client/src/bevy_shell/game_ui/inventory.rs:159` **Drag equipped backpack onto ground** — Matching main backpack handle returns None before movement.
 - CLIENT `crates/client-ui/src/features/0012-item-equip-drop/state.rs:48` **Equip a new backpack in slot 3** — Backpack cell represents a container destination without a backpack equipment target.
 
-### Local facing overrides server direction
+### Movement prediction, facing and optional motion data
 
 - CLIENT `apps/client/src/features/0006-world-spatial-entities/scene.rs:320` **Local facing on entry** — Own sprite uses local facing initialized south at play/construction.rs:53 even when the snapshot supplies another direction.
 - CLIENT `apps/client/src/features/0006-world-spatial-entities/scene.rs:321` **Server turns own stationary player** — The sprite reads self.facing. Confirmed steps derive it from displacement at features/0013-paced-movement/protocol.rs:81.
+- CLIENT `apps/client/src/features/0013-paced-movement/protocol.rs:104` **Blocked walk restores authoritative direction** — Input sets facing before acknowledgement at input.rs:72. Blocked steps restore position and clear glide only. StepResult in crates/protocol-oteryn/src/world_spatial.rs:104 carries no cancel direction.
 - CLIENT `apps/client/src/features/0502-actor-motion/scene.rs:145` **NPC stops facing a different direction from its last step** — An unchanged reported direction loses to the step heading indefinitely until a turn.
 - CLIENT `apps/client/src/features/0502-actor-motion/scene.rs:145` **Another player turns during a step** — New direction waits for the glide to finish.
 - CLIENT `apps/client/src/features/0502-actor-motion/scene.rs:145` **Monster turns during a step** — Movement heading masks a fresh turn until arrival.
 - CLIENT `apps/client/src/features/0502-actor-motion/scene.rs:145` **NPC turns during a step** — Even a changed direction waits until the glide ends.
+- CLIENT `apps/client/src/features/0013-paced-movement/protocol.rs:104` **Prediction correction without jerk** — Rejected prewalk immediately places the actor back at origin and clears the glide. A differing accepted destination also cancels prediction at line 122. No interpolated correction.
+- CLIENT `apps/client/src/features/0502-actor-motion/scene.rs:106` **NPC step without motion metadata** — Without negotiated actor motion, adjacent NPC translations use 250 ms regardless of speed. The offer depends on capabilities 6, 13 and 25 at crates/gameplay/dispatch-items/src/gameplay_transport/appearance_change/offer.rs:63.
+- CLIENT `apps/client/src/features/0502-actor-motion/scene.rs:73` **Player walking without motion metadata** — Without actor motion the player clock returns zero elapsed time and no gait before sampling even the own walk. Camera glide remains separate. Negotiation gate is connection/serve/setup.rs:617.
 
 ### Presentation events lose information or artwork
 
 - CLIENT `apps/client/src/features/0023-presentation/view/methods.rs:270` **Magic effect with unresolved artwork** — Fallback lasts half the cue and draws a square in a limited palette or eight sparks for IDs 29 through 31.
 - CLIENT `apps/client/src/features/0023-presentation/protocol.rs:72` **Retain simultaneous effects and text** — Only the last 64 visuals survive before polling even though the wire accepts 1024 events.
 - CLIENT `apps/client/src/features/0023-presentation/visual.rs:68` **Projectile with unresolved artwork** — All missing missiles become a yellow 3 by 3 pixel dot.
+- CLIENT `apps/client/src/features/0023-presentation/scene.rs:22` **Projectile across floors** — Native publisher connection/serve/native_cues.rs:478 preserves both floors. Wire validation accepts them independently. Both view/methods.rs:344 and view/floors.rs:17 exclude differing floors. Donor forwards from source with XY displacement.
 - CLIENT `apps/client/src/features/0023-presentation/visual.rs:139` **Spell incantation without a selected catalogue or matching cast index** — The received spell has no text lookup and methods.rs:339 draws nothing.
 - CLIENT `apps/client/src/features/0023-presentation/protocol.rs:21` **Positional sound** — Position sent by spell_presentation_publisher.rs:334 disappears from SoundCue. Playback cannot locate the tile.
 - CLIENT `apps/client/src/features/0023-presentation/protocol.rs:25` **Bursts of transient sound** — Once 128 pending entries are occupied more transient IDs are discarded.
 
-### Appearance and lighting substitutions
+### Outfit catalogue, appearance and lighting
 
 - CLIENT `apps/client/src/features/0006-world-spatial-entities/scene.rs:357` **Starter outfits 128 and 136 with four zero indices and no addons** — When no selection exists and palette has at least 133 entries the local view substitutes 95 39 49 116.
 - CLIENT `apps/client/src/features/0006-world-spatial-entities/cache.rs:198` **Mount with unresolved artwork** — Rider appears on foot. Affected live IDs unknown.
 - CLIENT `apps/client/src/features/0006-world-spatial-entities/cache.rs:152` **Actor disguised as an item** — Look::Item misses the outfit match and yields a marker. Ground item drawing is restricted to objects.
+- CLIENT `apps/client/src/features/0025-appearance/protocol.rs:48` **Clamp head body legs and feet to 132** — Out-of-palette indices reject the draft with a palette warning. Donor clamps each index above 132 to 132. The normal picker only offers catalogue entries.
+- CLIENT `apps/client/src/bevy_shell/game_ui/outfit.rs:569` **Open outfit window with no catalogue** — Opening at features/0025-appearance/input.rs:82 is unconditional. Missing snapshot sets Invalid appearance catalogue at protocol.rs:203. Preview shows feedback at outfit.rs:860 but no palette or mount choices.
 - CLIENT `apps/client/src/features/0019-world-light/view.rs:72` **Zero personal light in darkness with world light below 64 or underground** — Client replaces zero level with 2 and zero colour with 215.
 
 ### Fields absent from the server protocol
@@ -53,25 +69,9 @@ Static review of CrystalServer `201189f871d23597b82caf88fd611454a2ddefb8` agains
 - SERVER `crates/protocol-oteryn/src/presentation.rs:148` **Server-triggered music ID** — Only ambient and transient cues exist here. Local title music cannot represent the donor music command.
 - SERVER `crates/protocol-oteryn/src/chat.rs:73` **Monster yell distinct from ordinary monster speech** — MonsterSay is the only monster mode. Source speech uses it even for yell-range delivery.
 
-### Unverified behaviour
+### Frame capture required
 
-- CLIENT `apps/client/src/features/0006-world-spatial-entities/scene.rs:321` **Blocked walk restores authoritative direction** — No separate cancel direction found in the drawing path.
-- CLIENT `apps/client/src/features/0013-paced-movement/protocol.rs:122` **Prediction correction without jerk** — A mismatched prediction clears the walk. Donor supplies no frame interpolation specification.
-- CLIENT `apps/client/src/features/0006-world-spatial-entities/scene.rs:375` **Smooth movement at high zoom** — Remote sprite offsets round to whole source pixels. Actual judder unverified.
-- CLIENT `apps/client/src/features/0502-actor-motion/scene.rs:106` **NPC step without motion metadata** — Client substitutes 250 ms. Live occurrence unverified.
-- CLIENT `apps/client/src/features/0502-actor-motion/scene.rs:73` **Player walking without motion metadata** — No gait or idle elapsed time on this path. Negotiated availability unverified.
-- CLIENT `apps/client/src/features/0006-world-spatial-entities/cache.rs:161` **Idle cycle timing** — Asset phases use elapsed time. Donor server gives no frame schedule.
-- SERVER `crates/protocol-oteryn/src/appearance.rs:29` **Clamp head body legs and feet to 132** — Four indices exist but identical out-of-range handling unverified.
-- CLIENT `apps/client/src/bevy_shell/game_ui/outfit.rs:218` **Open outfit window with no catalogue** — Open panel refreshes its gallery. Empty catalogue behaviour unverified.
-- CLIENT `apps/client/src/features/0023-presentation/view/methods.rs:344` **Projectile across floors** — Both ends must be on the viewed floor. Donor modern packet encodes only XY displacement.
-- CLIENT `apps/client/src/bevy_shell/audio/title.rs:30` **Disable login music on server request** — Local phase and focus drive the title worker. Explicit command parity unclear.
-- CLIENT `apps/client/src/bevy_shell/speech_bubbles/logic.rs:53` **Speech duration and wrapping** — Client uses 275 px and 60 ms per character with a 3 second minimum doubled for yells. Donor supplies no layout.
-- CLIENT `apps/client/src/bevy_shell/game_ui/inventory/view.rs:249` **Main backpack before opening a container view** — Preview sizes rows by occupied entries. Actual open container uses another path.
-- CLIENT `apps/client/src/bevy_shell/game_ui/hotkeys.rs:53` **Hotkey use on self** — Self target is configurable. End-to-end use feedback unverified.
-- CLIENT `apps/client/src/bevy_shell/game_ui/hotkeys.rs:54` **Hotkey use on current target** — Target mode exists. Missing target feedback unverified.
-- CLIENT `apps/client/src/bevy_shell/game_ui/hotkeys.rs:55` **Hotkey crosshair use** — Cursor and cursor-position modes exist. Target completion unverified.
-- CLIENT `apps/client/src/bevy_shell/game_ui/hotkeys.rs:41` **Hotkey text send versus insert** — Binding stores send flag. Donor does not define key handling.
-- CLIENT `apps/client/src/bevy_shell/game_ui/feature_forms.rs:135` **Empty text window on open** — Generic form projection alone cannot establish every window receives content.
+- CLIENT `apps/client/src/features/0006-world-spatial-entities/scene.rs:375` **Smooth movement at high zoom** — Remote offsets round before display. In the straight street outside Thais depot, use two players on foot in citizen outfits with no speed items. At maximum zoom record the stationary observer at 60 fps while the other walks east ten tiles. Compare sprite feet and nameplate frame by frame. Expect continuous forward motion without backward jumps or a growing separation.
 
 ## OK without an exact qualification assertion
 
@@ -83,6 +83,7 @@ Static review of CrystalServer `201189f871d23597b82caf88fd611454a2ddefb8` agains
 - Floor change — `apps/client/src/features/0502-actor-motion/scene.rs:116`
 - Nonadjacent relocation — `crates/client-simulation/src/walk.rs:28`
 - Confirmed walk duration — `apps/client/src/features/0013-paced-movement/protocol.rs:116`
+- Idle cycle timing follows the selected outfit asset — `apps/client/src/features/0006-world-spatial-entities/cache_outfits.rs:149`
 - Switch outfit frames while walking — `apps/client/src/features/0006-world-spatial-entities/cache.rs:161`
 - Four independent rider colours — `apps/client/src/features/0006-world-spatial-entities/cache.rs:193`
 - Outfit addons — `apps/client/src/features/0006-world-spatial-entities/cache.rs:215`
@@ -94,10 +95,12 @@ Static review of CrystalServer `201189f871d23597b82caf88fd611454a2ddefb8` agains
 - Resolved incantation — `apps/client/src/features/0023-presentation/visual.rs:88`
 - Two sound IDs — `apps/client/src/features/0023-presentation/protocol.rs:24`
 - Ambient loop change — `apps/client/src/features/0023-presentation/protocol.rs:35`
+- Login music stops on admission — `apps/client/src/bevy_shell/audio/title.rs:43`
 - Say locally — `apps/client/src/bevy_shell/speech_bubbles/logic.rs:66`
 - Whisper locally — `apps/client/src/bevy_shell/speech_bubbles/logic.rs:66`
 - Yell locally — `apps/client/src/bevy_shell/speech_bubbles/logic.rs:67`
 - Monster speech — `apps/client/src/bevy_shell/speech_bubbles/logic.rs:74`
+- Local speech wraps and expires — `apps/client/src/bevy_shell/speech_bubbles/logic.rs:53`
 - Magic light — `apps/client/src/features/0023-presentation/scene_lights.rs:31`
 - Missile light — `apps/client/src/features/0023-presentation/scene_lights.rs:35`
 - Equipment slot refresh — `apps/client/src/bevy_shell/game_ui/inventory/view.rs:227`
@@ -111,6 +114,10 @@ Static review of CrystalServer `201189f871d23597b82caf88fd611454a2ddefb8` agains
 - Rotate carried item — `apps/client/src/bevy_shell/game_ui/inventory/actions.rs:339`
 - Context action on a carried item — `apps/client/src/bevy_shell/game_ui/inventory/actions.rs:426`
 - Open container separately — `apps/client/src/bevy_shell/game_ui/inventory/actions.rs:294`
+- Hotkey use on self — `apps/client/src/features/local-reference-preferences/custom_dispatch.rs:375`
+- Hotkey use on current target — `apps/client/src/features/local-reference-preferences/custom_dispatch.rs:340`
+- Hotkey crosshair use — `apps/client/src/features/local-reference-preferences/custom_dispatch.rs:367`
+- Hotkey text send versus insert — `apps/client/src/features/local-reference-preferences/custom_dispatch.rs:247`
 - Status text — `apps/client/src/bevy_shell/text_messages.rs:95`
 - Warning — `apps/client/src/bevy_shell/text_messages.rs:104`
 - Advancement — `apps/client/src/bevy_shell/text_messages.rs:107`
@@ -122,6 +129,7 @@ Static review of CrystalServer `201189f871d23597b82caf88fd611454a2ddefb8` agains
 - Container occupancy — `apps/client/src/bevy_shell/game_ui/inventory/view/slots.rs:391`
 - Blessings button — `apps/client/src/bevy_shell/game_ui/inventory/view.rs:444`
 - Store inbox access — `apps/client/src/bevy_shell/game_ui/inventory/view.rs:449`
+- Empty text window on open — `apps/client/src/features/0115-mail/input.rs:177`
 - Head slot 1 — `crates/client-ui/src/features/0012-item-equip-drop/state.rs:46`
 - Neck slot 2 — `crates/client-ui/src/features/0012-item-equip-drop/state.rs:47`
 - Backpack slot 3 — `crates/client-ui/src/features/0012-item-equip-drop/state.rs:48`
