@@ -3323,34 +3323,146 @@ async fn an_entry_waits_for_every_save_that_shares_an_owner() {
 }
 
 /// Item actions with values take a save number, also when the store ends the save behind them. The
-/// next save has the number after it, or the store takes it for the save of another owner.
+/// next save has the number after it, or the store takes it for the save of another owner. Each
+/// action is saved with the HP that it alone left, also when the save ends between them.
 #[tokio::test(start_paused = true)]
 async fn a_shorter_save_of_item_actions_with_values_keeps_its_number() {
     let journal = journal();
     load(&journal, A);
     for number in [1, 2] {
-        let from = journal
-            .carried(session(A))
-            .expect("the carried items are known");
-        let action = QueuedItem {
-            values: true,
-            ..item(number, A, &[50 + number])
-        };
+        heal(&journal, number, A, &[50 + number]);
         journal
-            .record_item(action, &from, inventory(u16::from(number)))
-            .expect("potion");
+            .record_position(
+                session(A),
+                position(u64::from(number), 100 * i32::from(number)),
+            )
+            .expect("the HP after this one");
     }
-    journal
-        .record_position(session(A), position(1, 100))
-        .expect("the values of both");
     let number = |save: &ChannelSave| save.batch.as_ref().map(|batch| batch.number);
     let first = cut(&journal, 0).expect("both actions");
     assert_eq!((first.items.len(), number(&first)), (2, Some(1)));
     let shorter = first.up_to(1).expect("the first action alone");
     assert_eq!((shorter.items.len(), number(&shorter)), (1, Some(1)));
+    assert_eq!(places(&first), [200], "both with the HP after both");
+    assert_eq!(places(&shorter), [100], "the first with its own HP");
     settle(&journal, 0, saved(1));
     let second = cut(&journal, 0).expect("the second action");
     assert_eq!((second.items.len(), number(&second)), (1, Some(2)));
+    assert_eq!(places(&second), [200]);
+}
+
+/// One look cannot tell what the first of two potions did alone. The second one waits for the look
+/// of the first, or a save that ends between them would have the healing of both and the items of
+/// one.
+#[tokio::test(start_paused = true)]
+async fn a_second_potion_waits_for_the_healing_of_the_first() {
+    let journal = journal();
+    load(&journal, A);
+    heal(&journal, 1, A, &[51]);
+    let from = journal
+        .carried(session(A))
+        .expect("the carried items are known");
+    let second = || item(2, A, &[52]).with_values();
+    assert_eq!(
+        journal.record_item(second(), &from, inventory(2)),
+        Err(NotRecorded::Held)
+    );
+    // What changes no HP goes on.
+    act(&journal, 3, A, &[53]).expect("an action without values");
+    journal
+        .record_position(session(A), position(1, 100))
+        .expect("the HP after the first");
+    heal(&journal, 2, A, &[52]);
+    journal
+        .record_position(session(A), position(2, 200))
+        .expect("the HP after the second");
+    let all = cut(&journal, 0).expect("all three");
+    assert_eq!((all.items.len(), places(&all)), (3, vec![200]));
+    let shorter = all.up_to(1).expect("the first action alone");
+    assert_eq!((shorter.items.len(), places(&shorter)), (1, vec![100]));
+}
+
+/// The look at everybody read the HP, then a potion healed and brought its own HP, and only then
+/// the look records. Its older HP must not come after the potion.
+#[tokio::test(start_paused = true)]
+async fn an_older_look_never_takes_back_a_healing() {
+    let journal = journal();
+    load(&journal, A);
+    let mut old = conditions();
+    let read = Instant::now();
+    seconds(1).await;
+    heal(&journal, 1, A, &[50]);
+    let now = Instant::now();
+    assert_eq!(
+        journal.record_conditions(session(A), conditions()),
+        Ok(true)
+    );
+    assert_eq!(
+        journal.record_position_since(session(A), position(2, 100), read, now),
+        Ok(true)
+    );
+    assert_eq!(
+        journal.record_position_since(session(A), position(1, 40), read, read),
+        Ok(false),
+        "the HP from before the potion"
+    );
+    old.taken_at = old
+        .taken_at
+        .checked_sub(Duration::from_secs(1))
+        .expect("before");
+    assert_eq!(journal.record_conditions(session(A), old), Ok(false));
+    let save = cut(&journal, 0).expect("the potion");
+    assert_eq!((save.items.len(), places(&save)), (1, vec![100]));
+    settle(&journal, 0, saved(1));
+    assert_eq!(
+        journal.lock().expect("on").unsaved(),
+        0,
+        "nothing older waits"
+    );
+}
+
+/// The first looks cannot take the HP of a player. Later ones can.
+struct HeldAtFirst(Mutex<u8>);
+
+impl ChannelOwner for HeldAtFirst {
+    async fn collect(&self, journal: &ChannelJournal) {
+        let look = {
+            let mut looks = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            *looks += 1;
+            *looks
+        };
+        if look < 3 {
+            journal.values_left_out();
+        } else {
+            journal
+                .record_position(session(A), position(u64::from(look), 100))
+                .expect("HP");
+        }
+    }
+
+    fn report(&self, _: SaveReport) {}
+}
+
+/// A look that could not take the HP of a potion is not the last one of its round: the potion
+/// would keep the round open, and an open round asks nobody.
+#[tokio::test(start_paused = true)]
+async fn a_potion_whose_look_was_held_is_looked_at_again() {
+    for streams in [1, 3] {
+        let (journal, store) = (journal(), Store::default());
+        store.with(|durable| durable.streams = streams);
+        let owner = HeldAtFirst(Mutex::new(0));
+        load(&journal, A);
+        heal(&journal, 1, A, &[50]);
+        let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+        tokio::select! {
+            _ = journal.run(&store, &owner, &sequencer, &shutdown) => panic!("the saver ended"),
+            () = seconds(8) => {}
+        }
+        store.with(|durable| assert_eq!(durable.items, [id(1)], "{streams}"));
+        assert!(!journal.owes_values(session(A).game_session));
+        let looks = *owner.0.lock().unwrap_or_else(PoisonError::into_inner);
+        assert!((3..=5).contains(&looks), "{looks} looks");
+    }
 }
 
 /// The Ground is one owner of the store: a drop waits while another save under the lane is on its

@@ -220,10 +220,13 @@ impl ChannelJournal {
             last = Instant::now();
             // Once for a round, however many saves it takes. Also before a stop closes the list:
             // these are the last values of everybody.
-            let next_round =
-                self.wants_values() || !self.with(|list| list.in_round()).unwrap_or(false);
+            // An action that waits for its values keeps the round open until a look brings them.
+            let next_round = self.wants_values()
+                || !self.with(|list| list.in_round()).unwrap_or(false)
+                || (self.owes_values_to_any() && looked.elapsed() >= self.timing.retry);
             if stop_by.is_none() && (next_round || shutdown.is_cancelled()) {
                 self.look(owner).await;
+                looked = Instant::now();
             }
             if next_round {
                 self.with(List::begin_round);
@@ -290,6 +293,10 @@ impl ChannelJournal {
 
     fn unsaved(&self) -> usize {
         self.with(|list| list.unsaved()).unwrap_or(0)
+    }
+
+    fn owes_values_to_any(&self) -> bool {
+        self.with(|list| list.owes_any_values()).unwrap_or(false)
     }
 
     fn with<T>(&self, work: impl FnOnce(&mut List) -> T) -> Option<T> {
@@ -379,6 +386,8 @@ impl ChannelJournal {
                     // Somebody may have asked while the last look was under way.
                     let pause = if self.wants_values() {
                         Duration::ZERO
+                    } else if self.owes_values_to_any() {
+                        self.timing.retry
                     } else {
                         self.timing.save
                     };

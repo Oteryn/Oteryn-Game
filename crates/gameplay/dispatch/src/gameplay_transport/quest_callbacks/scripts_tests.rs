@@ -62,6 +62,33 @@ fn a_lock_is_taken_before_the_commit_and_opens_when_the_row_fails() -> TestResul
     Ok(())
 }
 
+/// Every session keeps its last turn, and many of them make room for new ones. A turn whose row may
+/// still commit is not among those that go: its script would never run.
+#[test]
+fn a_full_registry_keeps_the_turns_that_did_not_run() -> TestResult {
+    let (script, waiting) = (script()?, turn(0x75, 1)?);
+    let mut scripts = Scripts::default();
+    scripts.pass(ROW, &waiting, std::iter::once(script), 10);
+    for number in 0..5_000_u32 {
+        let mut bytes = *waiting.session.ok_or("session")?.as_bytes();
+        bytes[12..].copy_from_slice(&(number + 1_000_000).to_be_bytes());
+        let session = GameSessionId::decode(&bytes).map_err(|error| format!("{error:?}"))?;
+        let id = CommandId::new(1).map_err(|error| format!("{error:?}"))?;
+        let at = Position {
+            x: 1000,
+            y: 1000,
+            floor: -7,
+        };
+        let other = Turn::of_player(waiting.actor, CommandRef::new(session, id), at);
+        scripts.pass(ROW, &other, std::iter::once(script), 10);
+        assert!(scripts.first_run(ROW, &other));
+    }
+    assert!(scripts.passed.len() <= 4_096, "the others made room");
+    assert!(scripts.knows(ROW, &waiting));
+    assert!(scripts.first_run(ROW, &waiting));
+    Ok(())
+}
+
 #[test]
 fn a_talk_that_ends_before_its_commit_opens_the_locks_it_took() -> TestResult {
     const TALK: &str = "oteryn:quest-reward/test/seance";
