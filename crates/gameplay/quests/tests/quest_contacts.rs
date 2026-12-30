@@ -172,10 +172,16 @@ fn native_monks_diary_uses_the_ghostlands_corpse_and_earned_access() -> Result<(
     );
     assert_eq!(diary.trigger, world_callbacks::Trigger::Use);
     assert!(diary.requires_world_admission);
-    assert_eq!(
-        diary.item_reward().as_ref().ok_or("diary reward")?.item,
-        "oteryn:item.tibia.i3212"
+    let pack = diary.item_reward().as_ref().ok_or("diary reward")?;
+    assert_eq!(pack.item, "oteryn:item.tibia.i2854");
+    assert_eq!(pack.contents.len(), 4);
+    assert!(
+        pack.text
+            .as_ref()
+            .and_then(|text| text.content(2))
+            .is_some_and(|body| body.ends_with("THEY ARE COMING"))
     );
+    assert_eq!(pack.contents[2].item, "oteryn:item.tibia.i3212");
     assert!(
         diary
             .storage
