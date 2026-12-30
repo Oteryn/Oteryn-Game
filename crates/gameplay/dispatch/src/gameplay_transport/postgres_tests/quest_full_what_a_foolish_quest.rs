@@ -1,4 +1,4 @@
-//! Bozo through collecting Quara ink. One Premium character, real quest state. Travel, NPC staging, combat targets,
+//! Bozo through the Jester Hat. One Premium character, real quest state. Travel, NPC staging, combat targets,
 //! purchased tools, cloth, wine, flour, cash and sewing materials are fixture inputs.
 use super::fixture::{Harness, debug, id, run};
 use super::quest_world_callbacks_fixtures::{input_item, local, wire};
@@ -135,6 +135,7 @@ fn world(
         native,
         vec![
             first,
+            crop!("region-z01-x129-y126.b3", site("age-cloth")?.position, 1, 1),
             crop!("region-z07-x127-y127.b3", BUSH, 1, 1),
             crop!(
                 "region-z07-x126-y124.b3",
@@ -232,7 +233,7 @@ async fn journey(h: &Harness) -> TestResult {
         pin.into_channel_pin(),
         crate::content::qualify_native_entry_room(world_id).map_err(debug)?,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
-        8,
+        32,
     )?;
     let channel_pin = ChannelContentPin::from_activation(
         world_id,
@@ -255,7 +256,7 @@ async fn journey(h: &Harness) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        8,
+        32,
         channel_pin,
     )
     .map_err(debug)?;
@@ -390,8 +391,16 @@ async fn exercise(
         .find(|s| s.track.ends_with("/questline"))
         .ok_or("phase")?
         .track;
-    // Stage Carina near Bozo. Mirabell stays in Edron.
-    let [bozo, mirabell, carina, theodore] = super::classic_quests_fixtures::install_positions(
+    // Stage dialogue participants near Bozo. Mirabell stays in Edron.
+    let [
+        bozo,
+        mirabell,
+        carina,
+        theodore,
+        sam,
+        kazzan,
+        recipients @ ..,
+    ] = super::classic_quests_fixtures::install_positions(
         owner,
         a,
         [
@@ -399,12 +408,84 @@ async fn exercise(
             "oteryn:npc.mirabell",
             "oteryn:npc.carina",
             "oteryn:npc.theodore_loveless",
+            "oteryn:npc.sam",
+            "oteryn:npc.kazzan",
+            "oteryn:npc.ariella",
+            "oteryn:npc.avar_tar",
+            "oteryn:npc.hairycles",
+            "oteryn:npc.hjaern",
+            "oteryn:npc.lorbas",
+            "oteryn:npc.markwin",
+            "oteryn:npc.the_orc_king",
+            "oteryn:npc.simon_the_beggar",
+            "oteryn:npc.wyda",
+            "oteryn:npc.yaman",
         ],
         [
             BOZO,
             MIRABELL,
             at(START.x - 1, START.y - 1, START.floor),
             at(START.x, START.y + 1, START.floor),
+            at(
+                START.x.wrapping_add_signed(-1),
+                START.y.wrapping_add_signed(0),
+                START.floor,
+            ),
+            at(
+                START.x.wrapping_add_signed(0),
+                START.y.wrapping_add_signed(-1),
+                START.floor,
+            ),
+            at(
+                START.x.wrapping_add_signed(-1),
+                START.y.wrapping_add_signed(1),
+                START.floor,
+            ),
+            at(
+                START.x.wrapping_add_signed(1),
+                START.y.wrapping_add_signed(1),
+                START.floor,
+            ),
+            at(
+                START.x.wrapping_add_signed(1),
+                START.y.wrapping_add_signed(-1),
+                START.floor,
+            ),
+            at(
+                START.x.wrapping_add_signed(2),
+                START.y.wrapping_add_signed(0),
+                START.floor,
+            ),
+            at(
+                START.x.wrapping_add_signed(2),
+                START.y.wrapping_add_signed(1),
+                START.floor,
+            ),
+            at(
+                START.x.wrapping_add_signed(2),
+                START.y.wrapping_add_signed(-1),
+                START.floor,
+            ),
+            at(
+                START.x.wrapping_add_signed(0),
+                START.y.wrapping_add_signed(2),
+                START.floor,
+            ),
+            at(
+                START.x.wrapping_add_signed(1),
+                START.y.wrapping_add_signed(2),
+                START.floor,
+            ),
+            at(
+                START.x.wrapping_add_signed(-1),
+                START.y.wrapping_add_signed(2),
+                START.floor,
+            ),
+            at(
+                START.x.wrapping_add_signed(0),
+                START.y.wrapping_add_signed(-2),
+                START.floor,
+            ),
         ],
     )
     .await?;
@@ -761,6 +842,7 @@ async fn exercise(
     )
     .await?;
     verify!(22,3129=>0,120=>0,141=>0,895=>0);
+    journal(owner, a, false).await?;
     stock!(3129, 1);
     let cmd = a.continuity.next_command_id;
     super::grizzly_npc_fixtures::wire::talk_refused(
@@ -812,7 +894,76 @@ async fn exercise(
     verify!(27,135=>0,126=>1);
     mission!(28, "yes");
     verify!(28,126=>0);
-    journal(owner, a).await?;
+    mission!(29);
+    verify!(29,127=>1);
+    let cmd = a.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk(
+        owner,
+        a,
+        sam,
+        &[
+            (cmd, "hi"),
+            (cmd + 1, "2000 steel shields"),
+            (cmd + 2, "yes"),
+            (cmd + 3, "yes"),
+        ],
+    )
+    .await?;
+    verify!(29,129=>1);
+    selected_pair(h, owner, a, 127, instance(h, 129).await?, 735).await?;
+    verify!(29,127=>0,129=>0,128=>1);
+    say!(sam, "contract", "yes");
+    verify!(29,128=>0);
+    mission!(30, "yes");
+    mission!(31, "yes");
+    verify!(31,130=>10);
+    for (remaining, recipient) in (0..10).rev().zip(recipients) {
+        say!(recipient, "cookie", "yes");
+        verify!(31,130=>remaining);
+    }
+    mission!(32, "yes");
+    mission!(33);
+    stock!(5909, 5);
+    mission!(34, "yes");
+    verify!(34,5909=>0,142=>1);
+    apply!("age-cloth", 142, -1);
+    verify!(34,142=>0,143=>1);
+    mission!(35, "yes");
+    verify!(35,143=>0,144=>1,894=>0);
+    let cmd = a.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk_refused(
+        owner,
+        a,
+        bozo,
+        &[(cmd, "hi"), (cmd + 1, "mission"), (cmd + 2, "yes")],
+    )
+    .await?;
+    verify!(35,144=>1,894=>0);
+    use_selected(owner, a, 144, None, UseDisposition::Committed).await?;
+    let cmd = a.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk_with_final_reply(
+        owner,
+        a,
+        kazzan,
+        &[(cmd, "hi")],
+        "WAAAAAHHH!!!",
+    )
+    .await?;
+    let confirm = a.continuity.next_command_id + 2;
+    mission!(36, "yes");
+    verify!(36,894=>1,895=>1);
+    super::grizzly_npc_fixtures::wire::talk(owner, a, bozo, &[(confirm, "yes")]).await?;
+    verify!(36,894=>1,895=>1);
+    let addons: Vec<String>=sqlx::query_scalar("SELECT unlock_key FROM game_account_appearance_unlock_receipts WHERE unlock_key LIKE 'oteryn:outfit.jester/quest-grant/%' ORDER BY unlock_key").fetch_all(&h.pool).await?;
+    assert_eq!(
+        addons,
+        [
+            "oteryn:outfit.jester/quest-grant/0",
+            "oteryn:outfit.jester/quest-grant/1",
+            "oteryn:outfit.jester/quest-grant/2"
+        ]
+    );
+    journal(owner, a, true).await?;
 
     Ok(())
 }
@@ -1079,6 +1230,7 @@ async fn move_knife(
 async fn journal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
+    completed: bool,
 ) -> TestResult {
     use oteryn_protocol_oteryn::quest_log::{
         COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView, STATE_DOMAIN_QUEST_LOG,
@@ -1110,8 +1262,14 @@ async fn journal(
     .map_err(debug)?;
     let mut framed = u32::try_from(packet.len())?.to_be_bytes().to_vec();
     framed.extend(packet);
-    let (_, output) =
-        super::weather_wire_fixtures::fixture_access::serve_input(owner, *a, &framed).await?;
+    let (end, output) =
+        super::weather_wire_fixtures::fixture_access::serve_input_session(owner, *a, &framed)
+            .await?;
+    let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(next) = end
+    else {
+        return Err("journal connection".into());
+    };
+    *a = next;
     let mut reader = output.as_slice();
     while !reader.is_empty() {
         let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut reader).await?;
@@ -1123,7 +1281,11 @@ async fn journal(
                     decode_quest_log(delta.payload).map_err(debug)?.view
             {
                 assert_eq!(line.quest_index, index);
-                assert!(!line.completed, "mission eight still needs the leaves");
+                if completed {
+                    assert!(line.completed, "Bozo awarded the hat");
+                } else {
+                    assert!(!line.completed, "mission eight still needs the leaves");
+                }
                 assert!(
                     line.missions.iter().filter(|mission| mission.done).count() >= 7,
                     "the journal must record the first seven missions"
