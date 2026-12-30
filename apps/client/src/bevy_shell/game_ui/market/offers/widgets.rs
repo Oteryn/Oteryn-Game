@@ -329,13 +329,7 @@ fn form(
             "market.create.total",
         ),
     ] {
-        let sums = line(commands, right);
-        let caption = label(commands, skin, sums, title);
-        commands.entity(caption).try_insert(fixed(90.));
-        let value = tables::text(commands, skin, sums, "0", None);
-        commands
-            .entity(value)
-            .try_insert((preview, Name::new(name)));
+        sum(commands, skin, right, title, (preview, Name::new(name)));
     }
     for (preview, ink) in [
         (Preview::Hint, None),
@@ -360,6 +354,25 @@ fn form(
         "Create",
         DraftRole::Button("market.create.confirm"),
     );
+}
+
+const COIN: parts::LocalPicture = parts::LocalPicture::whole("images/icon-goldcoin.png", 9, 9);
+
+/// A line of the form's calculation: its title, the gold and the coin.
+fn sum(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    title: &str,
+    preview: (Preview, Name),
+) -> Entity {
+    let sums = line(commands, parent);
+    let caption = label(commands, skin, sums, title);
+    commands.entity(caption).try_insert(fixed(90.));
+    let value = tables::text(commands, skin, sums, "0", None);
+    commands.entity(value).try_insert(preview);
+    parts::icon(commands, skin, sums, COIN, 9.);
+    sums
 }
 
 fn fixed(width: f32) -> Node {
@@ -438,4 +451,40 @@ fn control(
         entity
     });
     commands.entity(entity).try_insert(control);
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+    use crate::bevy_shell::local_art::tests::{TestResult, cells, window_app, write};
+
+    #[test]
+    fn a_sum_ends_with_the_gold_coin_of_the_player() -> TestResult {
+        for present in [true, false] {
+            let folder = tempfile::tempdir()?;
+            if present {
+                write(folder.path(), COIN.art)?;
+            }
+            let (mut app, skins) = window_app(folder.path());
+            parts::draw_pictures(&mut app);
+            let parent = app.world_mut().spawn(Node::default()).id();
+            let line = sum(
+                &mut app.world_mut().commands(),
+                &skins,
+                parent,
+                "Fee:",
+                (Preview::Fee, Name::new("fee")),
+            );
+            app.world_mut().flush();
+            app.update();
+            let coins = cells(&app, line, COIN.art);
+            assert_eq!(coins.len(), usize::from(present));
+            let world = app.world();
+            let children = world.get::<Children>(line).ok_or("no line")?;
+            let last = children.last().ok_or("no coin")?;
+            let node = world.get::<Node>(*last).ok_or("no node")?;
+            assert_eq!(node.display != Display::None, present);
+        }
+        Ok(())
+    }
 }
