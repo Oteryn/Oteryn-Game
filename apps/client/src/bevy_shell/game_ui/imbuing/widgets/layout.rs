@@ -53,10 +53,10 @@ pub(super) fn group(
             padding: UiRect {
                 left: px(11.),
                 right: px(11.),
-                top: px(5.),
-                bottom: px(6.),
+                top: px(10.),
+                bottom: px(11.),
             },
-            column_gap: px(6.),
+            column_gap: px(5.),
             ..default()
         })
         .id();
@@ -106,7 +106,7 @@ pub(super) fn footer(
         .spawn(Node {
             height: px(20.),
             flex_shrink: 0.,
-            column_gap: px(6.),
+            column_gap: px(5.),
             ..default()
         })
         .id();
@@ -118,7 +118,7 @@ pub(super) fn footer(
             BackgroundColor(Color::srgba_u8(0, 0, 0, 128)),
             bevel(),
             Node {
-                width: px(160.),
+                width: px(104.),
                 height: px(20.),
                 border: px(1.).all(),
                 margin: UiRect::right(Val::Auto),

@@ -109,7 +109,7 @@ pub(super) fn dress(
     };
     commands.entity(button).try_insert(Symbol {
         pictures,
-        size: [92., 66.],
+        size: [128., 66.],
         hover: label.to_owned(),
     });
 }

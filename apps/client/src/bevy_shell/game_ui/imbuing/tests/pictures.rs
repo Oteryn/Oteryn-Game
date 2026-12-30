@@ -71,6 +71,6 @@ fn without_the_folder_the_actions_keep_their_words() -> TestResult {
         .iter(world)
         .find(|(control, _)| matches!(control.kind, Kind::Apply))
         .map(|(_, node)| (node.width, node.min_height));
-    assert_eq!(imbue, Some((percent(100.), px(24.))));
+    assert_eq!(imbue, Some((px(128.), px(66.))));
     Ok(())
 }

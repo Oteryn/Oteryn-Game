@@ -173,7 +173,7 @@ NewMainWindow
   size: 1000 572
 NewMainWindow
   id: imbuing
-  size: 740 640
+  size: 740 675
 
 // game_battle/battle.otui and the common miniwindow vertical scrollbar.
 VerticalScrollBar < UIScrollBar

@@ -107,9 +107,9 @@ pub(super) fn build(
             "Wybierz przedmiot lub nasyć pusty zwój",
         ),
         if panel.window.is_some() && !selected_blank_scroll {
-            103.
+            105.
         } else {
-            93.
+            103.
         },
     );
     for mode in [Picker::Item, Picker::Scroll] {
@@ -226,9 +226,29 @@ pub(super) fn build(
                 "qualityAndImbuementPanel"
             },
             localized("Select Quality and Imbuement", "Wybierz poziom i nasycenie"),
-            if selected_blank_scroll { 314. } else { 177. },
+            322.,
         );
-        let tiers_column = column(commands, quality, 5);
+        // The levels stand in a row over the imbuements of the chosen one.
+        commands
+            .entity(quality)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.flex_direction = FlexDirection::Column;
+                node.row_gap = px(5.);
+            });
+        let tiers_row = commands
+            .spawn((
+                Name::new("imbuing.levels"),
+                Node {
+                    height: px(37.),
+                    flex_shrink: 0.,
+                    justify_content: JustifyContent::Center,
+                    column_gap: px(10.),
+                    ..default()
+                },
+                ChildOf(quality),
+            ))
+            .id();
         let right = column(commands, quality, 1);
         let tiers: std::collections::BTreeSet<_> =
             model.offers.iter().map(|offer| offer.tier).collect();
@@ -236,7 +256,7 @@ pub(super) fn build(
             button(
                 commands,
                 skins,
-                tiers_column,
+                tiers_row,
                 control(Kind::BaseType(tier)),
                 (
                     panel,
@@ -291,7 +311,9 @@ pub(super) fn build(
             requirements,
             &costs::summary(panel, selection.offer),
         );
-        let buttons = column(commands, req, 7);
+        // Two or three large buttons beside each other.
+        let role = if panel.affordability_selected { 8 } else { 7 };
+        let buttons = column(commands, req, role);
         text(
             commands,
             skins,
@@ -398,15 +420,12 @@ pub(super) fn build(
                 true,
             );
         } else {
-            // One below the other as long as each is as wide as the column.
             let actions = commands
                 .spawn((
                     Node {
                         width: percent(100.),
                         flex_shrink: 0.,
-                        flex_wrap: FlexWrap::Wrap,
-                        row_gap: px(4.),
-                        column_gap: px(4.),
+                        column_gap: px(5.),
                         ..default()
                     },
                     ChildOf(buttons),
@@ -612,13 +631,13 @@ fn column(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
             Node {
                 width: match role {
                     0 => px(288.),
-                    5 => px(144.),
-                    7 => px(190.),
+                    7 => px(261.),
+                    8 => px(394.),
                     _ => Val::Auto,
                 },
-                flex_grow: if matches!(role, 0 | 5 | 7) { 0. } else { 1. },
+                flex_grow: if matches!(role, 0 | 7 | 8) { 0. } else { 1. },
                 flex_shrink: 0.,
-                flex_basis: if matches!(role, 0 | 5 | 7) {
+                flex_basis: if matches!(role, 0 | 7 | 8) {
                     Val::Auto
                 } else {
                     px(0.)
@@ -683,17 +702,30 @@ fn button(
     (panel, label): (&ImbuePanel, &str),
     enabled: bool,
 ) -> Entity {
+    // The levels and the actions have a size of their own; the rest are rows of a list.
+    let (width, height) = match control.kind {
+        Kind::BaseType(_) => (px(144.), 37.),
+        Kind::Apply | Kind::Clear | Kind::RequestProtection => (px(128.), 66.),
+        _ => (percent(100.), 24.),
+    };
+    let row = height < 30.;
     let entity = commands
         .spawn((source::button(skins.buttons.clone(), 220.), control))
         .try_insert(Node {
-            width: percent(100.),
-            min_height: px(if matches!(control.kind, Kind::BaseType(_)) {
-                37.
-            } else {
-                24.
-            }),
+            width,
+            min_height: px(height),
             flex_shrink: 0.,
             padding: px(3.).all(),
+            justify_content: if row {
+                JustifyContent::Default
+            } else {
+                JustifyContent::Center
+            },
+            align_items: if row {
+                AlignItems::Default
+            } else {
+                AlignItems::Center
+            },
             ..default()
         })
         .observe(activate)
@@ -704,7 +736,13 @@ fn button(
     pictures::dress(commands, skins, entity, panel, (control.kind, label));
     let caption = commands
         .spawn(source::button_caption(label, skins.font.clone()))
-        .try_insert(TextLayout::default())
+        .try_insert((
+            TextLayout::default(),
+            Node {
+                max_width: percent(100.),
+                ..default()
+            },
+        ))
         .id();
     commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);

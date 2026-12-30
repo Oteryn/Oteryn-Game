@@ -2,7 +2,10 @@
 use super::super::{super::projection::ItemArtwork, Control, Kind};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
-    game_ui::{item_facts::pictures_in, live_client_tests::Live},
+    game_ui::{
+        item_facts::pictures_in,
+        live_client_tests::{Live, batch36_layout::SCREENS},
+    },
 };
 use bevy::prelude::*;
 use oteryn_session::{
@@ -347,5 +350,43 @@ fn protection_is_asked_for_slot_two_and_its_refusal_shown() -> TestResult {
         live.server
             .refuse(id, IMBUEMENT_PROTECTION_REFUSAL.as_bytes())?;
         live.shows("Sorry, not possible.")
+    })
+}
+
+#[test]
+fn the_shrine_window_has_the_sizes_of_the_original() -> TestResult {
+    scenario(|| {
+        for size in SCREENS {
+            let mut live = open(size, &[])?;
+            pick_sword(&mut live)?;
+            let window = live.measures("imbuing.window", 740., 675.)?;
+            let item = live.measures("itemOrScrollPanel", 708., 105.)?;
+            let quality = live.measures("qualityAndImbuementPanel", 708., 322.)?;
+            let action = live.measures("imbuementReqPanel", 708., 141.)?;
+            for (upper, lower) in [(item, quality), (quality, action)] {
+                assert!((lower.min.y - upper.max.y - 10.).abs() <= 1., "{size:?}");
+            }
+            assert!((item.min.y - window.min.y - 29.).abs() <= 1., "{size:?}");
+            let gold = live.measures("gold", 104., 20.)?;
+            assert!((window.max.y - gold.max.y - 16.).abs() <= 1., "{size:?}");
+            for (caption, wide, high) in [
+                ("Tier 1", 144., 37.),
+                ("Tier 3", 144., 37.),
+                ("Imbue", 128., 66.),
+                ("Clear slot…", 128., 66.),
+                ("Close", 43., 20.),
+            ] {
+                let button = live
+                    .client
+                    .shown(caption, |app| button_captioned(app, caption))?
+                    .1;
+                assert!(
+                    (button.size() - Vec2::new(wide, high)).abs().max_element() <= 1.,
+                    "{size:?} {caption} {button:?}"
+                );
+            }
+            live.texts_fit("imbuing.window")?;
+        }
+        Ok(())
     })
 }
