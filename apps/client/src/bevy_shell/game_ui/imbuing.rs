@@ -10,6 +10,7 @@ macro_rules! shrine_format {
 }
 
 mod costs;
+mod pictures;
 #[cfg(test)]
 mod tests;
 mod widgets;

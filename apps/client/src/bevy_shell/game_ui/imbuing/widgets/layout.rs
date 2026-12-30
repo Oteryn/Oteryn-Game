@@ -133,6 +133,7 @@ pub(super) fn footer(
             source::font(skins.font.clone(), false),
         ))
         .id();
+    pictures::coin(commands, skins, balance);
     commands.entity(bar).add_child(balance);
     let mut add = |kind: Kind, name: &str, width: f32, enabled: bool| {
         let id = commands
@@ -284,6 +285,21 @@ pub(super) fn picker(
     if !enabled {
         commands.entity(tile).try_insert(InteractionDisabled);
     }
-    glyph(commands, tile, pixels);
+    let drawn = commands
+        .spawn((
+            Pickable::IGNORE,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0.),
+                top: px(0.),
+                ..default()
+            },
+            ChildOf(tile),
+        ))
+        .id();
+    glyph(commands, drawn, pixels);
+    if mode == Picker::Item {
+        pictures::crosshair(commands, tile, drawn);
+    }
     commands.entity(parent).add_child(tile);
 }

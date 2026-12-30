@@ -179,7 +179,7 @@ pub(super) fn build(
                 skins,
                 list,
                 control(Kind::Item(item.handle)),
-                &item_label(item, marker),
+                (panel, &item_label(item, marker)),
                 !panel.pending,
             );
             commands.entity(entry).try_insert(Node {
@@ -210,7 +210,7 @@ pub(super) fn build(
                     skins,
                     left,
                     control(Kind::Slot(slot)),
-                    &label,
+                    (panel, &label),
                     !panel.pending,
                 );
             }
@@ -238,14 +238,17 @@ pub(super) fn build(
                 skins,
                 tiers_column,
                 control(Kind::BaseType(tier)),
-                &shrine_format!(
-                    "{}Tier {tier}",
-                    "{}Poziom {tier}",
-                    if selection.base_type == Some(tier) {
-                        "> "
-                    } else {
-                        ""
-                    }
+                (
+                    panel,
+                    &shrine_format!(
+                        "{}Tier {tier}",
+                        "{}Poziom {tier}",
+                        if selection.base_type == Some(tier) {
+                            "> "
+                        } else {
+                            ""
+                        }
+                    ),
                 ),
                 !panel.pending,
             );
@@ -264,7 +267,7 @@ pub(super) fn build(
                 skins,
                 right,
                 control(Kind::Offer(index)),
-                &label,
+                (panel, &label),
                 !panel.pending,
             );
         }
@@ -370,13 +373,16 @@ pub(super) fn build(
                 skins,
                 buttons,
                 control(Kind::Confirm),
-                match intent {
-                    Intent::Apply if selected_blank_scroll => {
-                        localized("Confirm inscription", "Potwierdź zapis na zwoju")
-                    }
-                    Intent::Apply => localized("Confirm imbuing", "Potwierdź nasycenie"),
-                    _ => localized("Confirm clear", "Potwierdź usunięcie"),
-                },
+                (
+                    panel,
+                    match intent {
+                        Intent::Apply if selected_blank_scroll => {
+                            localized("Confirm inscription", "Potwierdź zapis na zwoju")
+                        }
+                        Intent::Apply => localized("Confirm imbuing", "Potwierdź nasycenie"),
+                        _ => localized("Confirm clear", "Potwierdź usunięcie"),
+                    },
+                ),
                 if *intent == Intent::Apply {
                     selection.can_apply(panel)
                 } else {
@@ -388,38 +394,55 @@ pub(super) fn build(
                 skins,
                 buttons,
                 control(Kind::Cancel),
-                localized("Cancel", "Anuluj"),
+                (panel, localized("Cancel", "Anuluj")),
                 true,
             );
         } else {
+            // One below the other as long as each is as wide as the column.
+            let actions = commands
+                .spawn((
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        flex_wrap: FlexWrap::Wrap,
+                        row_gap: px(4.),
+                        column_gap: px(4.),
+                        ..default()
+                    },
+                    ChildOf(buttons),
+                ))
+                .id();
             button(
                 commands,
                 skins,
-                buttons,
+                actions,
                 control(Kind::Apply),
-                if selected_blank_scroll {
-                    localized("Inscribe", "Zapisz na zwoju")
-                } else {
-                    localized("Imbue", "Nasyć")
-                },
+                (
+                    panel,
+                    if selected_blank_scroll {
+                        localized("Inscribe", "Zapisz na zwoju")
+                    } else {
+                        localized("Imbue", "Nasyć")
+                    },
+                ),
                 selection.can_apply(panel),
             );
             if panel.affordability_selected {
                 button(
                     commands,
                     skins,
-                    buttons,
+                    actions,
                     control(Kind::RequestProtection),
-                    localized("Request protection", "Poproś o ochronę"),
+                    (panel, localized("Request protection", "Poproś o ochronę")),
                     selection.has_apply_selection(panel) && panel.can_request_protection(),
                 );
             }
             button(
                 commands,
                 skins,
-                buttons,
+                actions,
                 control(Kind::Clear),
-                localized("Clear slot…", "Usuń nasycenie…"),
+                (panel, localized("Clear slot…", "Usuń nasycenie…")),
                 selection.slot == Some(panel.slot) && panel.can_clear(),
             );
         }
@@ -657,7 +680,7 @@ fn button(
     skins: &Skins,
     parent: Entity,
     control: Control,
-    label: &str,
+    (panel, label): (&ImbuePanel, &str),
     enabled: bool,
 ) -> Entity {
     let entity = commands
@@ -678,6 +701,7 @@ fn button(
     if !enabled {
         commands.entity(entity).try_insert(InteractionDisabled);
     }
+    pictures::dress(commands, skins, entity, panel, (control.kind, label));
     let caption = commands
         .spawn(source::button_caption(label, skins.font.clone()))
         .try_insert(TextLayout::default())

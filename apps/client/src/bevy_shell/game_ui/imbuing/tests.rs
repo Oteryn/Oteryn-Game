@@ -475,6 +475,7 @@ fn parity_a_apply_case() -> TestResult {
 
 mod affordability;
 mod batch16_clicks;
+mod pictures;
 
 #[derive(Resource)]
 struct ShrineWidgetFixture {

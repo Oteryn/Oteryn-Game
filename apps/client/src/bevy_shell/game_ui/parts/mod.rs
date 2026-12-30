@@ -19,6 +19,7 @@ mod list;
 mod local;
 mod question;
 mod style;
+mod symbol;
 mod tabs;
 #[cfg(test)]
 mod tests;
@@ -32,8 +33,11 @@ pub(in crate::bevy_shell::game_ui) use hover::HoverText;
 pub(in crate::bevy_shell::game_ui) use list::{
     Cell, Cells, FillCell, List, ListSpec, Opened, list,
 };
-pub(in crate::bevy_shell::game_ui) use local::{LocalPicture, caption_icon, icon, local_size};
+pub(in crate::bevy_shell::game_ui) use local::{
+    LocalPicture, caption_icon, icon, local_size, over,
+};
 pub(in crate::bevy_shell::game_ui) use question::{Answer, ask};
+pub(in crate::bevy_shell::game_ui) use symbol::Symbol;
 pub(in crate::bevy_shell::game_ui) use tabs::{TabsSpec, tabs};
 pub(in crate::bevy_shell::game_ui) use tile::{Picture, Tile, picture, tile};
 
@@ -73,9 +77,18 @@ pub(super) fn install(app: &mut App) {
                 question::keys,
             ),
         )
-        .add_systems(
-            PostUpdate,
-            local::resolve.before(bevy::ui::UiSystems::Layout),
-        )
         .add_systems(Last, (combo::deliver, question::deliver));
+    pictures(app);
 }
+
+/// Draws the pictures of the player's own folder.
+fn pictures(app: &mut App) {
+    app.add_systems(
+        PostUpdate,
+        (local::resolve, symbol::resolve, symbol::states)
+            .chain()
+            .before(bevy::ui::UiSystems::Layout),
+    );
+}
+#[cfg(test)]
+pub(in crate::bevy_shell::game_ui) use local::probe;
