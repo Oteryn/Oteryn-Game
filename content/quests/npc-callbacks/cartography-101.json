@@ -32,9 +32,9 @@
       "quest": "oteryn:quest.authored.cartography_101_quest",
       "npc": "oteryn:npc.rotem_valos",
       "keywords": [
-        "map"
+        "yes"
       ],
-      "topic": 0,
+      "topic": 1,
       "next_topic": 0,
       "storage": [
         {
@@ -53,7 +53,8 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Here is a map of Tibia. Ask me for a {list} of landmarks. Use the map at all eighteen places, then show me your survey."
+        "Alright, here is a map of Tibia including some areas we have marked only vaguely. It can be folded and shows various locations above and below sea level. ...",
+        "I will also give you a {list} of interesting spots and landmarks we have not covered. If you venture there in your travels - please try to draw them on your map as good as you can. The more adventurers to help us, the more detailed our maps will become!"
       ],
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",

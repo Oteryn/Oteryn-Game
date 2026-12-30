@@ -102,6 +102,7 @@ async fn exercise(h: &Harness, scenario: Scenario<'_>) -> TestResult {
         7,
     )?;
     deps.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
+    let premium;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(controller.active().ok_or("active generation")?);
     owner.quest_catalogue = Some(Arc::new(
@@ -148,6 +149,25 @@ async fn exercise(h: &Harness, scenario: Scenario<'_>) -> TestResult {
     if let Scenario::HealthLesson { health } = scenario {
         return health_lesson(h, &mut owner, &mut admitted, santiago, health).await;
     }
+    let (consumer, clock, activation, _) =
+        crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(40));
+    h.root
+        .latch_premium_activation(
+            &activation.activation_id,
+            activation.switch_over_us,
+            activation.switch_over_us + 60_000_000,
+        )
+        .await
+        .map_err(debug)?;
+    premium = crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator::new(
+        consumer,
+        Some(clock),
+        Some(activation),
+        Some(h.root.clone()),
+    );
+    owner.premium_coordinator = Some(&premium);
+    owner.admit_premium(id(40), admitted.game_session_id);
+    deps.initialize(&owner).await;
     let mut command = 1000;
     for (npc, phrases, track, value) in [
         (santiago, &["hi", "yes", "yes", "bye"][..], format!("{ROOK_TRACK}santiago_quest_log"), 2),

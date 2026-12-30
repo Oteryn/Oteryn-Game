@@ -139,7 +139,13 @@ pub(super) fn alternate_opening(
     let opening = DIALOGUE
         .openings
         .iter()
-        .find(|row| row.npc == npc && row.keyword == text)?;
+        // Source NPC rules accept a keyword inside a sentence. Settle the
+        // Premium latch before the rule evaluates the in-memory account view.
+        .find(|row| {
+            row.npc == npc
+                && (row.keyword == text
+                    || (row.source.is_none() && crystal_keyword(text, row.keyword)))
+        })?;
     let has_source = match opening.source {
         Some(key) => catalogue.transition(key).is_some(),
         None => NpcRuleCatalog::runtime()
@@ -334,7 +340,18 @@ pub(super) fn prepare<H: NpcHost>(
             .is_some_and(|state| {
                 catalogue::awaiting_gnomally_amount(state, &context, actor, intent.npc_actor)
             });
+    // Withhold a confirmation prompt when its item cannot be materialized.
     let offers = offers.iter().filter(|offer| {
+        if !cartography_map_available
+            && offer.next_topic != 0
+            && callbacks.iter().any(|callback| {
+                callback.npc == context.2
+                    && callback.topic == offer.next_topic
+                    && DIALOGUE.map_callbacks.contains(&callback.key.as_str())
+            })
+        {
+            return false;
+        }
         !(amount_prompt && offer.npc == context.2 && offer.keywords == [DIALOGUE.items])
     });
     let santa_story = context.2 == DIALOGUE.ruprecht
