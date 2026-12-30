@@ -283,6 +283,30 @@ pub struct UseResult {
 }
 
 impl DurabilityRoot {
+    pub async fn ordered_use_status(
+        &self,
+        scope: RuntimeScopeRefV1,
+        epoch: u64,
+    ) -> Result<Option<State>, DurabilityError> {
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    if super::super::load(&mut tx, scope.world_id(), epoch)
+                        .await?
+                        .is_none_or(|day| !day.world_counters)
+                    {
+                        return Ok(None);
+                    }
+                    let state = projection(&mut tx, scope, epoch).await?;
+                    commit_semantic_transaction(tx, deadline).await?;
+                    Ok(Some(state))
+                })
+            })
+            .await
+    }
+
     #[allow(clippy::too_many_arguments)] // The Premium owner must join the fenced command.
     pub async fn use_mummy_jar<G: GrizzlyPremiumGate>(
         &self,

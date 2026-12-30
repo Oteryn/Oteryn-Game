@@ -17,5 +17,7 @@
   "cooldown": "You are too afraid to destroy this object",
   "opened": "The great Pharaoh Horestis near Ankrahmun has risen from his slumber to crush all intruders.",
   "explosion": 5,
-  "death": 18
+  "death": 18,
+  "slumbering": "Horestis near Ankrahmun is slumbering in his tomb. I wouldn't disrupt his sleep if I were you - this might be better for us all. Seriously.",
+  "desecrated": "Horestis's body has been desecrated. His curse now hangs over Ankrahmun like the shadow of the vulture and his tomb is almost empty."
 }

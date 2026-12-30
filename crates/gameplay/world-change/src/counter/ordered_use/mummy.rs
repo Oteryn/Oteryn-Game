@@ -22,6 +22,8 @@ crate::content_constants! {
     opened: Key,
     explosion: u16,
     death: u16,
+    slumbering: Key,
+    desecrated: Key,
 }
 
 use std::sync::OnceLock;
@@ -79,6 +81,8 @@ impl Placement {
 #[derive(Deserialize)]
 pub struct Bindings {
     pub premium: bool,
+    pub keyword: String,
+    pub guides: Vec<String>,
     pub reward: String,
     pub reward_homes: Vec<Cell>,
     pub entrances: [Entrance; 2],
@@ -151,4 +155,14 @@ pub struct Entrance {
 
 pub fn entry_route(at: (u16, u16, i8)) -> Option<&'static Entrance> {
     bindings()?.entrances.iter().find(|route| route.from == at)
+}
+
+pub fn guide_reply(state: State) -> &'static str {
+    if state.boss_defeated {
+        FACTS.desecrated
+    } else if state.opened_ms.is_some() {
+        OPENED
+    } else {
+        FACTS.slumbering
+    }
 }

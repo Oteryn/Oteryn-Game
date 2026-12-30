@@ -242,6 +242,7 @@ mod fire_feathered;
 mod greeting_encounter;
 mod grizzly;
 mod grizzly_shop;
+mod guide_status;
 mod guild_bank;
 mod healing;
 mod hero_of_bounac;
@@ -888,6 +889,11 @@ pub async fn npc_bank_talk<H: NpcHost>(
         drop(runtime);
         drop(_trade_permit);
         return quest_dialogue::apply(admission, actor, command, intent, step).await;
+    }
+    if let Some(step) = guide_status::prepare(admission, actor, command, &intent, &runtime) {
+        drop(runtime);
+        drop(_trade_permit);
+        return guide_status::answer(admission, actor, command, intent, step).await;
     }
     if let Some(step) = hive_shared::prepare(
         admission,

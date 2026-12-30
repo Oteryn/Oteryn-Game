@@ -1,5 +1,7 @@
 //! Real journal callbacks on small maps of their authored cells. Travel between
 //! disconnected regions is arranged beside the next trigger, never on it.
+#[path = "world_change_journeys/guide.rs"]
+mod guide;
 use super::creature_death_fixtures::death;
 use super::engworldchg_journals_fixtures::{kill_actor, step, use_marker, value};
 use super::fixture::{Harness, debug, id};
@@ -1160,6 +1162,8 @@ async fn jars(
     );
     assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
     o.premium_coordinator = premium;
+    let guide = guide::place(o, p).await?;
+    guide::ask(o,p,guide,100,"Horestis near Ankrahmun is slumbering in his tomb. I wouldn't disrupt his sleep if I were you - this might be better for us all. Seriously.").await?;
     cross_portal(o, p, 32942, 32782).await?;
     assert_eq!(entry_credits(h, p).await?, 0);
     let effects = |o: &ComposedFreshAdmission<'_, '_, '_>| -> TestResult<Vec<_>> {
@@ -1241,9 +1245,10 @@ async fn jars(
     .await?;
     assert_eq!(progress, i64::from(mummy::RULES.steps));
     assert_eq!(earned(h, fearless).await?, 0);
+    guide::ask(o,p,guide,110,"The great Pharaoh Horestis near Ankrahmun has risen from his slumber to crush all intruders.").await?;
     let opened = open.opened_ms.ok_or("tomb closed")?;
-    let map = o.bundle_map().ok_or("map")?;
-    let project = |state, now, blocked, barrier| {
+    let project = |o: &ComposedFreshAdmission<'_, '_, '_>, state, now, blocked, barrier| {
+        let map = o.bundle_map().ok_or("map")?;
         assert!(
             map.facts
                 .project_mummy_objects(map.overlay.base(), state, now)
@@ -1260,7 +1265,7 @@ async fn jars(
         }
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    project(open, opened, false, false)?;
+    project(o, open, opened, false, false)?;
     assert!(mummy::active_spawn(open, Death::Boss));
     cross_portal(o, p, 32943, 32786).await?;
     let remaining = i64::from(open.completed) - 1;
@@ -1276,22 +1281,23 @@ async fn jars(
     // Native spawn.x32922_y32741_z11 in spawns-40000-41999.json.
     let reward = ((32923, 32741, 11), "oteryn:creature.sandstone_scorpion");
     let actors = cohort(o, mummy::KEY, o.reset_epoch + 1, vec![home, reward]).await?;
-    let visible = async |state, epoch| -> TestResult<bool> {
-        let mut runtime = o.runtime.lock().await;
-        let rewards = crate::gameplay_transport::world_change_reward::RewardSpawns::new(
-            &runtime, state, epoch,
-        )
-        .map_err(debug)?;
-        runtime
-            .project_world_spawn_cohorts(|base, at, _| rewards.point(base, at))
+    let visible =
+        async |o: &ComposedFreshAdmission<'_, '_, '_>, state, epoch| -> TestResult<bool> {
+            let mut runtime = o.runtime.lock().await;
+            let rewards = crate::gameplay_transport::world_change_reward::RewardSpawns::new(
+                &runtime, state, epoch,
+            )
             .map_err(debug)?;
-        Ok(runtime
-            .spawn_point_creatures()
-            .iter()
-            .any(|(_, at, actor)| (at.x, at.y, at.floor) == reward.0 && actor.is_some()))
-    };
-    assert!(visible(open, o.reset_epoch).await?);
-    assert!(visible(open, o.reset_epoch).await?);
+            runtime
+                .project_world_spawn_cohorts(|base, at, _| rewards.point(base, at))
+                .map_err(debug)?;
+            Ok(runtime
+                .spawn_point_creatures()
+                .iter()
+                .any(|(_, at, actor)| (at.x, at.y, at.floor) == reward.0 && actor.is_some()))
+        };
+    assert!(visible(o, open, o.reset_epoch).await?);
+    assert!(visible(o, open, o.reset_epoch).await?);
     kill_actor(o, p, actors[0], 30).await?;
     let dead = ordered(o, p, o.reset_epoch).await?;
     assert!(dead.boss_defeated);
@@ -1300,16 +1306,17 @@ async fn jars(
     for slot in 0..mummy::RULES.guard_count {
         assert!(mummy::active_spawn(dead, Death::Guard(slot)));
     }
-    project(dead, opened + mummy::WALL_MS - 1, false, false)?;
-    project(dead, opened + mummy::WALL_MS, true, false)?;
-    project(dead, opened + mummy::BARRIER_MS, true, true)?;
+    project(o, dead, opened + mummy::WALL_MS - 1, false, false)?;
+    project(o, dead, opened + mummy::WALL_MS, true, false)?;
+    project(o, dead, opened + mummy::BARRIER_MS, true, true)?;
+    guide::ask(o,p,guide,120,"Horestis's body has been desecrated. His curse now hangs over Ankrahmun like the shadow of the vulture and his tomb is almost empty.").await?;
     let next = o.reset_epoch + 1;
     super::world_journey_day::publish(h, p.world_id, next).await?;
     let fresh = ordered(o, p, next).await?;
     assert_eq!(fresh, Default::default());
-    assert!(!visible(fresh, next).await?);
-    assert!(!visible(fresh, next).await?);
+    assert!(!visible(o, fresh, next).await?);
+    assert!(!visible(o, fresh, next).await?);
     assert_eq!(entry_credits(h, p).await?, remaining);
-    project(fresh, opened + mummy::BARRIER_MS + 1, true, false)?;
+    project(o, fresh, opened + mummy::BARRIER_MS + 1, true, false)?;
     Ok(())
 }
