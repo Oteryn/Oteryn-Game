@@ -52,6 +52,8 @@ pub(super) async fn exercise(
     let go = super::super::quest_world_callbacks_fixtures::local;
     move_ritual_player(owner, a, go(approach)).await?;
     let ank = "oteryn:quest-progress/quest/u12_20/grave_danger/graves/ankrahmun";
+    let credit = "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/gaffir";
+    assert_eq!(value(owner, a, credit).await?, 0);
     assert_ne!(
         use_site_tool(owner, a, target, art, 31612).await?.0,
         UseDisposition::Committed
@@ -76,6 +78,7 @@ pub(super) async fn exercise(
     )
     .await?;
     owner.refresh_quest_session(a.game_session_id, true).await;
+    assert_eq!(value(owner, a, credit).await?, 1);
     move_ritual_player(owner, a, go(approach)).await?;
     assert_eq!(
         use_site_tool(owner, a, target, art, 31612).await?.0,
@@ -103,6 +106,7 @@ async fn use_site_tool(
     use oteryn_protocol_oteryn::world_object::{
         MapUseTarget, UseIntent, UseTarget, decode_use_intent, encode_item_use_intent,
     };
+    tokio::time::sleep(crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN).await;
     super::super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted).await?;
     let target = decode_use_intent(&super::super::questpc7_hoist_story_fixtures::target(
         owner, site, appearance,
