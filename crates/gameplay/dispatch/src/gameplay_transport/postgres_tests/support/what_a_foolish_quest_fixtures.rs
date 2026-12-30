@@ -275,7 +275,11 @@ pub(super) async fn exercise_bozo(
             true,
         )
         .await?;
-        for word in ["jester outfit", "yes"] {
+        for word in (colour == "red")
+            .then_some("jester outfit")
+            .into_iter()
+            .chain(["yes"])
+        {
             let outcome =
                 super::qengine_rewards_fixtures::talk(owner, admitted, bozo, sequence, word)
                     .await?;
