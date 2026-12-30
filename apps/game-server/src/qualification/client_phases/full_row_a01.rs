@@ -150,19 +150,102 @@ async fn use_level_door(
     open_and_enter(client, world, door.at, door.ordinal, door.open).await
 }
 
+/// The wrong lanes in content/quests/authored-bindings/top_of_the_city_quest.json. One step on
+/// them loses the pursuit, and a shortest diagonal path between two correct lanes can cross one.
+fn loses_pursuit(at: TilePos) -> bool {
+    matches!(
+        (at.x, at.y, at.floor),
+        (32832..=32836, 31314, -6)
+            | (32826, 31322..=31325, -6)
+            | (32821, 31345..=31346, -5)
+            | (32822, 31351..=31352, -5)
+            | (32825..=32830, 31362, -5)
+            | (32835, 31360..=31361, -5)
+            | (32836..=32839, 31356, -5)
+            | (32844, 31359..=31360, -5)
+            | (32847..=32850, 31362 | 31364, -5)
+    )
+}
+
+/// Health potions for the roofs: their Assassins hunt everyone who walks there.
+const STRONG_HEALTH_POTION: u32 = 236;
+
+/// Drinks when half of the health is gone.
+async fn drink(client: &mut DevClientSession) -> TestResult {
+    let vitals = *client.actor_vitals().ok_or("A01 vitals missing")?;
+    if vitals.health == 0 {
+        return Err("A01 the character died on the roofs".into());
+    }
+    if vitals.health * 2 > vitals.max_health {
+        return Ok(());
+    }
+    let potion = provisioning::item_reference(&provisioning::item_index()?, STRONG_HEALTH_POTION)?;
+    let handle = client
+        .inventory()
+        .and_then(|bag| {
+            bag.entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == potion)
+        })
+        .map(|entry| entry.handle)
+        .ok_or("A01 no health potion left")?;
+    let reply = client.use_item(handle).await?;
+    evidence(&format!(
+        "A01_DRINK health={} disposition={:?}",
+        vitals.health, reply.disposition
+    ));
+    Ok(())
+}
+
+/// Fights whatever shows itself next to the character for a few seconds and drinks when hurt.
+async fn stand_ground(client: &mut DevClientSession) -> TestResult {
+    use oteryn_dev_client::EntityKind;
+    let until = tokio::time::Instant::now() + Duration::from_secs(4);
+    let mut target = None;
+    while tokio::time::Instant::now() < until {
+        drink(client).await?;
+        let here = tile(client.world_spatial().actor_position)?;
+        let near = client.world_entities().and_then(|entities| {
+            entities
+                .iter()
+                .filter(|entry| entry.kind == EntityKind::Creature)
+                .find(|entry| {
+                    tile(entry.position).is_ok_and(|at| {
+                        at.floor == here.floor
+                            && at.x.abs_diff(here.x).max(at.y.abs_diff(here.y)) == 1
+                    })
+                })
+                .map(|entry| entry.entity)
+        });
+        if let Some(entity) = near
+            && target != near
+        {
+            client.session_mut().attack_target(Some(&entity)).await?;
+        }
+        target = near;
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+    Ok(())
+}
+
 async fn walk_to(client: &mut DevClientSession, world: &BundleWorld, at: TilePos) -> TestResult {
     let mut hidden = 0;
     loop {
+        drink(client).await?;
         let from = tile(client.world_spatial().actor_position)?;
-        let path = route(world, from, |tile| tile == at)
+        let path = route_avoiding(world, from, |tile| tile == at, |tile| !loses_pursuit(tile))
             .ok_or_else(|| format!("A01 no route from {from:?} to {at:?}"))?;
-        match walk(client, world, &path).await {
+        // A detour around a visible creature keeps off the wrong lanes too.
+        let walked = walk_with_landings(client, &path, |at, direction| {
+            destination(world, at, direction).filter(|&next| !loses_pursuit(next))
+        });
+        match walked.await {
             // An Assassin of the roofs that turned invisible holds the way unseen for a while;
             // once it shows again, the walk fights it.
             Err(error) if hidden < 8 && error.to_string().contains("disposition: Blocked") => {
                 hidden += 1;
                 evidence(&format!("A01_WALK hidden_blocker={hidden} at={from:?}"));
-                client.service_liveness(Duration::from_secs(1)).await?;
+                stand_ground(client).await?;
             }
             walked => return walked,
         }
@@ -205,7 +288,6 @@ async fn quest_door(
     bytes: &[u8],
 ) -> TestResult {
     use oteryn_gameplay_quests::quest::top_of_the_city::JIMMY_DOOR;
-    use oteryn_protocol_oteryn::npc_service as npc_wire;
     use oteryn_protocol_oteryn::world_map::MapOrigin;
 
     let compiled = oteryn_world_bundle::bundle::visit(bytes, |_, _| Ok(()))?;
@@ -217,6 +299,12 @@ async fn quest_door(
         .ok_or("authored Iriana missing")?;
     // The pinned roof route in city_route.rs starts on the walkable tile north of Iriana.
     let site = |x, y, floor| TilePos { x, y, floor };
+    character_prep::declare_seeded(
+        ROW,
+        "100 strong health potions",
+        "the quest door is the check, not the shopping before the roofs",
+    );
+    character_prep::grant_item(client, STRONG_HEALTH_POTION, 100).await?;
     fixture
         .relocate(
             clients,
@@ -227,24 +315,8 @@ async fn quest_door(
         .await?;
     let iriana = npc_lookup::live_npc(client, world, iriana).await?;
     for text in ["hi", "quest"] {
-        let payload = npc_wire::encode_npc_talk_intent(&npc_wire::NpcTalkIntent {
-            npc_actor: iriana,
-            text: text.into(),
-        })
-        .map_err(|error| format!("Iriana {text}: {error:?}"))?;
-        let reply = character_prep::command_unless_busy(
-            client,
-            npc_wire::CAPABILITY_NPC_SERVICE_V1,
-            npc_wire::COMMAND_TYPE_NPC_TALK_INTENT,
-            &payload,
-        )
-        .await?;
-        if reply.status != CommandStatus::Accepted
-            || npc_wire::decode_npc_intent_result(&reply.payload).ok()
-                != Some(npc_wire::NpcIntentDisposition::Ok)
-        {
-            return Err(format!("Iriana {text}: {reply:?}").into());
-        }
+        let lines = full_row_a15::ask(client, iriana, text).await?;
+        evidence(&format!("A01_TALK said={text:?} heard={lines:?}"));
     }
 
     // Follow the correct bridge lanes from the published quest route. Visiting the wrong lane
@@ -340,7 +412,24 @@ async fn quest_door(
     })?;
     let (ordinal, closed, open) = door.ok_or("authored Jimmy quest door missing")?;
     client_row_m05::expect_map_pose(client, at, ordinal, closed, 0).await?;
-    open_and_enter(client, world, at, ordinal, open).await
+    let entered = open_and_enter(client, world, at, ordinal, open).await;
+    if entered.is_err() {
+        // Names the lane the pursuit was lost on; the check above keeps its own verdict.
+        let read = async {
+            let mut db = sqlx::PgConnection::connect(clients.url).await?;
+            sqlx::query_as::<_, (String, i64)>(
+                "SELECT track_key,value FROM game_character_quest_tracks
+                 WHERE character_id=encode($1,'hex')::uuid
+                   AND track_key LIKE '%top-of-the-city%' ORDER BY track_key LIMIT 8",
+            )
+            .bind(clients.characters[1].as_slice())
+            .fetch_all(&mut db)
+            .await
+        };
+        let tracks = within_fixture_database("A01 quest tracks", read).await?;
+        evidence(&format!("A01_TRACKS {tracks:?}"));
+    }
+    entered
 }
 
 async fn journey(

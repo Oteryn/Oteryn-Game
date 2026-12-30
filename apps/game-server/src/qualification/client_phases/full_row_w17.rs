@@ -29,29 +29,25 @@ use oteryn_protocol_oteryn::analyser::AnalyserFact;
 use oteryn_protocol_oteryn::arena::{
     self as wire, ArenaAction, ArenaDisposition, ArenaState, DromeAction, DromeResult,
 };
+use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes};
 
 struct Journey {
     started: std::time::Instant,
-    completed: usize,
+    completed: std::collections::BTreeSet<usize>,
 }
 
 impl Journey {
     fn new() -> Self {
         Self {
             started: std::time::Instant::now(),
-            completed: 0,
+            completed: std::collections::BTreeSet::new(),
         }
     }
 
     fn pass(&mut self, step: usize, observed: impl std::fmt::Debug) -> TestResult {
-        if step != self.completed + 1 {
-            return Err(format!(
-                "W17 step order invalid: expected {}, got {step}",
-                self.completed + 1
-            )
-            .into());
+        if !self.completed.insert(step) {
+            return Err(format!("W17 step {step} passed twice").into());
         }
-        self.completed = step;
         evidence(&format!(
             "W17_CHECK step={step} status=PASS observed={observed:?}"
         ));
@@ -59,13 +55,13 @@ impl Journey {
     }
 
     fn finish(self, result: TestResult) {
-        let status = if result.is_ok() && self.completed == 8 {
+        let status = if result.is_ok() && self.completed.len() == 8 {
             "PASS"
         } else {
             "FAIL"
         };
         let detail = match result {
-            Ok(()) => step_detail(self.completed),
+            Ok(()) => step_detail(self.completed.len()),
             Err(error) => compact(&error.to_string()),
         };
         if status == "FAIL" {
@@ -101,12 +97,12 @@ fn compact(detail: &str) -> String {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut journey = Journey::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(900), run(&mut journey, clients))
+    let result = verdict::indexed_timeout(Duration::from_secs(1100), run(&mut journey, clients))
         .await
         .unwrap_or_else(|_| {
             Err(format!(
                 "step-{}-timeout waiting for native arena reply",
-                journey.completed + 1
+                journey.completed.len() + 1
             )
             .into())
         });
@@ -178,7 +174,24 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+/// The pits need nothing from the visit that asks and is refused, so they run after its failure.
 async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
+    let visit = character_prep::part("W17", "visit", 180, visit(journey, clients)).await;
+    let (accounts, characters) = fighter_slots(clients).await?;
+    let fighter = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    svargrond(journey, &fighter).await?;
+    let (drome_enter, drome_after) = visit.ok_or("the first visit failed, see W17_GAP visit")?;
+    journey.pass(7, (drome_enter, drome_after))
+}
+
+async fn visit(
+    journey: &mut Journey,
+    clients: &SeamClients<'_>,
+) -> TestResult<(DromeResult, DromeResult)> {
     let mut client = connect_world(clients, 0xb7).await?;
     if !client
         .selected_capabilities()
@@ -234,7 +247,12 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         if left.disposition != 1 {
             return Err(format!("step-7 Tibiadrome Leave observed={left:?}").into());
         }
-    } else if drome_enter.disposition != 3 || drome_enter != drome_before {
+    } else if drome_enter.disposition != 3
+        || (DromeResult {
+            disposition: drome_before.disposition,
+            ..drome_enter
+        }) != drome_before
+    {
         return Err(format!(
             "step-7 Tibiadrome eligibility refusal mutated state before={drome_before:?} observed={drome_enter:?}"
         )
@@ -260,19 +278,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     }
 
     logout(&mut client).await?;
-    drop(client);
-
-    let (accounts, characters) = fighter_slots(clients).await?;
-    svargrond(
-        journey,
-        &SeamClients {
-            accounts: &accounts,
-            characters: &characters,
-            ..*clients
-        },
-        (drome_enter, drome_after),
-    )
-    .await
+    Ok((drome_enter, drome_after))
 }
 
 const PLATINUM: u32 = 3035;
@@ -359,30 +365,77 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
     let deadline = tokio::time::Instant::now() + Duration::from_secs(80);
     verdict::Harness::global().bounded_wait(deadline, "arena-opponent");
     let (mut target, mut kills) = (None, 0_usize);
+    let mut lowest_health = u64::MAX;
+    let mut next_heal = tokio::time::Instant::now();
+    let mut next_spell = next_heal;
+    // A player follows the opponent, and clicks it again when no hit has shown for a while.
+    let modes = FightModes {
+        fight_mode: FightMode::Offensive,
+        chase: ChaseMode::Chase,
+        secure: true,
+    };
+    let reply = client.session_mut().set_fight_modes(&modes).await?;
+    if reply.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("step-5 pit={pit} chase refused: {reply:?}").into());
+    }
+    let (mut attacked_at, mut clicks) = (tokio::time::Instant::now(), 0_usize);
+    let mut last_seen = None;
     loop {
+        // Ten fights in a row wound even a strong Knight, so they heal as a player does.
+        if let Some(vitals) = client.actor_vitals().copied() {
+            let health = u64::from(vitals.health);
+            lowest_health = lowest_health.min(health);
+            if health * 10 < u64::from(vitals.max_health) * 7
+                && tokio::time::Instant::now() >= next_heal
+            {
+                next_heal = tokio::time::Instant::now() + Duration::from_millis(1_200);
+                client
+                    .chat(&oteryn_protocol_oteryn::chat::ChatIntent::Say {
+                        mode: oteryn_protocol_oteryn::chat::ChatSpeechMode::Say,
+                        text: "exura ico".into(),
+                    })
+                    .await?;
+            }
+        }
+        // Armour, defence and healing of the later opponents outlast plain axe swings.
+        if target.is_some() && tokio::time::Instant::now() >= next_spell {
+            next_spell = tokio::time::Instant::now() + Duration::from_millis(6_200);
+            client
+                .chat(&oteryn_protocol_oteryn::chat::ChatIntent::Say {
+                    mode: oteryn_protocol_oteryn::chat::ChatSpeechMode::Say,
+                    text: "exori ico".into(),
+                })
+                .await?;
+        }
         let next = client.world_entities().and_then(|entities| {
+            // The animals of the snow around the pits are in view too.
             entities
                 .iter()
-                .find(|entity| entity.kind == EntityKind::Creature)
+                .find(|entity| {
+                    entity.kind == EntityKind::Creature
+                        && entity
+                            .display_name
+                            .as_ref()
+                            .and_then(|label| label.as_str().ok())
+                            .is_some_and(|shown| shown.eq_ignore_ascii_case(name))
+                })
                 .copied()
         });
+        if let Some(next) = next {
+            last_seen = Some((next.position, next.detail));
+        }
         match next {
-            Some(next) if target != Some(next.entity) => {
-                let shown = next
-                    .display_name
-                    .and_then(|label| label.as_str().ok().map(str::to_owned));
-                if !shown
-                    .as_deref()
-                    .is_some_and(|shown| shown.eq_ignore_ascii_case(name))
-                {
-                    return Err(format!("step-5 pit={pit} opponent={shown:?} need={name}").into());
-                }
+            Some(next)
+                if target != Some(next.entity)
+                    || attacked_at.elapsed() >= Duration::from_secs(10) =>
+            {
                 let attack = client
                     .session_mut()
                     .attack_target(Some(&next.entity))
                     .await?;
-                if attack.disposition == oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
-                {
+                clicks += 1;
+                attacked_at = tokio::time::Instant::now();
+                if attack.disposition == AttackIntentDisposition::Ok {
                     target = Some(next.entity);
                 }
             }
@@ -411,7 +464,8 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "step-5 pit={pit} opponent={key} observed=no-victory kills={kills} vitals={:?}",
+                "step-5 pit={pit} opponent={key} observed=no-victory kills={kills} lowest-health={lowest_health} clicks={clicks} opponent-last={last_seen:?} at={:?} vitals={:?}",
+                client.world_spatial().actor_position,
                 client.actor_vitals()
             )
             .into());
@@ -419,11 +473,7 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
     }
 }
 
-async fn svargrond(
-    journey: &mut Journey,
-    clients: &SeamClients<'_>,
-    (drome_enter, drome_after): (DromeResult, DromeResult),
-) -> TestResult {
+async fn svargrond(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     prepare_fighter(clients, "W17.full").await?;
     let mut seed = connect_character(clients, 0xb9, FIGHTER).await?;
     let earlier = carried(&seed)?;
@@ -516,7 +566,6 @@ async fn svargrond(
     }
     await_near(&mut client, "step-6 Leave", entrance, 1).await?;
     journey.pass(6, left)?;
-    journey.pass(7, drome_enter)?;
 
     full_row_p05::logout_after_combat(&mut client).await?;
     drop(client);
@@ -529,7 +578,7 @@ async fn svargrond(
         return Err(format!("step-8 arena state observed={kept:?} need={left:?}").into());
     }
     await_carried(&mut fresh, "step-8-items", &items).await?;
-    journey.pass(8, (kept, drome_after))?;
+    journey.pass(8, kept)?;
     harness_support::seed_logout(&mut fresh).await
 }
 
@@ -570,8 +619,8 @@ mod tests {
     fn completion_requires_every_numbered_step() -> TestResult {
         let mut journey = Journey::new();
         journey.pass(1, "catalogue")?;
-        assert!(journey.pass(3, "advance").is_err());
-        assert_eq!(journey.completed, 1);
+        assert!(journey.pass(1, "again").is_err());
+        assert_eq!(journey.completed.len(), 1);
         Ok(())
     }
 

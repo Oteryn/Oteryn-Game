@@ -714,14 +714,24 @@ mod e2ef1 {
             route(world, from, |at| distance(at, from) == 3).ok_or("far MOVE retreat route")?;
         walk(client, world, &path).await?;
         let before = client.world_spatial().actor_position;
-        let moved = client
-            .session_mut()
-            .move_item_counted(MoveRequest {
-                source: handle,
-                destination: ItemMoveDestination::MainBackpack,
-                count: None,
-            })
-            .await?;
+        // A Rejected answer without a detail is a busy server, not a verdict on the MOVE.
+        let mut resends = 20_u8;
+        let moved = loop {
+            let moved = client
+                .session_mut()
+                .move_item_counted(MoveRequest {
+                    source: handle,
+                    destination: ItemMoveDestination::MainBackpack,
+                    count: None,
+                })
+                .await?;
+            if moved.outcome != ItemMoveOutcome::Rejected || moved.detail.is_some() || resends == 0
+            {
+                break moved;
+            }
+            resends -= 1;
+            client.service_liveness(Duration::from_millis(250)).await?;
+        };
         if moved.outcome != ItemMoveOutcome::Moved
             || client.world_spatial().actor_position == before
             || distance(tile(client.world_spatial().actor_position)?, from) > 1
@@ -1100,10 +1110,19 @@ mod e2ef1 {
                         let from = tile(e.position)
                             .ok()
                             .filter(|at| distance(*at, here) == 1)?;
-                        let landing = DIRS
+                        // A creature may not enter a protection zone, and a tile can refuse it
+                        // for a reason only the server knows: each try takes the next tile.
+                        let free: Vec<_> = DIRS
                             .into_iter()
                             .filter_map(|d| destination(world, from, d))
-                            .find(|at| *at != here && distance(*at, from) == 1 && !occupied(*at))?;
+                            .filter(|at| {
+                                *at != here
+                                    && distance(*at, from) == 1
+                                    && !occupied(*at)
+                                    && !full_row_a18::protected(world, *at)
+                            })
+                            .collect();
+                        let landing = *free.get(refused.len() % free.len().max(1))?;
                         Some((*e, from, landing))
                     })
             });
@@ -1112,7 +1131,7 @@ mod e2ef1 {
                 if disposition == 1 {
                     break (creature, from, landing);
                 }
-                refused.push(disposition);
+                refused.push((disposition, creature.entity, from, landing));
             }
             if tokio::time::Instant::now() >= deadline {
                 return Err(format!(

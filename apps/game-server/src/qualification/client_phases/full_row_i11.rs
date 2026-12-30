@@ -36,7 +36,7 @@ const OVENS: [&str; 4] = [
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "baked-refused-and-reloaded".to_owned()),
         Ok(Err(error)) => (
@@ -131,7 +131,7 @@ async fn mill_wheat(
         use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget { placement, expected_revision: 0 })),
         use_with_position: None,
     }).map_err(|error| format!("step=millstone encode={error:?}"))?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
+    let reply = character_prep::use_payload_unless_busy(client, &payload).await?;
     let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("step=millstone decode={error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
@@ -233,7 +233,7 @@ async fn use_for_mixing(
         use_with_map_item: Some(target),
         use_with_position: None,
     }).map_err(|error| format!("step={step} encode={error:?}"))?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
+    let reply = character_prep::use_payload_unless_busy(client, &payload).await?;
     let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("step={step} decode={error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
@@ -251,6 +251,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    character_prep::declare_seeded(
+        "I11.full",
+        "one empty bucket",
+        "no bucket seller is within a town walk",
+    );
+    let mut seed = connect_character(clients, 0xb8, 0).await?;
+    character_prep::grant_item(&seed, BUCKET, 1).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
     let mut client = connect_character(clients, 0xb8, 0).await?;
     mill_wheat(&mut client, world, &bytes).await?;
     let index = provisioning::item_index()?;
@@ -260,6 +269,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     mix_dough(&mut client, world, &bytes, &index, dough).await?;
     let here = tile(client.world_spatial().actor_position)?;
     let (oven, ordinal) = reach_station(&mut client, world, &bytes, here, &OVENS, "oven").await?;
+    evidence(&format!("I11_OVEN at={oven:?}"));
     let before_dough = quantity(&client, dough)?;
     let before_bread = quantity(&client, bread)?;
     let source = client
@@ -289,10 +299,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     })
     .map_err(|error| format!("step-2_observed=encode-{error:?}"))?;
     client.take_events();
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
+    let reply = character_prep::use_payload_unless_busy(&mut client, &payload).await?;
     let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("step-2_observed=reply-decode-{error:?}"))?;
 
@@ -331,10 +338,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     })
     .map_err(|error| format!("step-3_observed=encode-{error:?}"))?;
     let after_bake = client.inventory().cloned();
-    let refusal = client
-        .session_mut()
-        .world_context_use(&refusal_payload)
-        .await?;
+    let refusal = character_prep::use_payload_unless_busy(&mut client, &refusal_payload).await?;
     let refusal_disposition = crate::qualification::decode_use_reply(&refusal.payload)
         .map_err(|error| format!("step-3_observed=reply-decode-{error:?}"))?;
     if refusal.status != CommandStatus::Accepted

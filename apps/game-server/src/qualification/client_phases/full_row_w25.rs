@@ -3,6 +3,8 @@
 //!    carries a step must carry the facing of that step.
 //! 2. Walk to an authored peaceful animal and do not attack it: it must step by itself, with the
 //!    same facing rule. It keeps to a player it sees, so the player walks a few tiles now and then.
+//! 3. Let a Rat chase the player: its steps carry their facing, and once it stands beside the
+//!    player it turns to them without a step (Crystal `monster.cpp` `updateLookDirection`).
 //!
 //! A diagonal step faces east or west (Crystal `map.cpp` `moveCreature`: horizontal wins).
 use super::*;
@@ -26,19 +28,25 @@ const STEPS: usize = 6;
 const STROLL_EVERY: Duration = Duration::from_secs(5);
 /// Straight neighbours an animal needs so that its random steps show more than one facing.
 const ROOM: usize = 3;
+/// A monster that chases and bites, and does no harm to the fixture's level.
+const HUNTER: &str = "oteryn:creature.rat";
+/// Times the hunter must be seen standing beside the player and looking at them.
+const LOOKS: usize = 4;
+/// Longest wait for that look: two attack turns of 2 s and the way to the player.
+const LOOK_WAIT: Duration = Duration::from_secs(6);
 /// Tiles around the town start in which the NPC group is looked for.
 const NPC_RANGE: u16 = 60;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients)))
+        verdict::indexed_timeout(Duration::from_secs(600), verdict::observe(journey(clients)))
             .await
             .unwrap_or_else(|_| Err("step=journey observed=timeout".into()));
     let (status, detail) = match result {
         Ok(()) => (
             "PASS",
-            "npcs-and-animals-step-and-face-their-step".to_owned(),
+            "npcs-animals-and-a-hunter-face-their-step-and-target".to_owned(),
         ),
         Err(error) => (
             "FAIL",
@@ -78,8 +86,25 @@ const fn facing(detail: EntityDetail) -> Option<StepDirection> {
     }
 }
 
+/// Whether an actor on `from` that looks `facing` looks at `target`: along the longer axis, and on
+/// an exact diagonal along either one.
+const fn looks_at(facing: StepDirection, from: (i32, i32), target: (i32, i32)) -> bool {
+    let (dx, dy) = (target.0 - from.0, target.1 - from.1);
+    match facing {
+        StepDirection::East => dx > 0 && dx.abs() >= dy.abs(),
+        StepDirection::West => dx < 0 && dx.abs() >= dy.abs(),
+        StepDirection::South => dy > 0 && dy.abs() >= dx.abs(),
+        StepDirection::North => dy < 0 && dy.abs() >= dx.abs(),
+        _ => false,
+    }
+}
+
 #[derive(Default)]
 struct Watch {
+    /// Tiles of the chased player since the last look; empty for actors that chase nobody.
+    prey: Vec<(i32, i32)>,
+    /// Steps that arrived together with the turn to the player.
+    turned: usize,
     seen: BTreeMap<EntityRef, ActorPosition>,
     steps: usize,
     facings: BTreeSet<u8>,
@@ -97,7 +122,12 @@ impl Watch {
         self.steps += 1;
         self.facings.insert(expected as u8);
         let observed = facing(entry.detail);
-        if observed != Some(expected) {
+        let at = (entry.position.x, entry.position.y);
+        if observed != Some(expected)
+            && observed.is_some_and(|look| self.prey.iter().any(|prey| looks_at(look, at, *prey)))
+        {
+            self.turned += 1;
+        } else if observed != Some(expected) {
             self.wrong.push(format!(
                 "{}:{before:?}->{:?}:expected={expected:?}:observed={observed:?}",
                 entry
@@ -182,6 +212,7 @@ async fn watch(
         steps,
         facings,
         wrong,
+        ..
     } = &watch;
     evidence(&format!(
         "W25_CHECK step={step} actors={} steps={steps} facings={} wrong={}",
@@ -201,6 +232,122 @@ async fn watch(
             "step={step} observed=actors-{}-steps-{steps}-facings-{} need=steps-{STEPS}-facings-{FACINGS}",
             seen.len(),
             facings.len()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Walk away from a hunter again and again: it must follow facing its steps, and look at the player
+/// whenever it has reached them.
+async fn hunted(client: &mut DevClientSession, world: &BundleWorld, name: &str) -> TestResult {
+    client.take_events();
+    let mut watch = Watch::default();
+    let selected = |entry: &WorldSpatialEntity| creature_sweep::creature_named(entry, name);
+    for entry in client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| entities.others())
+        .filter(|entry| selected(entry))
+    {
+        watch.observe(entry);
+    }
+    let deadline = tokio::time::Instant::now() + WATCH;
+    verdict::Harness::global().bounded_wait(deadline, "hunter-movement");
+    let (mut looks, mut looked, mut away) = (0, BTreeSet::new(), Vec::new());
+    while (!watch.enough() || looks < LOOKS || looked.len() < FACINGS)
+        && tokio::time::Instant::now() < deadline
+    {
+        let from = tile(client.world_spatial().actor_position)?;
+        let standing = visible_blocking_tiles(client);
+        let path = route_avoiding(
+            world,
+            from,
+            |at| at.floor == from.floor && at.x.abs_diff(from.x).max(at.y.abs_diff(from.y)) == 3,
+            |at| !standing.contains(&at),
+        );
+        if let Some(path) = path {
+            let mut at = from;
+            watch.prey = vec![(from.x.into(), from.y.into())];
+            for direction in &path {
+                at = destination(world, at, *direction).unwrap_or(at);
+                watch.prey.push((at.x.into(), at.y.into()));
+            }
+            walk_with_landing_budget(
+                client,
+                &path,
+                |at, direction| destination(world, at, direction),
+                None,
+                None,
+                None,
+                |event| watch.event(event, selected),
+            )
+            .await?;
+        }
+        let own = client.world_spatial().actor_position;
+        let own = (own.x, own.y);
+        watch.prey.push(own);
+        // The hunter stands beside the player: it has to look at them within its next attacks.
+        let until = tokio::time::Instant::now() + LOOK_WAIT;
+        let mut last = None;
+        while tokio::time::Instant::now() < until {
+            client.service_liveness(Duration::from_millis(250)).await?;
+            for event in client.take_events() {
+                watch.event(&event, selected);
+            }
+            last = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|entities| entities.others())
+                .filter(|entry| selected(entry))
+                .filter(|entry| {
+                    let at = entry.position;
+                    at.x.abs_diff(own.0).max(at.y.abs_diff(own.1)) == 1
+                })
+                .map(|entry| (entry.position, facing(entry.detail)))
+                .next();
+            if let Some((at, Some(look))) = last
+                && looks_at(look, (at.x, at.y), own)
+            {
+                looks += 1;
+                looked.insert(look as u8);
+                last = None;
+                break;
+            }
+        }
+        if let Some((at, look)) = last {
+            away.push(format!("hunter={at:?}:looks={look:?}:player={own:?}"));
+        }
+    }
+    evidence(&format!(
+        "W25_CHECK step=hunter steps={} facings={} wrong={} step-with-turn={} looks={looks} look-facings={} looks-away={}",
+        watch.steps,
+        watch.facings.len(),
+        watch.wrong.len(),
+        watch.turned,
+        looked.len(),
+        away.len()
+    ));
+    if let Some(first) = away.first() {
+        return Err(format!(
+            "step=hunter observed=beside-the-player-but-looks-away-{}-times first={first}",
+            away.len()
+        )
+        .into());
+    }
+    if let Some(first) = watch.wrong.first() {
+        return Err(format!(
+            "step=hunter observed=wrong-facing-in-{}-of-{}-steps first={first}",
+            watch.wrong.len(),
+            watch.steps
+        )
+        .into());
+    }
+    if !watch.enough() || looks < LOOKS || looked.len() < FACINGS {
+        return Err(format!(
+            "step=hunter observed=steps-{}-looks-{looks}-look-facings-{} need=steps-{STEPS}-looks-{LOOKS}-look-facings-{FACINGS}",
+            watch.steps,
+            looked.len()
         )
         .into());
     }
@@ -336,17 +483,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .await
     }
     .await;
-    let (logout, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
-    let failures: Vec<_> = [npcs, animals]
+    let hunter: TestResult = async {
+        travel_to_spawn(&mut client, world, &metadata.spawns, HUNTER).await?;
+        hunted(&mut client, world, creature_sweep::display_name(HUNTER)?).await
+    }
+    .await;
+    // The hunters renew the fight lock until the character stands in a protection zone.
+    let logout = full_row_s15b::retreat_and_logout(&mut client, world).await;
+    let failures: Vec<_> = [npcs, animals, hunter, logout]
         .into_iter()
         .filter_map(Result::err)
         .map(|error| error.to_string())
         .collect();
     if !failures.is_empty() {
         return Err(failures.join(";").into());
-    }
-    if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={detail} need=accepted").into());
     }
     Ok(())
 }
@@ -393,5 +543,27 @@ mod tests {
         assert!(watch.wrong.is_empty());
         watch.observe(&animal(at(5, 5), StepDirection::South));
         assert_eq!((watch.steps, watch.wrong.len()), (2, 1));
+    }
+
+    #[test]
+    fn a_hunter_looks_at_its_prey_along_the_longer_axis() {
+        assert!(looks_at(StepDirection::East, (5, 5), (6, 5)));
+        assert!(!looks_at(StepDirection::West, (5, 5), (6, 5)));
+        assert!(looks_at(StepDirection::East, (5, 5), (6, 6)));
+        assert!(looks_at(StepDirection::South, (5, 5), (6, 6)));
+        assert!(!looks_at(StepDirection::North, (5, 5), (6, 6)));
+    }
+
+    #[test]
+    fn a_step_that_turns_to_the_prey_is_counted_apart() {
+        let mut watch = Watch {
+            prey: vec![(5, 9)],
+            ..Watch::default()
+        };
+        watch.observe(&animal(at(5, 5), StepDirection::South));
+        watch.observe(&animal(at(6, 5), StepDirection::South));
+        assert_eq!((watch.turned, watch.wrong.len()), (1, 0));
+        watch.observe(&animal(at(5, 5), StepDirection::North));
+        assert_eq!((watch.turned, watch.wrong.len()), (1, 1));
     }
 }

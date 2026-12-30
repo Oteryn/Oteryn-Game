@@ -121,7 +121,7 @@ async fn defeat_primal(
             .any(|slot| slot.item.item_definition_ref == axe)
     });
     evidence(&format!(
-        "W10_FIXTURE level=1000 axe_skill=120 weapon=royal_axe_7434 equipped={equipped} damage_type=physical primal_starting_hp=1000"
+        "W10_FIXTURE level=1000 axe_skill=220 weapon=royal_axe_7434 equipped={equipped} damage_type=physical primal_starting_hp=1000"
     ));
     let reply = client.session_mut().attack_target(Some(&target)).await?;
     if !equipped {

@@ -211,7 +211,10 @@ async fn open_non_container(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn item_text(client: &mut DevClientSession, handle: ItemHandle) -> TestResult<String> {
+pub(super) async fn item_text(
+    client: &mut DevClientSession,
+    handle: ItemHandle,
+) -> TestResult<String> {
     let payload = look::encode_item_look_intent(look::ItemLookIntent {
         target: look::ItemLookTarget::Item(handle),
     })
@@ -504,13 +507,11 @@ async fn view_limit(clients: &SeamClients<'_>) -> TestResult {
     );
     let mut client = connect_world(clients, 0xa4).await?;
     let bag = carried(&client, reference(2856)?)?.handle;
-    if open(&mut client, bag).await? != tree::ContainerViewOutcome::Opened {
-        return Err("cannot open the first present to make room for the fixture".into());
-    }
-    // The starter backpack has 20 slots. Put the loose kit in the first present
-    // before adding 16 empty presents. This keeps every existing item carried.
+    // The starter backpack has 20 slots. Lay the loose kit on the ground before adding 16
+    // presents. No later step needs it.
+    let ActorPosition { x, y, floor } = client.world_spatial().actor_position;
     while let Some(entry) = client.inventory().and_then(|inventory| {
-        (inventory.entries.len() > 4)
+        (inventory.entries.len() > 1)
             .then(|| {
                 inventory
                     .entries
@@ -524,14 +525,14 @@ async fn view_limit(clients: &SeamClients<'_>) -> TestResult {
             &mut client,
             &items::ItemMoveIntent {
                 source: entry.handle,
-                destination: To::Container(bag, None),
+                destination: To::Ground(items::WorldTilePosition { x, y, floor }),
             },
         )
         .await?;
         if reply.outcome != ItemMoveOutcome::Moved {
             return Err(format!("making room for present fixture: {reply:?}").into());
         }
-        character_prep::await_state(&mut client, "kit moved into present", |client, _| {
+        character_prep::await_state(&mut client, "kit laid on the ground", |client, _| {
             client
                 .inventory()
                 .filter(|inventory| {
@@ -612,6 +613,23 @@ async fn simultaneous_views(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+/// Opens one bag. It may still settle after a move, so the player clicks it again.
+async fn open_settled(
+    client: &mut DevClientSession,
+    bag: items::ItemHandle,
+) -> TestResult<oteryn_protocol_oteryn::container_tree::ContainerView> {
+    let mut clicks = 1;
+    loop {
+        match full_e2ef3::e2ei_a::open_container(client, bag).await {
+            Err(error) if clicks < 5 && error.to_string().contains("Stale") => {
+                clicks += 1;
+                client.service_liveness(Duration::from_millis(500)).await?;
+            }
+            opened => return opened,
+        }
+    }
+}
+
 async fn nested_food(client: &mut DevClientSession) -> TestResult {
     let present = carried(client, reference(2856)?)?.handle;
     let basket = carried(client, reference(2855)?)?.handle;
@@ -620,7 +638,7 @@ async fn nested_food(client: &mut DevClientSession) -> TestResult {
     if stack.count.get() < 2 {
         return Err("nested food fixture needs at least two units in one stack".into());
     }
-    for (source, parent) in [(basket, present), (stack.handle, basket)] {
+    for (source, parent) in [(stack.handle, basket), (basket, present)] {
         let (moved, _, _) = character_prep::move_item_unless_busy(
             client,
             &items::ItemMoveIntent {
@@ -633,12 +651,24 @@ async fn nested_food(client: &mut DevClientSession) -> TestResult {
             return Err(format!("move {source} into {parent} for nested meal: {moved:?}").into());
         }
     }
-    let view = full_e2ef3::e2ei_a::open_container(client, basket).await?;
-    if view.parent_handle != Some(present) || !view.entries.contains(&stack) {
-        return Err(
-            format!("two-deep basket should contain the staged meat stack: {view:?}").into(),
-        );
-    }
+    // The player opens the present first and then the basket seen inside it.
+    let outer = open_settled(client, present).await?;
+    // A bag that moved into another one can have a new handle, so the player clicks what is shown.
+    let inner = reference(2855)?;
+    let basket = outer
+        .entries
+        .iter()
+        .find(|entry| entry.item_definition_ref == inner)
+        .map(|entry| entry.handle)
+        .ok_or_else(|| format!("the opened present should show the basket: {outer:?}"))?;
+    let view = open_settled(client, basket).await?;
+    let stack = view
+        .entries
+        .iter()
+        .copied()
+        .find(|entry| entry.item_definition_ref == meat && entry.count == stack.count)
+        .filter(|_| view.parent_handle == Some(present))
+        .ok_or_else(|| format!("two-deep basket should contain the staged meat stack: {view:?}"))?;
     let (_, disposition, _) =
         character_prep::use_item_unless_busy(client, stack.handle, Duration::from_secs(15)).await?;
     if disposition != UseDisposition::Committed {

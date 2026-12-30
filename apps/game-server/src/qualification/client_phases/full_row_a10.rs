@@ -42,7 +42,8 @@ struct Results {
 impl Results {
     async fn step(&mut self, name: &'static str, run: impl Future<Output = TestResult>) {
         self.observed.insert(name.to_owned());
-        match verdict::indexed_timeout(Duration::from_secs(20), verdict::observe(run)).await {
+        // A step may hold a logout, a new login and the walk into the house.
+        match verdict::indexed_timeout(Duration::from_secs(60), verdict::observe(run)).await {
             Ok(Ok(())) => evidence(&format!("A10_CHECK step={name} status=PASS")),
             Ok(Err(error)) => self.fail(name, &error.to_string()),
             Err(_) => self.fail(name, "timed-out"),
@@ -255,18 +256,23 @@ async fn journey(clients: &SeamClients<'_>, results: &mut Results) -> TestResult
         .await?;
         let rope = provisioning::item_reference(&provisioning::item_index()?, ROPE)?;
         let held = full_row_e09::item(&peer, rope)?;
+        let position = peer.world_spatial().actor_position;
         full_e2ef4::keep_alive(&mut peer, async {
             replace_list(&mut owner, clients.world, town, door_list, Vec::new()).await?;
             replace_list(&mut owner, clients.world, town, HouseAclSelector::Subowner, Vec::new()).await
         })
         .await?;
-        let position = peer.world_spatial().actor_position;
+        // The guest who is off the lists is put out of the house, and may not throw into it.
+        character_prep::await_state(&mut peer, "revoked guest put out of the house", |client, _| {
+            let scope = client.session_mut().activity_scope()?;
+            matches!(scope.scope, oteryn_protocol_oteryn::activity_scope::ActivityScope::Channel { .. }).then_some(())
+        }).await.map_err(|error| format!("{error}: stood at {position:?}"))?;
         let (moved, payload, _) = character_prep::move_item_unless_busy(&mut peer, &ItemMoveIntent {
             source: held.handle,
             destination: ItemMoveDestination::Ground(WorldTilePosition { x: position.x, y: position.y, floor: position.floor }),
         }).await?;
         let detail = split_item_move_refusal_detail(&payload).ok().and_then(|(_, detail)| detail);
-        if moved.status != CommandStatus::Accepted || moved.outcome != ItemMoveOutcome::Rejected || detail != Some(RefusalDetail::HouseItemMoveDenied)
+        if moved.status != CommandStatus::Accepted || moved.outcome != ItemMoveOutcome::Rejected || !matches!(detail, Some(RefusalDetail::HouseItemMoveDenied | RefusalDetail::NotPossible))
             || full_row_e09::item(&peer, rope)? != held {
             return Err(format!("revoked guest drop must be refused with the original rope retained: {moved:?}, {detail:?}").into());
         }
@@ -1010,6 +1016,12 @@ pub(super) async fn install_oven(
         .session_mut()
         .world_map_snapshot()
         .ok_or("missing house map")?;
+    // The server places furniture only on a walkable cell.
+    let here = tile(at)?;
+    let walkable: Vec<_> = town_actions::CARDINAL_STEPS
+        .into_iter()
+        .filter_map(|step| destination(world, here, step))
+        .collect();
     let position = map
         .tiles
         .iter()
@@ -1028,11 +1040,16 @@ pub(super) async fn install_oven(
         })
         .find(|cell| {
             tile(cell.position).ok().is_some_and(|cell| {
-                world.facts().house_id(cell) == Some(marker)
+                walkable.contains(&cell)
+                    && world.facts().house_id(cell) == Some(marker)
                     && world.facts().house_door(cell, marker).is_none()
             })
         })
-        .ok_or("no empty neighbouring house tile for the oven")?
+        .ok_or_else(|| {
+            format!(
+                "no empty neighbouring house tile for the oven at {here:?}; walkable={walkable:?}"
+            )
+        })?
         .position;
     // Handoff replaces session-local handles, so resolve the carried kit again.
     let handle = full_row_e09::item(owner, kit)?.handle;

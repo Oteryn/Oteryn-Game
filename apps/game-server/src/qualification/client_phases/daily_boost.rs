@@ -1,5 +1,40 @@
 //! Daily boost and reward over the real node; reference: `client_e2e/daily_boost.rs`.
 use super::*;
+/// Replace today's boosted creature or boss. The World draws both at random, and only a weak one
+/// can be hunted by a row; rows declare the choice as seeded. The query re-reads the stored row.
+pub(super) async fn seed_choice(
+    clients: &SeamClients<'_>,
+    client: &mut oteryn_dev_client::DevClientSession,
+    creature: Option<&str>,
+    boss: Option<&str>,
+) -> TestResult<oteryn_protocol_oteryn::daily_boost::DailyBoostView> {
+    let drawn = reward_selection(client).await?;
+    let creature = creature.unwrap_or(&drawn.creature_key);
+    let boss = boss.unwrap_or(&drawn.boss_key);
+    let write = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query(
+            "UPDATE game_world_daily_boosts SET creature_key=$1, boss_key=$2
+             WHERE world_id=encode($3,'hex')::uuid AND reset_epoch=$4::text::numeric",
+        )
+        .bind(creature)
+        .bind(boss)
+        .bind(clients.world.as_slice())
+        .bind(drawn.reset_epoch.to_string())
+        .execute(&mut db)
+        .await
+    };
+    let updated = within_fixture_database("daily choice write", write).await??;
+    if updated.rows_affected() != 1 {
+        return Err("the daily choice fixture found no stored choice".into());
+    }
+    let seeded = reward_selection(client).await?;
+    if seeded.creature_key != creature || seeded.boss_key != boss {
+        return Err(format!("the seeded daily choice is not served: {seeded:?}").into());
+    }
+    Ok(seeded)
+}
+
 pub(super) async fn reward_selection(
     client: &mut oteryn_dev_client::DevClientSession,
 ) -> TestResult<oteryn_protocol_oteryn::daily_boost::DailyBoostView> {

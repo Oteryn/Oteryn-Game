@@ -77,10 +77,17 @@ async fn walk_to_approach(
     sources: &BTreeSet<&str>,
     deadline: Instant,
 ) -> TestResult<Result<(), usize>> {
+    let closed_until = deadline.min(Instant::now() + Duration::from_secs(30));
     loop {
         let from = tile(client.world_spatial().actor_position)?;
         let path = match spawn_route(client, world, from, approaches).await? {
             Ok(path) => path,
+            // Bodies can close the only way out for a moment; they move on.
+            Err(_) if Instant::now() < closed_until && !occupied_tiles(client).is_empty() => {
+                client.service_liveness(Duration::from_millis(500)).await?;
+                client.take_events();
+                continue;
+            }
             Err(visited) => return Ok(Err(visited)),
         };
         let goal = path.iter().try_fold(from, |at, action| match *action {
@@ -366,7 +373,7 @@ impl Hunt<'_> {
             return Err(format!("hunt chase mode refused: {reply:?}").into());
         }
         let mut position = target.position;
-        let mut removed = false;
+        let mut removed_at: Option<Instant> = None;
         let mut corpses = Vec::new();
         client.take_events();
         // The target can have moved since it was chosen, and the cleared events held that move.
@@ -402,7 +409,9 @@ impl Hunt<'_> {
                     {
                         position = updated.position;
                     }
-                    removed |= delta.value.leave.contains(&target.entity);
+                    if delta.value.leave.contains(&target.entity) {
+                        removed_at.get_or_insert_with(Instant::now);
+                    }
                     corpses.extend(
                         delta
                             .value
@@ -412,10 +421,17 @@ impl Hunt<'_> {
                     );
                 }
             }
-            if removed
+            // The last step of a dying target can arrive with its removal only. When a second
+            // brought no corpse on its known tile, the one corpse of this fight one tile away
+            // is its corpse.
+            let stepped = matches!(corpses.as_slice(), [only]
+                if removed_at.is_some_and(|at| at.elapsed() >= Duration::from_secs(1))
+                    && only.position.floor == position.floor
+                    && only.position.x.abs_diff(position.x).max(only.position.y.abs_diff(position.y)) <= 1);
+            if removed_at.is_some()
                 && let Some((corpse, handle)) = corpses
                     .iter()
-                    .filter(|corpse| corpse.position == position)
+                    .filter(|corpse| corpse.position == position || stepped)
                     .find_map(|entered| {
                         let corpse = *client.world_entities()?.get(&entered.entity)?;
                         match corpse.detail {
@@ -439,7 +455,7 @@ impl Hunt<'_> {
             if Instant::now() >= deadline {
                 let stop = client.session_mut().attack_target(None).await?;
                 let restore = client.session_mut().set_fight_modes(&prior_modes).await?;
-                let missing = if removed {
+                let missing = if removed_at.is_some() {
                     "bound-corpse-item-handle"
                 } else {
                     "target-removal"
@@ -1315,18 +1331,56 @@ async fn shop_quiver(
         })
         .collect();
     let here = tile(client.world_spatial().actor_position)?;
-    let in_reach = |at: TilePos, p: &oteryn_world_bundle::npc::Placement| {
+    let sellers: Vec<_> = npcs
+        .npcs
+        .iter()
+        .filter(|npc| sellers.contains(&npc.key))
+        .collect();
+    let stands: Vec<TilePos> = sellers
+        .iter()
+        .flat_map(|npc| &npc.placements)
+        .map(|p| TilePos {
+            x: p.x,
+            y: p.y,
+            floor: p.floor,
+        })
+        .collect();
+    let in_reach = |at: TilePos, p: TilePos| {
         at.floor == p.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
     };
-    let (npc, path) = npcs.npcs.iter().filter(|npc| sellers.contains(&npc.key))
-        .filter_map(|npc| {
-            route_avoiding(world, here,
-                |at| npc.placements.iter().any(|p| in_reach(at, p)),
-                |at| route_available(at) && at != WOLF_TILE && !npc.placements.iter().any(|p| p.x == at.x && p.y == at.y && p.floor == at.floor),
-            ).map(|path| (npc, path))
-        }).min_by_key(|(_, path)| path.len())
-        .ok_or_else(|| format!("NPC trade route from {here:?} to {sellers:?} unreachable for quiver 35562 / arrow 3447"))?;
-    walk(client, world, &path).await?;
+    // The hunt before this step can end below the town, so the way may use ladders and stairs.
+    // The search can outlast the server's liveness wait, so it runs beside the session.
+    let goals = stands.clone();
+    let path = off_session_task(client, move || {
+        town_actions::town_action_route_avoiding(
+            world,
+            here,
+            |at| goals.iter().any(|p| in_reach(at, *p)),
+            true,
+            |at| route_available(at) && at != WOLF_TILE && !goals.contains(&at),
+        )
+    })
+    .await?
+    .ok_or_else(|| {
+        format!(
+            "NPC trade route from {here:?} to {stands:?} unreachable for quiver 35562 / arrow 3447"
+        )
+    })?;
+    town_actions::walk_town_actions(client, world, &path).await?;
+    let arrived = tile(client.world_spatial().actor_position)?;
+    let npc = sellers
+        .into_iter()
+        .find(|npc| {
+            npc.placements.iter().any(|p| {
+                let stand = TilePos {
+                    x: p.x,
+                    y: p.y,
+                    floor: p.floor,
+                };
+                in_reach(arrived, stand)
+            })
+        })
+        .ok_or("no quiver seller at the end of the route")?;
     let name = npc
         .key
         .strip_prefix("oteryn:npc.")
@@ -1425,6 +1479,46 @@ fn equipped_quiver(
         .iter()
         .find(|entry| entry.item.item_definition_ref == definition)
         .map(|entry| entry.item.handle)
+}
+
+/// Only a Paladin may wear a quiver, so the dedicated Paladin plays this part while the core
+/// character rests.
+async fn paladin_quiver(
+    client: &mut Option<DevClientSession>,
+    clients: &SeamClients<'_>,
+    hunt: &Hunt<'_>,
+    npcs: &oteryn_world_bundle::npc::Table,
+    town: TilePos,
+) -> TestResult {
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_I17_ACCOUNT")]).await?;
+    let paladin = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::declare_seeded(
+        I07,
+        "500 gold in platinum coins",
+        "the rat hunts of this row belong to the core character; the Paladin only shops",
+    );
+    if let Some(mut core) = client.take() {
+        // A creature of the hunting ground would keep the fight going.
+        travel(&mut core, hunt.world, move |at| at == town).await?;
+        full_row_p05::logout_after_combat(&mut core).await?;
+    }
+    let result: TestResult = async {
+        let wearer = character_prep::connect_world_with_items(&paladin, 0xc7, &[(3035, 5)]).await?;
+        let mut wearer = Some(wearer);
+        quiver(&mut wearer, &paladin, hunt, npcs, town).await?;
+        if let Some(mut wearer) = wearer {
+            full_row_p05::logout_after_combat(&mut wearer).await?;
+        }
+        Ok(())
+    }
+    .await;
+    *client = Some(connect_world(clients, 0xc9).await?);
+    result
 }
 
 async fn quiver(
@@ -1680,7 +1774,7 @@ pub(super) async fn run(
         });
     }
     if observed.is_ok() {
-        observed = quiver(&mut client, clients, &hunt, &metadata.npcs, town)
+        observed = paladin_quiver(&mut client, clients, &hunt, &metadata.npcs, town)
             .await
             .map_err(|error| {
                 (

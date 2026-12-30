@@ -87,12 +87,12 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     character_prep::declare_seeded(
         "W03.full",
-        "level-1000-knight,royal-axe,faceless-bane-placement,reward-chest-placement,uncollected-eight-day-old-copy-of-the-earned-reward",
+        "level-1000-knight,axe-220,royal-axe,phantasmal-axe,armour,health-and-strong-mana-potions,faceless-bane-placement,reward-chest-placement,uncollected-eight-day-old-copy-of-the-earned-reward",
         "Earn one boss reward and collect it at an authored chest within the row budget; an uncollected reward expires only after seven days",
     );
     let mut row = Row::new();
     let result = verdict::indexed_timeout(
-        Duration::from_secs(450),
+        Duration::from_secs(1_400),
         verdict::observe(journey(&mut row, clients, fixture)),
     )
     .await;
@@ -333,7 +333,7 @@ async fn journey(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
 ) -> TestResult {
-    let mut client = client_row_w10::provision_boss_knight(clients, 1).await?;
+    let mut client = super::full_row_w02::supplied_knight(clients).await?;
     let world = super::full_row_w02::lever_world(clients)?;
     let prior = open(&mut client).await?;
     super::full_row_w02::defeat_faceless_bane(clients, fixture, &mut client, world).await?;

@@ -660,8 +660,9 @@ pub(super) async fn hunt_target_reported(
             break (corpse, *raw, *gained);
         }
         if tokio::time::Instant::now() >= deadline {
+            let left = client.world_entities().and_then(|entities| entities.get(&target.entity).copied());
             client.session_mut().attack_target(None).await?;
-            return Err(format!("step=hunt-credit race={key} missing target corpse, kill credit or XP; kills={kills:?} experience={experience:?}").into());
+            return Err(format!("step=hunt-credit race={key} missing target corpse, kill credit or XP; kills={kills:?} experience={experience:?} target={left:?}").into());
         }
     };
     client.session_mut().attack_target(None).await?;
@@ -829,8 +830,10 @@ async fn buy_talisman_from_hanna(
             )
         })
     };
-    let path = route(world, from, near_hanna).ok_or("Hanna has no walking route")?;
-    walk(client, world, &path).await?;
+    // Closed doors stand on the way into the shop.
+    let path =
+        town_action_route(world, from, near_hanna, true).ok_or("Hanna has no walking route")?;
+    walk_town_actions(client, world, &path).await?;
     let actor = npc_lookup::live_npc(client, world, hanna).await?;
     for text in ["hi", "trade"] {
         let response = npc_shop::talk(
@@ -879,8 +882,9 @@ async fn buy_talisman_from_hanna(
     }
     // The hunts need the open ground near the start tile, not the shop.
     let shop = tile(client.world_spatial().actor_position)?;
-    let back = route(world, shop, |at| at == from).ok_or("Hanna has no walking route back")?;
-    walk(client, world, &back).await
+    let back = town_action_route(world, shop, |at| at == from, true)
+        .ok_or("Hanna has no walking route back")?;
+    walk_town_actions(client, world, &back).await
 }
 
 fn failed(step: u8) -> impl Fn(Box<dyn std::error::Error>) -> StepFailure {

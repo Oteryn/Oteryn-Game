@@ -260,13 +260,14 @@ fn content_augment() -> TestResult<u64> {
         .ok_or_else(|| format!("content binds no base_damage augment of {SPELL_NAME} to {key}").into())
 }
 
-struct CreatureProfile {
-    health: u64,
+pub(super) struct CreatureProfile {
+    pub(super) health: u64,
     display_name: String,
     neutral_target: bool,
 }
 
-fn creature_profiles() -> TestResult<std::collections::BTreeMap<String, CreatureProfile>> {
+pub(super) fn creature_profiles()
+-> TestResult<std::collections::BTreeMap<String, CreatureProfile>> {
     let mut profiles = std::collections::BTreeMap::new();
     for entry in std::fs::read_dir(root().join("content/creatures/definitions"))? {
         let path = entry?.path();
@@ -937,20 +938,33 @@ async fn build_harmony(
     client: &mut DevClientSession,
     spell: NonZeroU32,
 ) -> TestResult {
-    let target = hunt.target(client).await?;
-    let own = own_entity(client)?;
-    let position = client.world_spatial().actor_position;
-    super::client_row_c12::build_harmony(
-        client.session_mut(),
-        own,
-        target,
-        position,
-        spell,
-        0,
-        false,
-    )
-    .await?;
-    Ok(())
+    // The previous cast can still hold the attack group; a player presses again after it.
+    let ready_by = tokio::time::Instant::now() + COMMAND_BUDGET;
+    loop {
+        let target = hunt.target(client).await?;
+        let own = own_entity(client)?;
+        let position = client.world_spatial().actor_position;
+        let built = super::client_row_c12::build_harmony(
+            client.session_mut(),
+            own,
+            target,
+            position,
+            spell,
+            0,
+            false,
+        )
+        .await;
+        match built {
+            Ok(_) => return Ok(()),
+            Err(error)
+                if error.to_string().contains("CoolingDown")
+                    && tokio::time::Instant::now() < ready_by =>
+            {
+                client.service_liveness(Duration::from_millis(500)).await?;
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 async fn restore_cast_mana(client: &mut DevClientSession) -> TestResult {
@@ -1240,7 +1254,14 @@ pub(super) async fn walk_exact_route(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    for &direction in path {
+    let start = tile(client.world_spatial().actor_position)?;
+    let goal = path
+        .iter()
+        .try_fold(start, |at, &direction| destination(world, at, direction))
+        .ok_or("C12 planned route has no landing")?;
+    let mut path = std::collections::VecDeque::from(path.to_vec());
+    let mut detours = 3_u8;
+    while let Some(direction) = path.pop_front() {
         let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("C12 planned STEP has no landing")?;
@@ -1254,22 +1275,42 @@ pub(super) async fn walk_exact_route(
         ));
         let mut step = client.step(direction).await?;
         // A walking NPC or creature can stand on the next tile. Wait until it moves on and take
-        // the same step again, as a player does. A tile blocked without a visible occupant, or
-        // one that stays occupied, still fails below.
+        // the same step again, as a player does. The one that blocked the step may have left the
+        // tile before its answer arrived, so an empty tile is tried again twice. A tile that
+        // stays blocked, or stays occupied, still fails below.
+        let mut empty_retries = 2_u8;
+        let mut around = None;
         let occupied_until = tokio::time::Instant::now() + Duration::from_secs(20);
         while step.disposition == oteryn_protocol_oteryn::world_spatial::StepDisposition::Blocked
             && tile(client.world_spatial().actor_position)? == from
-            && !return_occupants(client, expected)?.is_empty()
             && tokio::time::Instant::now() < occupied_until
         {
+            if return_occupants(client, expected)?.is_empty() {
+                if empty_retries == 0 {
+                    break;
+                }
+                empty_retries -= 1;
+            }
             evidence(&format!(
                 "C12_STEP_OCCUPIED from={from:?} expected={expected:?}"
             ));
+            let taken = visible_blocking_tiles(client);
+            if detours > 0 && expected != goal && taken.contains(&expected) {
+                around = route_avoiding(world, from, |at| at == goal, |at| !taken.contains(&at));
+                if around.is_some() {
+                    break;
+                }
+            }
             client
                 .session_mut()
                 .service_liveness_discarding_events(Duration::from_millis(500))
                 .await?;
             step = client.step(direction).await?;
+        }
+        if let Some(around) = around {
+            detours -= 1;
+            path = around.into();
+            continue;
         }
         let actual = tile(client.world_spatial().actor_position)?;
         harness_support::route_step_reply(&step, from, expected, actual, || {
@@ -1400,10 +1441,14 @@ async fn use_blue_valley_portal(
         .ok_or("C12 Blue Valley portal placement key absent")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
-    let reply = client.use_object(&placement, 0).await?;
+    let revision = character_prep::published_revision(client, &placement)?;
+    let reply = client.use_object(&placement, revision).await?;
     require_mechanic_acceptance(reply.status, "C12 Blue Valley portal USE")?;
     if reply.disposition != UseDisposition::Committed {
-        return Err(format!("C12 Blue Valley portal {source:?} USE reply={reply:?}").into());
+        return Err(format!(
+            "C12 Blue Valley portal {source:?} USE revision={revision} reply={reply:?}"
+        )
+        .into());
     }
     let deadline = tokio::time::Instant::now() + COMMAND_BUDGET;
     while tile(client.world_spatial().actor_position)? != landing {

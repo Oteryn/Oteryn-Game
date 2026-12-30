@@ -169,13 +169,7 @@ async fn capture_journey(
     let mut capacity_change = None;
     let mut stats_view = stats_panel(client.session_mut());
     let before_payload = stats(client.session_mut(), &mut stats_view, BEFORE).await?;
-    let home = world
-        .base()
-        .subareas
-        .default_town
-        .and_then(|id| world.base().subareas.town(id))
-        .and_then(|town| town.temple)
-        .ok_or("C20a compiled temple missing")?;
+    let home = character_prep::home_temple(clients, 1, world).await?;
     let basis = spatial_basis::current(&mut client)?;
     let temple = ActorPosition {
         x: i32::from(home.x),
