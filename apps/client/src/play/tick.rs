@@ -81,9 +81,12 @@ impl PlayView {
                     self.enqueue(pushed.sounds);
                 }
                 PlayEvent::Combat(report) => self.apply_combat(report),
-                PlayEvent::LogoutRefused(result) => self
-                    .apply_logout_refusal(result)
-                    .map_err(|_| TickError::Render)?,
+                PlayEvent::LogoutRefused(result) => {
+                    #[cfg(bevy_shell)]
+                    link.system_notice(super::logout_refusal_text(result));
+                    self.apply_logout_refusal(result)
+                        .map_err(|_| TickError::Render)?;
+                }
                 PlayEvent::LoggedOut => return Err(TickError::Terminal(PlayEnd::LoggedOut)),
                 PlayEvent::Ended(class) => {
                     return Err(TickError::Terminal(

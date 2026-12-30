@@ -61,6 +61,11 @@ impl crate::play::PlayLink {
         crate::play::mailbox::lock(&self.mailbox).window_notice(NoticeKind::WorldInfo, message);
     }
 
+    /// A status line for the player over the game window.
+    pub(in crate::play) fn system_notice(&self, message: String) {
+        crate::play::mailbox::lock(&self.mailbox).window_notice(NoticeKind::System, message);
+    }
+
     #[cfg(test)]
     pub(crate) fn take_window_notices(&self) -> std::collections::VecDeque<WindowNotice> {
         std::mem::take(&mut crate::play::mailbox::lock(&self.mailbox).window_notices)
