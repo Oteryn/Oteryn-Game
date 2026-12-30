@@ -458,13 +458,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 if !states.commit(&runtime, actor, command.game_session_id, next) {
                     return Err(());
                 }
-                map.facts.emit_movement_speech(crate::map::facts::MovementSpeech {
-                    speaker: actor,
-                    position,
-                    talk_type: rule.speech_type,
-                    text: rule.use_text.to_owned(),
-                    captured_name: None,
-                });
+                map.facts
+                    .emit_movement_speech(crate::map::facts::MovementSpeech {
+                        speaker: actor,
+                        position,
+                        talk_type: rule.speech_type,
+                        text: rule.use_text.to_owned(),
+                        captured_name: None,
+                    });
                 states.owner_wake.notify_one();
                 return Ok(Some(outcome(UseDisposition::Committed)));
             }

@@ -938,6 +938,15 @@ async fn exercise(
             "oteryn:outfit.jester/quest-grant/2"
         ]
     );
+    for key in ["allow_cookies", "fool_at_heart", "perfect_fool"] {
+        let earned: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
+        )
+        .bind(format!("oteryn:achievement/{key}"))
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(earned, 1, "{key} after replay");
+    }
     journal(owner, a, true).await?;
 
     Ok(())
