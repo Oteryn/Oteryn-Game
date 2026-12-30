@@ -1,5 +1,5 @@
 //! Premium, an empty backpack, nearby NPCs and travel between plants are arranged.
-//! Every right comes from Chavis. Election effects after the tally are out of scope.
+//! Every right comes from Chavis.
 use super::classic_quest_native_fixtures::{self as native, walkable};
 use super::classic_quests_fixtures::{install, talk};
 use super::fixture::{Harness, debug, id, run};
@@ -222,6 +222,8 @@ async fn scenario(h: &Harness) -> TestResult {
     // Direct dispatch does not advance the wire session. Keep its first ID
     // reserved for the factory STEP and give each direct call a unique ID.
     let mut commands = (a.continuity.next_command_id + 1)..;
+    voting_board(o, a, h, &mut commands).await?;
+    relocate(o, a, start).await?;
     let denied = speak(o, a, &mut commands, marvin, &["hi", "voting", "boss"]).await?;
     assert!(!denied.is_empty());
     assert_eq!(
@@ -449,4 +451,83 @@ async fn approach(
     .find(|&cell| Some(cell) != exclude && walkable(o, cell))
     .ok_or_else(|| format!("no approach to {pos:?}"))?;
     relocate(o, a, near).await
+}
+
+// The previous period's tally is World history, independent of this character.
+async fn voting_board(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    h: &Harness,
+    commands: &mut std::ops::RangeFrom<u64>,
+) -> TestResult {
+    use oteryn_protocol_oteryn::chat::ChatLine;
+    let election = oteryn_gameplay_world_change::owner::civic::rathleton().ok_or("election")?;
+    let day: i64 = sqlx::query_scalar(
+        "SELECT (game_server_save_day(clock_timestamp()) - DATE '1970-01-01')::bigint",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    sqlx::query("INSERT INTO game_world_civic_ballot_totals (world_id,election_key,period,topic,choice,votes)
+        SELECT encode($1,'hex')::uuid,$2,$3,topic,choice,1 FROM (VALUES ('shortcut','fungi'),('dungeon','golem'),('boss','lisa')) AS closed(topic,choice)")
+        .bind(id(42).as_slice()).bind(&election.key).bind(election.period(day).ok_or("period")?-1)
+        .execute(&h.pool).await?;
+    let board = Position {
+        x: 33670,
+        y: 31882,
+        floor: -5,
+    };
+    for expected in [
+        UseDisposition::TooFar,
+        UseDisposition::Committed,
+        UseDisposition::Committed,
+    ] {
+        if expected == UseDisposition::Committed {
+            approach(o, a, board, None).await?;
+        }
+        o.states.chat.drain(a.game_session_id);
+        let fence = o
+            .current_quest_fence(a.game_session_id)
+            .await
+            .map_err(debug)?
+            .ok_or("board fence")?;
+        let command = UseCommand {
+            game_session_id: a.game_session_id,
+            command_id: commands.next().ok_or("command")?,
+            item_fence: Some(fence.item_fence()),
+        };
+        o.clock_origin -= std::time::Duration::from_secs(2);
+        let map = o.bundle_map().ok_or("board map")?;
+        let key = placement_key(tile(board), 1).ok_or("board key")?;
+        let target = WorldObjectTarget {
+            placement: [map.overlay.base().digest().as_slice(), &key.to_be_bytes()].concat(),
+            expected_revision: map.facts.object_revision(key),
+        };
+        assert_eq!(
+            o.use_world_object(a.runtime_actor.ok_or("actor")?, command, target)
+                .await
+                .disposition,
+            expected
+        );
+        let lines = o.states.chat.drain(a.game_session_id);
+        let messages: Vec<_> = lines
+            .iter()
+            .filter_map(|line| match line {
+                ChatLine::System { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        if expected == UseDisposition::TooFar {
+            assert!(messages.is_empty());
+        } else {
+            assert_eq!(
+                messages,
+                [
+                    "The citizens of Rathleton voted for the shortcut back from the fungi.",
+                    "The citizens of Rathleton voted for the golems in the dungeon.",
+                    "The citizens of Rathleton voted for Lisa."
+                ]
+            );
+        }
+    }
+    Ok(())
 }
