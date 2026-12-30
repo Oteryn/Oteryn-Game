@@ -224,6 +224,9 @@ struct Document {
 
 /// Static objective descriptions; independent from the native live actor budget.
 pub const MAX_OBJECTIVES: usize = 128;
+// Multiple descriptions may share one native creature. Keep the per-document
+// and live guardian bounds independent of the merged catalogue.
+const MAX_MERGED_OBJECTIVES: usize = 2 * MAX_OBJECTIVES;
 
 fn parse(text: &str) -> Result<Vec<DeathObjective>, String> {
     let document: Document = serde_json::from_str(text).map_err(|e| e.to_string())?;
@@ -311,7 +314,7 @@ pub fn load() -> Result<&'static [DeathObjective], String> {
                     *previous = objective;
                     continue;
                 }
-                if objectives.len() >= MAX_OBJECTIVES {
+                if objectives.len() >= MAX_MERGED_OBJECTIVES {
                     return Err("duplicate or oversized death objective catalogue".into());
                 }
                 objectives.push(objective);
