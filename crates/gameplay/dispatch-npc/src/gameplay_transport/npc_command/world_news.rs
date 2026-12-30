@@ -9,8 +9,10 @@ pub(super) struct Question {
     pub change: String,
     speakers: Vec<String>,
     keyword: String,
-    available: String,
-    following: String,
+    available: Option<String>,
+    following: Option<String>,
+    #[serde(default)]
+    stages: std::collections::BTreeMap<u8, String>,
 }
 
 pub(super) fn question(speaker: &str, text: &str) -> Option<&'static Question> {
@@ -49,8 +51,9 @@ pub(super) async fn reply<H: NpcHost>(
         .await
         .map_err(|_| ())?;
     let line = match status {
-        Some(Status::Available) => &question.available,
-        Some(Status::Following) => &question.following,
+        Some(Status::Available) => question.available.as_ref().ok_or(())?,
+        Some(Status::Following) => question.following.as_ref().ok_or(())?,
+        Some(Status::Stage(stage)) => question.stages.get(&stage).ok_or(())?,
         None => return Ok(None),
     };
     let name = admission

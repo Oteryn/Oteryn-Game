@@ -619,10 +619,10 @@ pub async fn npc_bank_talk<H: NpcHost>(
         }
         match reply {
             Ok(Some(lines)) => {
-                let Some(conversation) = &mut ordinary.conversation else {
-                    return rejected();
-                };
-                conversation.lines = lines;
+                ordinary.conversation = Some(NpcConversation {
+                    open: Some((intent.npc_actor, NpcConversationState::Open)),
+                    lines,
+                });
                 return ordinary;
             }
             Ok(None) => {}

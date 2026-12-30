@@ -1,10 +1,12 @@
 //! Read the same World occurrence as the Board, qualified for the speaking player.
 use super::*;
+use oteryn_gameplay_world_change::counter::CounterKind;
 use oteryn_gameplay_world_change::escort::{EscortState, NOODLES_CHANGE};
 
 pub enum Status {
     Available,
     Following,
+    Stage(u8),
 }
 
 impl DurabilityRoot {
@@ -44,6 +46,10 @@ impl DurabilityRoot {
                             }
                             _ => None,
                         }
+                    } else if let Some(kind) = CounterKind::from_key(change)
+                        && day.counter_enabled(kind)
+                    {
+                        Some(Status::Stage(day.counter_stages[kind.index()]))
                     } else {
                         None
                     };
