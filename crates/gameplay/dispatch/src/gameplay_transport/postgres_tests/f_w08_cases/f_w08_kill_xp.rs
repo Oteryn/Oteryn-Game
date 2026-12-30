@@ -84,6 +84,8 @@ fn f_w08_mastered_species_applies_first_and_capped_xp_tiers_before_event_rate_on
                 (10, 210, 188, 564),
                 (200, 400, 192, 576),
                 (210, 400, 192, 576),
+                // At the next save the same kill earns floor(185 * 1.25) before mastery.
+                (210, 400, 240, 720),
             ]
             .into_iter()
             .enumerate()
@@ -144,6 +146,11 @@ fn f_w08_mastered_species_applies_first_and_capped_xp_tiers_before_event_rate_on
 
                 let target = {
                     let mut runtime = owner.runtime.lock().await;
+                    if stage == 4 {
+                        runtime.install_seasonal_events(&[
+                            oteryn_gameplay_world_change::seasonal::SPRING.into(),
+                        ]);
+                    }
                     let player = runtime
                         .read_actor_position(deps.actor)
                         .map_err(debug)?
