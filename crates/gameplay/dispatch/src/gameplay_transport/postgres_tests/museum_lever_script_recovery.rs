@@ -4,11 +4,12 @@ use super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack;
 use super::m39_bone_journey_fixtures::stage;
 use super::quest_world_callbacks_fixtures::{callback, scenario::museum_lever_scenario};
 use super::rottin_rewards_fixtures::seed_tracks;
+use crate::durability::quest_state::QuestCause;
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::connection::UseCommand;
 use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
 use crate::map::view::MapFacts;
-use oteryn_protocol_oteryn::world_object::{WorldObjectTarget, encode_use_intent};
+use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget, encode_use_intent};
 use std::sync::atomic::Ordering;
 
 #[test]
@@ -79,6 +80,15 @@ fn museum_lever_recovery_runs_the_original_script_once() -> TestResult {
                 );
                 assert_eq!(stage(h, MISSION).await?, Some(13));
                 assert!(owner.has_pending_quest_callback(session));
+                // A recovery that still cannot read the result keeps the turn for the next one.
+                owner
+                    .quests()
+                    .settle_recovered_step(
+                        &row.key,
+                        QuestCause::Use(reference),
+                        UseDisposition::Rejected,
+                    )
+                    .await;
                 drop(stream);
                 super::maintain_ready(owner.root).await?;
                 assert!(owner.reconcile_quest_callbacks(session).await);

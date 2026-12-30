@@ -71,8 +71,9 @@ impl AdmissionOwners<'_, '_, '_> {
         let since = now.unwrap_or(*track).unsaved_since();
         // A refused one is taken again in the next round, or by the periodic writer.
         match journal.record_position_since(listed, value, since.into(), at.into()) {
-            Ok(()) => positions.settled(session, track.actor, Some(saved), at),
-            Err(NotRecorded::Ended) => {}
+            Ok(true) => positions.settled(session, track.actor, Some(saved), at),
+            // The list has a newer one, which settled the track itself.
+            Ok(false) | Err(NotRecorded::Ended) => {}
             Err(_) => journal.values_left_out(),
         }
     }

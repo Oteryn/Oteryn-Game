@@ -339,6 +339,16 @@ impl SessionItemView {
         entries
     }
 
+    /// Domain 9 carries at most 30 items, and a backpack of up to 26 slots with nine worn items
+    /// holds more. It shows the first ones; the container view of the backpack shows them all.
+    fn shown_inventory(mut inventory: InventoryItems) -> InventoryItems {
+        let others = usize::from(inventory.main_backpack.is_some()) + inventory.equipment.len();
+        inventory.entries.truncate(
+            oteryn_protocol_oteryn::item_view::MAX_CHARACTER_INVENTORY_ITEMS.saturating_sub(others),
+        );
+        inventory
+    }
+
     pub const fn equip_drop(&self) -> bool {
         self.equip_drop
     }
@@ -543,7 +553,7 @@ impl SessionItemView {
         reopen: Option<ItemTargetObservation>,
     ) -> Result<[ItemViewSnapshotDomain; 2], ItemViewError> {
         let carried = self.carried_open.take();
-        let inventory_payload = self.set_inventory(inventory)?;
+        let inventory_payload = self.set_inventory(Self::shown_inventory(inventory))?;
         let (open, entries) = match (carried, reopen) {
             (
                 Some(key),
@@ -595,6 +605,7 @@ impl SessionItemView {
         &mut self,
         inventory: InventoryItems,
     ) -> Result<Option<ItemViewDelta>, ItemViewError> {
+        let inventory = Self::shown_inventory(inventory);
         if inventory == self.inventory && self.pending_npc_purchase_command_ids.is_empty() {
             return Ok(None);
         }
