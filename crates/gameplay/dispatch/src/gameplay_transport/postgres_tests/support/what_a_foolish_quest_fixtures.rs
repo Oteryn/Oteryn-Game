@@ -2,12 +2,7 @@ use super::fixture::{Harness, debug};
 use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult, quest_world_callbacks_fixtures as fixture,
 };
-use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
-use crate::foundation::{CommandId, CommandRef};
-use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack,
-    QuestTransition, world_callbacks::Callback,
-};
+use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, WorldObjectTarget, decode_use_result, encode_use_intent,
 };
@@ -23,50 +18,11 @@ pub(super) async fn exercise(
     eprintln!(
         "POSTGRES_DATABASE_READY foolish_basket_native_use_mints_once_and_expires_exact_creature"
     );
-    let seed = "oteryn:quest-transition/fixture/foolish-basket-prerequisite";
-    let production = owner.quest_catalogue.as_ref().ok_or("quest catalogue")?;
-    let mut transitions = vec![
-        production
-            .transition(&callback.key)
-            .ok_or("basket transition")?
-            .clone(),
-    ];
     let stage = callback
         .storage
         .iter()
         .find(|state| state.preserve)
         .ok_or("basket stage guard")?;
-    transitions.push(QuestTransition {
-        key: seed.into(),
-        quest: callback.quest.clone(),
-        effects: vec![QuestEffect {
-            track: stage.track.clone(),
-            from: QuestComparison::Eq(0),
-            effect: QuestEffectKind::Set(stage.minimum),
-        }],
-        completes: false,
-        experience: None,
-        world_change: None,
-    });
-    let catalogue = std::sync::Arc::new(
-        QuestStateCatalogue::new(
-            "content-1",
-            callback
-                .storage
-                .iter()
-                .map(|state| QuestTrack {
-                    key: state.track.clone(),
-                    quest: callback.quest.clone(),
-                    initial: 0,
-                    min: 0,
-                    max: state.maximum.max(state.set),
-                })
-                .collect(),
-            transitions,
-        )
-        .map_err(debug)?,
-    );
-    owner.quest_catalogue = Some(catalogue.clone());
     let source = callback.selector.native.as_ref().ok_or("basket selector")?;
     let at = source.position;
     let key = oteryn_world_bundle::bundle::placement_key(at.floor, at.x, at.y, source.ordinal)
@@ -96,31 +52,29 @@ pub(super) async fn exercise(
     };
     assert_eq!(count().await?, 0);
 
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|()| "fence")?
-        .ok_or("fence")?;
-    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-    let seeded = slot
-        .commit_quest_transition(
-            owner.root,
-            owner.character,
-            owner.holder,
-            fence,
-            QuestTransitionRequest {
-                transition_key: seed.into(),
-                cause: QuestCause::Command(CommandRef::new(
-                    admitted.game_session_id,
-                    CommandId::new(900).map_err(debug)?,
-                )),
-            },
-            catalogue,
-        )
-        .await
-        .map_err(debug)?;
-    assert!(matches!(seeded, QuestTransitionOutcome::Committed(_)));
-    drop(slot);
+    // Use the published quest definition for both the prerequisite and the basket.
+    // Bozo commits the assignment on the same session that failed the first USE.
+    let [bozo] =
+        super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.bozo"]).await?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(stage.track.clone(), stage.minimum - 1)],
+        218,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    super::classic_quests_fixtures::talk(owner, admitted, bozo, 899, "hi").await?;
+    super::classic_quests_fixtures::talk(owner, admitted, bozo, 900, "mission").await?;
+    let seeded:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key='oteryn:quest-reward/foolish-stage-18'").fetch_one(&h.pool).await?;
+    assert_eq!(seeded, 1, "mission assignment committed exactly once");
+    assert_eq!(
+        super::questpc7_ferumbras_fixtures::value(owner, admitted, &stage.track).await?,
+        stage.minimum
+    );
 
     elapse_use_cooldown(owner)?;
     let committed = fixture::wire(owner, admitted, 2, 2, intent.clone()).await?;
