@@ -716,8 +716,8 @@ fn forge_history_pages_received_operations() -> Result<(), Error> {
         (1..=11)
             .rev()
             .map(|index| {
-                // The oldest three are on the second page of eight rows.
-                let operation = if index > 3 {
+                // The oldest two are on the second page: the original's table has nine rows.
+                let operation = if index > 2 {
                     Operation::Fusion
                 } else {
                     Operation::ConvergenceTransfer
@@ -977,5 +977,7 @@ mod batch7_fusion;
 mod conversion_cases;
 #[path = "late_reply_cases.rs"]
 mod late_reply_cases;
+#[path = "layout_cases.rs"]
+mod layout_cases;
 #[path = "window_clicks.rs"]
 mod window_clicks;

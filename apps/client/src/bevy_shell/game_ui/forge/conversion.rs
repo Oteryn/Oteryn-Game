@@ -1,7 +1,7 @@
 //! The tab Conversion: dust to slivers, slivers to a core and the dust limit, each paid at the
 //! click.
 use super::{
-    shell::{amount, boxed, described, description, group, hint, label, place, plate},
+    shell::{MAIN, amount, boxed, described, description, group, hint, label, place, plate},
     wording::{CORE, DUST, SLIVER, Slot},
     *,
 };
@@ -127,7 +127,7 @@ pub(super) fn build(commands: &mut Commands, page: Entity) -> View {
         page,
         Node {
             width: percent(100.),
-            height: px(258.),
+            height: px(255.),
             flex_shrink: 0.,
             justify_content: JustifyContent::SpaceBetween,
             ..default()
@@ -153,7 +153,13 @@ impl View {
                 tr!("Increase Dust Limit"),
             ]
             .map(|title| {
-                let inner = boxed(commands, skins, columns, title, Vec2::new(151., 258.));
+                let inner = boxed(
+                    commands,
+                    skins,
+                    columns,
+                    title,
+                    Vec2::new((MAIN.x - 10.) / 3., 255.),
+                );
                 Region::new(group(
                     commands,
                     inner,
@@ -162,7 +168,8 @@ impl View {
                         height: percent(100.),
                         flex_direction: FlexDirection::Column,
                         align_items: AlignItems::Center,
-                        justify_content: JustifyContent::SpaceEvenly,
+                        padding: UiRect::top(px(5.)),
+                        row_gap: px(10.),
                         ..default()
                     },
                 ))
@@ -179,10 +186,19 @@ impl View {
                 ready: draw.panel.editing(),
             };
             region.show(commands, next, |commands, Shown { offer, ready }| {
+                let paying = group(
+                    commands,
+                    holder,
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(2.),
+                        ..default()
+                    },
+                );
                 let slot = place(
                     commands,
                     skins,
-                    holder,
+                    paying,
                     Some(&Slot::resource(paid)),
                     64.,
                     None,
@@ -191,28 +207,30 @@ impl View {
                 amount(
                     commands,
                     skins,
-                    holder,
-                    paid,
+                    paying,
+                    Some(paid),
                     offer.cost.map_or("-".into(), |cost| cost.to_string()),
                     66.,
                     offer.short,
                     None,
                 );
                 super::shell::down(commands, holder);
-                let button = plate(
-                    commands,
-                    skins,
-                    holder,
-                    Kind::Convert(offer.operation),
-                    Vec2::new(128., 66.),
-                    *ready && offer.possible(),
-                );
-                hint(commands, button, offer.act.clone());
+                // The last button shows the dust before and after.
                 let pictures = if offer.operation == Operation::DustLimit {
                     2
                 } else {
                     1
                 };
+                let width = if pictures == 2 { 128. } else { 83. };
+                let button = plate(
+                    commands,
+                    skins,
+                    holder,
+                    Kind::Convert(offer.operation),
+                    Vec2::new(width, 66.),
+                    *ready && offer.possible(),
+                );
+                hint(commands, button, offer.act.clone());
                 for _ in 0..pictures {
                     let picture = Slot::resource(given).picture;
                     parts::picture(commands, skins, button, &picture, 48.);
@@ -220,12 +238,14 @@ impl View {
                 let text = label(commands, skins, holder, offer.result.clone(), None);
                 commands
                     .entity(text)
-                    .try_insert(TextLayout::justify(Justify::Center));
+                    .try_insert(TextLayout::justify(Justify::Center))
+                    .entry::<Node>()
+                    .and_modify(|mut node| node.margin.top = px(-5.));
             });
         }
         let about = self
             .about
-            .get_or_insert_with(|| Region::new(description(commands, skins, page, 50.)));
+            .get_or_insert_with(|| Region::new(description(commands, skins, page, 53.)));
         let area = about.entity;
         about.show(commands, described(draw), |commands, text| {
             label(commands, skins, area, text.clone(), None);

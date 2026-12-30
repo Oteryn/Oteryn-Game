@@ -12,8 +12,9 @@ use bevy::{
 };
 use oteryn_client_ui_bevy as source;
 
-/// OTClient's `content` box of `game_forge.css`.
-const MAIN: Vec2 = Vec2::new(465., 320.);
+/// The page below the tabs.
+pub(super) const MAIN: Vec2 = Vec2::new(468., 313.);
+const TABS: f32 = 36.;
 pub(super) const SHORT: Color = Color::srgb_u8(211, 60, 60);
 pub(super) const GOOD: Color = Color::srgb_u8(68, 173, 37);
 
@@ -47,6 +48,8 @@ enum Body {
 struct Status {
     text: String,
     retry: bool,
+    /// Above the page buttons of the history.
+    raised: bool,
 }
 #[derive(PartialEq)]
 struct Funds {
@@ -94,13 +97,13 @@ pub(super) fn dialog(
                 max_width: percent(100.),
                 max_height: percent(100.),
                 padding: UiRect {
-                    left: px(8.),
-                    right: px(8.),
-                    top: px(24.),
-                    bottom: px(9.),
+                    left: px(16.),
+                    right: px(16.),
+                    top: px(29.),
+                    bottom: px(16.),
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
+                row_gap: px(5.),
                 ..default()
             },
             ChildOf(root),
@@ -130,7 +133,8 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
             },
         ))
         .id();
-    let panel = dialog(commands, skins, root, tr!("Exaltation Forge"), MAIN.x + 16.);
+    let panel = dialog(commands, skins, root, tr!("Exaltation Forge"), MAIN.x + 32.);
+    commands.entity(panel).try_insert(Name::new("forge.window"));
     let row = |commands: &mut Commands, height: f32| {
         group(
             commands,
@@ -145,10 +149,11 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
             },
         )
     };
-    let tabs = row(commands, 34.);
+    let tabs = row(commands, TABS);
     // A window made smaller by the player scrolls its main area.
     let main = commands
         .spawn((
+            Name::new("forge.page"),
             bevy::ui_widgets::ScrollArea,
             Node {
                 width: percent(100.),
@@ -160,8 +165,45 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
             ChildOf(panel),
         ))
         .id();
-    let status = row(commands, 28.);
+    commands.spawn((
+        crate::bevy_shell::local_art::skin::Dress::Groove,
+        Node {
+            width: percent(100.),
+            height: px(2.),
+            flex_shrink: 0.,
+            margin: UiRect::bottom(px(5.)),
+            border: UiRect::bottom(px(1.)),
+            ..default()
+        },
+        BorderColor::all(Color::srgb_u8(112, 112, 112)),
+        BackgroundColor(Color::srgb_u8(31, 31, 31)),
+        ChildOf(panel),
+    ));
     let footer = row(commands, 20.);
+    commands
+        .entity(footer)
+        .try_insert(Name::new("forge.footer"));
+    // The server's word lies over the lower end of the page while there is one.
+    let status = commands
+        .spawn((
+            Name::new("forge.status"),
+            source::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                display: Display::None,
+                position_type: PositionType::Absolute,
+                left: px(16.),
+                right: px(16.),
+                min_height: px(18.),
+                padding: UiRect::axes(px(7.), px(1.)),
+                column_gap: px(5.),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(64, 64, 64)),
+            ZIndex(1),
+            ChildOf(panel),
+        ))
+        .id();
     let funds = group(
         commands,
         footer,
@@ -174,15 +216,24 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
             ..default()
         },
     );
-    button(
+    let close = button(
         commands,
         skins,
         footer,
         Kind::Close,
         tr!("Close"),
-        50.,
+        43.,
         true,
     );
+    // A longer translation makes the button wider.
+    commands
+        .entity(close)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.width = Val::Auto;
+            node.min_width = px(43.);
+            node.padding = px(1.).horizontal();
+        });
     Window {
         root,
         panel,
@@ -210,15 +261,51 @@ impl Window {
         self.show_result(commands, draw);
         let bar = self.tabs.entity;
         self.tabs.show(commands, state.tab, |commands, tab| {
-            let entries = Tab::ALL.map(|tab| (tab_picture(tab), tab.label()));
+            let entries = Tab::ALL.map(|tab| (Picture::None, tab.label()));
             let spec = TabsSpec {
                 selected: Tab::ALL.iter().position(|t| t == tab).unwrap_or(0),
-                width: 112.,
-                height: 34.,
+                width: MAIN.x / 4.,
+                height: TABS,
                 icon: 28.,
             };
-            let bar = tabs(commands, skins, bar, &entries, spec);
-            commands.entity(bar).observe(opened);
+            let row = tabs(commands, skins, bar, &entries, spec);
+            commands
+                .entity(row)
+                .observe(opened)
+                .entry::<Node>()
+                .and_modify(|mut node| node.column_gap = px(0.));
+            // The pictures stand at the left ends and take little room from the names.
+            commands.queue(move |world: &mut World| {
+                let shown: Vec<Entity> = world
+                    .get::<Children>(row)
+                    .map(|tabs| tabs.iter().collect())
+                    .unwrap_or_default();
+                for tab in shown {
+                    if let Some(mut node) = world.get_mut::<Node>(tab) {
+                        node.padding.left = px(15.);
+                    }
+                }
+            });
+            let mut left: f32 = 7.;
+            for tab in Tab::ALL {
+                let holder = group(
+                    commands,
+                    bar,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(left),
+                        top: px(0.),
+                        height: percent(100.),
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                );
+                commands
+                    .entity(holder)
+                    .try_insert(bevy::picking::Pickable::IGNORE);
+                parts::picture(commands, skins, holder, &tab_picture(tab), 28.);
+                left += MAIN.x / 4.;
+            }
         });
         // A tab whose operation is not taken over yet shows its plain form.
         let key = (
@@ -235,7 +322,7 @@ impl Window {
                     height: px(MAIN.y),
                     flex_shrink: 0.,
                     flex_direction: FlexDirection::Column,
-                    row_gap: px(6.),
+                    row_gap: px(5.),
                     ..default()
                 },
             );
@@ -286,7 +373,7 @@ impl Window {
         };
         let (root, skins) = (self.root, draw.skins);
         let window = self.result.get_or_insert_with(|| {
-            let panel = dialog(commands, skins, root, &shown.title, 400.);
+            let panel = dialog(commands, skins, root, &shown.title, 416.);
             let body = group(
                 commands,
                 panel,
@@ -331,8 +418,18 @@ impl Window {
         let next = Status {
             text: status(draw.panel),
             retry: crate::play::feature_0152_item_forge::view::forge_retry_enabled(draw.panel),
+            raised: draw.state.tab == Tab::History,
         };
         self.status.show(commands, next, |commands, status| {
+            let silent = status.text.is_empty() && !status.retry;
+            let bottom = if status.raised { 78. } else { 53. };
+            commands
+                .entity(line)
+                .entry::<Node>()
+                .and_modify(move |mut node| {
+                    node.display = if silent { Display::None } else { Display::Flex };
+                    node.bottom = px(bottom);
+                });
             let text = label(commands, draw.skins, line, status.text.clone(), None);
             commands
                 .entity(text)
@@ -389,21 +486,21 @@ impl Window {
                 (
                     DUST,
                     dust,
-                    90.,
+                    130.,
                     short(balance.dust, price.map(|cost| cost.dust.into())),
                     tr!("Your dust and the most you can hold"),
                 ),
                 (
                     SLIVER,
                     number(balance.slivers),
-                    60.,
+                    52.,
                     false,
                     tr!("Your slivers"),
                 ),
                 (
                     CORE,
                     number(balance.cores),
-                    60.,
+                    52.,
                     short(balance.cores, price.map(|cost| cost.cores.into())),
                     tr!("Your exalted cores"),
                 ),
@@ -412,7 +509,7 @@ impl Window {
                     commands,
                     draw.skins,
                     bar,
-                    picture,
+                    Some(picture),
                     text,
                     width,
                     red,
@@ -436,13 +533,14 @@ fn opened(
     }
 }
 
-/// A sunken box with a small resource picture and its amount, red when it is too little.
+/// A sunken box with an amount and its small resource picture, red when it is too little. What
+/// the player owns has a `hover` and stands at the right end, a price in the middle.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn amount(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
-    picture: u16,
+    picture: Option<u16>,
     text: String,
     width: f32,
     short: bool,
@@ -452,11 +550,16 @@ pub(super) fn amount(
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
             Node {
-                width: px(width),
+                min_width: px(width),
                 height: px(20.),
                 flex_shrink: 0.,
-                padding: px(3.).horizontal(),
-                justify_content: JustifyContent::SpaceBetween,
+                padding: px(2.).horizontal(),
+                column_gap: px(2.),
+                justify_content: if hover.is_some() {
+                    JustifyContent::End
+                } else {
+                    JustifyContent::Center
+                },
                 align_items: AlignItems::Center,
                 ..default()
             },
@@ -469,8 +572,10 @@ pub(super) fn amount(
             .try_insert(HoverText(hover.to_owned()));
     }
     label(commands, skins, field, text, short.then_some(SHORT));
-    let picture = Slot::resource(picture).picture;
-    parts::picture(commands, skins, field, &picture, 16.);
+    if let Some(picture) = picture {
+        let picture = Slot::resource(picture).picture;
+        parts::picture(commands, skins, field, &picture, 12.);
+    }
 }
 
 /// A wrapped text; `color` replaces the usual grey.
@@ -565,7 +670,7 @@ pub(super) fn boxed(
                 height: px(size.y),
                 flex_shrink: 0.,
                 flex_direction: FlexDirection::Column,
-                padding: px(1.).all(),
+                padding: px(2.).all(),
                 ..default()
             },
             ChildOf(parent),
@@ -593,7 +698,7 @@ pub(super) fn boxed(
             width: percent(100.),
             flex_grow: 1.,
             min_height: px(0.),
-            padding: UiRect::axes(px(5.), px(3.)),
+            padding: UiRect::new(px(5.), px(5.), px(3.), px(5.)),
             justify_content: JustifyContent::SpaceBetween,
             align_items: AlignItems::Center,
             ..default()
@@ -610,12 +715,13 @@ pub(super) fn description(
 ) -> Entity {
     let frame = commands
         .spawn((
+            Name::new("forge.description"),
             source::frame(skins.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),
                 height: px(height),
                 flex_shrink: 0.,
-                padding: px(5.).all(),
+                padding: px(7.).all(),
                 ..default()
             },
             ChildOf(parent),

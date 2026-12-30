@@ -285,7 +285,8 @@ fn the_history_is_a_table_with_pages() -> TestResult {
             let (id, asked) = paid(&mut live)?;
             assert_eq!(asked.operation, Operation::QueryHistory);
             // `history_json` of the server: the newest row comes first.
-            let rows: Vec<_> = (1..=9)
+            // Nine of them fill the original's table.
+            let rows: Vec<_> = (1..=10)
                 .rev()
                 .map(|ordinal| {
                     let operation = if ordinal == 1 { "transfer" } else { "fusion" };

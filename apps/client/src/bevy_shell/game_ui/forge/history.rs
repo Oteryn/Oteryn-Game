@@ -1,4 +1,4 @@
-//! The tab History: the attempts and conversions the server keeps, eight to a page.
+//! The tab History: the attempts and conversions the server keeps, nine to a page.
 use super::{
     shell::{GOOD, SHORT, button, group, label},
     wording::{action, details},
@@ -6,11 +6,13 @@ use super::{
 };
 use oteryn_client_ui_bevy as source;
 
-const ROWS: usize = 8;
-const HEAD: f32 = 20.;
-const ROW: f32 = 32.;
+const ROWS: usize = 9;
+const HEAD: f32 = 16.;
+/// The table with its frame, above the row of page buttons.
+const TABLE: f32 = 288.;
+const ROW: f32 = 30.;
 /// The server sends no date, so OTClient's first column is left out.
-const COLUMNS: [(&str, f32); 3] = [("Action", 110.), ("Result", 70.), ("Details", 281.)];
+const COLUMNS: [(&str, f32); 3] = [("Action", 110.), ("Result", 70.), ("Details", 286.)];
 
 pub(super) fn last_page(rows: &[(u64, Receipt)]) -> usize {
     rows.len().saturating_sub(1) / ROWS
@@ -68,10 +70,11 @@ impl View {
         self.table.show(commands, next, |commands, shown| {
             let table = commands
                 .spawn((
+                    Name::new("forge.history"),
                     source::frame(skins.inset.clone(), [1.; 4]),
                     Node {
                         width: percent(100.),
-                        height: px(HEAD + ROW * ROWS as f32 + 2.),
+                        height: px(TABLE),
                         flex_shrink: 0.,
                         flex_direction: FlexDirection::Column,
                         padding: px(1.).all(),

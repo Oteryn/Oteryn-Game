@@ -76,7 +76,7 @@ pub(in crate::bevy_shell) const WINDOWS: &[(&str, Geometry)] = &[
     ("chat", geometry(640., Some(200.), [320., 120.])),
     ("cyclopedia", panel(otui::CYCLOPEDIA, otui::CYCLOPEDIA)),
     ("depot", geometry(640., None, [450., 300.])),
-    ("forge", geometry(481., None, [481., 300.])),
+    ("forge", geometry(500., None, [500., 300.])),
     ("highscores", panel(otui::HIGHSCORES, [698., 430.])),
     ("imbuing", panel(otui::IMBUING, [530., 300.])),
     ("item_details", geometry(482., None, [340., 300.])),

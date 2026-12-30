@@ -939,7 +939,7 @@ fn concurrent_first_forge_resizes_merge_each_axis() -> TestResult {
         }
         assert_eq!(
             WindowLayouts::load(&path)?.0["forge"].size,
-            Some(Vec2::new(481. + 100., 300. + 100.)),
+            Some(Vec2::new(500. + 100., 300. + 100.)),
             "horizontal first: {horizontal_first}"
         );
     }

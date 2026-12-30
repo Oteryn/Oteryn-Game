@@ -3,8 +3,8 @@
 use super::{
     parts::{Cells, FillCell, ListSpec, Tile, check_box, list, tile},
     shell::{
-        GOOD, SHORT, THREE, amount, boxed, button, described, description, draw_arrow, group, hint,
-        hover, label, place, plate, pointer, tier,
+        GOOD, MAIN, SHORT, THREE, amount, boxed, button, described, description, draw_arrow, group,
+        hint, hover, label, place, plate, pointer, tier,
     },
     wording::{CORE, DUST, GOLD, Slot, grouped},
     *,
@@ -172,7 +172,7 @@ fn grid(commands: &mut Commands, draw: &Draw, parent: Entity, role: Role) -> (En
     );
     let stacks = offered(draw.state, draw.panel, role);
     let spec = ListSpec {
-        cells: Cells::Tiles(Vec2::splat(36.)),
+        cells: Cells::Tiles(Vec2::splat(37.)),
         count: stacks.len(),
         selected: chosen(&stacks, draw.panel, role),
         remember: None,
@@ -226,7 +226,7 @@ fn column(commands: &mut Commands, parent: Entity, width: f32) -> Entity {
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
-            row_gap: px(4.),
+            row_gap: px(2.),
             ..default()
         },
     )
@@ -235,21 +235,23 @@ fn column(commands: &mut Commands, parent: Entity, width: f32) -> Entity {
 pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, converging: bool) -> View {
     let skins = draw.skins;
     let fusion = draw.state.tab == Tab::Fusion;
-    let size = Vec2::new(465., 116.);
     let title = if fusion {
         tr!("Select Item For Fusion")
     } else {
         tr!("Select Items for the Transfer")
     };
-    let upper = boxed(commands, skins, page, title, size);
+    let upper = boxed(commands, skins, page, title, Vec2::new(MAIN.x, 111.));
+    commands.entity(upper).try_insert(Name::new("forge.upper"));
     let role = if fusion { Role::Fuse } else { Role::Donor };
     let source = grid(commands, draw, upper, role);
-    let centre = column(commands, upper, 110.);
+    let centre = column(commands, upper, 124.);
     let arrows = group(
         commands,
         centre,
         Node {
-            column_gap: px(8.),
+            flex_grow: 1.,
+            align_items: AlignItems::Center,
+            column_gap: px(6.),
             ..default()
         },
     );
@@ -257,7 +259,14 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
         pointer(commands, arrows);
     }
     let check = check_box(commands, skins, centre, tr!("Convergence"), converging);
-    commands.entity(check).observe(converge);
+    commands
+        .entity(check)
+        .observe(converge)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.align_self = AlignSelf::Start;
+            node.margin.left = px(10.);
+        });
     hint(
         commands,
         check,
@@ -272,7 +281,7 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
     let mut other = None;
     let mut top = None;
     if fusion {
-        top = Some(Region::new(column(commands, upper, 68.)));
+        top = Some(Region::new(column(commands, upper, 165.)));
     } else {
         other = Some(grid(commands, draw, upper, Role::Receiver));
     }
@@ -282,7 +291,12 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
         (false, false) => tr!("Transfer Requirements"),
         (false, true) => tr!("Convergence Transfer Requirements"),
     };
-    let lower = boxed(commands, skins, page, title, size);
+    let lower = boxed(commands, skins, page, title, Vec2::new(MAIN.x, 117.));
+    commands
+        .entity(lower)
+        .try_insert(Name::new("forge.lower"))
+        .entry::<Node>()
+        .and_modify(|mut node| node.column_gap = px(5.));
     if fusion && converging {
         other = Some(grid(commands, draw, lower, Role::Partner));
     }
@@ -292,14 +306,30 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
         Node {
             height: percent(100.),
             flex_shrink: 0.,
-            column_gap: px(4.),
+            column_gap: px(5.),
             ..default()
         },
     );
-    let options = (fusion && !converging).then(|| Region::new(column(commands, lower, 140.)));
-    pointer(commands, lower);
+    let options = (fusion && !converging).then(|| {
+        let options = column(commands, lower, 136.);
+        commands
+            .entity(options)
+            .entry::<Node>()
+            .and_modify(|mut node| node.justify_content = JustifyContent::SpaceBetween);
+        Region::new(options)
+    });
+    // The arrow stands in the middle of the free room before the button.
+    let way = group(
+        commands,
+        lower,
+        Node {
+            margin: UiRect::horizontal(Val::Auto),
+            ..default()
+        },
+    );
+    pointer(commands, way);
     let action = column(commands, lower, 128.);
-    let about = description(commands, skins, page, 76.);
+    let about = description(commands, skins, page, 75.);
     View {
         fusion,
         source,
@@ -408,7 +438,7 @@ impl View {
                 },
             );
             let text = shown.gold.map_or("???".into(), grouped);
-            amount(commands, skins, holder, GOLD, text, 128., shown.short, None);
+            amount(commands, skins, holder, Some(GOLD), text, 128., shown.short, None);
         });
         let about = self.about.entity;
         self.about
@@ -463,12 +493,13 @@ impl View {
         self.needs.show(commands, next, |commands, shown| {
             let need = |commands: &mut Commands,
                         slot: Option<&Slot>,
+                        unit: Option<u16>,
                         text: String,
                         short: bool,
                         about: String| {
                 let field = column(commands, holder, 66.);
-                place(commands, skins, field, slot, 62., None);
-                label(commands, skins, field, text, short.then_some(SHORT));
+                place(commands, skins, field, slot, 64., None);
+                amount(commands, skins, field, unit, text, 66., short, None);
                 hint(commands, field, about);
             };
             if !(fusion && converging) {
@@ -491,6 +522,7 @@ impl View {
                 need(
                     commands,
                     shown.consumed.as_ref().map(|(slot, _)| slot),
+                    None,
                     format!("{count} / 1"),
                     count == 0,
                     about,
@@ -511,6 +543,7 @@ impl View {
             need(
                 commands,
                 Some(&Slot::resource(DUST)),
+                Some(DUST),
                 shown.dust.to_string(),
                 shown.dust_short,
                 lfmt!(
@@ -525,6 +558,7 @@ impl View {
                 need(
                     commands,
                     Some(&Slot::resource(CORE)),
+                    Some(CORE),
                     cores.clone(),
                     shown.cores_short,
                     lfmt!(
@@ -591,7 +625,7 @@ impl View {
                     Node {
                         width: percent(100.),
                         flex_direction: FlexDirection::Column,
-                        row_gap: px(1.),
+                        row_gap: px(2.),
                         ..default()
                     },
                 );
@@ -613,7 +647,7 @@ impl View {
                 let color = if on { GOOD } else { SHORT };
                 label(commands, skins, text, format!("{value}%"), Some(color));
                 let row = line(commands);
-                let entity = button(commands, skins, row, kind, caption, 98., possible);
+                let entity = button(commands, skins, row, kind, caption, 108., possible);
                 if on {
                     commands.entity(entity).try_insert(Checked);
                 }
@@ -621,9 +655,9 @@ impl View {
                     commands,
                     skins,
                     row,
-                    CORE,
+                    Some(CORE),
                     "1".into(),
-                    38.,
+                    26.,
                     !possible,
                     None,
                 );
