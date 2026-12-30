@@ -67,6 +67,9 @@ pub struct Requirement {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Offer {
+    /// One unit per Character, including earlier committed purchases.
+    #[serde(default)]
+    pub single_purchase: bool,
     pub item: ProjectV2DefinitionRef,
     pub direction: ProjectV2ServiceOfferDirection,
     pub unit_price: u64,
@@ -196,6 +199,9 @@ fn parse(source: &str) -> Result<Vec<Shop>, &'static str> {
                 || !offer.item.key.starts_with("oteryn:item.")
                 || offer.item.revision.is_empty()
                 || !native_fields::valid(offer)
+                || (offer.single_purchase
+                    && (offer.direction != ProjectV2ServiceOfferDirection::SellToPlayer
+                        || offer.count.unwrap_or(1) != 1))
                 || !valid_price(offer.unit_price)
                 || !valid_prices(offer)
                 || !items.insert((&offer.item, offer.direction))
