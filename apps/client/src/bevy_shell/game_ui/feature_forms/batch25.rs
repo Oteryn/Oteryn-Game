@@ -29,6 +29,7 @@ mod batch34_status;
 mod boss_difficulty;
 mod boss_rewards;
 mod cooldowns;
+mod effects;
 mod every_form;
 mod exiva;
 mod friend_settings;

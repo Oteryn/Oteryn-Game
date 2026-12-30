@@ -10,8 +10,8 @@ fn rest_shortcut_opens_rest_window_with_streak_and_bonuses()
     scenario(|| {
         let mut fixture = StatusWindowTest::new(277, false)?;
         fixture.press(21)?;
-        assert!(StatusWindowTest::shows(
-            &mut fixture.app,
+        assert!(StatusWindowTest::tells(
+            &fixture.app,
             &["Rest and stamina"]
         ));
         let status = RestStatus {
@@ -30,12 +30,12 @@ fn rest_shortcut_opens_rest_window_with_streak_and_bonuses()
             &status.encode().ok_or("rest payload")?,
         )?;
         fixture.wait_for(|app| {
-            StatusWindowTest::shows(
+            StatusWindowTest::tells(
                 app,
                 &[
-                    "Daily streak: 5",
-                    "Rest health bonus: double",
-                    "Rest mana bonus: normal",
+                    "Daily streak | 5",
+                    "Rest health bonus | double",
+                    "Rest mana bonus | normal",
                 ],
             )
         })

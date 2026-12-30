@@ -128,6 +128,23 @@ fn slot_key(icon: &Icon) -> String {
     format!("condition-{}", slug.trim_matches('-'))
 }
 
+/// The art slot of a condition by its number in the server's catalogue.
+pub(in crate::bevy_shell::game_ui) fn condition_art(icon: u8) -> &'static str {
+    static SLOTS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        (0..=27)
+            .map(|icon| {
+                let key = icon_key(icon);
+                slot_key(&Icon::new(key, key, 1))
+            })
+            .collect()
+    });
+    // The first one stands for a condition the client does not know.
+    SLOTS
+        .get(usize::from(icon))
+        .or_else(|| SLOTS.first())
+        .map_or("", String::as_str)
+}
+
 pub(super) fn setup(commands: &mut Commands, vitals: Entity, world: Entity) {
     let row = commands
         .spawn((

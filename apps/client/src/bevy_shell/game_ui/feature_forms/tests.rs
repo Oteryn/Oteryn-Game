@@ -141,7 +141,7 @@ fn party_effects_key_requests_status_and_disables_buttons_while_pending() -> Tes
     };
     assert_eq!((command.capability, command.kind), (280, 496));
     assert!(form_open(&app, "Party effects — Ctrl+Alt+Shift+P")?);
-    assert!(has_text(&mut app, "Party effects — Ctrl+Alt+Shift+P"));
+    assert!(has_text(&mut app, "Party effects"));
     assert_eq!(
         app.world_mut()
             .query_filtered::<&Control, With<InteractionDisabled>>()

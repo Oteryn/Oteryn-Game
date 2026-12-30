@@ -14,11 +14,7 @@ fn conditions_shortcut_opens_detail_window_with_refresh()
         let mut fixture = StatusWindowTest::new(276, false)?;
         let opened = std::time::Instant::now();
         fixture.press(6)?;
-        // The control panel has a button "Conditions" as well; the window has its key.
-        assert!(StatusWindowTest::shows(
-            &mut fixture.app,
-            &["Conditions —"]
-        ));
+        assert!(StatusWindowTest::tells(&fixture.app, &["Conditions"]));
         assert!(StatusWindowTest::shows(&mut fixture.app, &["Refresh"]));
         let mut status = ConditionStatus {
             conditions: vec![ActiveCondition {
@@ -33,7 +29,7 @@ fn conditions_shortcut_opens_detail_window_with_refresh()
             CommandStatus::Accepted,
             &status.encode().ok_or("conditions payload")?,
         )?;
-        fixture.wait_for(|app| StatusWindowTest::shows(app, &["Poison: 5s"]))?;
+        fixture.wait_for(|app| StatusWindowTest::tells(app, &["Poison | 5s"]))?;
 
         status.conditions[0].remaining_ms = 3_000;
         // The only path that can enqueue the next request here is the open form's tick.
@@ -47,16 +43,13 @@ fn conditions_shortcut_opens_detail_window_with_refresh()
             CommandStatus::Accepted,
             &status.encode().ok_or("conditions payload")?,
         )?;
-        fixture.wait_for(|app| StatusWindowTest::shows(app, &["Poison: 3s"]))?;
+        fixture.wait_for(|app| StatusWindowTest::tells(app, &["Poison | 3s"]))?;
         fixture.click("Refresh")?;
         fixture.reply(492, 3, CommandStatus::Rejected, &[])?;
         fixture
-            .wait_for(|app| StatusWindowTest::shows(app, &["Conditions could not be refreshed"]))?;
+            .wait_for(|app| StatusWindowTest::tells(app, &["Conditions could not be refreshed. Try Refresh."]))?;
         fixture.click("Close")?;
-        assert!(!StatusWindowTest::shows(
-            &mut fixture.app,
-            &["Conditions —"]
-        ));
+        assert!(!StatusWindowTest::tells(&fixture.app, &["Conditions"]));
         Ok(())
     })
 }

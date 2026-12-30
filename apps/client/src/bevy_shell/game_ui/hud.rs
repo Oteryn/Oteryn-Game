@@ -28,6 +28,7 @@ mod skills;
 pub(super) use skills::grouped;
 #[path = "hud/status_icons.rs"]
 mod status_icons;
+pub(super) use status_icons::condition_art;
 #[path = "hud/top_bar.rs"]
 mod top_bar;
 #[path = "hud/vip.rs"]

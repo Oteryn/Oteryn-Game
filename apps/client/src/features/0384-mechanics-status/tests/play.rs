@@ -14,8 +14,8 @@ fn mechanics_shortcut_opens_character_effects()
     scenario(|| {
         let mut fixture = StatusWindowTest::new(384, false)?;
         fixture.press(24)?;
-        assert!(StatusWindowTest::shows(
-            &mut fixture.app,
+        assert!(StatusWindowTest::tells(
+            &fixture.app,
             &["Character effects"]
         ));
         let status = MechanicsStatus {
@@ -46,15 +46,15 @@ fn mechanics_shortcut_opens_character_effects()
             &status.encode().ok_or("mechanics payload")?,
         )?;
         fixture.wait_for(|app| {
-            StatusWindowTest::shows(
+            StatusWindowTest::tells(
                 app,
                 &[
-                    "Dust: 75 / 100",
-                    "Twist of Fate: consumed",
-                    "Wealth Duplex: 5s (online time)",
+                    "Dust | 75 / 100",
+                    "Twist of Fate | consumed",
+                    "Wealth Duplex | 5s (online time)",
                     "Ariadne",
-                    "Damage reduction: 6%",
-                    "Protect Party: 3s",
+                    "Damage reduction | 6%",
+                    "Protect Party | 3s",
                 ],
             )
         })

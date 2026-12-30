@@ -29,8 +29,8 @@ impl PlayLink {
         lock(&self.mailbox).potion_durations.open = true;
         true
     }
-    #[cfg(test)]
-    pub(in crate::play) fn potion_durations_panel(
+    #[cfg(any(test, bevy_shell))]
+    pub(crate) fn potion_durations_panel(
         &self,
     ) -> oteryn_client_ui::potion_durations::PotionDurationsPanel {
         lock(&self.mailbox).potion_durations.clone()

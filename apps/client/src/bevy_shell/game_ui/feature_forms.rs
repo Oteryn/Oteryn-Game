@@ -786,6 +786,8 @@ mod podium;
 mod services;
 
 mod native;
+#[cfg(test)]
+pub(super) use native::shown_lines;
 
 #[cfg(test)]
 mod batch25;

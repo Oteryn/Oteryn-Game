@@ -736,6 +736,14 @@ impl StatusWindowTest {
             .any(|text| fragments.iter().all(|fragment| text.0.contains(fragment)))
     }
 
+    /// Whether the open window tells all of these lines; a bar stands between a row's cells.
+    pub(crate) fn tells(app: &App, lines: &[&str]) -> bool {
+        let shown = super::super::feature_forms::shown_lines(app.world());
+        lines
+            .iter()
+            .all(|line| shown.iter().any(|found| found == line))
+    }
+
     pub(crate) fn click(&mut self, caption: &str) -> Result<(), StatusTestError> {
         let entity = self
             .app

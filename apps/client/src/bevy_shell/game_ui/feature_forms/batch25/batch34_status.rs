@@ -1,5 +1,5 @@
 //! The status windows a key opens: what is asked, what the answer shows, and a refused Refresh.
-use super::{press, reads, window};
+use super::{press, reads, row_reads, window};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -186,27 +186,27 @@ fn the_party_effects_key_shows_the_bonuses_and_a_party_spell_that_runs_out() -> 
         let mut played = replies.join(SIZES[0], &[CAPABILITY_PARTY_EFFECTS_V1])?;
         played.client.press_chord("CTRL+ALT+SHIFT+P")?;
         asked(&mut played, KIND)?;
-        reads(&mut played.client, "Protect Party: ")?;
-        for line in [
-            "Shared experience: Enabled, waiting for eligibility",
-            "Eligible: No",
-            "Damage reduction: 6%",
-            "Auto attack: 12%",
-            "Spell damage: 7%",
-            "Spell healing: 13%",
-            "Mantra: +50",
+        reads(&mut played.client, "Protect Party")?;
+        for (name, value) in [
+            ("Shared experience", "Enabled, waiting for eligibility"),
+            ("Eligible", "No"),
+            ("Damage reduction", "6%"),
+            ("Auto attack", "12%"),
+            ("Spell damage", "7%"),
+            ("Spell healing", "13%"),
+            ("Mantra", "+50"),
         ] {
-            reads(&mut played.client, line)?;
+            row_reads(&mut played.client, name, &[value])?;
         }
         without(&mut played, "Protect Party")?;
-        reads(&mut played.client, "Mantra: +50")?;
+        row_reads(&mut played.client, "Mantra", &["+50"])?;
 
         replies.set(KIND, party(true, 120_000)?);
         press(&mut played.client, "Refresh")?;
         asked(&mut played, KIND)?;
-        reads(&mut played.client, "Shared experience: Active")?;
-        reads(&mut played.client, "Eligible: Yes")?;
-        reads(&mut played.client, "Protect Party: 1")?;
+        row_reads(&mut played.client, "Shared experience", &["\nActive"])?;
+        row_reads(&mut played.client, "Eligible", &["Yes"])?;
+        row_reads(&mut played.client, "Protect Party", &["\n1"])?;
 
         replies.refuse(KIND);
         press(&mut played.client, "Refresh")?;
@@ -215,7 +215,7 @@ fn the_party_effects_key_shows_the_bonuses_and_a_party_spell_that_runs_out() -> 
             &mut played.client,
             "Party effects could not be refreshed. Try Refresh.",
         )?;
-        without(&mut played, "Shared experience: Active")
+        without(&mut played, "Shared experience")
     })
 }
 
@@ -243,9 +243,9 @@ fn the_potion_key_counts_the_effects_down_and_drops_the_one_that_ends() -> TestR
         let mut played = replies.join(SIZES[0], &[CAPABILITY_POTION_DURATIONS_V1])?;
         played.client.press_chord("CTRL+ALT+SHIFT+T")?;
         asked(&mut played, KIND)?;
-        reads(&mut played.client, "Wealth Duplex: 00:0")?;
+        row_reads(&mut played.client, "Wealth Duplex", &["00:0"])?;
         without(&mut played, "Wealth Duplex")?;
-        reads(&mut played.client, "Berserk potion: 09:5")?;
+        row_reads(&mut played.client, "Berserk potion", &["09:5"])?;
 
         // A refused refresh says so and keeps the running effect.
         replies.refuse(KIND);
@@ -254,7 +254,7 @@ fn the_potion_key_counts_the_effects_down_and_drops_the_one_that_ends() -> TestR
             &mut played.client,
             "Potion durations could not be refreshed. Try Refresh.",
         )?;
-        reads(&mut played.client, "Berserk potion: 09:")?;
+        row_reads(&mut played.client, "Berserk potion", &["09:"])?;
 
         replies.set(KIND, durations(Vec::new())?);
         press(&mut played.client, "Refresh")?;

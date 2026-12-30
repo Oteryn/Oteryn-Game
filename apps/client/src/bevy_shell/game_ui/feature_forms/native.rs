@@ -14,14 +14,19 @@ use std::collections::BTreeMap;
 mod boss_difficulty;
 mod captions;
 mod cooldowns;
+mod effects;
 mod exiva;
 mod friends;
 mod hotkeys;
 mod memorial;
 mod podium;
 mod returner;
+#[cfg(test)]
+mod shown;
 use captions::caption;
 pub(super) use captions::title;
+#[cfg(test)]
+pub(in crate::bevy_shell::game_ui) use shown::shown_lines;
 
 /// One form's own body.
 pub(super) struct Window {
@@ -50,6 +55,21 @@ pub(super) fn window(title: &str) -> Option<&'static Window> {
         (tr!("Item hotkeys — Ctrl+Shift+E"), &hotkeys::WINDOW),
         ("Account Friends", &friends::WINDOW),
         (tr!("Welcome-back reward"), &returner::WINDOW),
+        (tr!("Conditions — Ctrl+Alt+Shift+C"), &effects::CONDITIONS),
+        (tr!("Rest and stamina"), &effects::REST),
+        (
+            tr!("Battle Instinct — Ctrl+Alt+Shift+B"),
+            &effects::BATTLE_INSTINCT,
+        ),
+        (tr!("Party effects — Ctrl+Alt+Shift+P"), &effects::PARTY),
+        (
+            tr!("Potion durations — Ctrl+Alt+Shift+T"),
+            &effects::POTIONS,
+        ),
+        (
+            tr!("Character effects — Ctrl+Alt+Shift+U"),
+            &effects::CHARACTER,
+        ),
     ]
     .into_iter()
     .find_map(|(known, window)| (known == title).then_some(window))
