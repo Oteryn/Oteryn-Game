@@ -661,6 +661,8 @@ fn scenario(configured_admin: &str) -> TestResult {
             );
 
             let fairies = facts["fairies"].as_str().ok_or("fairies track")?;
+            let sword = "oteryn:item.tibia.i3276";
+            supply(&owner, &admitted, home, sword, 1, 4099).await?;
             for n in 1..=5 {
                 let fairy = find(&format!("/fairy-release-{n}"))?
                     .selector
@@ -668,6 +670,10 @@ fn scenario(configured_admin: &str) -> TestResult {
                     .as_ref()
                     .ok_or("fairy")?;
                 relocate(&owner, actor, session, west(fairy.position)).await?;
+                assert_eq!(
+                    use_tool(&mut owner, &mut admitted, sword, fairy.position, 1).await?,
+                    UseDisposition::Committed
+                );
                 assert_eq!(
                     use_site(&mut owner, &admitted, fairy.position, 4100 + n).await?,
                     UseDisposition::Committed
@@ -875,7 +881,7 @@ async fn supply(
     .await
 }
 
-async fn use_tool(
+pub(super) async fn use_tool(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     item: &str,

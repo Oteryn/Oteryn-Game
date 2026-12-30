@@ -380,7 +380,7 @@ fn scenario(journey: Journey) -> TestResult {
             return exercise_kroazur_room(&mut owner, &mut admitted, &h, &authority, maelyrra).await;
         }
         if journey == Journey::CapturedFairies {
-            return release_the_captured_fairies(&mut owner, &admitted, &h, &authority, maelyrra).await;
+            return release_the_captured_fairies(&mut owner, &mut admitted, &h, &authority, maelyrra).await;
         }
         if journey == Journey::NightmareReport {
             return report_the_nightmare_hunt(&mut owner, &admitted, &h, &authority, maelyrra).await;
@@ -797,7 +797,7 @@ fn maelyrra_requires_five_distinct_fairy_releases_and_the_hidden_mirror() -> Tes
 
 async fn release_the_captured_fairies(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
+    admitted: &mut AdmittedSession,
     h: &Harness,
     authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
     maelyrra: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
@@ -835,8 +835,30 @@ async fn release_the_captured_fairies(
     talk(owner, admitted, maelyrra, 2645, "yes").await?;
     assert_eq!(progress(owner, admitted, authority, PHASE).await?, 3);
 
+    const SWORD: &str = "oteryn:item.tibia.i3276";
+    input_item(
+        owner,
+        admitted.item_fence.ok_or("item fence")?,
+        &Offering { position: west(first), item: SWORD.into(), count: 1 },
+        2646,
+        true,
+    )
+    .await?;
     for (index, site) in CAPTURED_FAIRIES.into_iter().enumerate() {
         relocate(owner, actor, session, west(site)).await?;
+        assert_ne!(
+            use_site(owner, admitted, site, 2700 + u64::try_from(index)?).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            super::quest_full_threatened_dreams_quest::use_tool(owner, admitted, SWORD, site, 1).await?,
+            UseDisposition::Committed
+        );
+        assert_ne!(
+            super::quest_full_threatened_dreams_quest::use_tool(owner, admitted, SWORD, site, 1).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(quantity(h, SWORD).await?, 1);
         let command = 2650 + u64::try_from(index)?;
         assert_eq!(
             use_site(owner, admitted, site, command).await?,

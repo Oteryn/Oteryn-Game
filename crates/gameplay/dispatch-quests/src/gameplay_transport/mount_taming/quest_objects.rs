@@ -112,6 +112,7 @@ pub fn accepts(callback: &Callback) -> bool {
                         callback.quest == *quest && callback.key.starts_with(prefix)
                     })))
             || callback.effects.weapon_destruction.is_some()
+            || callback.item_on_target.as_ref().is_some_and(ItemOnTarget::uses_destruction_weapons)
             || live_targets::of(&callback.key).is_some()
             || rottin_walls::accepts(callback)
             || callback.effects.place_item == Some(ROUTES.place_item)

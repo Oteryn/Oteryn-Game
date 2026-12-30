@@ -1528,6 +1528,61 @@
           }
         },
         {
+          "key": "fairy-barrier-1",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-barrier-1",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33576,
+                    "y": 32185,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy01",
+                  "minimum": -1,
+                  "maximum": -1,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/actions/other/destroy.lua:1-251",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33576,32185,8",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i860",
+                "alternatives": "remaining_destruction_weapons",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
+              }
+            }
+          }
+        },
+        {
           "key": "fairy-release-1",
           "completes": false,
           "trigger": {
@@ -1560,7 +1615,7 @@
                 },
                 {
                   "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy01",
-                  "minimum": -1,
+                  "minimum": 0,
                   "maximum": 0,
                   "set": 1
                 },
@@ -1591,6 +1646,61 @@
                   },
                   "effect": 15
                 }
+              }
+            }
+          }
+        },
+        {
+          "key": "fairy-barrier-2",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-barrier-2",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33621,
+                    "y": 32214,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy02",
+                  "minimum": -1,
+                  "maximum": -1,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/actions/other/destroy.lua:1-251",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33621,32214,8",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i860",
+                "alternatives": "remaining_destruction_weapons",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
               }
             }
           }
@@ -1628,7 +1738,7 @@
                 },
                 {
                   "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy02",
-                  "minimum": -1,
+                  "minimum": 0,
                   "maximum": 0,
                   "set": 1
                 },
@@ -1659,6 +1769,61 @@
                   },
                   "effect": 15
                 }
+              }
+            }
+          }
+        },
+        {
+          "key": "fairy-barrier-3",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-barrier-3",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33559,
+                    "y": 32203,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy03",
+                  "minimum": -1,
+                  "maximum": -1,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/actions/other/destroy.lua:1-251",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33559,32203,9",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i860",
+                "alternatives": "remaining_destruction_weapons",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
               }
             }
           }
@@ -1696,7 +1861,7 @@
                 },
                 {
                   "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy03",
-                  "minimum": -1,
+                  "minimum": 0,
                   "maximum": 0,
                   "set": 1
                 },
@@ -1727,6 +1892,61 @@
                   },
                   "effect": 15
                 }
+              }
+            }
+          }
+        },
+        {
+          "key": "fairy-barrier-4",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-barrier-4",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33505,
+                    "y": 32286,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy04",
+                  "minimum": -1,
+                  "maximum": -1,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/actions/other/destroy.lua:1-251",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33505,32286,8",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i860",
+                "alternatives": "remaining_destruction_weapons",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
               }
             }
           }
@@ -1764,7 +1984,7 @@
                 },
                 {
                   "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy04",
-                  "minimum": -1,
+                  "minimum": 0,
                   "maximum": 0,
                   "set": 1
                 },
@@ -1795,6 +2015,61 @@
                   },
                   "effect": 15
                 }
+              }
+            }
+          }
+        },
+        {
+          "key": "fairy-barrier-5",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-barrier-5",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33440,
+                    "y": 32217,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy05",
+                  "minimum": -1,
+                  "maximum": -1,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/actions/other/destroy.lua:1-251",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33440,32217,8",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i860",
+                "alternatives": "remaining_destruction_weapons",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
               }
             }
           }
@@ -1832,7 +2107,7 @@
                 },
                 {
                   "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy05",
-                  "minimum": -1,
+                  "minimum": 0,
                   "maximum": 0,
                   "set": 1
                 },
