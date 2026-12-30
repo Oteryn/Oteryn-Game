@@ -202,10 +202,12 @@ async fn destroy_field(j: &mut Journey<'_, '_, '_>, hole: TilePos) -> TestResult
     })
     .map_err(debug)?;
     let command = j.admitted.continuity.next_command_id;
-    for id in [command, command] {
-        let (admitted, result, _) =
-            super::item_craft_fixtures::exchange(&j.owner, j.admitted, id, &payload, Some(rune))
+    let mut actual = payload.clone();
+    for source in [Some(rune), None] {
+        let (admitted, result, sent) =
+            super::item_craft_fixtures::exchange(&j.owner, j.admitted, command, &actual, source)
                 .await?;
+        actual = sent;
         j.admitted = admitted;
         assert_eq!(result, UseDisposition::Committed);
         assert_eq!(

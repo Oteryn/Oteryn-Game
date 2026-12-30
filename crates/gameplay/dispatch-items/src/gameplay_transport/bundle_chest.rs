@@ -174,11 +174,6 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             reset_epoch: self.reset_epoch,
         };
         let (claim, bound) = resolve_reward_chest(&source, target, &report)?;
-        use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::base_field::BaseField;
-        let (pos, _) = crate::map::view::placement_of(bound.bundle_placement_key)?;
-        if !matches!(BaseField::visible(map, native, pos), Ok(None)) {
-            return Some(outcome(UseDisposition::NothingToUse));
-        }
         if claim.requires_premium
             && !self
                 .host
@@ -305,6 +300,14 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                         || i32::from(position.floor) != -i32::from(bound.cell.floor)
                     {
                         return chest_refusal(command, "TooFar", UseDisposition::TooFar);
+                    }
+                    use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::base_field::BaseField;
+                    let Some((pos, _)) = crate::map::view::placement_of(bound.bundle_placement_key)
+                    else {
+                        return chest_refusal(command, "Placement", UseDisposition::Rejected);
+                    };
+                    if !matches!(BaseField::visible(map, native, pos), Ok(None)) {
+                        return chest_refusal(command, "Covered", UseDisposition::NothingToUse);
                     }
                     if !self
                         .states
