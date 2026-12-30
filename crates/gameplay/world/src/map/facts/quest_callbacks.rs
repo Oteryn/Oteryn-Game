@@ -3625,6 +3625,11 @@ impl BundleFacts {
                     .saturating_mul(3)
                     .saturating_add(1 + usize::from(source_timer.is_some()))
             }
+            Some(QuestCallbackProjection::ReadsetTransforms { entries, reset }) => entries
+                .iter()
+                .filter(|(_, _, after)| after.is_some())
+                .count()
+                .saturating_add(1 + usize::from(reset.is_some())),
             Some(QuestCallbackProjection::Scene {
                 mutations,
                 source_reset,
@@ -5512,6 +5517,26 @@ mod readset_tests {
         assert_eq!(facts.object_revision(1), 2);
         assert_eq!(facts.object_revision(10), 1);
         assert_eq!(facts.object_revision(11), 1);
+        let board = |size| QuestCallbackProjection::ReadsetTransforms {
+            entries: (20..20 + size)
+                .map(|key| (key, 0, (key == 20).then_some(after)))
+                .collect(),
+            reset: None,
+        };
+        assert!(!facts.apply_quest_callback(2, 0, after, &[], &[], false, Some(&board(26))));
+        assert_eq!(facts.object_revision(20), 0);
+        assert!(facts.apply_quest_callback(2, 0, after, &[], &[], false, Some(&board(25))));
+        assert_eq!(facts.object_revision(20), 1);
+        assert_eq!(facts.object_revision(44), 0);
+        assert!(facts.apply_quest_callback(44, 0, after, &[], &[], false, None));
+        let stale_board = QuestCallbackProjection::ReadsetTransforms {
+            entries: (20..45)
+                .map(|key| (key, u64::from(key == 20), (key == 20).then_some(before)))
+                .collect(),
+            reset: None,
+        };
+        assert!(!facts.apply_quest_callback(2, 1, after, &[], &[], false, Some(&stale_board)));
+        assert_eq!(facts.object_revision(20), 1);
         assert_eq!(facts.next_movement_decay_time(), None);
     }
 }
