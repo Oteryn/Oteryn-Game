@@ -640,6 +640,9 @@ pub trait MovementHost: ImbuementHost + Sync {
     /// The street tile of the House with this key.
     fn house_entrance(&self, key: &str) -> Option<LocalPosition>;
 
+    /// The key of the House with this source identity on the map.
+    fn source_house_key(&self, id: u32) -> Option<&'static str>;
+
     fn present_conditions(
         &self,
         actor: ExactActorRef,

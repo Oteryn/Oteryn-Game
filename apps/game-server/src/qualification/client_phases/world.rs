@@ -4397,11 +4397,11 @@ async fn profile_journey(
     }
     drop(client);
     client = connect_character(clients, 0x6f, 0).await?;
-    let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == TOWN
-    })
-    .ok_or("profile journey has no return route")?;
-    walk(&mut client, world, &back).await?;
+    // The protected tile can lie behind the sewer grate that led out of the hunt.
+    let from = tile(client.world_spatial().actor_position)?;
+    let back = town_action_route(world, from, |at| at == TOWN, true)
+        .ok_or_else(|| format!("profile journey has no return route from {from:?}"))?;
+    walk_town_actions(&mut client, world, &back).await?;
     let (result, logout, attempts, busy_timed_out) =
         fixture_logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {

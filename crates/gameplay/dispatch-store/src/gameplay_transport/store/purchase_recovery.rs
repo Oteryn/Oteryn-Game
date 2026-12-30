@@ -164,9 +164,8 @@ async fn run_attempt(
         };
         state.modal.clone()
     };
-    let mut window = None;
-    let outcome = loop {
-        let (outcome, busy) = super::host::observe_parking(Box::pin(one_attempt(
+    let attempt = || {
+        super::host::observe_parking(Box::pin(one_attempt(
             owner,
             admitted,
             command,
@@ -175,26 +174,43 @@ async fn run_attempt(
             recovery,
             modal.as_ref(),
         )))
-        .await;
-        let Some(busy) = busy else {
-            break outcome;
-        };
-        if recovery.repeats_while_connected(&outcome)
-            && window
-                .get_or_insert_with(|| super::host::AdmissionRetryBudget::for_command(owner.root))
-                .retries_unavailable(super::host::AdmissionRefusal::Unavailable)
-                .await
-        {
-            continue;
-        }
-        super::host::park_command(busy);
-        break outcome;
     };
+    let (mut outcome, mut busy) = attempt().await;
+    if busy.is_some() && recovery.repeats_while_connected(&outcome) {
+        (outcome, busy) = with_repeat_window(async {
+            let window = super::host::AdmissionRetryBudget::for_command(owner.root);
+            while busy.is_some()
+                && recovery.repeats_while_connected(&outcome)
+                && window
+                    .retries_unavailable(super::host::AdmissionRefusal::Unavailable)
+                    .await
+            {
+                (outcome, busy) = attempt().await;
+            }
+            (outcome, busy)
+        })
+        .await;
+    }
+    if let Some(busy) = busy {
+        super::host::park_command(busy);
+    }
     match modal {
         Some(modal) => {
             crate::gameplay_transport::server_modal::store::settle(&modal, owner.owners, outcome)
         }
         None => outcome,
+    }
+}
+
+/// Runs the repeats of a purchase with one command window. A command that was parked before its
+/// first write runs its turn under the deadline it was parked with; that deadline is spent, so
+/// the repeats would get no wait at all and the connection would close on an issued purchase.
+async fn with_repeat_window<F: Future>(repeats: F) -> F::Output {
+    let full = tokio::time::Instant::now() + super::host::COMMAND_HOLDER_WINDOW;
+    if crate::durability::holder_deadline().is_some_and(|deadline| deadline < full) {
+        super::host::with_fresh_command_window(repeats).await
+    } else {
+        repeats.await
     }
 }
 
@@ -571,6 +587,27 @@ mod tests {
             !super::super::with_store_offer(&[], false)
                 .iter()
                 .any(|cap| cap.id == 753)
+        );
+    }
+
+    /// A14 of the node boot run: a hireling purchase met a busy holder after its reservation had
+    /// committed, in the turn of a parked command, and closed the connection without a repeat.
+    #[tokio::test(start_paused = true)]
+    async fn repeats_after_a_parked_turn_get_a_full_command_window() {
+        let now = tokio::time::Instant::now();
+        let full = now + super::super::host::COMMAND_HOLDER_WINDOW;
+        let seen = |deadline| {
+            crate::durability::with_holder_deadline(
+                deadline,
+                with_repeat_window(async { crate::durability::holder_deadline() }),
+            )
+        };
+        assert_eq!(seen(now).await, Some(full));
+        let resume = full + super::super::host::COMMAND_HOLDER_WINDOW;
+        assert_eq!(seen(resume).await, Some(resume));
+        assert_eq!(
+            with_repeat_window(async { crate::durability::holder_deadline() }).await,
+            None
         );
     }
 

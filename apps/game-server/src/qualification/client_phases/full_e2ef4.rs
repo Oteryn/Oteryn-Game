@@ -3288,7 +3288,7 @@ async fn war_act(
     }
 }
 
-/// The peer refuses one declaration and accepts the next, which the declaring leader withdraws.
+/// The peer accepts one declaration, which the declaring leader withdraws, and refuses the next.
 /// Each step moves exactly the war fee of the side it binds.
 async fn guild_wars(
     row: &mut Row,
@@ -3340,14 +3340,6 @@ async fn guild_wars(
     if let Some(second) = war_act(client, declare).await? {
         return Err(format!("wars: a second open declaration was accepted: {second:?}").into());
     }
-    if war_act(peer, GuildWarIntent::Refuse { war }).await? != Some(war) {
-        return Err("wars: the opposing leader could not refuse".into());
-    }
-    guild_balances(client, peer, [guild, opposing], opening).await?;
-
-    let war = war_act(client, declare)
-        .await?
-        .ok_or("wars: declaration after a refusal was refused")?;
     if war_act(peer, GuildWarIntent::Accept { war }).await? != Some(war) {
         return Err("wars: the opposing leader could not accept".into());
     }
@@ -3362,9 +3354,24 @@ async fn guild_wars(
         return Err("wars: the declaring leader could not withdraw".into());
     }
     guild_balances(client, peer, [guild, opposing], opening).await?;
+
+    // The refusal comes last: it closes the pair to new declarations for seven days.
+    let war = war_act(client, declare)
+        .await?
+        .ok_or("wars: declaration after a withdrawal was refused")?;
+    if war_act(peer, GuildWarIntent::Refuse { war }).await? != Some(war) {
+        return Err("wars: the opposing leader could not refuse".into());
+    }
+    guild_balances(client, peer, [guild, opposing], opening).await?;
+    if let Some(early) = war_act(client, declare).await? {
+        return Err(
+            format!("wars: a declaration right after a refusal was accepted: {early:?}").into(),
+        );
+    }
+    guild_balances(client, peer, [guild, opposing], opening).await?;
     row.pass(
         "wars",
-        "declare-duplicate-refusal-refuse-accept-withdraw-with-exact-war-fees",
+        "declare-duplicate-refusal-accept-withdraw-refuse-cooldown-with-exact-war-fees",
     );
     Ok(())
 }

@@ -34,8 +34,9 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::UseReceipt;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::store::purchase_recovery::Recovery as PurchaseRecovery;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::{
-    AdmissionRetryBudget, flag_checkout_ref, flag_lane_checkout, item_fence_of, observe_parking,
-    operator_event, park_command, pending_holder_busy,
+    AdmissionRetryBudget, COMMAND_HOLDER_WINDOW, flag_checkout_ref, flag_lane_checkout,
+    item_fence_of, observe_parking, operator_event, park_command, pending_holder_busy,
+    with_fresh_command_window,
 };
 pub(super) use oteryn_gameplay_items::item_ref_admission::{
     generation_inbox_item_facts, generation_item_facts,

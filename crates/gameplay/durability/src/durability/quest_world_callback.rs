@@ -1080,11 +1080,18 @@ pub(super) async fn context_facts_are_current(
     if epoch != context.reset_epoch.to_string() {
         return Ok(false);
     }
+    // The activation keeps the entry room's frame. A bundle Channel places its actors in the
+    // bundle frame of the active reset map (the pattern of migrations 2607 and 2731).
     let pinned: bool = sqlx::query_scalar(
-        "SELECT coalesce((SELECT ('sha256:'||encode(server_artifact_digest,'hex')=$3 \
-         AND frame_binding_digest=$4) FROM game_content_activations \
-         WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid \
-         ORDER BY activation_sequence DESC LIMIT 1),false)",
+        "SELECT coalesce((SELECT ('sha256:'||encode(a.server_artifact_digest,'hex')=$3 \
+         AND (a.frame_binding_digest=$4 OR EXISTS(SELECT 1 FROM game_world_reset_active active \
+          JOIN game_world_reset_epochs epoch USING(world_id,reset_epoch) \
+          WHERE active.world_id=a.world_id AND epoch.server_digest=a.server_artifact_digest \
+           AND epoch.client_digest=a.client_artifact_digest \
+           AND game_elemental_placement_frame_matches(a.world_id,epoch.map_revision,$4,a.frame_binding_digest)))) \
+         FROM game_content_activations a \
+         WHERE a.world_id=encode($1,'hex')::uuid AND a.channel_id=encode($2,'hex')::uuid \
+         ORDER BY a.activation_sequence DESC LIMIT 1),false)",
     )
     .bind(world_id.as_bytes().as_slice())
     .bind(channel_id.as_bytes().as_slice())

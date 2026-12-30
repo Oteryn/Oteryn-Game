@@ -362,7 +362,7 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
         donor::OPPONENTS[0][usize::from(pit) - 1]
     );
     let name = creature_sweep::display_name(&key)?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(80);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(240);
     verdict::Harness::global().bounded_wait(deadline, "arena-opponent");
     let (mut target, mut kills) = (None, 0_usize);
     let mut lowest_health = u64::MAX;

@@ -255,6 +255,9 @@ pub fn accept_key(index: usize) -> String {
     format!("{ACCEPT_PREFIX}{index}")
 }
 pub fn accepted_task(key: &str) -> Option<u8> {
+    if !key.starts_with(ACCEPT_PREFIX) {
+        return None;
+    }
     (0..HIVE_TASKS as u8).find(|index| key == accept_key(usize::from(*index)))
 }
 pub fn completed_action(key: &str, changes: &[QuestTrackChange]) -> Option<SharedAction> {

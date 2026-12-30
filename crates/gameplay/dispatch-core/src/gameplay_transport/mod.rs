@@ -1528,6 +1528,12 @@ pub fn park_command(busy: HolderBusy) {
     let _ = PARK_COMMAND.try_with(|attempt| attempt.busy.set(Some(busy)));
 }
 
+/// The command committed and has its answer. A refusal that a follow-up flagged must not run it
+/// again: the second run would answer for a value that the first one already took.
+pub fn forget_parking() {
+    let _ = PARK_COMMAND.try_with(|attempt| attempt.busy.set(None));
+}
+
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     pub static ROPE_HOLDER_REGISTRATIONS: tokio::sync::mpsc::UnboundedSender<RopeHolderRegistration>;
