@@ -34,37 +34,54 @@
           "key": "girl-picture",
           "completes": false,
           "trigger": {
-            "kind": "carried_use",
+            "kind": "map_use",
             "callback": {
-              "key": "oteryn:quest-reward/forgotten-knowledge/girl-picture",
+              "key": "oteryn:quest-callback/forgotten-knowledge/girl-picture",
               "quest": "oteryn:quest.forgotten_knowledge_quest",
-              "npc": "oteryn:npc.albinius",
-              "carried_item": "oteryn:item.tibia.i23732",
-              "keywords": [],
-              "topic": 0,
-              "next_topic": 0,
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 32860,
+                    "y": 31644,
+                    "floor": -10
+                  },
+                  "ordinal": 2,
+                  "appearance": 23730
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
               "storage": [
                 {
                   "track": "oteryn:quest-progress/forgotten-knowledge/old-silver-key",
                   "minimum": 0,
                   "maximum": 0,
                   "set": 1
-                }
-              ],
-              "take": [
+                },
                 {
-                  "item": "oteryn:item.tibia.i23732",
-                  "count": 1
+                  "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/old_desk",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
                 }
               ],
-              "give": null,
-              "outfit": null,
-              "achievement": null,
-              "reply": [
-                "You put the portrait into the drawer and close it. The ghost appears again and you hear a jingling sound inside the drawer."
-              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "requires_world_admission": true,
+              "success_message": "You put the portrait into the drawer and close it. The ghost appears again and you hear a jingling sound inside the drawer.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i23732",
+                "count": 1,
+                "replacement": null,
+                "target_replacement": null,
+                "selected_instance": true
+              },
               "sources": [
-                "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/actions_girl_picture.lua:2-13",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_girl_picture.lua:2-13",
                 "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#Circle_of_the_Black_Sphinx_-_Death_Portal"
               ]
             }
