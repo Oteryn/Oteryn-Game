@@ -1,6 +1,9 @@
 //! Local list preferences and actions over authoritative contacts and presence.
 use super::*;
-use crate::play::VipSort;
+use crate::{
+    bevy_shell::local_art::{Art, LocalArt},
+    play::VipSort,
+};
 use bevy::{
     asset::RenderAssetUsages,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
@@ -52,6 +55,20 @@ fn heading(commands: &mut Commands, skins: &Skins, group: Option<u8>, name: &str
 #[derive(Resource, Default)]
 pub(super) struct Preferences {
     atlas: Handle<Image>,
+    /// The first icons from the player's own strip.
+    own: Option<Handle<Image>>,
+}
+/// Eleven cells, the empty one first, in the order of the icon numbers.
+const OWN: Art = Art::new("images/creatures/vip-icons.png", 132, 12);
+const OWN_ICONS: u8 = 11;
+impl Preferences {
+    /// The strip that holds this icon at `icon * 12`.
+    fn strip(&self, icon: Option<u8>) -> &Handle<Image> {
+        self.own
+            .as_ref()
+            .filter(|_| icon.is_some_and(|icon| icon < OWN_ICONS))
+            .unwrap_or(&self.atlas)
+    }
 }
 #[derive(Component)]
 pub(super) struct Icon(pub u64);
@@ -80,7 +97,12 @@ const ART: [[u8; 7]; 20] = [
     [6, 12, 8, 31, 2, 6, 12],
     [0, 14, 17, 21, 17, 14, 0],
 ];
-pub(super) fn setup(mut images: ResMut<Assets<Image>>, mut preferences: ResMut<Preferences>) {
+pub(super) fn setup(
+    mut images: ResMut<Assets<Image>>,
+    mut preferences: ResMut<Preferences>,
+    local: Option<ResMut<LocalArt>>,
+) {
+    preferences.own = local.and_then(|mut local| local.get(&mut images, OWN));
     let mut pixels = vec![0; 240 * 12 * 4];
     for (icon, art) in ART.iter().enumerate() {
         for (y, bits) in art.iter().enumerate() {
@@ -230,10 +252,44 @@ pub(super) fn project(
         } else {
             Color::NONE
         };
-        if image.image != preferences.atlas || image.rect != rect || image.color != color {
-            image.image = preferences.atlas.clone();
+        let strip = preferences.strip(id);
+        if image.image != *strip || image.rect != rect || image.color != color {
+            image.image = strip.clone();
             image.rect = rect;
             image.color = color;
         }
+    }
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+    use crate::bevy_shell::local_art::tests::{TestResult, write};
+
+    #[test]
+    fn the_first_icons_come_from_the_players_strip_only_when_present() -> TestResult {
+        for present in [true, false] {
+            let folder = tempfile::tempdir()?;
+            if present {
+                write(folder.path(), OWN)?;
+            }
+            let mut app = App::new();
+            app.insert_resource(Assets::<Image>::default())
+                .insert_resource(LocalArt::at(folder.path()))
+                .init_resource::<Preferences>()
+                .add_systems(Startup, setup);
+            app.update();
+            let preferences = app.world().resource::<Preferences>();
+            let own = app.world().resource::<LocalArt>().known(OWN);
+            assert_eq!(own.is_some(), present);
+            let first = own.unwrap_or(&preferences.atlas);
+            assert_eq!(preferences.strip(Some(1)), first);
+            assert_eq!(preferences.strip(Some(10)), first);
+            // Our further icons and a contact without one keep the built-in strip.
+            for icon in [Some(11), None] {
+                assert_eq!(preferences.strip(icon), &preferences.atlas);
+            }
+        }
+        Ok(())
     }
 }
