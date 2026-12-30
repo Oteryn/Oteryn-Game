@@ -10,7 +10,10 @@ use oteryn_client_ui::team_finder_leader::{LeaderListing, TeamTarget};
 use oteryn_client_ui_bevy as source;
 
 mod controls;
-use controls::{button, buttons, caption, input, label, row};
+use controls::{
+    active_tab, button, buttons, caption, groove, input, label, note, pane, right_caption, row,
+    tab_bar,
+};
 
 pub(super) const LISTING_FIELDS: usize = 9;
 
@@ -71,6 +74,8 @@ impl Button {
 
 struct Page {
     entity: Entity,
+    /// This page's buttons in the row at the foot of the window.
+    footer: Entity,
     list: Entity,
     status: Entity,
     rows: Vec<Button>,
@@ -115,14 +120,18 @@ pub(super) fn build(
     let dialog = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
+            Name::new("team_finder.window"),
             crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
-                width: px(720.),
+                width: px(753.),
+                height: px(543.),
                 max_width: percent(95.),
                 max_height: percent(95.),
-                padding: UiRect::all(px(12.)),
+                padding: UiRect {
+                    top: px(29.),
+                    ..px(16.).all()
+                },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
                 ..default()
             },
         ))
@@ -130,80 +139,16 @@ pub(super) fn build(
     commands.entity(root).add_child(dialog);
 
     let header = source::dialog_caption(commands, dialog, "", skins.font.clone());
-    let join = page_root(commands, dialog, Tab::Join);
-    let join_tabs = row(commands, join);
-    let join_switch = button(commands, skins, join_tabs, false);
-    caption(commands, skins, join, || {
-        tr!(
-            "Search this page by leader name and level (blank = any level). Filters apply to each page."
-        )
-    });
-    for (field, value) in [Field::Name, Field::Level].into_iter().zip(search) {
-        input(commands, skins, join, field, value.to_owned());
-    }
-    let filters = row(commands, join);
-    let [search, capacity, activity] = buttons(commands, skins, filters);
-    let (list, status) = result_list(commands, skins, join, 300.);
-    let feedback = label(commands, skins, join, "");
-    let footer = row(commands, join);
-    let [refresh, next, apply, cancel] = buttons(commands, skins, footer);
-    let join = Page {
-        entity: join,
-        list,
-        status,
-        feedback,
-        rows: Vec::new(),
-        listing_handles: Vec::new(),
-        buttons: [
-            join_switch,
-            search,
-            capacity,
-            activity,
-            refresh,
-            next,
-            apply,
-            cancel,
-        ],
-    };
-
-    let manage = page_root(commands, dialog, Tab::Manage);
-    let manage_tabs = row(commands, manage);
-    let join_tab = button(commands, skins, manage_tabs, false);
-    caption(commands, skins, manage, || {
-        tr!("Players who applied to or were invited to your team. Select one to decide.")
-    });
-    let (list, status) = result_list(commands, skins, manage, 180.);
-    let feedback = label(commands, skins, manage, "");
-    let decisions = row(commands, manage);
-    let [refresh, next, invite, accept, decline] = buttons(commands, skins, decisions);
-    caption(commands, skins, manage, || tr!("Your team listing"));
-    for (index, value) in listing_captions().into_iter().enumerate() {
-        let line = row(commands, manage);
-        caption(commands, skins, line, value);
-        input(
-            commands,
-            skins,
-            line,
-            Field::Listing(index),
-            listing[index].clone(),
-        );
-    }
-    let leader_feedback = label(commands, skins, manage, "");
-    let footer = row(commands, manage);
-    let [publish, withdraw] = buttons(commands, skins, footer);
-    let manage = Page {
-        entity: manage,
-        list,
-        status,
-        feedback,
-        rows: Vec::new(),
-        listing_handles: Vec::new(),
-        buttons: [
-            join_tab, refresh, next, invite, accept, decline, publish, withdraw,
-        ],
-    };
-
-    let close = button(commands, skins, dialog, false);
+    let join_body = page_root(commands, dialog, Tab::Join, "team_finder.join");
+    let manage_body = page_root(commands, dialog, Tab::Manage, "team_finder.manage");
+    groove(commands, dialog);
+    let footer = row(commands, dialog);
+    commands
+        .entity(footer)
+        .try_insert(Name::new("team_finder.footer"));
+    let join = join_page(commands, skins, join_body, footer, search);
+    let (manage, leader_feedback) = manage_page(commands, skins, manage_body, footer, listing);
+    let close = button(commands, skins, footer, Some(43.));
     (
         root,
         Widgets {
@@ -216,43 +161,290 @@ pub(super) fn build(
     )
 }
 
-fn page_root(commands: &mut Commands, dialog: Entity, tab: Tab) -> Entity {
-    let page = commands
+/// The search fields over the list of teams, as on Tibia's own page.
+fn join_page(
+    commands: &mut Commands,
+    skins: &Skins,
+    page: Entity,
+    footer: Entity,
+    search: [&str; 2],
+) -> Page {
+    let tabs = tab_bar(commands, page);
+    active_tab(commands, skins, tabs, || tr!("Join Team"));
+    let switch = button(commands, skins, tabs, Some(128.));
+    let filter = pane(commands, skins, page, || tr!("Filters"));
+    commands
+        .entity(filter)
+        .try_insert(Name::new("team_finder.filter"))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.flex_shrink = 0.;
+            // Ten pixels lie between the filters and the list, five below the tabs.
+            node.margin = UiRect::bottom(px(5.));
+        });
+    // The keyboard reaches the name first; Tibia draws the level left of it.
+    let fields = commands
         .spawn((
-            tab,
             Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                min_height: px(0.),
+                flex_direction: FlexDirection::RowReverse,
+                justify_content: JustifyContent::SpaceBetween,
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: px(10.),
+                row_gap: px(5.),
                 ..default()
             },
+            ChildOf(filter),
         ))
         .id();
-    commands.entity(dialog).add_child(page);
-    page
+    let [name, level] = search;
+    for (field, value, width) in [(Field::Name, name, 260.), (Field::Level, level, 50.)] {
+        let caption: fn() -> &'static str = match field {
+            Field::Level => || tr!("Level"),
+            _ => || tr!("Name"),
+        };
+        let line = row(commands, fields);
+        right_caption(commands, skins, line, caption, 90.);
+        input(commands, skins, line, field, value.to_owned(), width);
+    }
+    let filters = row(commands, filter);
+    let [search, capacity, activity] = buttons(commands, skins, filters, 128.);
+    caption(commands, skins, filter, || {
+        tr!(
+            "Search this page by leader name and level (blank = any level). Filters apply to each page."
+        )
+    });
+    let (list, status) = result_list(commands, skins, page, "team_finder.teams");
+    let feedback = note(commands, skins, page);
+    let footer = footer_part(commands, footer);
+    let [apply, cancel] = buttons(commands, skins, footer, 86.);
+    space(commands, footer);
+    let [refresh, next] = buttons(commands, skins, footer, 43.);
+    Page {
+        entity: page,
+        footer,
+        list,
+        status,
+        feedback,
+        rows: Vec::new(),
+        listing_handles: Vec::new(),
+        buttons: [
+            switch, search, capacity, activity, refresh, next, apply, cancel,
+        ],
+    }
 }
 
+/// The listing on the left half and the members on the right half, as on Tibia's own page.
+fn manage_page(
+    commands: &mut Commands,
+    skins: &Skins,
+    page: Entity,
+    footer: Entity,
+    listing: &[String; LISTING_FIELDS],
+) -> (Page, Entity) {
+    let tabs = tab_bar(commands, page);
+    let switch = button(commands, skins, tabs, Some(128.));
+    active_tab(commands, skins, tabs, || tr!("Manage Team"));
+    let halves = commands
+        .spawn((
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                column_gap: px(5.),
+                ..default()
+            },
+            ChildOf(page),
+        ))
+        .id();
+    let [left, right] = std::array::from_fn(|_| {
+        commands
+            .spawn((
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(5.),
+                    ..default()
+                },
+                ChildOf(halves),
+            ))
+            .id()
+    });
+
+    let form = pane(commands, skins, left, || tr!("Your team listing"));
+    grow(commands, form, "team_finder.listing");
+    let fields = commands
+        .spawn((
+            ScrollArea,
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5.),
+                ..default()
+            },
+            ChildOf(form),
+        ))
+        .id();
+    for (index, (value, text)) in listing_captions().into_iter().zip(listing).enumerate() {
+        let line = row(commands, fields);
+        commands
+            .entity(line)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.flex_wrap = FlexWrap::NoWrap;
+                node.align_items = AlignItems::Center;
+            });
+        right_caption(commands, skins, line, value, 235.);
+        // The two ids are longer numbers than the others.
+        let width = if index < 7 { 50. } else { 86. };
+        input(
+            commands,
+            skins,
+            line,
+            Field::Listing(index),
+            text.clone(),
+            width,
+        );
+    }
+    let leader_feedback = note(commands, skins, fields);
+    let actions = row(commands, form);
+    commands
+        .entity(actions)
+        .entry::<Node>()
+        .and_modify(|mut node| node.justify_content = JustifyContent::FlexEnd);
+    let [publish, withdraw] = buttons(commands, skins, actions, 128.);
+    let hint = pane(commands, skins, left, || tr!("Information"));
+    commands
+        .entity(hint)
+        .entry::<Node>()
+        .and_modify(|mut node| node.flex_shrink = 0.);
+    caption(commands, skins, hint, || {
+        tr!("Players who applied to or were invited to your team. Select one to decide.")
+    });
+
+    let members = pane(commands, skins, right, || tr!("Members"));
+    grow(commands, members, "team_finder.members");
+    let (list, status) = result_list(commands, skins, members, "team_finder.applicants");
+    let feedback = note(commands, skins, members);
+    let decisions = row(commands, members);
+    let [invite, accept, decline] = buttons(commands, skins, decisions, 86.);
+
+    let footer = footer_part(commands, footer);
+    space(commands, footer);
+    let [refresh, next] = buttons(commands, skins, footer, 43.);
+    (
+        Page {
+            entity: page,
+            footer,
+            list,
+            status,
+            feedback,
+            rows: Vec::new(),
+            listing_handles: Vec::new(),
+            buttons: [
+                switch, refresh, next, invite, accept, decline, publish, withdraw,
+            ],
+        },
+        leader_feedback,
+    )
+}
+
+/// Lets a part take the height that the others leave.
+fn grow(commands: &mut Commands, part: Entity, name: &'static str) {
+    commands
+        .entity(part)
+        .try_insert(Name::new(name))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.flex_grow = 1.;
+            node.flex_basis = px(0.);
+        });
+}
+
+/// The buttons of one page in the foot of the window, left of the Close button.
+fn footer_part(commands: &mut Commands, footer: Entity) -> Entity {
+    let part = row(commands, footer);
+    commands
+        .entity(part)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.flex_grow = 1.;
+            node.flex_basis = px(0.);
+            node.min_width = px(0.);
+        });
+    part
+}
+
+fn space(commands: &mut Commands, parent: Entity) {
+    commands.spawn((
+        Node {
+            flex_grow: 1.,
+            ..default()
+        },
+        ChildOf(parent),
+    ));
+}
+
+fn page_root(commands: &mut Commands, dialog: Entity, tab: Tab, name: &'static str) -> Entity {
+    commands
+        .spawn((
+            tab,
+            Name::new(name),
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5.),
+                ..default()
+            },
+            ChildOf(dialog),
+        ))
+        .id()
+}
+
+/// The list takes the height that the other parts of its page leave.
 fn result_list(
     commands: &mut Commands,
     skins: &Skins,
     page: Entity,
-    height: f32,
+    name: &'static str,
 ) -> (Entity, Entity) {
     let list = commands
         .spawn((
             ScrollArea,
+            Name::new(name),
             Node {
-                height: px(height),
+                flex_grow: 1.,
+                flex_basis: px(0.),
                 min_height: px(0.),
+                border: px(1.).all(),
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
                 ..default()
             },
+            BackgroundColor(Color::srgb_u8(64, 64, 64)),
+            BorderColor {
+                top: Color::srgb_u8(20, 20, 20),
+                left: Color::srgb_u8(20, 20, 20),
+                bottom: Color::srgb_u8(117, 117, 117),
+                right: Color::srgb_u8(117, 117, 117),
+            },
+            ChildOf(page),
         ))
         .id();
-    commands.entity(page).add_child(list);
     (list, label(commands, skins, list, ""))
+}
+
+/// Shows a line of text; an empty line takes no space.
+fn show_note(commands: &mut Commands, entity: Entity, value: &str) {
+    commands.entity(entity).try_insert(Text::new(value));
+    visibility(commands, entity, !value.is_empty());
 }
 
 fn visibility(commands: &mut Commands, entity: Entity, visible: bool) {
@@ -285,6 +477,7 @@ impl Page {
     ) {
         let visible = Tab::for_panel(panel) == tab;
         visibility(commands, self.entity, visible);
+        visibility(commands, self.footer, visible);
         if !visible {
             return;
         }
@@ -327,15 +520,12 @@ impl Page {
         } else {
             ""
         };
-        commands.entity(self.status).try_insert(Text::new(status));
-        visibility(commands, self.status, !status.is_empty());
-        commands
-            .entity(self.feedback)
-            .try_insert(Text::new(panel.feedback.clone()));
+        show_note(commands, self.status, status);
+        show_note(commands, self.feedback, &panel.feedback);
 
         // Grow with the page, then reuse the same row controls for later replies.
         while self.rows.len() < names.len() {
-            self.rows.push(button(commands, skins, self.list, true));
+            self.rows.push(button(commands, skins, self.list, None));
         }
         for (index, row) in self.rows.iter().enumerate() {
             let name = names.get(index);
@@ -522,9 +712,7 @@ impl Widgets {
                 button.project(commands, key, kind, caption, enabled);
             }
         }
-        commands
-            .entity(self.leader_feedback)
-            .try_insert(Text::new(leader.feedback.clone()));
+        show_note(commands, self.leader_feedback, &leader.feedback);
 
         self.close
             .project(commands, key, Kind::Close, tr!("Close"), true);

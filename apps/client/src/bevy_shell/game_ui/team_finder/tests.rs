@@ -10,6 +10,8 @@ use oteryn_client_ui::team_finder_leader::{LeaderListing, TeamTarget};
 
 #[path = "batch28_session.rs"]
 mod batch28_session;
+#[path = "layout_tests.rs"]
+mod layout_tests;
 #[path = "leader_row_tests.rs"]
 mod leader_row_tests;
 #[path = "level_filter_tests.rs"]
@@ -25,6 +27,10 @@ fn fixture(selected: bool) -> Result<Fixture> {
     fixture_with_layout(selected, false)
 }
 pub(super) fn fixture_with_layout(selected: bool, layout: bool) -> Result<Fixture> {
+    fixture_on(selected, layout.then_some(UVec2::new(1200, 900)))
+}
+/// The window with the real layout on a screen of this size, or without a layout.
+fn fixture_on(selected: bool, screen: Option<UVec2>) -> Result<Fixture> {
     let (link, rx, outbox) = play_channel();
     link.use_shared_frontend();
     outbox.bevy_team_selected(selected);
@@ -35,8 +41,8 @@ pub(super) fn fixture_with_layout(selected: bool, layout: bool) -> Result<Fixtur
     owner.phase = Phase::Playing;
     owner.play.as_ref().ok_or("play")?.link.discovery_open(232);
     let mut app = App::new();
-    if layout {
-        super::super::pointer_layout::install(&mut app, UVec2::new(1200, 900));
+    if let Some(screen) = screen {
+        super::super::pointer_layout::install(&mut app, screen);
         app.add_systems(
             Startup,
             configure_shell_camera.after(crate::bevy_shell::ui::setup),
