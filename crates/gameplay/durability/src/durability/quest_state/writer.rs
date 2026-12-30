@@ -1070,7 +1070,12 @@ impl DurabilityRoot {
             oteryn_gameplay_quests::quest::admission_binding::validate_resolved_world(
                 &catalogue,
                 transition,
-                context.is_some(),
+                // A registered script supplies its own server occurrence. The
+                // NearbyUse check below still requires the exact credit row,
+                // and all value-bearing callbacks still need physical context.
+                context.is_some()
+                    || (matches!(request.cause, QuestCause::NearbyUse(_))
+                        && oteryn_gameplay_quests::quest::quest_scripts::credits(&transition.key)),
                 world_callbacks,
             )
             .map_err(|_| CharacterProgressionError::InvalidInput)?;
