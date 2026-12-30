@@ -316,6 +316,51 @@ async fn defeat_goblin_leader(
         Some(observed),
     );
     drop(runtime);
+    // Damage is only a candidate. Without the XP allocation the very same
+    // captured death must not clear the mission, even with a valid fence.
+    {
+        use crate::durability::character_progression::ExperienceRewardOccurrence;
+        use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome};
+        use crate::gameplay_transport::kill_reward::TakeOutcome;
+        use oteryn_gameplay_quests::quest::QuestRefusal;
+        let TakeOutcome::Taken(taken) = queue.take(session, lease.generation()) else {
+            return Err("queued leader death".into());
+        };
+        let entry = taken.entry().ok_or("leader death")?;
+        let candidate = entry
+            .grizzly
+            .as_ref()
+            .and_then(|g| g.native.iter().find(|r| r.actor == actor))
+            .ok_or("leader candidate")?;
+        let fence = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(debug)?
+            .ok_or("current player")?;
+        let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+        let result = slot
+            .commit_native_quest_kill(
+                owner.root,
+                owner.character,
+                owner.holder,
+                fence,
+                QuestCause::CreatureDeath(
+                    ExperienceRewardOccurrence::from_bytes(super::fixture::id(0xa5))
+                        .map_err(debug)?,
+                ),
+                &candidate.death,
+                owner.quest_catalogue.clone().ok_or("quest catalogue")?,
+            )
+            .await
+            .map_err(debug)?;
+        assert!(
+            matches!(
+                result,
+                QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)
+            ),
+            "damage without an XP winner: {result:?}"
+        );
+    }
     assert_eq!(
         Box::pin(owner.drain_kill_rewards(session)).await,
         DrainOutcome::Drained
