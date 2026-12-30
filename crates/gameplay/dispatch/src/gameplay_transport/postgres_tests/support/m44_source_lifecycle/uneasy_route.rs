@@ -78,13 +78,12 @@ async fn tool(
     })
     .map_err(debug)?;
     owner.clock_origin -= std::time::Duration::from_secs(2);
-    let (next, result, _) = super::super::rust_lottery_fixtures::exchange(
+    let (next, result, _) = super::super::item_craft_fixtures::exchange(
         owner,
         *a,
         a.continuity.next_command_id,
         &payload,
         Some(source),
-        None,
     )
     .await?;
     *a = next;

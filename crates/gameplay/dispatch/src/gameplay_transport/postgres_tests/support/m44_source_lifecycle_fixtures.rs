@@ -348,7 +348,7 @@ pub(super) async fn exercise_curos(
         .selected_capabilities
         .as_slice()
         .to_vec();
-    selected.extend([3, 4, 6, 11, 15, 18]);
+    selected.extend([3, 4, 6, 11, 12, 13, 15, 18]);
     selected.sort_unstable();
     selected.dedup();
     let offered = crate::gameplay_transport::appearance_change::offer::offered(
