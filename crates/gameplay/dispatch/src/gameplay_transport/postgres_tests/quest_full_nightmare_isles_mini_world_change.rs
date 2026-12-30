@@ -442,6 +442,14 @@ async fn play(h: &Harness) -> TestResult {
             floor: -i8::try_from(p.floor)?,
         };
         seat(&owner, &admitted, east(spot)).await?;
+        assert!(
+            owner
+                .refresh_source_party_presence(
+                    admitted.runtime_actor.ok_or("hunter")?,
+                    admitted.game_session_id
+                )
+                .await
+        );
         let target = kills::capture_origin(
             &owner,
             &admitted,
@@ -503,6 +511,14 @@ async fn play(h: &Harness) -> TestResult {
             floor: -i8::try_from(spawn.floor)?,
         };
         seat(&owner, &admitted, east(spot)).await?;
+        assert!(
+            owner
+                .refresh_source_party_presence(
+                    admitted.runtime_actor.ok_or("hunter")?,
+                    admitted.game_session_id
+                )
+                .await
+        );
         let target = kills::capture_origin(
             &owner,
             &admitted,
