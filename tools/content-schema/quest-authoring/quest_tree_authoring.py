@@ -848,6 +848,8 @@ def expected_files(root, include_registration=False):
     records, _ = apply_soul_war_followup(root, records)
     reconcile_alawar_key_claim(root, records, claims)
     reconcile_paradox_key(root, records, claims)
+    from quest_hive_born_followup import apply as apply_hive_born
+    apply_hive_born(records)
     from quest_overhunting_followup import apply as apply_overhunting
     apply_overhunting(records)
     from quest_rotten_blood_followup import apply as apply_rotten_blood
@@ -985,6 +987,7 @@ def expected_files(root, include_registration=False):
             'tools/content-schema/quest-authoring/samples/recipe-followup/corrections.json',
             'tools/content-schema/quest-authoring/soul_war_reconstruction.schema.json',
             'tools/content-schema/quest-authoring/soul_war_reconstruction.py',
+            'tools/content-schema/quest-authoring/quest_hive_born_followup.py',
             'tools/content-schema/quest-authoring/quest_overhunting_followup.py',
             'tools/content-schema/quest-authoring/quest_rotten_blood_followup.py',
             'tools/content-schema/quest-authoring/quest_soul_war_followup.py',

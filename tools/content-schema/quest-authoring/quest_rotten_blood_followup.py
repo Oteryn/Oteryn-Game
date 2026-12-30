@@ -41,3 +41,34 @@ def apply(records):
     ]
     recipe["source_notes"].append(SPOILER)
     validate_journey(recipe)
+
+
+def align_historical_associations(event, recipe):
+    """Carry the chosen route alongside the pinned boss identity evidence."""
+    kills = {t["target"]: t for stage in event["stages"] if stage["kind"] == "kill"
+             for t in stage["targets"]}
+    pending = {
+        "explore": "NATIVE_AREA_ENTRY_CONSUMER_BINDING_PENDING",
+        "kill": "CHOSEN_STAGE_KILL_EVENT_AND_CREDIT_BINDING_PENDING",
+        "complete": "NATIVE_COMPLETION_CONSUMER_BINDING_PENDING",
+    }
+    event = dict(event)
+    event["stages"] = [
+        {
+            "stage_key": stage["key"], "kind": stage["kind"], "count": stage["count"], "basis": stage["basis"],
+            "targets": [kills[name] if stage["kind"] != "explore" else
+                        {"target": name, "status": "CANONICAL_EXACT_NAME_NOT_FOUND", "refs": [], "match_count": 0}
+                        for name in stage["targets"]],
+            "consumer_seams": [], "unresolved": [pending[stage["kind"]]], "runtime_admitted": False,
+        }
+        for stage in recipe["stages"]
+    ]
+    event["reward_intents"] = [
+        {
+            "reward_index": index, "kind": reward["kind"], "count": reward["count"], "basis": reward["basis"],
+            "mapping": {"target": reward["name"], "status": "CHOSEN_NON_ITEM_REWARD", "refs": []},
+            "unresolved": ["NATIVE_REWARD_DELIVERY_CONSUMER_BINDING_PENDING"], "runtime_admitted": False,
+        }
+        for index, reward in enumerate(recipe["reward_intents"])
+    ]
+    return event

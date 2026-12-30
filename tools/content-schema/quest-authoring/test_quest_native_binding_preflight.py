@@ -42,12 +42,12 @@ class QuestNativeBindingPreflightTest(unittest.TestCase):
 
     def test_every_stage_has_real_owner_and_three_selected_bindings(self):
         summary = self.report["summary"]
-        self.assertEqual(1887, summary["plan_stages"])
+        self.assertEqual(1883, summary["plan_stages"])
         expected = REGISTERED_TALK_STAGES | {
             ("oteryn:quest.adventures_of_galthen_quest", "s5"),
             ("oteryn:quest.adventures_of_galthen_quest", "s8"),
         }
-        self.assertEqual(1887 - len(expected), summary["unbound_dispatch_stages"])
+        self.assertEqual(1883 - len(expected), summary["unbound_dispatch_stages"])
         self.assertEqual(len(expected), summary["native_dispatch_bindings"])
         bound = [row for row in self.report["records"] if row["native_dispatch_binding_count"]]
         self.assertEqual({quest for quest, _ in expected}, {row["quest"] for row in bound})
@@ -61,9 +61,9 @@ class QuestNativeBindingPreflightTest(unittest.TestCase):
                 "collect": 277,
                 "complete": 304,
                 "explore": 247,
-                "kill": 271,
+                "kill": 268,
                 "talk": 330,
-                "use": 458,
+                "use": 457,
             },
             summary["event_kinds"],
         )
@@ -73,8 +73,8 @@ class QuestNativeBindingPreflightTest(unittest.TestCase):
         self.assertEqual(
             {
                 "AMBIGUOUS_CANONICAL_NAME": 108,
-                "CANONICAL_EXACT_NAME_NOT_FOUND": 1569,
-                "EXACT_CANONICAL_IDENTITY_ASSOCIATION": 750,
+                "CANONICAL_EXACT_NAME_NOT_FOUND": 1567,
+                "EXACT_CANONICAL_IDENTITY_ASSOCIATION": 751,
             },
             summary["target_association_statuses"],
         )

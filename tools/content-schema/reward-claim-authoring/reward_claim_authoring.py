@@ -581,6 +581,9 @@ def committed_errors() -> list[str]:
         row for shard in index["shards"] for row in load_json(ROOT / shard)["records"]
     ]
     source_claims = load_json(ROOT / CLAIMS_REL)["claims"]
+    served_uid_checks = legacy_uid_checks(records)
+    # The source rules below compare against the donor facts the overlay replaces.
+    written_rewards(records, "fields", "baseline")
     from reward_claim_variant_authoring import PROFILE, stack_normalization_checks
     from reward_claim_variant_authoring import validate as validate_variants
     plain = [r for r in records if r['definition'].get('definition_profile') not in (PROFILE, 'native_authored_v1')]
@@ -597,7 +600,7 @@ def committed_errors() -> list[str]:
         errors.append("native M34 callback allocation drift")
     errors += validate(plain, items, index["source_checks"], source_claims)
     errors += validate_variants(variants, ROOT, items, stack_problem)
-    if index.get('variant_source_checks') != legacy_uid_checks(records) + stack_normalization_checks():
+    if index.get('variant_source_checks') != served_uid_checks + stack_normalization_checks():
         errors.append('variant legacy UID diagnostics are missing or stale')
     bound = {p["quest_transition"] for r in records for p in r["definition"]["placements"] if "quest_transition" in p}
     if bound != chest_transitions():
@@ -678,6 +681,29 @@ def bind_magic_sword_to_mintwallin(claims: list[dict], rules: dict) -> None:
     })
 
 
+def written_rewards(records: list, source: str, target: str) -> None:
+    """Swap the pinned donor fields and the served texts and chest pairing, either way."""
+    overlay = load_json(Path(__file__).with_name("samples") / "written-rewards.json")
+    current = {row["definition"]["identity"]["key"]: row["definition"] for row in records}
+    for change in overlay["rewards"]:
+        definition = current[change["claim"]]
+        names = change["baseline"].keys() | change["fields"].keys()
+        if {name: definition[name] for name in names if name in definition} != change[source]:
+            raise ValueError(f"written reward differs: {change['claim']}")
+        for name in names:
+            definition.pop(name, None)
+        definition.update(copy.deepcopy(change[target]))
+
+
+def apply_written_rewards(outputs: dict[str, str], records: list) -> None:
+    written_rewards(records, "baseline", "fields")
+    current = {row["definition"]["identity"]["key"]: row for row in records}
+    for path in json.loads(outputs[INDEX_PATH])["shards"]:
+        shard = json.loads(outputs[path])
+        shard["records"] = [current[row["definition"]["identity"]["key"]] for row in shard["records"]]
+        outputs[path] = compact(shard)
+
+
 def generate() -> dict[str, str]:
     claims_bytes = (ROOT / CLAIMS_REL).read_bytes()
     claims = json.loads(claims_bytes)
@@ -698,6 +724,7 @@ def generate() -> dict[str, str]:
     variants = derive(ROOT, items, stack_problem)
     extend_outputs(ROOT, outputs, variants, compact, CONTENT_DIR)
     records += variants
+    apply_written_rewards(outputs, records)
     family_index = json.loads(outputs[INDEX_PATH])
     family_index['variant_source_checks'] = legacy_uid_checks(records) + stack_normalization_checks()
     outputs[INDEX_PATH] = compact(family_index)

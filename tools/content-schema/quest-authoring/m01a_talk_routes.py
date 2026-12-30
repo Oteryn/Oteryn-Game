@@ -29,6 +29,9 @@ SOURCES = [
     WIKI, BR_WIKI, SOURCE_REGION,
 ]
 BERRIES = "oteryn:item.tibia.i12252"
+SUGAR = "oteryn:item.tibia.i12275"
+SUGAR_WIKI = "https://tibia.fandom.com/wiki/Sugar"
+SUGAR_PLANTS = [(32596, 31569, 12269), (32597, 31569, 12268), (32596, 31570, 12267), (32597, 31570, 12266)]
 POTIONS = ["oteryn:item.tibia.i266", "oteryn:item.tibia.i268"]
 
 def track(suffix, initial, maximum):
@@ -66,6 +69,15 @@ def extend_annual_vintage(quest):
         track("collected", 0, 10), track("batch", 0, 12),
         track("settled-at", 0, 9_223_372_036_854_775_807),
     ]
+    for index, (x, y, appearance) in enumerate(SUGAR_PLANTS, 1):
+        sugar = site(f"sugar-{index}", "use", x, y, appearance, 1, [dict(gate("s1", 1, 1, 1), preserve=False)])
+        sugar["selector"] = {"native": sugar["selector"]["native"]}
+        sugar["sources"] = [SOURCES[0], WIKI, SUGAR_WIKI, SOURCE_REGION]
+        sugar["effects"] = {
+            "item_reward": {"item": SUGAR, "count": 1, "contents": [], "additional": []},
+            "item_reward_per_use": True,
+        }
+        quest["stages"].append(complete_stage(f"sugar-{index}", "map_use", sugar))
     for index, x in enumerate([32573, 32575, 32577], 1):
         mould = site(f"mould-{index}", "use", x, 31563, 7818, 1,
                      [gate("s1", 1, 1, 1, True)])
