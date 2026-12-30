@@ -358,7 +358,7 @@ pub(super) async fn exercise(
     // The second daily hunt provides physical berries for the separate World batch.
     arrive(owner, admitted, tile(HUNT)).await?;
     for command in [600, 602, 604] {
-        pick_berry(owner, *admitted, h, WOLF, command).await?;
+        pick_berry(owner, *admitted, h, WOLF, command, false).await?;
     }
     arrive(owner, admitted, tile(START)).await?;
     let world = owner.world_id;
