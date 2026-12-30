@@ -540,6 +540,16 @@ async fn survey(
         .await,
         LoopMoveResult::Committed
     );
+    let deployed = h
+        .root
+        .read_item_loop_ground_for_scope(a.item_fence.ok_or("fence")?.runtime_scope)
+        .await?;
+    assert!(
+        deployed
+            .iter()
+            .any(|entry| entry.item.item_instance_id == probe
+                && entry.item.definition.production_key == "oteryn:item.tibia.i21210")
+    );
     assert_eq!(use_item(probe, 153).await?, UseDisposition::Committed);
 
     assert_eq!(track(h, &tool.target_track).await?, 0);
