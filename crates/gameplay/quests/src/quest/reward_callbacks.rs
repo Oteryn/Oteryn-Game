@@ -77,9 +77,9 @@ const fn read_fluids(reader: &mut Reader) -> FluidHandIn {
 }
 
 // Crystal 201189f8 data-global/npc/bozo.lua:159 and data-global/npc/lazaran.lua:153.
-const FLUID_HAND_INS: [FluidHandIn; 2] = rows!(
+const FLUID_HAND_INS: [FluidHandIn; 3] = rows!(
     "../../../../../content/quests/native-facts/reward-fluids.json",
-    2,
+    3,
     read_fluids,
     |a, b| same_key(a.key, b.key)
 );
@@ -729,6 +729,8 @@ pub struct RewardCallback {
     pub fee: Option<MonetaryFee>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dice_outcome: Option<DiceOutcome>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub random_assignment: bool,
     /// Carried evidence checked under the same locks, without consuming it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub present: Vec<ItemAmount>,
@@ -1256,6 +1258,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/classic-missions.json"),
     include_str!("../../../../../content/quests/native-reward-callbacks/engclaim.json"),
     OUTFIT_COMPLETIONS,
+    include_str!("../../../../../content/quests/npc-callbacks/alliance-tasks.json"),
     include_str!("../../../../../content/quests/npc-callbacks/ape-city.json"),
     include_str!("../../../../../content/quests/npc-callbacks/beginning.json"),
     include_str!("../../../../../content/quests/npc-callbacks/bewitched.json"),

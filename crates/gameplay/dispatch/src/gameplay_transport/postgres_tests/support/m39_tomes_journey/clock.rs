@@ -2,7 +2,7 @@
 //! Only the source of time changes. No track, receipt or predicate is edited.
 use super::*;
 
-async fn project(h: &Harness, now: i64) -> TestResult {
+pub(crate) async fn project(h: &Harness, now: i64) -> TestResult {
     // The harness owns an isolated database. Qualify the helper explicitly because
     // the installed reward validator pins its search path.
     let mut tx = h.pool.begin().await?;

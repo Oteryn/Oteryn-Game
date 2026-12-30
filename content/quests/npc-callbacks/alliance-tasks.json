@@ -1,0 +1,217 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 6,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/last_task",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/alliance-offer",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "npc": "oteryn:npc.curos",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 71,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "There is nothing of urgency to be done right now. But you may improve your status buy doing some minor tasks to show your courage and dedication. Are you ready for that?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/alliance-milk-start",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "npc": "oteryn:npc.curos",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 71,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Sometimes even a Mooh'Tah master gets sentimental. We rarely have the opportunity to drink some milk here in this strange land. ...",
+        "As you travel a lot, you might have the opportunity to get some. So bring me a bucket full of milk!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
+      ],
+      "random_assignment": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/last_task",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/alliance-milk-ask",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "npc": "oteryn:npc.curos",
+      "keywords": [
+        "task"
+      ],
+      "topic": 0,
+      "next_topic": 72,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you have a bucket of milk for me?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/alliance-milk",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "npc": "oteryn:npc.curos",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 72,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i2873",
+          "count": 1,
+          "fluid_subtype": 9
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 6,
+        "contents": [],
+        "additional": [
+          {
+            "item": "oteryn:item.tibia.i3031",
+            "count": 50
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": "oteryn:achievement/the_milkman",
+      "reply": [
+        "Hmm, milk. The source of all life! Here is your reward."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
+      ],
+      "experience": 800,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/last_task",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/tasks_completed",
+        "maximum": 1000000000000
+      }
+    }
+  ]
+}

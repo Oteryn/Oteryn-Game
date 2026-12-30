@@ -11,6 +11,8 @@ use oteryn_gameplay_quests::quest::{
 
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
+#[path = "m44_source_lifecycle/tasks.rs"]
+mod tasks;
 #[path = "m44_source_lifecycle/uneasy_route.rs"]
 mod uneasy_route;
 
@@ -330,6 +332,7 @@ pub(super) async fn exercise_curos(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
 ) -> TestResult {
     use super::m39_bone_journey_fixtures::{carried, grant, stage};
     use super::questpc8_authored_programmes_fixtures::{object_target, use_target};
@@ -551,5 +554,6 @@ pub(super) async fn exercise_curos(
         "SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE quest_key=$1",
     ).bind(QUEST).fetch_one(&h.pool).await?;
     assert!(completed);
+    tasks::exercise(owner, admitted, h, authority, curos).await?;
     Ok(())
 }

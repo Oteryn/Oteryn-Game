@@ -10,5 +10,11 @@
     "item": "oteryn:item.tibia.i3465",
     "count": 1,
     "fluid": 3
+  },
+  {
+    "key": "oteryn:quest-reward/alliance-milk",
+    "item": "oteryn:item.tibia.i2873",
+    "count": 1,
+    "fluid": 9
   }
 ]
