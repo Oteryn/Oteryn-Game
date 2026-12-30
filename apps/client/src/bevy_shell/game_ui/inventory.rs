@@ -404,7 +404,7 @@ pub(super) enum ToolSnapshot {
     Search(oteryn_client_ui::depot_search::DepotSearchPanel),
     Sort(
         oteryn_client_ui::container_sort::Panel,
-        oteryn_client_ui::container_tree::ContainerPanel,
+        Box<oteryn_client_ui::container_tree::ContainerPanel>,
         oteryn_client_ui::container_manual_sort::ManualSort,
     ),
 }
@@ -416,7 +416,7 @@ impl ToolSnapshot {
             ContainerTool::Search => Self::Search(link.depot_search_panel()),
             ContainerTool::Sort => Self::Sort(
                 link.container_sort_panel(),
-                link.container_panel(),
+                Box::new(link.container_panel()),
                 link.container_manual_sort_mode(),
             ),
         })
