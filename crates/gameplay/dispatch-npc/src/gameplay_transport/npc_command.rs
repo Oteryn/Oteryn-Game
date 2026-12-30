@@ -262,6 +262,7 @@ mod npc_item_exchanges;
 mod planegazer_finale;
 mod premium_purchase;
 mod quest_dialogue;
+mod quest_reminders;
 mod quest_shop;
 pub(super) use quest_shop::refresh_conditional_prices;
 mod rathleton;
@@ -278,6 +279,7 @@ mod stag_beaks;
 mod threatened_dreams;
 mod viola;
 mod world_contributions;
+mod world_news;
 mod wrath_sleeping_dragon;
 #[path = "yeo.rs"]
 mod yeo;
@@ -604,6 +606,30 @@ pub async fn npc_bank_talk<H: NpcHost>(
     } else {
         bank_robbery::clear(admission, session);
     }
+    if let Some(context) =
+        conversations.current_npc(admission.host.chat(), &runtime, actor, session, &intent)
+        && let Some(question) = world_news::question(&context.2, &intent.text)
+    {
+        drop(runtime);
+        let reply = world_news::reply(admission, command, question).await;
+        runtime = admission.runtime.lock().await;
+        if conversations.current_npc(admission.host.chat(), &runtime, actor, session, &intent)
+            != Some(context)
+        {
+            return rejected();
+        }
+        match reply {
+            Ok(Some(lines)) => {
+                ordinary.conversation = Some(NpcConversation {
+                    open: Some((intent.npc_actor, NpcConversationState::Open)),
+                    lines,
+                });
+                return ordinary;
+            }
+            Ok(None) => {}
+            Err(()) => return rejected(),
+        }
+    }
     // A live route quote owns its answer before any quest adapter runs.
     // The paid owner repeats this exact scope and expiry check.
     if admission
@@ -732,6 +758,11 @@ pub async fn npc_bank_talk<H: NpcHost>(
                 Err(disposition) => NpcTalkOutcome::only(disposition),
             };
         }
+    }
+    if let Some((_, _, npc)) = &context
+        && let Some(line) = quest_reminders::reply(admission, session, npc, &intent.text)
+    {
+        return NpcConversations::bank_reply(&intent, line);
     }
     let alternate_opening = context
         .as_ref()

@@ -589,6 +589,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         counter_stages: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
         counter_generations: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
         counter_quest_occurrences: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
+        counter_age: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
         counter_progress: [[0; 3]; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
         shared_used_sources_mask: 0,
         lightbearer_active: false,

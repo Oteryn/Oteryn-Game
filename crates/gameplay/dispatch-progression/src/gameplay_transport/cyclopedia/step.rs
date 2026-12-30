@@ -169,6 +169,14 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                         ),
                     );
                 }
+                if let Some(message) = commit.area_notice {
+                    self.states.tutorial_sessions.notice(
+                        session,
+                        oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(
+                            message.into(),
+                        ),
+                    );
+                }
             }
             Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
             Err(_) => oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(
