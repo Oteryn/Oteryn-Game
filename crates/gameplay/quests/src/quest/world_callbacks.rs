@@ -16,6 +16,7 @@ mod selector_partitions;
 pub mod spike_mound;
 #[cfg(test)]
 mod vengoth_tests;
+mod vocation_step;
 
 mod wave;
 mod witness;
