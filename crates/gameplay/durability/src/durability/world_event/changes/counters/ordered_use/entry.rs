@@ -64,9 +64,9 @@ impl DurabilityRoot {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                if assert_item_only_fence(&mut tx,&fence.item_fence(),&node).await?.is_err()
-                    || super::super::super::load(&mut tx,scope.world,epoch).await?.is_none_or(|day| !day.world_counters)
+                // The day comes first: its read takes the World lock that every later row needs.
+                if super::super::super::load(&mut tx,scope.world,epoch).await?.is_none_or(|day| !day.world_counters)
+                    || assert_item_only_fence(&mut tx,&fence.item_fence(),&node).await?.is_err()
                     || scope.lock(&mut tx).await?.opened_ms.is_none() {
                     return Ok(None);
                 }

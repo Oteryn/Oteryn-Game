@@ -114,7 +114,9 @@ fn explorer_society_mine_pickaxe_to_novice_slice() -> TestResult {
                     assert_eq!(stage(h, ice).await?, Some(6));
                     assert_eq!(stage(h, line).await?, Some(6));
                     assert_eq!(carried(h, 4872).await?, 1);
-                    talk_expecting(owner, player, angus, 12, "ice delivery", Rejected).await?;
+                    // Angus has no line for this keyword while the ice is out: he stays silent.
+                    let silent = talk(owner, player, angus, 12, "ice delivery").await?;
+                    assert_eq!(silent, Vec::<String>::new());
                     assert_eq!(stage(h, ice).await?, Some(6));
                     assert_eq!(carried(h, 4872).await?, 1);
                     assert_eq!(carried(h, 9605).await?, 0);

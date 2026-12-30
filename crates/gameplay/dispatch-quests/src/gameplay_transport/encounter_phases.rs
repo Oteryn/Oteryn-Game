@@ -116,6 +116,20 @@ pub struct Zelos {
     pub _soldier_radius: serde::de::IgnoredAny,
     #[serde(rename = "late_damage_percent")]
     pub _late_damage_percent: serde::de::IgnoredAny,
+    #[serde(rename = "unleashed_hex")]
+    pub _unleashed_hex: serde::de::IgnoredAny,
+    #[serde(rename = "hex_interval_ms")]
+    pub _hex_interval_ms: serde::de::IgnoredAny,
+    #[serde(rename = "hex_chance")]
+    pub _hex_chance: serde::de::IgnoredAny,
+    #[serde(rename = "hex_duration_ms")]
+    pub _hex_duration_ms: serde::de::IgnoredAny,
+    #[serde(rename = "hex_range")]
+    pub _hex_range: serde::de::IgnoredAny,
+    #[serde(rename = "hex_percent")]
+    pub _hex_percent: serde::de::IgnoredAny,
+    #[serde(rename = "hex_spawn_radius")]
+    pub _hex_spawn_radius: serde::de::IgnoredAny,
 }
 
 // A malformed embedded record is a build defect.

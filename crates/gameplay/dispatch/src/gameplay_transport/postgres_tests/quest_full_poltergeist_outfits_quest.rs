@@ -435,8 +435,8 @@ async fn journey(
         }
         eprintln!("Feaster credit {name}");
     }
-    // The Pale Worm's death grants Beyonder with the outfit (Crystal creaturescripts_pale_worm_death.lua:19).
-    rewards(h, &[BASE], 2, 1, true).await?;
+    // Beyonder comes with Norbert's report, not with the Pale Worm's death (Fandom, Feaster of Souls).
+    rewards(h, &[BASE], 2, 1, false).await?;
     let quest = norbert(owner, admitted, start, "report").await?;
     assert_eq!(
         actions::value(

@@ -438,6 +438,36 @@ pub async fn load(
     record(tx, world, epoch, false).await.map(Some)
 }
 
+/// The stored day as a look sees it: it settles, seals and writes nothing. A day that no
+/// writer has stored yet has no news.
+pub(super) async fn observe(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: u64,
+) -> Result<Option<DailyWorldChanges>, DurabilityError> {
+    if contributions::observe_epoch(tx, world).await? != Some(epoch) {
+        return Ok(None);
+    }
+    let stored: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT decision FROM game_world_change_days
+         WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(epoch.to_string())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(stored) = stored else {
+        return Ok(None);
+    };
+    let mut day: DailyWorldChanges =
+        serde_json::from_value(stored).map_err(|_| DurabilityError::InvalidStoredState)?;
+    if day.reset_epoch != epoch || !day.recipes.validate() {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    counters::project(tx, world, &mut day).await?;
+    Ok(Some(day))
+}
+
 impl DurabilityRoot {
     pub async fn world_changes(
         &self,

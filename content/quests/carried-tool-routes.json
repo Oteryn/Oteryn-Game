@@ -61,6 +61,9 @@
     "oteryn:quest-callback/qc-lizard-sanctuary-altar-1",
     "oteryn:quest-callback/qc-lizard-sanctuary-altar-2",
     "oteryn:quest-callback/secret-service-tbi-s2",
+    "oteryn:quest-callback/secret-service-tbi-s2-burst",
+    "oteryn:quest-callback/secret-service-tbi-s2-lost",
+    "oteryn:quest-callback/secret-service-tbi-s2-miss",
     "oteryn:quest-callback/secret-service-tbi-s6",
     "oteryn:quest-callback/secret-service-tbi-s7",
     "oteryn:quest-callback/alawars-vault-folda-shaft",
@@ -261,6 +264,18 @@
     [
       "oteryn:quest.kilmaresh_quest",
       "oteryn:quest-callback/kilmaresh/wanted-fire-"
+    ],
+    [
+      "oteryn:quest.oramond_quest",
+      "oteryn:quest-callback/oramond/armor-rack-"
+    ],
+    [
+      "oteryn:quest.oramond_quest",
+      "oteryn:quest-callback/oramond/edible-fungus-"
+    ],
+    [
+      "oteryn:quest.oramond_quest",
+      "oteryn:quest-callback/oramond/particle-accelerator"
     ],
     [
       "oteryn:quest.primal_ordeal_quest",

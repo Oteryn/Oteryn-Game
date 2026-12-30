@@ -601,7 +601,8 @@ fn explorer_poetry_saves_can_start_memory_stone() -> Result<(), String> {
     let callbacks = crate::quest::world_callbacks::load_for(catalogue)?;
 
     for npc in ["angus", "mortimer"] {
-        let start = format!("oteryn:quest-reward/explorer-society/{npc}/memory-stone-start");
+        let start =
+            format!("oteryn:quest-reward/explorer-society/{npc}/memory-stone-start-field-course");
         let transition = catalogue.transition(&start).ok_or(&start)?;
         crate::quest::admission_binding::validate_resolved_world(
             catalogue, transition, false, &callbacks,
@@ -622,7 +623,7 @@ fn explorer_poetry_saves_can_start_memory_stone() -> Result<(), String> {
                 );
             }
         }
-        for (saved_line, poetry_stage) in [(8, 37), (39, 38)] {
+        for (saved_line, poetry_stage) in [(8, 37), (45, 38)] {
             let saved =
                 BTreeMap::from([(line.clone(), saved_line), (poetry.clone(), poetry_stage)]);
             assert!(catalogue.evaluate(transition, &saved, 0).is_err());
@@ -1251,6 +1252,28 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
         "../../../../../../content/quests/world-callbacks/new-frontier-mission-eight.json"
     ))? {
         assert!(expected.insert(callback.key));
+    }
+    // The joined quest lanes: whole documents, then the rows their loaders build.
+    for document in [
+        include_str!("../../../../../../content/quests/world-callbacks/oramond-machines.json"),
+        include_str!("../../../../../../content/quests/world-callbacks/rotten-blood.json"),
+        include_str!("../../../../../../content/quests/world-callbacks/hive-cells.json"),
+    ] {
+        for callback in crate::quest::world_callbacks::parse(document)? {
+            assert!(expected.insert(callback.key));
+        }
+    }
+    for suffix in ["", "-burst", "-lost", "-miss"] {
+        assert!(expected.insert(format!(
+            "oteryn:quest-callback/crusader-helmet/mine-web{suffix}"
+        )));
+    }
+    for ruin in 0..5 {
+        for step in ["pull", "confirm"] {
+            assert!(expected.insert(format!(
+                "oteryn:quest-callback/questpc7-grimvale-ruins/{ruin}/{step}"
+            )));
+        }
     }
     // Every per-entry World document, read without its loader.
     for row in crate::r4_entries::rows("world-callbacks", "callbacks")? {

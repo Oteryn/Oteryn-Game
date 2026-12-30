@@ -4,6 +4,7 @@ fn eligibility_requires_an_active_trial_and_an_unsaturated_counter() {
     let counter = &COUNTERS[0];
     let mut tracks = BTreeMap::new();
     let unconditional = [
+        "oteryn:quest-transition/native-kills/nightmare-teddy",
         "oteryn:quest-transition/native-kills/great-dragon-hunt/dragon",
         "oteryn:quest-transition/native-kills/great-dragon-hunt/dragon_lord",
     ];
@@ -102,7 +103,7 @@ fn selected_galthen_deaths_require_their_authored_predecessor_and_never_complete
     assert!(
         COUNTERS
             .iter()
-            .filter(|counter| !counter.authored_stage)
+            .filter(|counter| !counter.authored_stage && !claim::automatic(counter.transition))
             .all(|counter| counter.transition().effects[0].effect == QuestEffectKind::Add(0))
     );
     Ok(())

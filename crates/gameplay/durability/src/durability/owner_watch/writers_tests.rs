@@ -103,6 +103,8 @@ const REVIEWED: &[(&str, &str, usize)] = &[
     ("quest_world_callback.rs", SLOTS, 1),
     ("quest_world_callback.rs", NESTED, 1),
     ("quest_world_callback.rs", INSTANCES, 1),
+    ("reward_claim_mint/belt.rs", EQUIPMENT, 2),
+    ("reward_claim_mint/belt.rs", SLOTS, 1),
     ("reward_claim_mint/boss_reward/delivery.rs", NESTED, 1),
     ("reward_claim_mint/boss_reward/delivery.rs", INSTANCES, 1),
     ("reward_claim_mint/charges.rs", TIMED, 1),

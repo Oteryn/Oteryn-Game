@@ -218,6 +218,14 @@ impl Supply {
                             .iter()
                             .filter_map(|exchange| exchange.replacement.clone()),
                     );
+                    // A lever that creates loose items on the floor is their source.
+                    supply.items.extend(
+                        callback
+                            .effects
+                            .ground_outputs
+                            .iter()
+                            .map(|output| output.item.clone()),
+                    );
                 }
             }
             if supply.items.len() == before {

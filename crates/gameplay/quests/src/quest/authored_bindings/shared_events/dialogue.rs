@@ -15,24 +15,25 @@ pub(super) fn mutually_exclusive(left: &RewardCallback, right: &RewardCallback) 
 }
 
 /// One Quest reads its stages and prerequisites in one snapshot, and all of them must hold.
+/// A stage against a stage proves nothing here: only rows of one record are excused by that.
 fn one_quest_excludes(left: &RewardCallback, right: &RewardCallback) -> bool {
-    let gates = |row: &RewardCallback| -> Vec<(String, i64, i64)> {
+    let gates = |row: &RewardCallback| -> Vec<(bool, String, i64, i64)> {
         let stages = row
             .storage
             .iter()
             .filter(|s| !s.at_least)
-            .map(|s| (s.track.clone(), s.minimum, s.maximum));
+            .map(|s| (false, s.track.clone(), s.minimum, s.maximum));
         let reads = row
             .requires
             .iter()
-            .map(|r| (r.track.clone(), r.minimum, r.maximum));
+            .map(|r| (true, r.track.clone(), r.minimum, r.maximum));
         stages.chain(reads).collect()
     };
     let right = gates(right);
-    gates(left).iter().any(|(track, minimum, maximum)| {
-        right
-            .iter()
-            .any(|(other, low, high)| track == other && (maximum < low || high < minimum))
+    gates(left).iter().any(|(read, track, minimum, maximum)| {
+        right.iter().any(|(other_read, other, low, high)| {
+            (*read || *other_read) && track == other && (maximum < low || high < minimum)
+        })
     })
 }
 

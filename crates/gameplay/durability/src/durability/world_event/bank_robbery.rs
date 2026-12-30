@@ -727,7 +727,7 @@ pub(super) async fn player_fenced(
 }
 
 /// Whether a client controls the fenced session now.
-async fn controlled(
+pub(super) async fn controlled(
     tx: &mut Transaction<'_, Postgres>,
     fence: &CurrentCharacterItemFence,
 ) -> Result<bool, DurabilityError> {

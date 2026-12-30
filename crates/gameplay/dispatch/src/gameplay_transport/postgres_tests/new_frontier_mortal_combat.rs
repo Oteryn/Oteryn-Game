@@ -202,12 +202,15 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
     owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&arena_room), Some(&arena_room));
     owner.movement_cells = (&cells).into();
     owner.active_generation = Some(generation);
-    owner.quest_catalogue = Some(std::sync::Arc::new(
-        oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-            .map_err(debug)?
-            .catalogue()
-            .clone(),
-    ));
+    let quests = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(debug)?;
+    owner.quest_log_content = Some(
+        crate::gameplay_transport::quest_log::QuestLogLines::new(
+            oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&quests)?.content,
+        )
+        .ok_or("quest log bounds")?,
+    );
+    owner.quest_catalogue = Some(std::sync::Arc::new(quests.catalogue().clone()));
     sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
         .bind(world_id.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")

@@ -7,11 +7,13 @@ reward oteryn:quest-reward/kissing-a-pig/tim-kiss-female oteryn:quest-reward/kis
 reward oteryn:quest-reward/new-frontier/hand-in-first-polisher-king_tibianus oteryn:quest-reward/new-frontier/missing-polisher-king_tibianus
 reward oteryn:quest-reward/new-frontier/peace-offer oteryn:quest-reward/unnatural-selection/firewater-start
 reward oteryn:quest-reward/shadows-of-yalahar/errand-report oteryn:quest-reward/shadows-of-yalahar/m02-finish
+reward oteryn:quest-reward/shadows-of-yalahar/errand-report oteryn:quest-reward/shadows-of-yalahar/m02-start
 reward oteryn:quest-reward/shadows-of-yalahar/errand-report oteryn:quest-reward/shadows-of-yalahar/m03-finish
 reward oteryn:quest-reward/shadows-of-yalahar/errand-report oteryn:quest-reward/shadows-of-yalahar/m03-start
 reward oteryn:quest-reward/shadows-of-yalahar/errand-report oteryn:quest-reward/shadows-of-yalahar/m04-finish
 reward oteryn:quest-reward/shadows-of-yalahar/errand-report oteryn:quest-reward/shadows-of-yalahar/m04-start
 reward oteryn:quest-reward/shadows-of-yalahar/errand-start oteryn:quest-reward/shadows-of-yalahar/m02-finish
+reward oteryn:quest-reward/shadows-of-yalahar/errand-start oteryn:quest-reward/shadows-of-yalahar/m02-start
 reward oteryn:quest-reward/shadows-of-yalahar/errand-start oteryn:quest-reward/shadows-of-yalahar/m03-finish
 reward oteryn:quest-reward/shadows-of-yalahar/errand-start oteryn:quest-reward/shadows-of-yalahar/m03-start
 reward oteryn:quest-reward/shadows-of-yalahar/errand-start oteryn:quest-reward/shadows-of-yalahar/m04-finish

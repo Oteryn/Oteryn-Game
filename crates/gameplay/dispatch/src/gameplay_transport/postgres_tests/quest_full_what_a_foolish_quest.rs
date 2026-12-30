@@ -115,7 +115,7 @@ fn bozo_through_sulphur_slice() -> TestResult {
 fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    use super::l6_world_pickups_fixtures::{NativeCrop, native_scene};
+    use super::l6_world_pickups_fixtures::{NativeCrop, native_scene_without};
     macro_rules! crop {
         ($file:literal, $pos:expr, $x:expr, $y:expr) => {{
             let p = $pos;
@@ -134,7 +134,7 @@ fn world(
     }
     let mut first = crop!("region-z07-x126-y125.b3", BOZO, 2, 2);
     first.start = (START.x, START.y);
-    native_scene(
+    native_scene_without(
         native,
         vec![
             first,
@@ -199,6 +199,8 @@ fn world(
             ),
         ],
         &[],
+        // One decoration on these tiles has no admitted definition.
+        &[15012],
     )
 }
 

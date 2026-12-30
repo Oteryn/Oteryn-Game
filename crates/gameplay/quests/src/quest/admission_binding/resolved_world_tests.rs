@@ -140,6 +140,8 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // Shadows of Yalahar 10, Gravedigger 9, Gnome dailies 6, New Frontier and Roshamuul
     // 4 each, Feaster and authored-world 3 each, Dreamer 2. Beginning, Demon Oak,
     // Inquisition wards, Isle of Evil, L6 puzzles, questpc7, First Dragon and Too Hot add one each.
+    // The joined quest lanes add 205: the Oramond machines 102, Rotten Blood charges 40, the
+    // Hive cells 14, the Grimvale ruins 10, the Crusader Helmet web 4 and 35 single callbacks.
     let entry_rows = crate::r4_entries::rows("world-callbacks", "callbacks")?.len();
     // Six Cults callbacks moved from the shared document to the scripted entries.
     let cults: serde_json::Value = serde_json::from_str(include_str!(
@@ -158,7 +160,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
             "{key}"
         );
     }
-    assert_eq!(base.len(), 2_961 + entry_rows);
+    assert_eq!(base.len(), 2_961 + 205 + entry_rows);
     for key in [
         "oteryn:quest-callback/authored-make-believe-pocaro-approach",
         "oteryn:quest-callback/authored-windward-survey-entry",

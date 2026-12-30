@@ -223,13 +223,7 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
 
         match case {
             Case::RestrictedCargo => {
-                use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
-                let cargo = Offering {
-                    position: Position { x: 7, y: 0, floor: -7 },
-                    item: "oteryn:item.tibia.i119".into(),
-                    count: 1,
-                };
-                super::quest_world_callbacks_fixtures::input_item(&owner, fence, &cargo, 219, true).await?;
+                seed_cargo(&harness).await?;
                 for command_id in [1, 1, 2] {
                     assert_ne!(use_scroll(command_id, FRESH).await, UseDisposition::Committed);
                     assert_eq!(uses().await?, (0, 0));
@@ -497,6 +491,23 @@ async fn seed_backlog(h: &Harness) -> TestResult {
 /// scroll in the left hand, one on a House tile, one in a corpse on Ground, one in a backpack
 /// on Ground, one three containers deep in the Inbox and one in a corpse inside the corpse), each with its deadline on the Item deadline owner as the daily claim writes it: the
 /// carried fresh scroll is due in seven days less an hour, every other one was due a day ago.
+/// One Item that may not travel by scroll, in the carried backpack.
+async fn seed_cargo(h: &Harness) -> TestResult {
+    const CARGO: u8 = 219;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(crate::durability::item_fee_burn::test_support::item(CARGO, "oteryn:item.tibia.i119", "definition-r1", 1)))
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,2,encode($5,'hex')::uuid)")
+        .bind(id(41).as_slice()).bind(id(BAG).as_slice()).bind(id(CARGO).as_slice())
+        .bind(id(42).as_slice()).bind(id(205).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn seed_scrolls(h: &Harness, offline: bool) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
