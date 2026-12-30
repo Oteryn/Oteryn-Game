@@ -1019,6 +1019,7 @@
       "offerings": [],
       "return_on_failure": true,
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32831,32294,7:1949",
         "https://tibia.fandom.com/wiki/Isle_of_the_Mists",
         "https://tibia.fandom.com/wiki/Isle_of_the_Mists_Quest/Spoiler",
         "content/world/placements/region-z07-x128-y126.b3:1#(32831,32294,7)"
