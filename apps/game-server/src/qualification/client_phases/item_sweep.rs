@@ -13,13 +13,14 @@
 //!    it there, a figure that can be rotated turns through its whole cycle, and the pickup brings
 //!    back the same count.
 //! 5. USE it: check the authored transform, food time, consumption, flask and potion gains. An Item
-//!    with an action or a rune spell in Crystal does something.
+//!    with an action or a rune spell in Crystal does something. A meal and a potion also show the
+//!    words over the character, and a potion its magic effect.
 //! 6. Leave it behind on the ground.
 //!
 //! The served Item profiles are the expected values. Whether they are right is a static question:
 //! tools/qualification/item_audit/compare.py.
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::{ChatLine, ChatSpeechMode, DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::{
     cyclopedia_character::{CharacterTab, combat::CombatStat as Stat},
     item_rotate as rotate,
@@ -27,6 +28,7 @@ use oteryn_protocol_oteryn::{
         CharacterInventory, EquipmentSlot, ItemEntry, ItemHandle, ItemMoveDestination,
         ItemMoveIntent, ItemMoveOutcome, WorldTilePosition,
     },
+    presentation::PresentationEventKind,
     world_map::{MapDefinition, MapItem, MapOrigin},
     world_object::{UseDisposition, UseTarget},
 };
@@ -50,6 +52,11 @@ const CRYSTAL: &str =
 /// The Items among them that a client always uses on a target. A USE without one does nothing.
 const USE_WITH: &str =
     include_str!("../../../../../tools/qualification/item_audit/client_use_with.txt");
+/// What a character says over each food: Crystal 201189f8, data/scripts/actions/items/foods.lua.
+const FOOD_SPEECH: &str =
+    include_str!("../../../../../tools/qualification/item_audit/food_speech.tsv");
+/// Crystal CONST_ME_MAGIC_BLUE, which potions.lua shows on whoever drinks health or mana.
+const POTION_EFFECT: u32 = 13;
 
 /// The fixture profile of each vocation, all of them at `LEVEL`.
 const PROFILES: [(&str, &str); 5] = [
@@ -1546,6 +1553,10 @@ async fn use_it(
         None
     };
     let before = pool(client)?;
+    // Only what this USE shows may count.
+    while client.session_mut().clear_oldest_chat_line() {}
+    client.take_events();
+    let mut effects = Vec::new();
     let (mut reply, mut disposition, _) =
         character_prep::use_item_unless_busy(client, handle, Duration::from_secs(10)).await?;
     if disposition == UseDisposition::Exhausted {
@@ -1573,7 +1584,8 @@ async fn use_it(
             item.transform.or(item.flask),
             item.id
         );
-        character_prep::await_state(client, &what, |client, _| {
+        character_prep::await_state(client, &what, |client, events| {
+            note_effects(client, events, &mut effects);
             let held = client.inventory()?;
             (quantity(held, target) == count + 1 && quantity(held, key) + 1 == source_count)
                 .then_some(())
@@ -1584,7 +1596,8 @@ async fn use_it(
         return Ok(Used::Done);
     }
     let left = item.count() - 1;
-    character_prep::await_state(client, "one piece consumed", |client, _| {
+    character_prep::await_state(client, "one piece consumed", |client, events| {
+        note_effects(client, events, &mut effects);
         (carried(client, key).map_or(0, |entry| entry.count.get()) == left).then_some(())
     })
     .await?;
@@ -1595,7 +1608,9 @@ async fn use_it(
             ("food seconds", seconds, "remaining ms", previous, remaining),
         )?;
     }
+    let shown = shown_by_use(client, item, &reply.payload, &mut effects).await;
     let Some(restores) = item.potion else {
+        shown?;
         return Ok(Used::Done);
     };
     let after = character_prep::await_state(client, "potion health and mana", |client, _| {
@@ -1619,7 +1634,92 @@ async fn use_it(
             ("restored", resource, gained, "authored", low, high),
         )?;
     }
+    shown?;
     Ok(Used::Done)
+}
+
+/// The words that Crystal shows over a character who eats this food.
+fn food_speech(id: u32) -> Option<&'static str> {
+    FOOD_SPEECH.lines().find_map(|line| {
+        let (food, speech) = line.split_once('\t')?;
+        (food.parse() == Ok(id)).then_some(speech)
+    })
+}
+
+/// Adds the magic effects on the own tile.
+fn note_effects(client: &DevClientSession, events: Vec<SessionEvent>, effects: &mut Vec<u32>) {
+    let here = client.world_spatial().actor_position;
+    for event in events {
+        let (SessionEvent::Presentation(delta) | SessionEvent::ItemEffects(delta)) = event else {
+            continue;
+        };
+        effects.extend(delta.value.iter().filter_map(|event| match event.kind {
+            PresentationEventKind::MagicEffect {
+                position,
+                effect_id,
+                ..
+            } if position == here => Some(effect_id),
+            _ => None,
+        }));
+    }
+}
+
+/// What the player sees of a meal or a drink: the words over the character and, for a potion that
+/// restores health or mana, the blue sparkles. Everything that is missing is in one error.
+async fn shown_by_use(
+    client: &mut DevClientSession,
+    item: &Item,
+    reply: &[u8],
+    effects: &mut Vec<u32>,
+) -> TestResult {
+    let words = if item.potion.is_some() {
+        Some("Aaaah...")
+    } else {
+        food_speech(item.id)
+    };
+    let sparkle = item
+        .potion
+        .is_some_and(|restores| restores.iter().any(Option::is_some));
+    // The client draws a potion's words from the answer, a meal's words from the local chat.
+    let answered = client
+        .session_mut()
+        .decode_use_receipt(reply)
+        .ok()
+        .and_then(|receipt| receipt.utterance)
+        .map(|utterance| utterance.text().to_owned());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let mut spoken;
+    loop {
+        let events = client.take_events();
+        note_effects(client, events, effects);
+        spoken = client
+            .chat_log()
+            .into_iter()
+            .flat_map(|log| log.lines())
+            .filter_map(|line| match line {
+                ChatLine::Local {
+                    mode: ChatSpeechMode::MonsterSay,
+                    text,
+                    position,
+                    ..
+                } if *position == client.world_spatial().actor_position => Some(text.clone()),
+                _ => None,
+            })
+            .chain(answered.clone())
+            .collect::<Vec<_>>();
+        let said = words.is_none_or(|words| spoken.iter().any(|text| text == words));
+        if said && (!sparkle || effects.contains(&POTION_EFFECT)) {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "USE shows no feedback: words={words:?} spoken={spoken:?} effect={:?} effects={effects:?}",
+                sparkle.then_some(POTION_EFFECT)
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
 }
 
 /// The answer to a USE of an Item that does something: also the one that asks for a target or
@@ -1678,6 +1778,15 @@ mod tests {
 
     fn all() -> TestResult<BTreeMap<u32, Item>> {
         census(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/items/definitions"))
+    }
+
+    #[test]
+    fn every_food_has_its_words() {
+        assert_eq!(food_speech(3577), Some("Munch."));
+        assert_eq!(food_speech(3606), Some("Gulp."));
+        assert_eq!(food_speech(15795), Some("Phew!"));
+        assert_eq!(food_speech(266), None);
+        assert_eq!(FOOD_SPEECH.lines().count(), 132);
     }
 
     #[test]
