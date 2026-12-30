@@ -205,7 +205,7 @@ def npc_callbacks():
             keywords=[words], topic=topic, next_topic=next_topic, storage=storage,
             requires=list(requires), requires_premium=True, take=list(take), give=give,
             present=list(present), outfit=None if addon is None else dict(outfit=OUTFIT, addons=addon),
-            completes=completes, achievement=None, reply=[text],
+            completes=completes, achievement=None, reply=text if isinstance(text, list) else [text],
             sources=[source], **effects,
         ))
 
@@ -219,10 +219,21 @@ def npc_callbacks():
         kw["requires"] = [requirement for requirement in requires if requirement["track"] not in written]
         add(name, "yes", changes, text, topic=topic, **kw)
 
-    offer("join", "join", 0, "Would you like to join the fools' guild?",
-          "Cut a flower with a kitchen knife at the Whiteflower Temple.", [
-              state("questline", 0, 1), state("mission1", 0, 1),
-          ], topic=100)
+    source = SPOILER
+    add("join-offer", "join", [state("questline", 0, 0)], "Do you wish to become a jester and join the fools guild?",
+        next_topic=100, source=source)
+    add("join-confirm", "yes", [state("questline", 0, 0)], [
+            "So you want to make a total fool of yourself? Fine with me, but note that becoming a real fool means more than being just an ordinary fool ...",
+            "You will have to master a whole series of challenging, lengthy and, above all, totally foolish quests ...",
+            "Are you sure you want to waste a part of your limited lifetime on a quest that makes a fool of yourself and which might award you with the prestigious title of a grand fool in a far away future?",
+        ], topic=100, next_topic=99, source=source)
+    add("join", "yes", [state("questline", 0, 1), state("mission1", 0, 1)], [
+            "What a foolish decision! You are indeed a worthy candidate! But let's talk about business ...",
+            "Being a jester is not just about telling jokes. A good jester heavily relies on requisites ...",
+            "Getting some requisites will be your first job. First of all we need a good supply of water squirt flowers ...",
+            "I'm making them on my own in my spare time but I need the right material. South of Thais, next to the Whiteflower Temple, you will find the ideal flowers ...",
+            "Take a kitchen knife, cut the thickest and healthiest flower and bring it here. Then talk to me about your mission.",
+        ], topic=99, source=source)
 
     # Crystal's Questline values are retained so saved source stages can resume.
     stages = [
@@ -335,10 +346,18 @@ def npc_callbacks():
         "Here is a replacement disguise. Try again, fool!", topic=135,
         requires=[guard("scared_kazzan", 0)], give=dict(item(144), contents=[]),
         inventory=[dict(item=item(144)["item"], minimum=0, maximum=0)])
+    outfit_lines = [
+        "First we will need one piece of red cloth. Do you have it with you?",
+        "Ok, now we need one piece of blue cloth. Do you have one with you by chance?",
+        "Ok, now we need one piece of green cloth. Do you have one with you by chance?",
+        "At last we need one piece of yellow cloth. Do you have one with you by chance?",
+        "That's it. Here is your jester outfit. It's admittedly a bit basic but maybe you'll earn some nice accessories soon. At least you are more fittingly dressed for your next missions now.",
+    ]
     for idx, (cloth, colour) in enumerate(zip((5911, 5912, 5910, 5914), ("red", "blue", "green", "yellow"))):
-        offer(f"outfit-{colour}", "jester outfit", 12, f"Have you brought the {colour} cloth?",
-              "Your jester outfit is ready." if idx == 3 else "Ask me about the next piece of cloth.",
+        offer(f"outfit-{colour}", "jester outfit", 12, outfit_lines[idx],
+              outfit_lines[idx + 1],
               [state("questline", 12, 13 if idx == 3 else 12), state("jester_outfit", idx, idx + 1)],
+              source=SPOILER, next_topic=201 + idx if idx < 3 else 0,
               topic=200 + idx, take=[item(cloth)], addon=0 if idx == 3 else None,
               requires=[guard("jester_outfit", idx)])
 

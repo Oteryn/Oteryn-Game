@@ -1374,7 +1374,7 @@
       "keywords": [
         "yes"
       ],
-      "topic": 100,
+      "topic": 99,
       "next_topic": 0,
       "storage": [
         {
@@ -1401,10 +1401,49 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Cut a flower with a kitchen knife at the Whiteflower Temple."
+        "What a foolish decision! You are indeed a worthy candidate! But let's talk about business ...",
+        "Being a jester is not just about telling jokes. A good jester heavily relies on requisites ...",
+        "Getting some requisites will be your first job. First of all we need a good supply of water squirt flowers ...",
+        "I'm making them on my own in my spare time but I need the right material. South of Thais, next to the Whiteflower Temple, you will find the ideal flowers ...",
+        "Take a kitchen knife, cut the thickest and healthiest flower and bring it here. Then talk to me about your mission."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-join-confirm",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 100,
+      "next_topic": 99,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "So you want to make a total fool of yourself? Fine with me, but note that becoming a real fool means more than being just an ordinary fool ...",
+        "You will have to master a whole series of challenging, lengthy and, above all, totally foolish quests ...",
+        "Are you sure you want to waste a part of your limited lifetime on a quest that makes a fool of yourself and which might award you with the prestigious title of a grand fool in a far away future?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
       ]
     },
     {
@@ -1434,10 +1473,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Would you like to join the fools' guild?"
+        "Do you wish to become a jester and join the fools guild?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
       ]
     },
     {
@@ -1558,7 +1597,7 @@
         "yes"
       ],
       "topic": 201,
-      "next_topic": 0,
+      "next_topic": 202,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
@@ -1589,10 +1628,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Ask me about the next piece of cloth."
+        "Ok, now we need one piece of green cloth. Do you have one with you by chance?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
       ]
     },
     {
@@ -1628,10 +1667,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Have you brought the blue cloth?"
+        "Ok, now we need one piece of blue cloth. Do you have one with you by chance?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
       ]
     },
     {
@@ -1642,7 +1681,7 @@
         "yes"
       ],
       "topic": 202,
-      "next_topic": 0,
+      "next_topic": 203,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
@@ -1673,10 +1712,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Ask me about the next piece of cloth."
+        "At last we need one piece of yellow cloth. Do you have one with you by chance?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
       ]
     },
     {
@@ -1712,10 +1751,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Have you brought the green cloth?"
+        "Ok, now we need one piece of green cloth. Do you have one with you by chance?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
       ]
     },
     {
@@ -1726,7 +1765,7 @@
         "yes"
       ],
       "topic": 200,
-      "next_topic": 0,
+      "next_topic": 201,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
@@ -1757,10 +1796,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Ask me about the next piece of cloth."
+        "Ok, now we need one piece of blue cloth. Do you have one with you by chance?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
       ]
     },
     {
@@ -1796,10 +1835,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Have you brought the red cloth?"
+        "First we will need one piece of red cloth. Do you have it with you?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
       ]
     },
     {
@@ -1844,10 +1883,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Your jester outfit is ready."
+        "That's it. Here is your jester outfit. It's admittedly a bit basic but maybe you'll earn some nice accessories soon. At least you are more fittingly dressed for your next missions now."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
       ]
     },
     {
@@ -1883,10 +1922,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Have you brought the yellow cloth?"
+        "At last we need one piece of yellow cloth. Do you have one with you by chance?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
       ]
     },
     {

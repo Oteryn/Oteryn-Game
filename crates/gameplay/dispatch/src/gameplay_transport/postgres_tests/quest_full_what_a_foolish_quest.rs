@@ -703,22 +703,19 @@ async fn exercise(
             true,
         )
         .await?;
-        let cmd = a.continuity.next_command_id;
-        let words = [(cmd, "hi"), (cmd + 1, outfit), (cmd + 2, "yes")];
-        let next = [(cmd, "yes")];
-        super::grizzly_npc_fixtures::wire::talk(
-            owner,
-            a,
-            bozo,
-            if cloth == 5911 { &words } else { &next },
-        )
-        .await?;
-        assert_eq!(quantity(h, cloth).await?, 0);
         verify!(12);
     }
     stock!(5914, 1);
-    let terminal = a.continuity.next_command_id;
-    super::grizzly_npc_fixtures::wire::talk_with_final_reply(owner,a,bozo,&[(terminal,"yes")],"That's it. Here is your jester outfit. It's admittedly a bit basic but maybe you'll earn some nice accessories soon. At least you are more fittingly dressed for your next missions now.").await?;
+    let first = a.continuity.next_command_id;
+    let terminal = first + 5;
+    super::grizzly_npc_fixtures::wire::talk_with_final_reply(
+        owner, a, bozo,
+        &[(first,"hi"),(first+1,outfit),(first+2,"yes"),(first+3,"yes"),(first+4,"yes"),(terminal,"yes")],
+        "That's it. Here is your jester outfit. It's admittedly a bit basic but maybe you'll earn some nice accessories soon. At least you are more fittingly dressed for your next missions now.",
+    ).await?;
+    for cloth in [5911, 5912, 5910] {
+        assert_eq!(quantity(h, cloth).await?, 0);
+    }
     verify!(13, 5914 => 0);
     // Replay the outfit confirmation on a new connection under the same command ingress.
     super::grizzly_npc_fixtures::wire::talk(owner, a, bozo, &[(terminal, "yes")]).await?;
