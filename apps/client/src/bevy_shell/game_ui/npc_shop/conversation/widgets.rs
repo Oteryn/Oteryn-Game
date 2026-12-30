@@ -49,10 +49,12 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
     // NpcDialog.qml's keywordButtonSize is32+3; actual words replace unavailable button images.
     let keywords = commands
         .spawn((
+            Name::new("npc.keywords"),
             ScrollArea,
             Node {
                 width: percent(100.),
                 height: px(35.),
+                margin: UiRect::top(px(2.)),
                 column_gap: px(5.),
                 overflow: Overflow::scroll_x(),
                 flex_shrink: 0.,
@@ -61,18 +63,34 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
         ))
         .id();
     commands.entity(controls).add_child(keywords);
-    let frame = commands
+    // The words and the chat mode share one line at the bottom, as in the original.
+    let input = commands
         .spawn((
-            source::frame(skin.inset.clone(), [1.; 4]),
+            Name::new("npc.input"),
             Node {
                 width: percent(100.),
-                height: px(25.),
+                height: px(16.),
+                column_gap: px(2.),
                 flex_shrink: 0.,
                 ..default()
             },
+            ChildOf(controls),
         ))
         .id();
-    commands.entity(controls).add_child(frame);
+    let frame = commands
+        .spawn((
+            Name::new("npc.words"),
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                height: px(16.),
+                ..default()
+            },
+            ChildOf(input),
+        ))
+        .id();
     let mut editor = EditableText::new("");
     editor.max_characters = Some(oteryn_client_ui::npc_dialogue::npc_service::MAX_TALK_TEXT_BYTES);
     let message = commands
@@ -87,8 +105,8 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
             TabIndex(0),
             Node {
                 width: percent(100.),
-                height: px(25.),
-                padding: px(4.).all(),
+                height: px(16.),
+                padding: UiRect::axes(px(4.), px(1.)),
                 ..default()
             },
         ))
@@ -144,7 +162,7 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
     let chat_mode = button(
         commands,
         skin,
-        actions,
+        input,
         Control {
             generation,
             target: None,
@@ -152,8 +170,12 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
             lines: Vec::new(),
         },
         "Chat mode",
-        82.,
+        64.,
     );
+    commands
+        .entity(chat_mode)
+        .entry::<Node>()
+        .and_modify(|mut node| node.height = px(16.));
     let progress = commands
         .spawn(source::text("", source::font(skin.font.clone(), false)))
         .id();

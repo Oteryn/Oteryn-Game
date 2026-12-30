@@ -47,10 +47,8 @@ pub(super) fn build(
                     max_width: percent(96.),
                     max_height: percent(90.),
                     padding: UiRect {
-                        top: px(25.),
-                        bottom: px(10.),
-                        left: px(10.),
-                        right: px(10.),
+                        top: px(29.),
+                        ..px(16.).all()
                     },
                     flex_direction: FlexDirection::Column,
                     row_gap: px(5.),

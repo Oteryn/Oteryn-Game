@@ -63,6 +63,22 @@ fn the_conversation_names_both_sides_and_its_keywords_are_said_by_a_click() -> T
                 greeting.ends_with("talking to Norma\nNorma says: Hello! Ask me about my job."),
                 "{greeting}"
             );
+            {
+                use crate::bevy_shell::game_ui::market::tests::window_sizes::{place, texts_fit};
+                let app = &mut client.app;
+                let keywords = place(app, "npc.keywords")?;
+                let input = place(app, "npc.input")?;
+                let words = place(app, "npc.words")?;
+                for (what, found, wanted) in [
+                    ("the buttons' height", keywords.height(), 35.),
+                    ("below the buttons", input.min.y - keywords.max.y, 5.),
+                    ("the line's height", input.height(), 16.),
+                    ("the chat mode", input.max.x - words.max.x, 66.),
+                ] {
+                    assert!((found - wanted).abs() <= 1., "{what}: {found}");
+                }
+                texts_fit(app, "npc.input")?;
+            }
             client.drain();
             client.player_click_at(previous.ok_or("the keyword has no place")?)?;
             assert_eq!(said_to_npc(&mut client)?, "job");
