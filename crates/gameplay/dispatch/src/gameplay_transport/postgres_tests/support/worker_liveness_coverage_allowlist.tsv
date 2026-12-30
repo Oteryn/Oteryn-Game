@@ -3,7 +3,7 @@ activity room lifecycle pass	crates/gameplay/dispatch-activities/src/gameplay_tr
 bazaar transport snapshot	crates/gameplay/durability/src/durability/bazaar/publication.rs:205	Needs mixed retained Bazaar decisions with a scripted transport acknowledgement.
 boss respawn claims	crates/gameplay/dispatch-quests/src/gameplay_transport/world_respawns.rs:181	Needs two registered boss timers under the same World fence.
 Channel list saver	crates/gameplay/dispatch/src/gameplay_transport/list_saver.rs:33	Owns the Channel save worker of a served Channel and reports it. Needs a served Channel with background_save on and a save that is refused.
-Channel save worker	crates/gameplay/dispatch-core/src/gameplay_transport/channel_journal/saver.rs:178	Saves the action list of one Channel. The journal tests cover a refused entry against a store in memory. Needs a refused and a valid entry in one served Channel on PostgreSQL.
+Channel save worker	crates/gameplay/dispatch-core/src/gameplay_transport/channel_journal/saver.rs:173	Saves the action list of one Channel. The journal tests cover a refused entry against a store in memory. Needs a refused and a valid entry in one served Channel on PostgreSQL.
 checkpoint native source publication	crates/gameplay/durability/src/durability/native_admission_source.rs:729	Needs independently fenced publication slots and a committed successor checkpoint.
 departed activity ground	crates/gameplay/dispatch-activities/src/gameplay_transport/activity_departed.rs:217	Needs two departed Instances with independently verified Ground custody.
 departed activity participants	crates/gameplay/dispatch-activities/src/gameplay_transport/activity_departed.rs:62	Needs two departed Instances with retained participant return proofs.
@@ -35,7 +35,7 @@ read world catalogue	crates/gameplay/durability/src/durability/highscores_catalo
 recall lost houses	crates/gameplay/dispatch-npc/src/gameplay_transport/hireling.rs:651	Needs two hireling recall records with independent House ownership fences.
 recover departed activity pass	crates/gameplay/dispatch-activities/src/gameplay_transport/activity_departed.rs:31	Needs isolated participant and Ground retirement failures in the same owner pass.
 refresh due quest sessions	crates/gameplay/dispatch/src/gameplay_transport/composed_admission/quest.rs:24	Needs two positioned sessions with independent pending refresh registrations.
-release retired holder sessions	crates/gameplay/durability/src/durability/fresh_admission/retired_holder_release.rs:76	Needs a retired registration with two independently fenced sessions.
+release retired holder sessions	crates/gameplay/durability/src/durability/fresh_admission/retired_holder_release.rs:75	Needs a retired registration with two independently fenced sessions.
 remaining	crates/gameplay/durability/src/durability/reward_claim_mint/boss_reward/store.rs:263	Reads the remaining entries of one private reward. Needs a reward claim caller fixture.
 retained activity returns	crates/gameplay/dispatch-activities/src/gameplay_transport/native_activity_return.rs:240	Needs two retained transfer attempts with independent commit receipts.
 retire registered activity units	crates/gameplay/dispatch-activities/src/gameplay_transport/activity_lifecycle.rs:180	Needs one permanently ineligible room and an independently retireable room.
