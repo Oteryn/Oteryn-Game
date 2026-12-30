@@ -829,6 +829,23 @@ async fn play(
     expected.mission[3] = 1;
     assert_eq!(State::read(h).await?, expected);
 
+    use oteryn_protocol_oteryn::chat::{ChatLine, ChatSpeechMode};
+    owner
+        .states
+        .chat
+        .admit(session, "Visitor", owner.owner_now());
+    let taunts = || {
+        owner
+            .states
+            .chat
+            .drain(session)
+            .into_iter()
+            .filter(|line| {
+                matches!(line, ChatLine::Local {mode: ChatSpeechMode::MonsterSay, text, ..}
+            if text == "YOU FOOL! NOW DIE AND SERVE ME IN HELL!")
+            })
+            .count()
+    };
     // Let the first body expire, then defeat the successor and seal only that body.
     let expired = owner
         .runtime
@@ -856,6 +873,7 @@ async fn play(
     ))
     .await;
     owner.drain_corpse_deadlines().await;
+    assert_eq!(taunts(), 1);
     let revived = {
         let runtime = owner.runtime.lock().await;
         let defender = runtime.spawn_point_creatures()[0]
@@ -874,10 +892,7 @@ async fn play(
         owner.runtime.lock().await.spawn_point_creatures()[0].2,
         Some(revived.actor)
     );
-    assert_eq!(
-        oteryn_gameplay_content::content::visit_spawn::TAUNT,
-        "YOU FOOL! NOW DIE AND SERVE ME IN HELL!"
-    );
+    assert_eq!(taunts(), 0);
     super::elvenbane_combat_fixtures::fight_until_lethal(
         owner,
         admitted,
