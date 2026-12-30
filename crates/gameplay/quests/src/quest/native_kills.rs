@@ -10,6 +10,8 @@ pub use registry::{CounterRef, active_for, counter_for, tracks_creature_for};
 mod fugue;
 pub(crate) mod great_dragon_hunt;
 mod phase_settlements;
+mod repeat;
+pub use repeat::{charges_at_death, death_cooldown};
 mod table;
 pub(super) use table::check;
 

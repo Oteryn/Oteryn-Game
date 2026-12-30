@@ -626,6 +626,37 @@ pub(super) fn world_cells(
     )>,
     extra: &[Position],
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    world_with_links(
+        callback,
+        trigger,
+        appearance,
+        ordinal,
+        objects,
+        appearances,
+        native_items,
+        extra,
+        &[],
+    )
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "explicit native teleport endpoints in the world fixture"
+)]
+pub(super) fn world_with_links(
+    callback: &Callback,
+    trigger: Position,
+    appearance: u16,
+    ordinal: u8,
+    objects: &[(Position, u16)],
+    appearances: &[u16],
+    native_items: Option<(
+        &crate::content::native_gameplay::NativeGameplayState,
+        &[(Position, u32)],
+    )>,
+    extra: &[Position],
+    links: &[(Position, Position)],
+) -> TestResult<crate::map::boot::BundleWorld> {
     use oteryn_world_bundle::{bundle, sector};
     let (bytes, mut pins) = crate::map::boot::tests::bundle();
     let mut data = bundle::read(&bytes)?;
@@ -1318,7 +1349,13 @@ pub(super) fn world_cells(
             entries.push(sector::Item {
                 palette,
                 depth: 0,
-                attrs: Default::default(),
+                attrs: sector::Attrs {
+                    teleport: links
+                        .iter()
+                        .find(|(from, _)| from == position)
+                        .map(|(_, to)| (to.x, to.y, to.floor as u8)),
+                    ..Default::default()
+                },
             });
         }
     }

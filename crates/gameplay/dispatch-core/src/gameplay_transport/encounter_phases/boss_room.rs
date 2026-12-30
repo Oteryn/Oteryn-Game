@@ -1,5 +1,6 @@
 //! Core part of `gameplay_transport::encounter_phases::boss_room`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+mod annex;
 use super::grave_danger::Hit;
 use super::grave_danger::mix;
 use super::grave_danger::relocate;
@@ -271,6 +272,7 @@ pub enum Arrival {
 
 #[derive(Debug)]
 pub struct RoomFight {
+    seals: annex::Seals,
     pub room: BossRoom,
     pub rules: Vec<BossRule>,
     scope: (
@@ -364,6 +366,7 @@ impl RoomFight {
             encounter.areas().map(centre).collect()
         };
         Ok(Self {
+            seals: annex::Seals::default(),
             rules: fight.rules.clone(),
             states: fight.rules.iter().map(|_| RuleState::default()).collect(),
             room: room.clone(),
@@ -859,6 +862,7 @@ impl RoomFight {
             self.ask_at_doors(runtime, stage, (&players, now_us), feedback)?;
         }
         self.fade_marks(now_us);
+        self.update_seals(&players);
         self.schedule(stage, now_us);
         if over {
             // Only the paid effects keep this fight open, so they do not wait for their time.
@@ -868,7 +872,7 @@ impl RoomFight {
         }
         self.bring_late(runtime, stage, &players, now_us, feedback);
         self.run_due(runtime, stage, &players, now_us, feedback);
-        self.watch_presence();
+        self.watch_presence(&players);
         Ok(true)
     }
 
@@ -1162,7 +1166,7 @@ impl RoomFight {
         });
     }
 
-    fn watch_presence(&mut self) {
+    fn watch_presence(&mut self, players: &[Player]) {
         for (index, (rule, state)) in self.rules.iter().zip(&mut self.states).enumerate() {
             let (creatures, wanted) = match &rule.when {
                 BossWhen::Cleared { creatures } => (creatures, false),
@@ -1171,7 +1175,18 @@ impl RoomFight {
             };
             // A creature that waits for a tile is not there yet, and is not gone either.
             let named = |creature: &'static str| creatures.iter().any(|name| name == creature);
-            let living = self.members.iter().any(|member| named(member.creature))
+            // A cleared annex wave starts its return timer once the party regroups.
+            let occupied = !wanted
+                && self.room.current().is_some_and(|fight| {
+                    fight.annexes.iter().any(|room| {
+                        creatures.contains(&room.guardian)
+                            && players
+                                .iter()
+                                .any(|(_, at, _)| between(at.position(), room.min, room.max))
+                    })
+                });
+            let living = occupied
+                || self.members.iter().any(|member| named(member.creature))
                 || (!wanted && self.late.iter().filter_map(Late::creature).any(named));
             if state.present != living && living == wanted {
                 self.events.push(Event::Presence(index));

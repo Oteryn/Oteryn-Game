@@ -2781,7 +2781,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_astral_source.lua:1-31",
         "oteryn:docs/agents/tasks/s2-content-formats/boss-fights-format.md@49d3b2bed3e80fa12c9fbc117cdd4d67c5093373:247",
         "content/world/placements/region-z14-x125-y128.b3:1#(32019,32843,14)",
-        "https://tibia.fandom.com/wiki/The_Last_Lore_Keeper#History"
+        "https://tibia.fandom.com/wiki/The_Last_Lore_Keeper#History",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler"
       ],
       "effects": {
         "encounter": {
@@ -2986,6 +2987,30 @@
               }
             },
             {
+              "creature": "oteryn:creature.bound_astral_power",
+              "position": {
+                "x": 31975,
+                "y": 32839,
+                "floor": -15
+              }
+            },
+            {
+              "creature": "oteryn:creature.bound_astral_power",
+              "position": {
+                "x": 31995,
+                "y": 32839,
+                "floor": -15
+              }
+            },
+            {
+              "creature": "oteryn:creature.bound_astral_power",
+              "position": {
+                "x": 31995,
+                "y": 32856,
+                "floor": -15
+              }
+            },
+            {
               "creature": "oteryn:creature.the_astral_source",
               "position": {
                 "x": 31987,
@@ -3044,6 +3069,32 @@
                         "tell": {
                           "text": "The Astral Glyph begins to draw upon bound astral power to expel you from the room!"
                         }
+                      },
+                      {
+                        "guard": {
+                          "creature": "oteryn:creature.the_astral_source",
+                          "percent": 100
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.bound_astral_power"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "mark": {
+                          "mark": "power",
+                          "for_ms": 60000
+                        }
+                      },
+                      {
+                        "tell": {
+                          "text": "The destruction of the power source gained you more time until the glyph is powered up!"
+                        }
                       }
                     ]
                   },
@@ -3055,17 +3106,36 @@
                     },
                     "only_if": [
                       {
-                        "place": {
-                          "min": {
-                            "x": 31968,
-                            "y": 32849,
-                            "floor": -15
-                          },
-                          "max": {
-                            "x": 31982,
-                            "y": 32863,
-                            "floor": -15
-                          }
+                        "absent": {
+                          "creature": "oteryn:creature.bound_astral_power"
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "guard": {
+                          "creature": "oteryn:creature.the_astral_source",
+                          "percent": 0
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "cleared": {
+                        "creatures": [
+                          "oteryn:creature.bound_astral_power"
+                        ]
+                      }
+                    },
+                    "delay_ms": 120000,
+                    "jitter_ms": 30000,
+                    "only_if": [
+                      {
+                        "deaths": {
+                          "creature": "oteryn:creature.bound_astral_power",
+                          "min": 4,
+                          "max": 4
                         }
                       }
                     ],
@@ -3085,42 +3155,6 @@
                         }
                       },
                       {
-                        "mark": {
-                          "mark": "power",
-                          "for_ms": 60000
-                        }
-                      },
-                      {
-                        "tell": {
-                          "text": "The destruction of the power source gained you more time until the glyph is powered up!"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "when": {
-                      "death": {
-                        "creature": "oteryn:creature.bound_astral_power"
-                      }
-                    },
-                    "only_if": [
-                      {
-                        "place": {
-                          "min": {
-                            "x": 31968,
-                            "y": 32832,
-                            "floor": -15
-                          },
-                          "max": {
-                            "x": 31982,
-                            "y": 32846,
-                            "floor": -15
-                          }
-                        }
-                      }
-                    ],
-                    "actions": [
-                      {
                         "spawn": {
                           "creature": "oteryn:creature.bound_astral_power",
                           "at": {
@@ -3135,42 +3169,6 @@
                         }
                       },
                       {
-                        "mark": {
-                          "mark": "power",
-                          "for_ms": 60000
-                        }
-                      },
-                      {
-                        "tell": {
-                          "text": "The destruction of the power source gained you more time until the glyph is powered up!"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "when": {
-                      "death": {
-                        "creature": "oteryn:creature.bound_astral_power"
-                      }
-                    },
-                    "only_if": [
-                      {
-                        "place": {
-                          "min": {
-                            "x": 31988,
-                            "y": 32832,
-                            "floor": -15
-                          },
-                          "max": {
-                            "x": 32002,
-                            "y": 32846,
-                            "floor": -15
-                          }
-                        }
-                      }
-                    ],
-                    "actions": [
-                      {
                         "spawn": {
                           "creature": "oteryn:creature.bound_astral_power",
                           "at": {
@@ -3185,42 +3183,6 @@
                         }
                       },
                       {
-                        "mark": {
-                          "mark": "power",
-                          "for_ms": 60000
-                        }
-                      },
-                      {
-                        "tell": {
-                          "text": "The destruction of the power source gained you more time until the glyph is powered up!"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "when": {
-                      "death": {
-                        "creature": "oteryn:creature.bound_astral_power"
-                      }
-                    },
-                    "only_if": [
-                      {
-                        "place": {
-                          "min": {
-                            "x": 31988,
-                            "y": 32849,
-                            "floor": -15
-                          },
-                          "max": {
-                            "x": 32002,
-                            "y": 32863,
-                            "floor": -15
-                          }
-                        }
-                      }
-                    ],
-                    "actions": [
-                      {
                         "spawn": {
                           "creature": "oteryn:creature.bound_astral_power",
                           "at": {
@@ -3232,17 +3194,6 @@
                               }
                             ]
                           }
-                        }
-                      },
-                      {
-                        "mark": {
-                          "mark": "power",
-                          "for_ms": 60000
-                        }
-                      },
-                      {
-                        "tell": {
-                          "text": "The destruction of the power source gained you more time until the glyph is powered up!"
                         }
                       }
                     ]
@@ -3262,6 +3213,11 @@
                           "creature": "oteryn:creature.the_astral_source",
                           "min": 1,
                           "max": 8250
+                        }
+                      },
+                      {
+                        "absent": {
+                          "creature": "oteryn:creature.bound_astral_power"
                         }
                       }
                     ],
@@ -3401,6 +3357,11 @@
                         "alive": {
                           "creature": "oteryn:creature.a_shielded_astral_glyph"
                         }
+                      },
+                      {
+                        "absent": {
+                          "creature": "oteryn:creature.bound_astral_power"
+                        }
                       }
                     ],
                     "actions": [
@@ -3432,6 +3393,80 @@
                         }
                       }
                     ]
+                  }
+                ],
+                "annexes": [
+                  {
+                    "entry": {
+                      "x": 31978,
+                      "y": 32852,
+                      "floor": -14
+                    },
+                    "guardian": "oteryn:creature.bound_astral_power",
+                    "min": {
+                      "x": 31968,
+                      "y": 32849,
+                      "floor": -15
+                    },
+                    "max": {
+                      "x": 31982,
+                      "y": 32863,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "entry": {
+                      "x": 31978,
+                      "y": 32842,
+                      "floor": -14
+                    },
+                    "guardian": "oteryn:creature.bound_astral_power",
+                    "min": {
+                      "x": 31968,
+                      "y": 32832,
+                      "floor": -15
+                    },
+                    "max": {
+                      "x": 31982,
+                      "y": 32846,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "entry": {
+                      "x": 31994,
+                      "y": 32842,
+                      "floor": -14
+                    },
+                    "guardian": "oteryn:creature.bound_astral_power",
+                    "min": {
+                      "x": 31988,
+                      "y": 32832,
+                      "floor": -15
+                    },
+                    "max": {
+                      "x": 32002,
+                      "y": 32846,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "entry": {
+                      "x": 31994,
+                      "y": 32852,
+                      "floor": -14
+                    },
+                    "guardian": "oteryn:creature.bound_astral_power",
+                    "min": {
+                      "x": 31988,
+                      "y": 32849,
+                      "floor": -15
+                    },
+                    "max": {
+                      "x": 32002,
+                      "y": 32863,
+                      "floor": -15
+                    }
                   }
                 ]
               }

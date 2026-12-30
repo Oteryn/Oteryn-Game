@@ -212,9 +212,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
     }
 
-    /// Everyone near sees and hears the creature go. The receipt is already durable, so a full
+    /// Everyone nearby sees the effect. The removal line can be private. The receipt is already durable, so a full
     /// presentation queue loses only the cue.
-    pub(crate) fn show_driven_out(&self, farewell: MovementSpeech, cues: &[npc_magic::Cue]) {
+    pub(crate) fn show_driven_out(
+        &self,
+        farewell: MovementSpeech,
+        cues: &[npc_magic::Cue],
+        private: Option<UseCommand>,
+    ) {
         let Some(map) = self.bundle_map() else {
             return;
         };
@@ -225,7 +230,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         {
             map.facts.emit_movement_effect(farewell.position, effect);
         }
-        map.facts.emit_movement_speech(farewell);
+        if let Some(command) = private {
+            self.say_use_lines(command, &[farewell.text]);
+        } else {
+            map.facts.emit_movement_speech(farewell);
+        }
     }
 
     pub fn say_use_lines(&self, command: UseCommand, lines: &[String]) {
@@ -1041,7 +1050,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .and_then(CreatureTurn::proof)
             .and_then(|proof| proof.staged_corpse_outcome());
         if let Some(farewell) = CreatureTurn::finish(creature, &result, capture).await? {
-            self.show_driven_out(farewell, &callback.magic_effects);
+            let private = callback.driven_out.as_ref().is_some_and(|out| out.private);
+            self.show_driven_out(
+                farewell,
+                &callback.magic_effects,
+                private.then_some(command),
+            );
         }
         if matches!(result, QuestTransitionOutcome::Committed(_))
             && let Some(rule) = &transform

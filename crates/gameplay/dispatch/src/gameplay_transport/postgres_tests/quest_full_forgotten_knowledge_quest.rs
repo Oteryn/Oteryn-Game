@@ -1,4 +1,4 @@
-//! Fandom Forgotten Knowledge Quest/Spoiler through Lloyd. Premium, purchased
+//! Fandom Forgotten Knowledge Quest/Spoiler through the final shrine. Premium, purchased
 //! supplies, travel between rooms and the replica spawns are prepared.
 use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult,
@@ -23,6 +23,19 @@ use oteryn_gameplay_quests::quest::{
 };
 use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial::StepDirection};
 use std::{sync::Arc, time::Instant};
+
+const SHRINE: Position = Position {
+    x: 32788,
+    y: 32831,
+    floor: -14,
+};
+const BESIDE: Position = Position {
+    y: SHRINE.y + 1,
+    ..SHRINE
+};
+
+#[path = "support/forgotten_rooms.rs"]
+mod rooms;
 
 fn entrance() -> TestResult<Callback> {
     world::callback("forgotten-knowledge/portal-violet-entry")
@@ -66,12 +79,22 @@ async fn temple_world(
     });
     // Native definitions supply unplaced lever states and the timed gate.
     let generation = owner.active_generation.ok_or("generation")?;
-    let map = world::world_with_native_items(
+    let mut objects = super::questpc7_forgotten_story_fixtures::objects()?;
+    objects.extend([(SHRINE, 25101), (BESIDE, 100)]);
+    rooms::objects(&mut objects)?;
+    let map = world::world_with_links(
         &callback,
         trigger,
-        &super::questpc7_forgotten_story_fixtures::objects()?,
-        generation.native_gameplay().ok_or("native")?,
+        callback.selector.appearance.unwrap_or(100),
+        1,
+        &objects,
         &[],
+        Some((
+            generation.native_gameplay().ok_or("native")?,
+            &super::questpc7_forgotten_story_fixtures::native_items(),
+        )),
+        &[],
+        &rooms::LINKS,
     )?;
     let (_, activated) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
         a.world_id,
@@ -119,7 +142,6 @@ async fn temple_world(
         pin,
     )
     .map_err(debug)?;
-    runtime.use_classic_creature_deaths().map_err(debug)?;
     let reservation = runtime
         .reserve_fresh_session(a.game_session_id)
         .map_err(debug)?;
@@ -146,7 +168,17 @@ async fn play(
     eprintln!("FORGOTTEN_KNOWLEDGE POSTGRES_STARTED version={version}");
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, a).await?;
     let mut selected = a.continuity.selected_capabilities.as_slice().to_vec();
-    selected.extend([3, 4, 6, 11, 12, 14, 15, 18]);
+    selected.extend([
+        3,
+        4,
+        6,
+        11,
+        12,
+        14,
+        15,
+        18,
+        oteryn_protocol_oteryn::imbuement::CAPABILITY_IMBUE_V1,
+    ]);
     selected.sort_unstable();
     selected.dedup();
     let offered = crate::gameplay_transport::appearance_change::offer::offered(
@@ -242,7 +274,8 @@ async fn play(
     step(owner, a, StepDirection::East).await?;
     at(owner, a, entry.teleport.ok_or("Replica Dungeon")?).await?;
     let rows = oteryn_gameplay_quests::quest::world_callbacks::load()?;
-    energy(owner, a, &rows).await
+    energy(owner, a, h, &rows).await?;
+    rooms::expedition(owner, a, h).await
 }
 
 fn callback<'a>(rows: &'a [Callback], name: &str) -> TestResult<&'a Callback> {
@@ -349,7 +382,7 @@ async fn source_damage(
             .map_err(debug)?;
         let health = runtime.companion_snapshot(target).map_err(debug)?.health;
         let hit = runtime
-            .borrow_exact_actor_commit_at(now)
+            .borrow_exact_actor_commit_at_us(observed.get())
             .commit_swing_damage_for_bound_attacker(
                 target,
                 player,
@@ -396,6 +429,26 @@ async fn source_damage(
             encounter_phases::tick(&mut runtime, &states, observed.get());
         }
     }
+    if owner
+        .runtime
+        .lock()
+        .await
+        .has_pending_source_creature_deaths()
+    {
+        owner.root.await_ready().await?;
+        owner
+            .drive_head_source_death_durable()
+            .await
+            .map_err(debug)?;
+        assert!(
+            !owner
+                .runtime
+                .lock()
+                .await
+                .has_pending_source_creature_deaths(),
+            "source death {creature}"
+        );
+    }
     if queue.has_session(a.game_session_id) {
         assert_eq!(
             owner.drain_kill_rewards(a.game_session_id).await,
@@ -405,11 +458,22 @@ async fn source_damage(
     Ok(())
 }
 
+async fn lloyd_deadline(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar("SELECT available_at FROM game_character_boss_cooldowns WHERE character_id=encode($1,'hex')::uuid AND boss_key='oteryn:boss.lloyd'")
+        .bind(id(41).as_slice()).fetch_one(&h.pool).await?)
+}
+
 async fn energy(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
+    h: &Harness,
     rows: &[Callback],
 ) -> TestResult {
+    position_fixture(owner, a, BESIDE).await?;
+    assert_ne!(
+        use_at(owner, a, SHRINE, 25101).await?,
+        UseDisposition::Committed
+    );
     let portal = callback(rows, "replica-portal")?;
     let gate = death_objectives::shared()
         .map_err(debug)?
@@ -425,6 +489,7 @@ async fn energy(
     step(owner, a, StepDirection::North).await?;
     at(owner, a, approach).await?;
     let mut sequence = 5000;
+    let mut counters = Vec::new();
 
     for (side, name) in ["replica-diamond", "replica-golden"]
         .into_iter()
@@ -440,6 +505,7 @@ async fn energy(
             .flat_map(|r| &r.effects)
             .find(|effect| effect.add == Some(1))
             .ok_or("replica credit")?;
+        counters.push(&credit.track);
         for _ in 0..gate.required {
             sequence += 1;
             let target = {
@@ -551,9 +617,42 @@ async fn energy(
             .refresh_source_party_presence(a.runtime_actor.ok_or("player")?, a.game_session_id)
             .await
     );
+    let before: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
+            .fetch_one(&h.pool)
+            .await?;
+    assert!(
+        lloyd_deadline(h).await? <= before,
+        "entry only checks the cooldown"
+    );
     source_damage(owner, a, boss, &phase.boss, sequence, true).await?;
+    let deadline = lloyd_deadline(h).await?;
+    assert!(deadline >= before + 72_000_000);
+    for counter in &counters {
+        assert_eq!(value(owner, a, counter).await?, 0);
+    }
+    position_fixture(owner, a, approach).await?;
+    step(owner, a, StepDirection::North).await?;
+    at(owner, a, approach).await?;
 
     assert_eq!(value(owner, a, track).await?, 1);
+    let learned = track.replace("_killed", "_learned");
+    position_fixture(owner, a, BESIDE).await?;
+    assert_ne!(value(owner, a, &learned).await?, 1);
+    assert_eq!(
+        use_at(owner, a, SHRINE, 25101).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(value(owner, a, &learned).await?, 1);
+    assert_ne!(
+        use_at(owner, a, SHRINE, 25101).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(value(owner, a, &learned).await?, 1);
+    assert_eq!(lloyd_deadline(h).await?, deadline);
+    for counter in counters {
+        assert_eq!(value(owner, a, counter).await?, 0);
+    }
     let knowledge: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/quests/imbuement-unlocks.json"
@@ -562,7 +661,7 @@ async fn energy(
         .as_array()
         .ok_or("unlock rules")?
         .iter()
-        .find(|r| r["track"] == track.as_str())
+        .find(|r| r["track"] == learned.as_str())
         .ok_or("Lloyd imbuements")?;
     // Cloud Fabric, Electrify, Swiftness and Punch share this permanent proof.
     assert_eq!(reward["families"], serde_json::json!([5, 10, 17, 24]));

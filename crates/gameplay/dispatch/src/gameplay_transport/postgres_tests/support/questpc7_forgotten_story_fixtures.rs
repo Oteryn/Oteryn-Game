@@ -98,7 +98,7 @@ async fn carried(h: &Harness, item: u32) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT coalesce(sum(i.quantity),0)::bigint FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND i.definition_production_key=$2").bind(super::fixture::id(41).as_slice()).bind(format!("oteryn:item.tibia.i{item}")).fetch_one(&h.pool).await?)
 }
 
-async fn completed(h: &Harness) -> TestResult<Option<String>> {
+pub(super) async fn completed(h: &Harness) -> TestResult<Option<String>> {
     Ok(sqlx::query_scalar::<_,Option<String>>("SELECT completed_character_revision::text FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2").bind(super::fixture::id(41).as_slice()).bind(QUEST).fetch_optional(&h.pool).await?.flatten())
 }
 
@@ -156,7 +156,7 @@ pub(super) fn native_items() -> [(Position, u32); 1] {
     )]
 }
 
-async fn stock(
+pub(super) async fn stock(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &AdmittedSession,
     item: &str,
@@ -186,11 +186,11 @@ async fn stock(
     .await
 }
 
-async fn money(h: &Harness) -> TestResult<i64> {
+pub(super) async fn money(h: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT coalesce(sum(i.quantity*CASE i.definition_production_key WHEN 'oteryn:item.tibia.i3031' THEN 1 WHEN 'oteryn:item.tibia.i3035' THEN 100 WHEN 'oteryn:item.tibia.i3043' THEN 10000 ELSE 0 END),0)::bigint FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1").bind(super::fixture::id(41).as_slice()).fetch_one(&h.pool).await?)
 }
 
-async fn imbue(
+pub(super) async fn imbue(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
 ) -> TestResult<oteryn_protocol_oteryn::imbuement::ImbuementResult> {
