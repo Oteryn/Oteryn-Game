@@ -100,6 +100,10 @@ pub(in crate::bevy_shell::game_ui) struct HouseWindow {
     /// The access list of the form is still to be read, and has been read.
     read_list: bool,
     list_loaded: bool,
+    /// The players and the guilds of that list as the server sent them.
+    loaded: [String; 2],
+    /// The guilds and ranks to save after the players of the subowner or guest list.
+    ranks: Option<(bool, String)>,
     /// A pressed button of the form waits these frames for the typed text.
     act: Option<(Act, u8)>,
     asked: Option<Asked>,

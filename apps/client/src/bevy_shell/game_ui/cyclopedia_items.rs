@@ -92,6 +92,8 @@ struct State {
     choose_first: bool,
     /// The end of the loaded rows is in view.
     at_end: bool,
+    /// The page of that end was asked for.
+    paging: bool,
     /// The page after the listed rows, once they are shown.
     next: Option<u32>,
     /// The drop tracker's orange names changed.
@@ -155,15 +157,12 @@ fn window(
     *state = State {
         view: Some(view),
         generation,
-        // Another window opened the tab for one item.
-        chosen: match panel.last_request {
-            Some(Request::Catalogue(id)) if panel.pending => Some(Chosen {
-                id,
-                asked: true,
-                ..default()
-            }),
-            _ => None,
-        },
+        // Another window opened the tab for one item; its details may be here already.
+        chosen: panel.catalogue_item.map(|id| Chosen {
+            id,
+            asked: true,
+            ..default()
+        }),
         market,
         ..default()
     };
@@ -270,7 +269,7 @@ fn category_chosen(
     }
 }
 
-/// A search looks in every category (`ItemSearch`).
+/// A search looks in every category (`ItemSearch`), which ends the filters of one category.
 fn searched(event: On<ValueChange<String>>, guard: ModalGuard, mut state: ResMut<State>) {
     if !guard.allows(event.source) {
         return;
@@ -291,6 +290,8 @@ fn searched(event: On<ValueChange<String>>, guard: ModalGuard, mut state: ResMut
         category: String::new(),
         search: search.into(),
     };
+    state.filters.hands = 0;
+    state.filters.class = None;
     state.asked = None;
     state.choose_first = !search.is_empty();
     state.notice.clear();

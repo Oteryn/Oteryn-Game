@@ -136,10 +136,14 @@ pub(super) fn show(owner: NonSend<HostOwner>, mut state: ResMut<State>, mut widg
     };
     let changed = rows != state.rows || std::mem::take(&mut state.repaint);
     state.rows = rows;
+    let paged = state.next != panel.catalogue_next && std::mem::take(&mut state.paging);
     state.next = panel.catalogue_next;
     if changed {
         // The cells tell again which rows are in view.
         state.at_end = false;
+    } else if paged {
+        // The filters let no row of the page through, so the same end is still in view.
+        state.at_end = true;
     }
     if state.choose_first
         && let Some((id, _)) = state.rows.first()

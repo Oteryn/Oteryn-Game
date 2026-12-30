@@ -134,50 +134,47 @@ impl State {
     }
 }
 
-/// Donates what the field says once the typed or pasted gold has reached it and the server has
-/// answered what was asked before.
+/// Donates the gold the player approved with the button, once the typed or pasted digits have
+/// reached the amount and the server has answered what was asked before. An amount that changes
+/// while the donation waits needs another press.
 pub(super) fn donate(
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     guard: ModalGuard,
-    fields: Query<(Entity, &EditableText)>,
+    fields: Query<&EditableText>,
     amounts: Query<&Amount>,
-    parents: Query<&ChildOf>,
 ) {
-    let (Some(waiting), Some(view), Some(play)) = (state.donate, state.view, &owner.play) else {
-        return;
-    };
-    let field = fields.iter().find(|(field, _)| {
-        parents
-            .iter_ancestors(*field)
-            .any(|parent| parent == view.amount)
-    });
-    let (Some((_, field)), Ok(amount)) = (field, amounts.get(view.amount)) else {
-        state.donate = None;
+    let (Some(donation), Some(view), Some(play)) = (state.donate, state.view, &owner.play) else {
         return;
     };
     if !guard.allows(view.amount) || owner.modal_active() {
         state.donate = None;
         return;
     }
-    if crate::bevy_shell::pending_text::editing(field) {
-        state.donate = Some(1);
-        return;
-    }
-    // The amount reads its field in the frame after the last edit.
-    if waiting > 0 {
-        state.donate = Some(waiting - 1);
-        return;
-    }
+    let gold = match donation {
+        Donation::Approved(gold) => gold,
+        Donation::Typed => {
+            let Ok(amount) = amounts.get(view.amount) else {
+                state.donate = None;
+                return;
+            };
+            let Some(gold) = amount.settled(&fields) else {
+                return;
+            };
+            if !amount.written() {
+                state.donate = None;
+                state.notice = "Enter donation gold (1-10000000)";
+                return;
+            }
+            state.donate = Some(Donation::Approved(gold));
+            gold
+        }
+    };
     if state.panel.pending || state.panel.speed_pending {
         return;
     }
     state.donate = None;
-    if field.value().to_string().parse() != Ok(amount.value()) {
-        state.notice = "Enter donation gold (1-10000000)";
-        return;
-    }
     state.notice = "";
-    play.link.cyclopedia_map_edit(0, amount.value().to_string());
+    play.link.cyclopedia_map_edit(0, gold.to_string());
     play.link.cyclopedia_map_request(Intent::Donate);
 }

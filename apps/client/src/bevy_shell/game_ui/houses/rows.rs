@@ -6,9 +6,10 @@ use oteryn_client_runtime::house::{Row, house_sale::HouseSaleRow};
 const DAY: i64 = 86_400_000;
 
 /// `Cyclopedia.CityList`, after "Own Houses", with the keys of the towns.
-pub(super) const TOWNS: [(&str, &str); 18] = [
+pub(super) const TOWNS: [(&str, &str); 19] = [
     ("Ab'Dendriel", "ab_dendriel"),
     ("Ankrahmun", "ankrahmun"),
+    ("Candia", "candia"),
     ("Carlin", "carlin"),
     ("Darashia", "darashia"),
     ("Edron", "edron"),
@@ -67,7 +68,8 @@ pub(super) struct House {
     pub bid: Option<(u64, i64)>,
     pub limit: Option<u64>,
     pub mine: bool,
-    /// The catalogue has this own house, so its access lists can be read.
+    /// The catalogue has this rented house, so its access lists can be read. The catalogue does
+    /// not name the subowners, who may edit the guest list: the server refuses anybody else.
     pub listed: bool,
     pub sale: Option<HouseSaleRow>,
 }
@@ -93,7 +95,7 @@ impl House {
                 .map(|ends| (row.price, ends)),
             limit: row.maximum,
             mine: row.owned,
-            listed: row.owned,
+            listed: row.owned || matches!(row.state, 3 | 4),
             sale: sale.cloned(),
         }
     }

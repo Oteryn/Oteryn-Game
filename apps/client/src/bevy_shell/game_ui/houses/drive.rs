@@ -20,6 +20,7 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<HouseWindow>) {
         state.activity = Some(panel.activity_revision);
         state.close_form();
         state.sent = None;
+        state.ranks = None;
         state.notice.clear();
         state.query = state.filter.town != 0;
         state.own = true;
@@ -68,6 +69,14 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<HouseWindow>) {
         } else {
             state.notice.clone_from(&panel.model.feedback);
         }
+    }
+    if state.sent.is_none()
+        && !blocked
+        && panel.model.pending.is_none()
+        && let Some((subowners, ranks)) = state.ranks.take()
+    {
+        state.save_ranks(link, subowners, ranks);
+        panel = link.house_panel();
     }
     if state.read_list
         && !matches!(state.sent, Some(Sent::Sale(_)))
@@ -200,10 +209,16 @@ impl HouseWindow {
             Sent::Refresh(house) => {
                 let row = model.page.rows.iter().find(|row| row.house == house);
                 if let Some((row, limit)) = row.and_then(|row| Some((row, row.maximum?))) {
-                    self.notice = caption(if limit >= row.price {
-                        "Your bid was successful. You are currently holding the highest bid."
-                    } else {
-                        "Your bid was successful, but another player holds the highest bid."
+                    // Of equal limits the server prefers the earlier one, which the client is
+                    // not told.
+                    self.notice = caption(match limit.cmp(&row.price) {
+                        std::cmp::Ordering::Greater => {
+                            "Your bid was successful. You are currently holding the highest bid."
+                        }
+                        std::cmp::Ordering::Equal => "Your bid was successful.",
+                        std::cmp::Ordering::Less => {
+                            "Your bid was successful, but another player holds the highest bid."
+                        }
                     })
                     .into();
                 }
@@ -211,14 +226,16 @@ impl HouseWindow {
             Sent::List(_) => {
                 self.list_loaded = model.feedback.starts_with("Access list loaded");
                 self.drawing = self.drawing.wrapping_add(1);
+                self.loaded = [&panel.fields[4], &panel.fields[7]].map(Clone::clone);
                 if !self.list_loaded {
                     self.notice.clone_from(&model.feedback);
                 }
             }
             Sent::Save(_) => {
                 if let Some(refused) = refused {
+                    self.ranks = None;
                     self.notice = refused;
-                } else {
+                } else if self.ranks.is_none() {
                     self.notice = caption("The access list has been saved.").into();
                     self.read_list = self.form == Some(Act::Lists);
                 }

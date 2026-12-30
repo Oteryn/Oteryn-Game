@@ -9,6 +9,7 @@ use oteryn_protocol_oteryn::house::{
 };
 
 const RANKS: &str = "cyclopedia.houses.ranks";
+const MEMBERS: &str = "cyclopedia.houses.members";
 const LIST: &str = "cyclopedia.houses.access";
 /// The admitted character stands here.
 const HERE: HouseAclSelector = HouseAclSelector::Door {
@@ -102,6 +103,97 @@ fn saved(
     let result = encode_house_result(disposition, now);
     live.reply(id, CommandStatus::Accepted, &result)
 }
+/// The IDs of `GUEST` and of another player, as the list shows them.
+const GUEST_ID: &str = "02020202-0202-7202-8202-020202020202";
+const FRIEND_ID: &str = "03030303-0303-7303-8303-030303030303";
+const FRIEND: [u8; 16] = [3, 3, 3, 3, 3, 3, 0x73, 3, 0x83, 3, 3, 3, 3, 3, 3, 3];
+
+/// The next command replaces the players of the guest list and is accepted.
+fn members_saved(live: &mut Live, revision: u64, members: Vec<[u8; 16]>) -> TestResult {
+    let (id, payload) = live.request(COMMAND_TYPE_HOUSE_INTENT)?;
+    let intent =
+        decode_house_intent_selected(&payload, true).map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        (intent.house.as_str(), intent.action),
+        (
+            VILLAGE_1,
+            HouseAction::Acl {
+                subowners: false,
+                revision,
+                members,
+            }
+        )
+    );
+    let result = encode_house_result(HouseDisposition::Ok, revision + 1);
+    live.reply(id, CommandStatus::Accepted, &result)
+}
+
+/// One player joins the list and another leaves it; everybody else stays.
+#[test]
+fn a_single_player_is_added_to_and_removed_from_the_guest_list() -> TestResult {
+    scenario(|| {
+        let mut live = guests(SIZES[0])?;
+        let ids = named(&mut live.client.app, MEMBERS)
+            .and_then(|field| live.client.app.world().get::<EditableText>(field))
+            .map(|field| field.value().to_string());
+        assert_eq!(ids.as_deref(), Some(GUEST_ID));
+        typed(&mut live, MEMBERS, &format!("{GUEST_ID} {FRIEND_ID}"))?;
+        press(&mut live, Act::Submit)?;
+        members_saved(&mut live, 4, vec![GUEST, FRIEND])?;
+        noticed(&mut live, "The access list has been saved.")?;
+        let id = asked(&mut live, VILLAGE_1, HouseAclSelector::Guest)?;
+        loaded(&mut live, id, 5, "@Explorers")?;
+        // The two texts of one list are two commands, one after the other.
+        typed(&mut live, MEMBERS, FRIEND_ID)?;
+        let ranks = ["@Explorers", "Officer@Explorers"];
+        lines(&mut live, ranks)?;
+        press(&mut live, Act::Submit)?;
+        members_saved(&mut live, 5, vec![FRIEND])?;
+        let (_, payload) = live.request(COMMAND_TYPE_HOUSE_GUILD_ACL)?;
+        let intent = decode_house_guild_acl(&payload).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(
+            intent.action,
+            HouseAction::GuildAcl {
+                subowners: false,
+                revision: 6,
+                rules: ranks.map(str::to_owned).to_vec(),
+                ordered: false,
+            }
+        );
+        Ok(())
+    })
+}
+#[test]
+fn a_line_that_is_no_character_id_is_not_sent() -> TestResult {
+    scenario(|| {
+        let mut live = guests(SIZES[0])?;
+        typed(&mut live, MEMBERS, "Bubble")?;
+        press(&mut live, Act::Submit)?;
+        noticed(&mut live, "Enter one character ID per line")?;
+        assert!(live.client.link()?.house_panel().model.pending.is_none());
+        Ok(())
+    })
+}
+
+/// The catalogue does not name the subowners; the server lets them edit the guest list
+/// (`acl_read.rs`, `house_management`).
+#[test]
+fn a_subowner_edits_the_guest_list_of_a_house_of_somebody_else() -> TestResult {
+    scenario(|| {
+        let mut live = thais(SIZES[0], &[rented(VILLAGE_1, false)])?;
+        press(&mut live, Act::Lists)?;
+        let id = asked(&mut live, VILLAGE_1, HouseAclSelector::Guest)?;
+        loaded(&mut live, id, 4, "@Explorers")?;
+        let options = named(&mut live.client.app, LIST)
+            .and_then(|field| live.client.app.world().get::<Combo>(field))
+            .map(|combo| combo.options.clone());
+        assert_eq!(options, Some(vec!["Guest List".to_owned()]));
+        typed(&mut live, MEMBERS, FRIEND_ID)?;
+        press(&mut live, Act::Submit)?;
+        members_saved(&mut live, 4, vec![FRIEND])
+    })
+}
+
 /// Confirms the removal of all players and returns what the client asks the server to change.
 fn removed(live: &mut Live) -> TestResult<(String, HouseAction)> {
     press(live, Act::RemovePlayers)?;

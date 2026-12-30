@@ -65,6 +65,10 @@ impl Amount {
             })
             .then_some(self.value)
     }
+    /// Whether the field shows a number and not an emptied line, which only means the minimum.
+    pub fn written(&self) -> bool {
+        !self.typed.is_empty()
+    }
     /// New limits, value and total without an event, for example for another offer.
     pub fn limit(&mut self, min: u32, max: u32, value: u32, total: Total) {
         self.min = min;

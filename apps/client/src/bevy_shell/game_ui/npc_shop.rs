@@ -184,14 +184,7 @@ fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &st
             let Some(quote) = quote.filter(|q| panel.live.quotes().contains(q)) else {
                 return false;
             };
-            if !play
-                .link
-                .inspect(oteryn_client_ui::inspection::Request::Catalogue(quote.item))
-            {
-                return false;
-            }
-            play.link.item_catalogue_set_open(true);
-            true
+            play.link.item_catalogue_show(quote.item)
         }
         Kind::OpenBackpack => play.link.npc_shop_open_backpack(),
         Kind::SellAll => {

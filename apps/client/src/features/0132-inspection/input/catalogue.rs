@@ -227,6 +227,7 @@ pub(super) fn set_catalogue_open(mailbox: &mut crate::play::mailbox::Mailbox, op
         mailbox.cyclopedia_openings.begin(Window::Catalogue);
     }
     mailbox.discovery.inspection.catalogue_open = open;
+    mailbox.discovery.inspection.catalogue_item = None;
 }
 
 pub(in crate::play) fn submit(

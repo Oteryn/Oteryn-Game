@@ -58,7 +58,7 @@ pub(super) fn drive(
             && panel.catalogue_next.is_some()
             && panel.catalogue_next == state.next
         {
-            state.at_end = false;
+            state.paging = std::mem::take(&mut state.at_end);
             link.item_catalogue_request(1);
             return;
         }

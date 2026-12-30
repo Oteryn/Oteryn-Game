@@ -61,6 +61,15 @@ enum Control {
     Raids,
 }
 
+/// A pressed Donate button that has not been sent yet.
+#[derive(Clone, Copy)]
+enum Donation {
+    /// Typed or pasted digits are still on their way to the amount.
+    Typed,
+    /// The gold the player approved; the server answers something else first.
+    Approved(u32),
+}
+
 #[derive(Resource)]
 struct State {
     view: Option<View>,
@@ -101,8 +110,7 @@ struct State {
     explored: bool,
     /// The continuation of the area atlas asked for last.
     atlas: Option<u32>,
-    /// A pressed Donate button waits these frames for the typed amount.
-    donate: Option<u8>,
+    donate: Option<Donation>,
     gold: u32,
     notice: &'static str,
 }
@@ -323,7 +331,7 @@ fn pressed(
             let floor = (state.floor + step).clamp(0, 15);
             state.go_to_floor(floor);
         }
-        Control::Explore(Intent::Donate) => state.donate = Some(1),
+        Control::Explore(Intent::Donate) => state.donate = Some(Donation::Typed),
         Control::Explore(intent) => play.link.cyclopedia_map_request(intent),
         Control::Raids => play.link.cyclopedia_raid_warnings_refresh(true),
         Control::ShowAll | Control::Surface | Control::Map | Control::Areas => {}

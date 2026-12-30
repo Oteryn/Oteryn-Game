@@ -83,6 +83,7 @@ impl PlayLink {
         panel.catalogue_definition = definition.to_string();
         panel.open = false;
         super::catalogue::set_catalogue_open(&mut mailbox, true);
+        mailbox.discovery.inspection.catalogue_item = Some(definition);
         drop(mailbox);
         self.discovery_send(command)
     }
