@@ -1115,7 +1115,7 @@ async fn jars(
       BEGIN
         FOR i IN 1..1000 LOOP
           PERFORM setseed(i/1000.0);
-          IF floor(random()*TG_ARGV[0]::integer)=0 THEN
+          IF floor(random()*TG_ARGV[0]::integer)=TG_ARGV[1]::integer THEN
             PERFORM setseed(i/1000.0);
             RETURN NEW;
           END IF;
@@ -1126,7 +1126,7 @@ async fn jars(
     .execute(&h.pool)
     .await?;
     assert_eq!(mummy::RULES.chance_denominator, 10); // mummy-mechanics.json:12
-    sqlx::query("CREATE TRIGGER seed_jar BEFORE INSERT ON game_world_change_ordered_use FOR EACH ROW EXECUTE FUNCTION seed_jar_draw('10')").execute(&h.pool).await?;
+    sqlx::query("CREATE TRIGGER seed_jar BEFORE INSERT ON game_world_change_ordered_use FOR EACH ROW EXECUTE FUNCTION seed_jar_draw('10','1')").execute(&h.pool).await?;
     let first_command = crate::foundation::CommandRef::new(
         p.game_session_id,
         crate::foundation::CommandId::new(p.continuity.next_command_id).map_err(debug)?,
@@ -1139,7 +1139,9 @@ async fn jars(
         );
         assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
     }
-    o.premium_coordinator = premium;
+    o.states
+        .chat
+        .admit(p.game_session_id, "Jar witness", o.owner_now());
     assert_eq!(
         o.root
             .reconcile_mummy_use(
@@ -1157,15 +1159,55 @@ async fn jars(
         UseDisposition::RequirementNotMet
     );
     assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
+    o.premium_coordinator = premium;
     cross_portal(o, p, 32942, 32782).await?;
     assert_eq!(entry_credits(h, p).await?, 0);
-    for (i, jar) in binding.jars.iter().enumerate() {
+    let feedback = |o: &ComposedFreshAdmission<'_, '_, '_>, session, expected: &str| {
+        let lines = o.states.chat.drain(session);
+        assert!(
+            lines.iter().any(|line| matches!(line,
+                oteryn_protocol_oteryn::chat::ChatLine::System {text}
+                | oteryn_protocol_oteryn::chat::ChatLine::Private {text, ..} if text == expected
+            )),
+            "missing {expected} among {lines:?}"
+        );
+    };
+    assert_eq!(
+        jar_use(o, p, binding.jars[0]).await?,
+        UseDisposition::Exhausted
+    );
+    feedback(o, p.game_session_id, "Waaaaaah");
+    assert_eq!(mummy::RULES.failed_cooldown_ms, 3_600_000);
+    assert_eq!(
+        jar_use(o, p, binding.jars[2]).await?,
+        UseDisposition::Exhausted
+    );
+    feedback(
+        o,
+        p.game_session_id,
+        "You are too afraid to destroy this object",
+    );
+    assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
+    assert_eq!(entry_credits(h, p).await?, 0);
+    // Advance the failed attempt by an hour; no progress, credits or draws are staged.
+    let expired = sqlx::query("UPDATE game_world_change_use_cooldowns SET retry_at_ms=retry_at_ms-3600000 WHERE change_key=$1")
+        .bind(mummy::KEY).execute(&h.pool).await?;
+    assert_eq!(expired.rows_affected(), 1);
+    sqlx::raw_sql("DROP TRIGGER seed_jar ON game_world_change_ordered_use;
+        CREATE TRIGGER seed_jar BEFORE INSERT ON game_world_change_ordered_use FOR EACH ROW EXECUTE FUNCTION seed_jar_draw('10','0')")
+        .execute(&h.pool).await?;
+    for (i, jar) in binding.jars.iter().rev().enumerate() {
         assert_eq!(jar_use(o, p, *jar).await?, UseDisposition::Committed);
         let state = ordered(o, p, o.reset_epoch).await?;
         assert_eq!(usize::from(state.completed), i + 1);
         assert_eq!(entry_credits(h, p).await?, i64::from(state.completed));
         assert_eq!(state.opened_ms.is_some(), i + 1 == binding.jars.len());
     }
+    feedback(
+        o,
+        p.game_session_id,
+        "The great Pharaoh Horestis near Ankrahmun has risen from his slumber to crush all intruders.",
+    );
     let open = ordered(o, p, o.reset_epoch).await?;
     assert_eq!(
         jar_use(o, p, binding.jars[0]).await?,
