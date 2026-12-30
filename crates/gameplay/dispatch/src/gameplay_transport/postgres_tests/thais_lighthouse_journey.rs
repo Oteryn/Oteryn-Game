@@ -43,7 +43,7 @@ use std::time::Duration;
 
 const QUEST: &str = "oteryn:quest.thais_lighthouse_quest";
 const STAGE: &str = "oteryn:quest-progress/authored/thais-lighthouse/stage";
-const BOOK: &str = "oteryn:item.tibia.i2837";
+const BOOK: &str = "oteryn:item.tibia.i2816";
 const BOOK_CLAIM: &str = "oteryn:quest-callback/lighthouse-imprisoned-cyclops";
 const HAMMER: &str = "oteryn:item.tibia.i3305";
 const SHIELD: &str = "oteryn:item.tibia.i3421";
