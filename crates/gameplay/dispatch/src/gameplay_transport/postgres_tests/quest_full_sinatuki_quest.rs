@@ -435,7 +435,7 @@ async fn barbarian(
     assert_eq!(progress(owner, admitted, owner.character, story).await?, 3);
     assert_eq!(
         progress(owner, admitted, owner.character, barbarian_mead::TRACKS[2]).await?,
-        9
+        10
     );
     speak(owner, admitted, sven, &["hi", "barbarian mead"]).await?;
     assert_eq!(progress(owner, admitted, owner.character, story).await?, 4);

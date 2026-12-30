@@ -65,18 +65,19 @@ pub(super) async fn exercise(
     // Blood Brothers +87, Bigfoot's Burden +3, Efreet +1, A Pirate's Tail +2,
     // Hero of Rathleton +4, Order of the Stag +2, Beregar -1 and Oramond -1
     // add another 97 rules. Across both groups 17 NPCs are new.
+    // Later Oramond +25 (seven new NPCs), White Raven +1 and Tower Defence +1.
     assert_eq!(
         inherited
             .iter()
             .map(|p| p.document.rules.len())
             .sum::<usize>(),
-        1493
+        1520
     );
     let unique = inherited
         .iter()
         .flat_map(|p| p.document.rules.iter().map(|r| r.npc.as_str()))
         .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(unique.len(), 118);
+    assert_eq!(unique.len(), 125);
     for (quest, program_key, count, npcs) in [
         (
             "oteryn:quest.spike_task",

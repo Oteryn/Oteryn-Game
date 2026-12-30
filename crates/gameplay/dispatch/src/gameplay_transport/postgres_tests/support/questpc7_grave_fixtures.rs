@@ -211,7 +211,9 @@ async fn drive_ritual(
             let appearance = lever.lever.ok_or("lever appearances")?.into_iter()
                 .find(|id| super::questpc7_hoist_story_fixtures::target(owner, ready, *id).is_ok())
                 .ok_or("live lever")?;
-            assert_ne!(use_at(owner, a, ready, appearance).await?, UseDisposition::Committed);
+            // The pulled lever only goes back to rest. A pull from rest asks for a new fight.
+            let used = lever.lever.is_some_and(|[_, pulled]| pulled == appearance);
+            assert_eq!(use_at(owner, a, ready, appearance).await? == UseDisposition::Committed, used);
             assert_at(owner, a, pad.from).await?;
             let after: Vec<i64> = sqlx::query_scalar(deadline).fetch_all(&h.pool).await?;
             assert_eq!(after, [original]);
@@ -891,11 +893,23 @@ pub(super) async fn exercise(
     Ok(())
 }
 
+/// Each visit meets Jack beside the player; the one of an earlier visit leaves first.
+async fn retire_jack(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
+    owner
+        .runtime
+        .lock()
+        .await
+        .remove_dynamic_npc(oteryn_gameplay_quests::quest::grave_danger::NPC)
+        .map_err(debug)?;
+    Ok(())
+}
+
 async fn report(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     words: &str,
 ) -> TestResult {
+    retire_jack(owner).await?;
     let [jack] = super::classic_quests_fixtures::install(
         owner,
         a,

@@ -443,6 +443,7 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
             "oteryn:quest-transition/native-kills/m01c-ancient-aucar-addon2",
             "oteryn:quest-transition/native-kills/m01c-ancient-aucar-ahau",
             "oteryn:quest-transition/native-kills/m01c-decaying-defender-bakragore",
+            "oteryn:quest-transition/native-kills/nightmare-teddy",
             "oteryn:quest-transition/native-kills/qn5-grimvale-werewolves",
         ]
     );

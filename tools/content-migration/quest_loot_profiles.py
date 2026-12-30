@@ -110,6 +110,10 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
                 raise ValueError('QUEST_LOOT_DUPLICATE_TABLE')
             tables[definition['identity']['key']] = definition
     wanted = required_items(root, creatures, tables)
+    # world_change_profiles.py admits its own Items after this step.
+    import world_change_profiles
+    for row in json.loads((root / world_change_profiles.PATH).read_bytes())['records']:
+        wanted.pop(row['production_definition']['production_key'], None)
     document = json.loads(generated[profile_path])
     existing = {row['production_definition']['production_key']: row for row in document['records']}
     definitions = {}

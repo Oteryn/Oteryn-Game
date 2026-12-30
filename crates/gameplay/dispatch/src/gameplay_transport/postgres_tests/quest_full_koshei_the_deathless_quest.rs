@@ -661,7 +661,15 @@ async fn play(
     }
 
     {
+        let native = owner
+            .active_generation
+            .and_then(|generation| generation.native_gameplay())
+            .ok_or("native")?;
         let mut runtime = owner.runtime.lock().await;
+        // The spawn policy below reads the installed companion policies.
+        native
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
         let sources = world
             .activation_spawns(|key| {
                 let policy = runtime.companion_policy(key).ok()?;

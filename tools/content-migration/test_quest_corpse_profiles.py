@@ -192,6 +192,7 @@ class CorpseQualification(unittest.TestCase):
     def test_exact_source_capacities_and_complete_decay_chains(self):
         # Letter 3505 finding: the Dwarfs share the 6007 root and three later stages.
         baseline_roots = {
+            269,
             286,
             4991,
             4992,
@@ -213,6 +214,7 @@ class CorpseQualification(unittest.TestCase):
             6007,
             6017,
             6018,
+            6020,
             6025,
             6030,
             6031,
@@ -220,6 +222,8 @@ class CorpseQualification(unittest.TestCase):
             6045,
             6048,
             6055,
+            6064,
+            6065,
             6072,
             6078,
             7535,

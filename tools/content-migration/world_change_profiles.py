@@ -72,6 +72,7 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
     document = json.loads(generated[profile_path])
     present = {row["production_definition"]["production_key"]: row for row in document["records"]}
     additions = []
+    conflicts = []
     for row in records:
         key = row["production_definition"]["production_key"]
         if key not in present:
@@ -115,12 +116,13 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
             if existing != expected:
                 raise ValueError("WORLD_CHANGE_ITEM_PROFILE_DUPLICATE")
             continue
-        if (key != "oteryn:item.tibia.i12369"
-                or existing["production_definition"] != row["production_definition"]
-                or existing["admission"] != row["admission"]
-                or any(existing["semantics"][group] != row["semantics"][group]
-                       for group in ("physical", "stack", "container", "temporal", "charges"))):
-            raise ValueError("WORLD_CHANGE_ITEM_PROFILE_DUPLICATE")
+        # A quest callback can admit the same Item earlier. The custody facts must agree.
+        conflicts += [f"{key}:{field}" for field in ("production_definition", "admission")
+                      if existing[field] != row[field]]
+        conflicts += [f"{key}:{group}" for group in ("physical", "stack", "container", "temporal", "charges")
+                      if existing["semantics"][group] != row["semantics"][group]]
+    if conflicts:
+        raise ValueError(f"WORLD_CHANGE_ITEM_PROFILE_DUPLICATE: {conflicts}")
     document["records"] = sorted(document["records"] + additions, key=order)
     data = encode_native_profile(document)
     generated[profile_path] = data

@@ -93,7 +93,7 @@ fn questl2_djinn_marid_full_player_journey() -> TestResult {
     )
 }
 
-// The fortress gate precedes Umar. The level 40 door belongs to the later Orc King visit.
+// Both fortress gates before Umar need level 40 (Crystal door_level.lua action 1040).
 fn blue_fortress_doors() -> TestResult {
     use super::questpc6_fibula_route_fixtures::level;
     use oteryn_gameplay_quests::quest::world_callbacks::Position;
@@ -118,12 +118,12 @@ fn blue_fortress_doors() -> TestResult {
         vec![(west.x, west.y)],
         async move |j| {
             j.seat(approach).await?;
-            level(&j.owner, &mut j.admitted, 29).await?;
+            level(&j.owner, &mut j.admitted, 39).await?;
             for door in [west, east] {
                 j.use_at(door, 1, UseDisposition::Locked).await?;
                 assert_eq!(j.position().await?, approach);
             }
-            level(&j.owner, &mut j.admitted, 30).await?;
+            level(&j.owner, &mut j.admitted, 40).await?;
             for door in [west, east, west] {
                 j.use_at(door, 1, UseDisposition::Committed).await?;
                 assert_eq!(j.position().await?, door);

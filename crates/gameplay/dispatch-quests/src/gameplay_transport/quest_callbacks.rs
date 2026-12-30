@@ -1362,7 +1362,7 @@ impl<'a> CallbackPortals<'a> {
     pub fn unique_step(&self, at: TilePos) -> Option<(&'a Callback, u64, u8, u32)> {
         let map = self.map?;
         let base = map.overlay.base().tile(at.x, at.y, at.floor)?;
-        let mut selected = None;
+        let mut selected: Option<(&'a Callback, u64, u8, u32)> = None;
         for (ordinal, (&id, _)) in base
             .ids()
             .iter()
@@ -1380,8 +1380,25 @@ impl<'a> CallbackPortals<'a> {
                     && c.trigger == Trigger::StepIn
                     && matches(map, c, key)
             }) {
-                if selected.replace((callback, key, ordinal, id)).is_some() {
-                    return None;
+                let native = |ordinal: u8| {
+                    callback
+                        .selector
+                        .native
+                        .as_ref()
+                        .is_some_and(|source| source.ordinal == ordinal)
+                };
+                match selected {
+                    None => selected = Some((callback, key, ordinal, id)),
+                    // As in `one_native_placement`: the ground under a native source matches the
+                    // same row by its position. The native object stays the only source.
+                    Some((other, _, at, _)) if std::ptr::eq(other, callback) => {
+                        if native(ordinal) {
+                            selected = Some((callback, key, ordinal, id));
+                        } else if !native(at) {
+                            return None;
+                        }
+                    }
+                    Some(_) => return None,
                 }
             }
         }

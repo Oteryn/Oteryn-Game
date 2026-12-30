@@ -39,9 +39,9 @@ GROUPS = ("physical", "stack", "container", "temporal", "classification")
 # verified loot corpses add Poison Spider, Bug, Black Sheep, Cat, Roaring Lion
 # and Sibang (5974, 5990, 5994, 286, 19103, 6045) with 24 decay stages.
 # The Collector adds one exact source corpse for the carried-device callback.
-MAX_RULES, MAX_ROOTS, MAX_CHAIN, MAX_ITEMS = 32, 81, 8, 280
+MAX_RULES, MAX_ROOTS, MAX_CHAIN, MAX_ITEMS = 32, 96, 8, 320
 # Match the authored death-loot reader in gameplay dispatch.
-MAX_AUTHORED_DROP_RULES = 48
+MAX_AUTHORED_DROP_RULES = 64
 # Classic quests qualify eight additional roots and 26 additional stages.
 CLASSIC_ROOTS, CLASSIC_STAGES = 8, 26
 FROST_FLOWER_DECAY_STAGES = {28807, 28808, 28809}
@@ -701,6 +701,12 @@ def qualifications(root=ROOT, creatures=None, *, include_rat=False):
             number in roots,
             limits.get(number),
         )
+        # The dead djinn's middle stage is published with the container default of its
+        # appearance; the pinned XML names none. Every corpse owner shares that capacity.
+        if number == 4183 and records[key]["semantics"]["container"] == grizzly.source.NA:
+            records[key]["semantics"]["container"] = grizzly.source.K(
+                {"capacity": grizzly.source.K(8)}
+            )
     return Qualification(roots, records, source_capacities, ordinary_loot_only)
 
 

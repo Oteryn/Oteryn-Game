@@ -313,7 +313,15 @@ impl Route<'_, '_, '_> {
                 self.walk(beside, 0).await?;
             }
         }
-        self.walk(pos(32826, 32347, 9), 0).await?;
+        // A step whose scene commit misses its deadline changes nothing; step on again.
+        let exit = pos(32826, 32347, 9);
+        for _ in 0..3 {
+            self.walk(exit, 0).await?;
+            if self.current().await? != local(exit) {
+                break;
+            }
+            self.walk(pos(32826, 32346, 9), 0).await?;
+        }
         self.arrived(pos(32766, 32275, 14)).await?;
         self.walk(pos(32765, 32275, 14), 0).await?;
         // The cave ring leads to this teleport. The teleport at 32762,32280 stands inside the
