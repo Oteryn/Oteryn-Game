@@ -47,6 +47,20 @@ pub(super) fn world(
         crops.push(NativeCrop {
             bytes: include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z07-x130-y122.b3"
+            )),
+            region: (7, 130, 122),
+            bounds: (33296, 31386, 33300, 31390),
+            start: (33155, 31298),
+            expected: vec![ExpectedTile {
+                position: (33298, 31388),
+                ids: vec![9707, 1004, 9996],
+                counted_entry: None,
+            }],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
                 "/../../../content/world/placements/region-z07-x129-y122.b3"
             )),
             region: (7, 129, 122),
@@ -134,6 +148,20 @@ pub(super) fn world(
         });
     }
     let appearances: &[u16] = if curos {
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z07-x130-y122.b3"
+            )),
+            region: (7, 130, 122),
+            bounds: (33296, 31386, 33300, 31390),
+            start: (33155, 31298),
+            expected: vec![ExpectedTile {
+                position: (33298, 31388),
+                ids: vec![9707, 1004, 9996],
+                counted_entry: None,
+            }],
+        });
         crops.push(NativeCrop {
             bytes: include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),

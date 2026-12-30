@@ -472,6 +472,171 @@
         "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/tasks_completed",
         "maximum": 1000000000000
       }
+    },
+    {
+      "key": "oteryn:quest-reward/alliance-flute-start",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "npc": "oteryn:npc.curos",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 71,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "While we have driven the lizards back behind the mountains, there are still things that simply can't be fought. When the lizards fled, they left some evil spirits behind. ...",
+        "These spirits haunt our orcs and drive them mad. It will be your task to appease one of these spirits. ...",
+        "You will need a flute. Travel to the haunted trees in the east, close to the shore as well as close to the mountain. ...",
+        "Play the flute until you appeased the spirit. You'll have to fight its minions whenever you fail. You can't appease the spirit while it has its visible form, so you might have to wait a bit between your tries."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
+      ],
+      "random_assignment": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/last_task",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/alliance-flute",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "npc": "oteryn:npc.curos",
+      "keywords": [
+        "task"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 7,
+        "contents": [],
+        "additional": [
+          {
+            "item": "oteryn:item.tibia.i3031",
+            "count": 50
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "So the spirits have found some peace for a while. And you have earned yourself a reward."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
+      ],
+      "experience": 1400,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/last_task",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/tasks_completed",
+        "maximum": 1000000000000
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/alliance-appease",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "npc": "oteryn:npc.curos",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 6
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You have appeased the tree spirit."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Task_4_-_Foul_Spirits",
+        "https://tibia.fandom.com/wiki/Wooden_Flute"
+      ],
+      "carried_item": "oteryn:item.tibia.i2948",
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i2948",
+          "count": 1
+        }
+      ],
+      "survey": {
+        "selection": "world_reset",
+        "areas": [
+          {
+            "minimum": {
+              "x": 33298,
+              "y": 31388,
+              "floor": -7
+            },
+            "maximum": {
+              "x": 33298,
+              "y": 31388,
+              "floor": -7
+            }
+          }
+        ]
+      }
     }
   ]
 }

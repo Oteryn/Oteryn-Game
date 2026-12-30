@@ -136,6 +136,7 @@ pub(super) async fn exercise(
         (1_i64, "milk", 800, 650),
         (2, "steak", 1800, 2250),
         (3, "grave", 1100, 1000),
+        (4, "flute", 1400, 750),
     ] {
         let id = 50000 + u64::try_from(task)? * 1000;
         for (n, text) in [(id, "hi"), (id + 1, "mission")] {
@@ -170,6 +171,14 @@ pub(super) async fn exercise(
                 )
                 .await?;
                 assert_eq!(stage(h, TASK).await?, Some(5));
+                visit(owner, a, 33155, 31298, 3).await?;
+            }
+            4 => {
+                super::uneasy_route::supply(owner, a, "oteryn:item.tibia.i2948", 9813).await?;
+                visit(owner, a, 33298, 31388, 7).await?;
+                play(owner, a).await?;
+                assert_eq!(stage(h, TASK).await?, Some(6));
+                assert_eq!(carried(h, 2948).await?, 1);
                 visit(owner, a, 33155, 31298, 3).await?;
             }
             _ => return Err("unhandled assignment".into()),
@@ -223,4 +232,35 @@ async fn visit(
         crate::map::overlay::TilePos { x, y, floor: -z },
     )
     .await
+}
+async fn play(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
+    use std::num::NonZeroU64;
+    let source = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .and_then(|i| i.definition_ref("Item", "oteryn:item.tibia.i2948", "definition-r1"))
+        .ok_or("flute definition")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let (next, outcome, _) = super::super::item_craft_fixtures::exchange(
+        owner,
+        *a,
+        a.continuity.next_command_id,
+        &payload,
+        Some(source),
+    )
+    .await?;
+    *a = next;
+    assert_eq!(outcome, UseDisposition::Committed);
+    Ok(())
 }
