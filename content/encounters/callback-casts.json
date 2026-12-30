@@ -19,6 +19,9 @@
     "oteryn:creature.energy_pulse",
     "oteryn:creature.eruption_of_destruction"
   ],
+  "damage_caps": {
+    "oteryn:ability.spell.eruption_of_destruction_explosion": 2500
+  },
   "impacts": [
     [
       "oteryn:creature.energy_pulse",

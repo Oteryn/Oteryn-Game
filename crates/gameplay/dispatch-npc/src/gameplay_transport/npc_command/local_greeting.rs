@@ -9,6 +9,9 @@ use std::collections::BTreeMap;
 
 /// Whether a quest row or program greets for `npc`. Every other NPC answers in place.
 pub fn has_quest_greeting<H: NpcHost>(admission: &NpcOwner<'_, '_, '_, '_, H>, npc: &str) -> bool {
+    if crate::durability::quest_state::greeting_access::for_npc(npc).is_some() {
+        return true;
+    }
     if greeting_dismissal::configured(npc) {
         return true;
     }
@@ -52,6 +55,9 @@ pub async fn local_quest_greeting<H: NpcHost>(
     joined: u64,
     intent: NpcTalkIntent,
 ) -> Result<Option<Vec<String>>, ()> {
+    if !greeting_access::allowed(admission, actor, session, &intent).await {
+        return Err(());
+    }
     let mut command = UseCommand {
         game_session_id: session,
         command_id,

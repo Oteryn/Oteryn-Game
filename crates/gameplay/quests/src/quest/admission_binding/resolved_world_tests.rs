@@ -123,8 +123,8 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // The Dream Courts additions, including the nexus portals, total 159.
     // Gnome dailies add six and Forgotten Knowledge adds 68 authored callbacks.
     // Ferumbras' Ascension adds thirty elemental riddle callbacks (three gems, 24 lever
-    // branches, three seal guards). Its blood well adds eleven (eight offerings, the statue,
-    // the gate and the signet ring dig).
+    // branches, three seal guards). Its blood well adds twelve (eight offerings, the statue,
+    // the Rite, the gate and the signet ring dig).
     // The four Grave Danger boss levers and the crackler room lever add five, the
     // Scarlett alcove wall one. The Grave Danger ways back on the city graves add thirteen.
     // Ferumbras adds sixteen basin phases and one bone flute callback.
@@ -158,7 +158,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
             "{key}"
         );
     }
-    assert_eq!(base.len(), 2_960 + entry_rows);
+    assert_eq!(base.len(), 2_961 + entry_rows);
     for key in [
         "oteryn:quest-callback/authored-make-believe-pocaro-approach",
         "oteryn:quest-callback/authored-windward-survey-entry",
@@ -208,7 +208,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // alcove wall one, the Grave Danger ways back thirteen.
     // Jungle Camp adds its two callbacks here as well.
     // The Dark Cathedral levers and their gate add seven, Ratmiral's water one.
-    assert_eq!(callbacks.len(), 3_421 + entry_rows + bound_rows);
+    assert_eq!(callbacks.len(), 3_422 + entry_rows + bound_rows);
     assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
     assert!(bindings.world_callbacks().next().is_some());
     // The authored ring reset replaces its base callback in the composed registry.

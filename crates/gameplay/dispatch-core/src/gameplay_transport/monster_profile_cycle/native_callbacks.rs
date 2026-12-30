@@ -721,7 +721,9 @@ impl NativeCallbacks {
             .outburst
             .charging_death_should_restore()
             .then(|| owner.outburst.source_health());
-        owner.death_scripts.run(
+        use crate::gameplay_transport::source_death::death_scripts::SCRIPTS;
+        use crate::map::boot::BundleCollisionIndexExt;
+        let born = owner.death_scripts.run(
             runtime,
             begin.definition_key(),
             begin.actor(),
@@ -729,6 +731,21 @@ impl NativeCallbacks {
             outburst_health,
             now,
         );
+        if begin.definition_key() == SCRIPTS.disgusting_ooze
+            && born.len() == SCRIPTS.split_count
+            && let Some(&speaker) = born.first()
+            && let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(
+                collision,
+            ) = room.movement_cells().index()
+            && let Some(line) = crate::map::facts::MovementSpeech::capture_monster(
+                runtime,
+                speaker,
+                36,
+                SCRIPTS.split_speech,
+            )
+        {
+            collision.map().facts.emit_movement_speech(line);
+        }
         Ok(true)
     }
 

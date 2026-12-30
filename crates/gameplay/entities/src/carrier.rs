@@ -149,6 +149,7 @@ mod native_encounter;
 mod native_encounter_waves;
 
 mod native_summon;
+mod native_summon_split;
 
 #[cfg(test)]
 #[allow(

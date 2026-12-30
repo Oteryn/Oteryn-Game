@@ -1,5 +1,5 @@
 {
-  "source": "Copied creature scripts that add, move or heal creatures of the Channel. Crystal 201189f8 data-global/scripts/quests: forgotten_knowledge/creaturescripts_thorn_knight_death.lua:12-28, heart_of_destruction/creaturescripts_charging_out_death.lua:3-12, heart_of_destruction/creaturescripts_charged_anomaly_death.lua:6-30, heart_of_destruction/creaturescripts_anomaly_transform.lua and the ferumbras_ascension disgusting_ooze_death, bone_capsule and possessed_tree scripts. Their say lines are not copied.",
+  "source": "Copied creature scripts that add, move or heal creatures of the Channel. Crystal 201189f8 data-global/scripts/quests: forgotten_knowledge/creaturescripts_thorn_knight_death.lua:12-28, heart_of_destruction/creaturescripts_charging_out_death.lua:3-12, heart_of_destruction/creaturescripts_charged_anomaly_death.lua:6-30, heart_of_destruction/creaturescripts_anomaly_transform.lua and the ferumbras_ascension disgusting_ooze_death, bone_capsule and possessed_tree scripts. Split speech follows creaturescripts_disgusting_ooze_death.lua:7-15.",
   "anomaly_thresholds": [75, 50, 25, 5],
   "anomaly_removed": [72500, 145000, 217500, 275500],
   "anomaly_transform_tiles": [
@@ -32,6 +32,8 @@
   "anomaly": "oteryn:creature.anomaly",
   "charging_outburst": "oteryn:creature.charging_outburst",
   "bone_capsule": "oteryn:creature.bone_capsule",
+  "split_count": 2,
+  "split_speech": "The ooze splits and regenerates.",
   "disgusting_ooze": "oteryn:creature.disgusting_ooze",
   "possessed_tree": "oteryn:creature.possessed_tree",
   "mounted_thorn_knight": "oteryn:creature.mounted_thorn_knight",

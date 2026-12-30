@@ -433,6 +433,9 @@ pub struct CallbackEffects {
     /// The form `reset_after_ms` restores instead of the form before this callback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_to: Option<u16>,
+    /// Retain a retired transition for immutable receipt lookup only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub historical_only: bool,
     /// Alternative Use rows of one source, told apart by disjoint stored values.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub storage_branch: bool,

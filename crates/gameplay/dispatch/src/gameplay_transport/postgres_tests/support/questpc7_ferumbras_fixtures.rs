@@ -448,11 +448,58 @@ pub(super) async fn exercise(
         "ordinary carried merge gathers the complete offering"
     );
     move_essence(owner, a, h, 18001, false).await?;
+    let ritual = pos((33275, 32388, -8));
+    let command = a.continuity.next_command_id;
+    let payload = super::questpc7_hoist_story_fixtures::target(owner, ritual, 1949)?;
     assert_eq!(
-        use_at(owner, a, pos((33275, 32388, -8)), 1949).await?,
-        UseDisposition::Committed
+        use_at(owner, a, ritual, 1949).await?,
+        UseDisposition::Rejected,
+        "ten essences cannot bypass the puzzles"
     );
-    assert_eq!(super::questpc7_outfit_items_fixtures::quantity(h, 6499).await?, 0);
+    let replay = super::quest_world_callbacks_fixtures::wire(owner, a, command, 2, payload).await?;
+    assert_eq!(
+        oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(
+        super::questpc7_outfit_items_fixtures::quantity(h, 6499).await?,
+        10
+    );
+    assert_eq!(value(owner, a, TRACK).await?, 1);
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position(),
+        super::quest_world_callbacks_fixtures::local(pos((33275, 32389, -8)))
+    );
+
+    // A pre-retirement save that already paid at the ritual must still be
+    // able to finish all eight fights and claim exactly once.
+    let mut saved = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *saved)
+        .await?;
+    let update = sqlx::query(
+        "UPDATE game_character_quest_tracks SET value=2
+         WHERE character_id=encode($1,'hex')::uuid AND track_key=$2 AND value=1",
+    )
+    .bind(super::fixture::id(41).as_slice())
+    .bind(TRACK)
+    .execute(&mut *saved)
+    .await?;
+    assert_eq!(update.rows_affected(), 1);
+    saved.commit().await?;
+    owner.refresh_quest_session(a.game_session_id, false).await;
+    super::questpc8_trader::teleport(
+        owner,
+        a,
+        super::quest_world_callbacks_fixtures::local(pos(ARRIVALS[0])),
+    )
+    .await?;
     assert_eq!(value(owner, a, TRACK).await?, 2);
     assert_eq!(
         owner
@@ -605,6 +652,13 @@ pub(super) async fn exercise(
         UseDisposition::Committed,
         "exact native command replay"
     );
+    assert_eq!(facts(h).await?, (5, 0, 0), "the chest contains items only");
+    let [messenger] =
+        super::classic_quests_fixtures::install(owner, a, ["oteryn:npc.heavenly_messenger"])
+            .await?;
+    let greeting = super::classic_quests_fixtures::talk(owner, a, messenger, 19500, "hi").await?;
+    assert!(!greeting.is_empty());
+    owner.refresh_quest_session(a.game_session_id, false).await;
     assert_eq!(facts(h).await?, (5, 3, 1));
     assert_eq!(value(owner, a, TRACK).await?, 3);
     let completed:bool=sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.ferumbras_ascension_quest'").bind(super::fixture::id(41).as_slice()).fetch_one(&h.pool).await?;

@@ -7755,7 +7755,7 @@
         "premium": true,
         "completed_quests": []
       },
-      "success_message": "You have found the infernal entrance. Offer ten Demonic Essences at its ritual flame.",
+      "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/35/definition:sha256:42d952d40aebaf7e0c0e3e7396b729bbec2a4351285e2575b8839c6cbb74805e",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/ferumbras_ascension/movements_entrance.lua:1:sha256:39ba5182b22c0881bd4dd88bfaffa317d2460fb8effe6b354fe37964afcb60ba",
@@ -7765,6 +7765,9 @@
     {
       "key": "oteryn:quest-callback/questpc7-ferumbras-ritual",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "effects": {
+        "historical_only": true
+      },
       "trigger": "use",
       "selector": {
         "position": {
@@ -7816,6 +7819,7 @@
       },
       "success_message": "The ten essences empower your chosen god-slaying ritual. The first seal awaits.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031",
         "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/35/definition:sha256:42d952d40aebaf7e0c0e3e7396b729bbec2a4351285e2575b8839c6cbb74805e",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/ferumbras_ascension/movements_entrance.lua:1:sha256:39ba5182b22c0881bd4dd88bfaffa317d2460fb8effe6b354fe37964afcb60ba",
         "content/world/placements/region-z08-x129-y126.b3:1:sha256:e73385a52c60b93692c715a21e8a7fd1f80bfb7ca6c468a8e43e4cfaccb95e0d"
@@ -8426,11 +8430,6 @@
         "content/world/placements/region-z14-x130-y122.b3:1:sha256:e4dcf7855b7d22e9d1464e8e7661399f9d4f933dcd516fdce363a9caca5ddc13",
         "https://tibia.fandom.com/index.php?curid=76901&oldid=1110095"
       ],
-      "completes": true,
-      "reward_bundle": true,
-      "achievements": [
-        "oteryn:achievement/hat_hunter"
-      ],
       "item_reward": {
         "item": "oteryn:item.tibia.i2853",
         "count": 1,
@@ -8468,12 +8467,6 @@
             "count": 5
           }
         ]
-      },
-      "effects": {
-        "outfit_reward": {
-          "outfit": "oteryn:outfit.rift_warrior",
-          "addons": 3
-        }
       }
     },
     {
