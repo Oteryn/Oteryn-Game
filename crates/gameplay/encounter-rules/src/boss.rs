@@ -71,6 +71,7 @@ pub fn reward_eligibility(participants: &[RewardParticipation]) -> Vec<bool> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RewardsData {
+    lever_bosses: Vec<String>,
     overlords: [String; 4],
 }
 
@@ -86,11 +87,29 @@ static REWARDS: std::sync::LazyLock<RewardsData> = std::sync::LazyLock::new(|| {
 #[test]
 fn rewards_content_loads() {
     assert!(REWARDS.overlords.iter().all(|key| !key.is_empty()));
+    for key in &REWARDS.lever_bosses {
+        assert!(!key.is_empty() && !REWARDS.overlords.contains(key));
+        let puller = RewardParticipation {
+            damage_dealt: 0,
+            damage_received: 0,
+            healing_others: 0,
+        };
+        assert_eq!(reward_eligibility_for_boss(key, &[puller]), [true]);
+    }
+}
+
+/// These encounters freeze only characters who operated the encounter switch.
+/// Fandom Secret Service Quest/Spoiler, Mission 7: each puller earns proof.
+pub fn lever_census(boss: &str) -> bool {
+    REWARDS.lever_bosses.iter().any(|key| key == boss)
 }
 
 /// Ordinary reward bosses retain boss-rewards-v1's damage and fair-share guard.
 /// Only Elemental Spheres uses the donor's nonzero-score exception.
 pub fn reward_eligibility_for_boss(boss: &str, participants: &[RewardParticipation]) -> Vec<bool> {
+    if lever_census(boss) {
+        return vec![true; participants.len()];
+    }
     if REWARDS.overlords.iter().any(|key| key == boss) {
         return reward_eligibility(participants);
     }

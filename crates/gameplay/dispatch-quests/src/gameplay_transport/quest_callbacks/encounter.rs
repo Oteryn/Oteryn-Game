@@ -40,6 +40,7 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::sync::Arc;
 pub mod escape_sources;
 pub mod fight_item;
+mod lever_census;
 pub mod mimar;
 pub mod moonsnow;
 pub mod occupied;
@@ -1052,7 +1053,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         clippy::too_many_arguments,
         reason = "the runtime turn owns both the lever revision and ordered spawn attempts"
     )]
-    pub fn open_tbi_technomancer_lever(
+    pub fn operate_encounter_lever(
         &self,
         runtime: &mut ChannelRuntimeV1,
         states: &ChannelSpellStates,
@@ -1063,6 +1064,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         key: u64,
         expected_revision: u64,
         after: EntryFacts,
+        close: bool,
     ) -> UseDisposition {
         let Some(native) = self
             .active_generation
@@ -1080,16 +1082,25 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let Ok(census) = runtime.positioned_melee_census() else {
             return UseDisposition::Rejected;
         };
-        if !map
-            .facts
-            .apply_quest_callback(key, expected_revision, after, &[], &[], false, None)
-        {
-            return UseDisposition::Rejected;
+        if let Some(result) = self.project_lever_census(
+            runtime,
+            actor,
+            session,
+            map,
+            encounter,
+            &census,
+            key,
+            expected_revision,
+            after,
+            close,
+        ) {
+            return result;
         }
         let mut occupied: Vec<_> = census.into_iter().map(|(_, at, _)| at.position()).collect();
         for monster in &encounter.monsters {
             let at = local(monster.position);
-            if occupied.contains(&at)
+            if oteryn_gameplay_encounter_rules::boss::lever_census(&monster.creature)
+                || occupied.contains(&at)
                 || self.movement_cells.index().lookup(
                     self.movement_cells.scope(),
                     LogicalCell {
@@ -1225,7 +1236,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return UseDisposition::Rejected;
         };
         if callback.key == world_callbacks::TBI_TECHNOMANCER_LEVER {
-            return self.open_tbi_technomancer_lever(
+            return self.operate_encounter_lever(
                 runtime,
                 states,
                 actor,
@@ -1235,6 +1246,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 key,
                 expected_revision,
                 after,
+                false,
             );
         }
         if matches!(

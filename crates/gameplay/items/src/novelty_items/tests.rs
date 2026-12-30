@@ -11,10 +11,10 @@ fn rule(id: u32) -> &'static NoveltyRule {
 }
 
 #[test]
-fn source_catalogue_closes_sixteen_supported_items() {
+fn source_catalogue_closes_seventeen_supported_items() {
     let rules = rules().expect("valid captured source");
-    assert_eq!(rules.len(), 11);
-    assert_eq!(rules.iter().map(|r| r.item_ids.len()).sum::<usize>(), 16);
+    assert_eq!(rules.len(), 12);
+    assert_eq!(rules.iter().map(|r| r.item_ids.len()).sum::<usize>(), 17);
     for wrong in [
         "",
         "oteryn:item.tibia.i0",

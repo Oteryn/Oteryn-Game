@@ -5,6 +5,7 @@ use crate::durability::item_use::ItemUseError;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct RewardFacts {
+    pub equipped: BTreeSet<String>,
     pub quantities: BTreeMap<String, u64>,
     pub first_fish: Option<([u8; 16], BTreeMap<String, u64>)>,
     pub level: u32,
@@ -93,6 +94,11 @@ pub(super) async fn read<H: NpcHost>(
         None
     };
     Ok(RewardFacts {
+        equipped: inventory
+            .equipment
+            .iter()
+            .map(|i| i.definition.production_key.clone())
+            .collect(),
         cave_explorer_addons,
         quantities,
         first_fish,

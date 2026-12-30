@@ -153,6 +153,11 @@ pub(super) async fn exercise(
     travel(owner, admitted, THANITA_STAND).await?;
     talk(owner, admitted, thanita, 605, "hi").await?;
     talk(owner, admitted, thanita, 606, "mission").await?;
+    let reminder = "I told you all I know about the goblins. Kill their king and life here at the watchtower will return to normal.";
+    for id in [607, 607, 617] {
+        let lines = talk(owner, admitted, thanita, id, "mission").await?;
+        assert!(lines.iter().any(|line| line.contains(reminder)));
+    }
     assert_eq!(progress(owner, admitted, authority, TRACK).await?, 2);
     assert_eq!(progress(owner, admitted, authority, ENTITLEMENT).await?, 2);
     let parcel: i64 = sqlx::query_scalar(
@@ -177,13 +182,61 @@ pub(super) async fn exercise(
     travel(owner, admitted, THANITA_STAND).await?;
     talk(owner, admitted, thanita, 608, "hi").await?;
     let lines = talk(owner, admitted, thanita, 609, "mission").await?;
-    assert!(lines.iter().any(|line| line.contains("password*")));
+    assert!(!lines.iter().any(|line| line.contains("password*")));
+    let answers = ["massacre", "doom", "slaughter", "bunny slippers"];
+    let selected = progress(
+        owner,
+        admitted,
+        authority,
+        "oteryn:quest-progress/quest/u8_1/tower_defence_quest/password",
+    )
+    .await?;
+    let index = usize::try_from(selected.checked_sub(1).ok_or("password index")?)?;
+    let password = *answers.get(index).ok_or("assigned password")?;
+    assert!(lines.iter().any(|line| line.contains(password)));
+    let copy = owner
+        .root
+        .read_character_quest_state(authority, admitted.item_fence.ok_or("fence")?.character_id)
+        .await
+        .map_err(debug)?;
+    let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(debug)?;
+    let log =
+        oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?.content;
+    let index_in_log = log
+        .active()
+        .quests()
+        .iter()
+        .position(|q| q.key == "oteryn:quest.tower_defence_quest")
+        .ok_or("journal")?;
+    let line = log
+        .line(&copy, u32::try_from(index_in_log)?)
+        .ok_or("password entry")?;
+    assert!(
+        line.missions
+            .iter()
+            .any(|m| m.name == "Password from Thanita" && m.text == password)
+    );
+    let replay = talk(owner, admitted, thanita, 609, "mission").await?;
+    // A repeated command must leave the same journal answer and stage.
+    assert!(replay.is_empty());
+    let reread = owner
+        .root
+        .read_character_quest_state(authority, admitted.item_fence.ok_or("fence")?.character_id)
+        .await
+        .map_err(debug)?;
+    assert_eq!(Some(line), log.line(&reread, u32::try_from(index_in_log)?));
     assert_eq!(progress(owner, admitted, authority, TRACK).await?, 4);
 
     travel(owner, admitted, START).await?;
-    for (id, words) in [(610, "hail general"), (611, "mission"), (612, "password")] {
+    for (id, words) in [(610, "hail general"), (611, "mission")] {
         talk(owner, admitted, bunny, id, words).await?;
     }
+    let wrong = answers[(index + 1) % answers.len()];
+    super::qengine_rewards_fixtures::talk_outcome(owner, admitted, bunny, 612, wrong).await?;
+    assert_eq!(progress(owner, admitted, authority, TRACK).await?, 4);
+    talk(owner, admitted, bunny, 613, "mission").await?;
+    talk(owner, admitted, bunny, 614, password).await?;
     assert_eq!(progress(owner, admitted, authority, TRACK).await?, 5);
     let arrows: Vec<(String, i64)> = sqlx::query_as(
         "SELECT definition_production_key, sum(quantity)::bigint FROM game_item_instances WHERE lifecycle=1 AND definition_production_key IN ('oteryn:item.tibia.i761','oteryn:item.tibia.i762','oteryn:item.tibia.i763','oteryn:item.tibia.i774') GROUP BY definition_production_key ORDER BY definition_production_key",
@@ -263,6 +316,51 @@ async fn defeat_goblin_leader(
         Some(observed),
     );
     drop(runtime);
+    // Damage is only a candidate. Without the XP allocation the very same
+    // captured death must not clear the mission, even with a valid fence.
+    {
+        use crate::durability::character_progression::ExperienceRewardOccurrence;
+        use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome};
+        use crate::gameplay_transport::kill_reward::TakeOutcome;
+        use oteryn_gameplay_quests::quest::QuestRefusal;
+        let TakeOutcome::Taken(taken) = queue.take(session, lease.generation()) else {
+            return Err("queued leader death".into());
+        };
+        let entry = taken.entry().ok_or("leader death")?;
+        let candidate = entry
+            .grizzly
+            .as_ref()
+            .and_then(|g| g.native.iter().find(|r| r.actor == actor))
+            .ok_or("leader candidate")?;
+        let fence = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(debug)?
+            .ok_or("current player")?;
+        let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+        let result = slot
+            .commit_native_quest_kill(
+                owner.root,
+                owner.character,
+                owner.holder,
+                fence,
+                QuestCause::CreatureDeath(
+                    ExperienceRewardOccurrence::from_bytes(super::fixture::id(0xa5))
+                        .map_err(debug)?,
+                ),
+                &candidate.death,
+                owner.quest_catalogue.clone().ok_or("quest catalogue")?,
+            )
+            .await
+            .map_err(debug)?;
+        assert!(
+            matches!(
+                result,
+                QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)
+            ),
+            "damage without an XP winner: {result:?}"
+        );
+    }
     assert_eq!(
         Box::pin(owner.drain_kill_rewards(session)).await,
         DrainOutcome::Drained

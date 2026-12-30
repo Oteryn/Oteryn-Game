@@ -182,10 +182,16 @@ pub fn rules() -> Option<&'static [NoveltyRule]> {
     static RULES: OnceLock<Option<Vec<NoveltyRule>>> = OnceLock::new();
     RULES
         .get_or_init(|| {
-            let catalogue: Catalogue = serde_json::from_str(include_str!(
+            let mut catalogue: Catalogue = serde_json::from_str(include_str!(
                 "../../../../tools/content-schema/native-gameplay/novelty-item-actions.json"
             ))
             .ok()?;
+            catalogue.rules.extend(
+                serde_json::from_str::<Vec<NoveltyRule>>(include_str!(
+                    "../../../../content/items/quest-costumes.json"
+                ))
+                .ok()?,
+            );
             let mut ids = std::collections::BTreeSet::new();
             if catalogue.schema != "OTERYN_NOVELTY_ITEM_ACTIONS/v1"
                 || catalogue.crystal_commit != "201189f871d23597b82caf88fd611454a2ddefb8"

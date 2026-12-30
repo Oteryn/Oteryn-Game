@@ -1,4 +1,7 @@
 {
+  "lever_bosses": [
+    "oteryn:creature.mad_technomancer"
+  ],
   "overlords": [
     "oteryn:creature.earth_overlord",
     "oteryn:creature.energy_overlord",

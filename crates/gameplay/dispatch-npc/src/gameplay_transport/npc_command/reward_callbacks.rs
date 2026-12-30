@@ -750,6 +750,8 @@ pub(super) fn prepare<H: NpcHost>(
                                             .first_fish
                                             .as_ref()
                                             .is_some_and(|(_, stack)| rule.holds(stack))
+                                    } else if rule.equipped_head {
+                                        facts.equipped.contains(&rule.item)
                                     } else {
                                         rule.holds(&facts.quantities)
                                     }
@@ -1008,6 +1010,9 @@ pub(super) fn prepare<H: NpcHost>(
             // through to an unrelated legacy dialogue with the same text.
             let mut matching = callbacks.filter(|c| {
                 matches_reward_request(c, &context.2, topic.number, &text)
+                    // Equipped exchanges were resolved in the current-speaker pass.
+                    // The legacy fallback has no equipment or speaker selection.
+                    && !c.inventory.iter().any(|rule| rule.equipped_head)
                     && c.dice_outcome.is_none()
                     && c.greeting_encounter.is_empty()
                     // These Threatened Dreams NPCs also use "mission" to start

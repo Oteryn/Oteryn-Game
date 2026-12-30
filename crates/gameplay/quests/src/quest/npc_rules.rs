@@ -5,6 +5,8 @@ use crate::quest::rule_bindings::NPC_RULES;
 #[cfg(test)]
 mod achievement_tests;
 mod admission;
+mod answers;
+pub use answers::Answer;
 mod bounds;
 pub(super) mod calendar;
 mod equipped_storage;
@@ -322,6 +324,8 @@ pub struct NpcRule {
     /// Omit false to preserve existing programme digests byte for byte.
     #[serde(default, skip_serializing_if = "player_name::is_false")]
     pub match_player_name: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<Answer>,
     #[serde(default)]
     pub exclude_keywords: Vec<String>,
     #[serde(default)]

@@ -325,7 +325,7 @@ mod tests {
         let rows = [row(Some((1, 1)), None)?, row(Some((2, 3)), None)?];
         let choose = |command| {
             let mut selected = rows.iter().collect::<Vec<_>>();
-            choose_band(&runtime, &mut selected, (session, command), 9);
+            choose_band(&runtime, &mut selected, (session, command), 9, 0);
             selected
                 .iter()
                 .map(|row| row.key.clone())

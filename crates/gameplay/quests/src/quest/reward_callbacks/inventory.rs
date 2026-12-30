@@ -8,6 +8,8 @@ pub struct InventoryRequirement {
     pub item: String,
     pub minimum: u32,
     pub maximum: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub equipped_head: bool,
 }
 
 impl InventoryRequirement {
