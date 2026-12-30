@@ -12,6 +12,8 @@ use tokio::io::DuplexStream;
 mod batch27_scope;
 #[path = "live_state_tests/batch27_status.rs"]
 mod batch27_status;
+#[path = "live_state_tests/combat_column.rs"]
+mod combat_column;
 #[path = "live_state_tests/rows.rs"]
 mod rows;
 
@@ -363,16 +365,12 @@ fn gap_0605_actor_live_follow_and_mana_shield() -> TestResult {
 
 #[test]
 fn gap_6371_follow_query_refusal_is_visible() -> TestResult {
-    actor_live_refusal(true, "Follow state query was refused.", "No follow target.")
+    actor_live_refusal(true, "Follow state query was refused.")
 }
 
 #[test]
 fn gap_6372_mana_shield_query_refusal_is_visible() -> TestResult {
-    actor_live_refusal(
-        false,
-        "Mana shield query was refused.",
-        "No mana shield remaining.",
-    )
+    actor_live_refusal(false, "Mana shield query was refused.")
 }
 
 /// Whether the mana bar shows the shield.
@@ -385,7 +383,10 @@ fn shield_bar(world: &mut World) -> bool {
         })
 }
 
-fn actor_live_refusal(follow: bool, refusal: &'static str, empty: &'static str) -> TestResult {
+/// The lines that told the player of nothing at all.
+const EMPTY: [&str; 2] = ["No follow target.", "No mana shield remaining."];
+
+fn actor_live_refusal(follow: bool, refusal: &'static str) -> TestResult {
     run(move || {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -426,16 +427,10 @@ fn actor_live_refusal(follow: bool, refusal: &'static str, empty: &'static str) 
                         result(&mut peer, id, id, payload).await?;
                     }
                 }
-                let other_empty = if follow {
-                    "No mana shield remaining."
-                } else {
-                    "No follow target."
-                };
-                until(&mut app, refusal, |world| {
-                    has_text(world, refusal) && has_text(world, other_empty)
-                })
-                .await?;
-                assert!(!has_text(app.world_mut(), empty));
+                until(&mut app, refusal, |world| has_text(world, refusal)).await?;
+                for empty in EMPTY {
+                    assert!(!has_text(app.world_mut(), empty), "{empty}");
+                }
 
                 app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(2)));
                 app.update();
@@ -450,10 +445,13 @@ fn actor_live_refusal(follow: bool, refusal: &'static str, empty: &'static str) 
                 )
                 .await?;
                 result(&mut peer, 4, 4, &[0; 4]).await?;
-                until(&mut app, empty, |world| {
-                    has_text(world, empty) && !has_text(world, refusal)
+                until(&mut app, "no line after the good answer", |world| {
+                    !has_text(world, refusal)
                 })
                 .await?;
+                for empty in EMPTY {
+                    assert!(!has_text(app.world_mut(), empty), "{empty}");
+                }
                 task.abort();
                 Ok(())
             })

@@ -9,10 +9,10 @@ pub fn shield_capacity(capacity: Option<u32>) -> Option<String> {
     capacity.map(|amount| amount.to_string())
 }
 
+/// Only what went wrong: a player who follows nobody reads nothing, as in OTClient.
 pub fn follow_feedback(state: &ActorLiveState) -> Option<&'static str> {
     Some(match state.follow? {
-        Ok(Some(_)) => return None,
-        Ok(None) => tr!("No follow target."),
+        Ok(_) => return None,
         Err(QueryError::Refused) => tr!("Follow state query was refused."),
         Err(QueryError::Expired) => tr!("Follow state query result expired."),
         Err(QueryError::InvalidReply) => tr!("Invalid follow state reply."),
@@ -20,9 +20,9 @@ pub fn follow_feedback(state: &ActorLiveState) -> Option<&'static str> {
     })
 }
 
+/// Only what went wrong: no shield is the usual state and needs no line.
 pub fn shield_feedback(state: &ActorLiveState) -> Option<&'static str> {
     Some(match state.shield? {
-        Ok(0) => tr!("No mana shield remaining."),
         Ok(_) => return None,
         Err(QueryError::Refused) => tr!("Mana shield query was refused."),
         Err(QueryError::Expired) => tr!("Mana shield query result expired."),
