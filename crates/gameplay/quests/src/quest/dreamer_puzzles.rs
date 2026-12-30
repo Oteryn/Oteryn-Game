@@ -110,3 +110,51 @@ fn dreamer_catalogue_invariants() {
         9
     );
 }
+
+#[test]
+fn dreamer_board_enters_well_room_before_bed() -> Result<(), String> {
+    let rows: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/quests/authored-bindings/dreamers_challenge_journey.json"
+    ))
+    .map_err(|e| e.to_string())?;
+    let stages = rows["quests"][0]["stages"].as_array().ok_or("stages")?;
+    let stage = |key: &str| -> Result<Callback, String> {
+        let row = stages
+            .iter()
+            .find(|s| s["key"] == key)
+            .ok_or_else(|| format!("no {key}"))?;
+        serde_json::from_value(row["trigger"]["callback"].clone()).map_err(|e| e.to_string())
+    };
+    let board = stage("board-exit")?;
+    assert_eq!(
+        board.teleport,
+        Some(Position {
+            x: 32874,
+            y: 32275,
+            floor: -14
+        })
+    );
+    assert_eq!(board.offerings.len(), TOKENS.len());
+    let wells = stage("wells")?;
+    assert_eq!(wells.passages.len(), 4);
+    let exit = stage("dream-room")?;
+    assert_eq!(
+        exit.teleport,
+        Some(Position {
+            x: 32920,
+            y: 32296,
+            floor: -13
+        })
+    );
+    assert_eq!(exit.offerings.len(), 3);
+    for well in &wells.passages {
+        assert!(
+            exit.passages
+                .iter()
+                .any(|restore| restore.position == well.position
+                    && Some(restore.appearance) == well.replacement
+                    && restore.replacement == Some(well.appearance))
+        );
+    }
+    Ok(())
+}

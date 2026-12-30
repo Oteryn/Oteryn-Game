@@ -116,12 +116,27 @@ async fn exercise(h: &Harness) -> TestResult {
     let deps = Dependencies::with_content(
         pin,
         active_pin.qualified_room().clone(),
-        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        native.spell_book().clone(),
     )?;
+    let combat_room = active_pin
+        .qualified_room()
+        .bundle_view(
+            cells.clone(),
+            frame,
+            world.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: start.x,
+                y: start.y,
+                floor: start.floor,
+            },
+        )
+        .ok_or("field rune room")?;
     let mut owner = deps.owner(h, &authority);
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&combat_room));
     owner.active_generation = Some(generation);
     owner.quest_catalogue = Some(catalogue);
     owner.quest_log_content = Some(QuestLogLines::new(journal.content).ok_or("quest log")?);
+    super::dreamer_room_fixtures::field_policy(&mut owner, &deps.admitted)?;
     owner.movement_cells = (&cells).into();
     let mut admitted = deps.admitted;
     deps.runtime
@@ -200,8 +215,11 @@ async fn exercise(h: &Harness) -> TestResult {
             15,
             16,
             18,
+            oteryn_protocol_oteryn::world_object::CAPABILITY_RUNE_USE_V1,
             25,
+            30,
             oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
+            oteryn_protocol_oteryn::world_object::CAPABILITY_FIELD_RUNES_V1,
         ],
     )
     .ok_or("journey capabilities")?;
@@ -241,7 +259,7 @@ async fn exercise(h: &Harness) -> TestResult {
 
     let mut route = Route { owner, admitted };
     route.enter().await?;
-    route.puzzles().await?;
+    route.puzzles(h).await?;
     route.maze().await?;
     earn_level(&route.owner, &route.admitted, &authority, 150).await?;
     play(&mut route, h).await
@@ -267,7 +285,7 @@ impl Route<'_, '_, '_> {
         self.arrived(pos(32819, 32347, 9)).await?;
         Ok(())
     }
-    async fn puzzles(&mut self) -> TestResult {
+    async fn puzzles(&mut self, h: &Harness) -> TestResult {
         for (index, (control, count)) in COLOUR_MOVES.into_iter().enumerate() {
             let plate = if control < 6 {
                 pos(32816, 32334 + control, 9)
@@ -307,14 +325,17 @@ impl Route<'_, '_, '_> {
         }
         self.walk(pos(32762, 32290, 14), 0).await?;
         self.arrived(pos(32852, 32287, 14)).await?;
-        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
-            .await?;
+        self.dispense_tokens().await?;
         for (x, y, item) in **TOKENS {
             self.drop_item(pos(x, y, 14), item, 1).await?;
         }
         self.use_item(pos(32836, 32278, 14), 2772, None).await?;
+        // Cross the passage before the inner lever restores the pillars.
+        self.walk(pos(32835, 32286, 14), 0).await?;
+        self.use_item(pos(32834, 32285, 14), 2772, None).await?;
+        self.use_item(pos(32834, 32285, 14), 2772, None).await?;
         self.walk(pos(32836, 32288, 14), 0).await?;
-        self.arrived(pos(32920, 32296, 13)).await?;
+        super::dreamer_room_fixtures::dream_room!(self, h);
         Ok(())
     }
     async fn maze(&mut self) -> TestResult {
@@ -332,7 +353,7 @@ impl Route<'_, '_, '_> {
         self.walk(pos(32760, 32330, 14), 0).await?;
         self.arrived(pos(32844, 32238, 14)).await?;
         self.walk(pos(32840, 32226, 14), 0).await?;
-        self.arrived(pos(32844, 32229, 14)).await?;
+        self.arrived(pos(32844, 32228, 14)).await?;
         Ok(())
     }
     fn tick(&mut self, duration: Duration) -> TestResult {
@@ -410,6 +431,14 @@ impl Route<'_, '_, '_> {
                     z: i32::from(current.floor),
                 };
                 // Travel between the colour controls without pressing another switch.
+                // Approach offerings from a free neighbour, keeping the board intact.
+                if current.floor == 14
+                    && TOKENS
+                        .iter()
+                        .any(|&(x, y, _)| (i32::from(x), i32::from(y)) == next)
+                {
+                    continue;
+                }
                 let colour_switch = current.floor == 9
                     && ((next.0 == 32816 && (32334..=32339).contains(&next.1))
                         || (next.1 == 32332 && (32818..=32823).contains(&next.0)));
@@ -470,6 +499,29 @@ impl Route<'_, '_, '_> {
                 // A diagonal step costs three cardinal beats.
                 self.tick(Duration::from_millis(900))?;
             }
+        }
+        Ok(())
+    }
+
+    async fn dispense_tokens(&mut self) -> TestResult {
+        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
+            .await?;
+        // USE addresses the original placement, including after its first turn.
+        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
+            .await?;
+        for (at, item, count) in [
+            (pos(32838, 32264, 14), 3547, 8),
+            (pos(32839, 32263, 14), 3548, 12),
+        ] {
+            self.walk(at, 1).await?;
+            self.admitted = super::dreamer_board_fixtures::pickup(
+                &self.owner,
+                self.admitted,
+                at,
+                item_reference(&self.owner, item)?,
+                count,
+            )
+            .await?;
         }
         Ok(())
     }

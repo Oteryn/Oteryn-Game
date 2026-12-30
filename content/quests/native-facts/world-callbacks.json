@@ -166,6 +166,18 @@
   "summit_maximum": 1,
   "tinder_prefix": "oteryn:quest-callback/tinder-box/",
   "brotherhood_rank": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+  "lower_tower_rank": 1,
+  "lower_tower_cells": [
+    "oteryn:quest-callback/dreamer-tower-3048",
+    "oteryn:quest-callback/dreamer-tower-3049",
+    "oteryn:quest-callback/dreamer-tower-3050"
+  ],
+  "middle_tower_rank": 2,
+  "middle_tower_cells": [
+    "oteryn:quest-callback/dreamer-tower-3051",
+    "oteryn:quest-callback/dreamer-tower-3052",
+    "oteryn:quest-callback/dreamer-tower-3053"
+  ],
   "tower_cells": [
     "oteryn:quest-callback/dreamer-dread-lord-tower-3054",
     "oteryn:quest-callback/dreamer-dread-lord-tower-3055",

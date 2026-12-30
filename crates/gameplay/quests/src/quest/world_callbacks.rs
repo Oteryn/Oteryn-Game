@@ -106,6 +106,10 @@ crate::quest::native_facts::objects::facts!("world-callbacks.json",
     summit_maximum: i64 => i64,
     tinder_prefix: &'static str => text,
     brotherhood_rank: &'static str => text,
+    lower_tower_rank: i64 => i64,
+    lower_tower_cells: [&'static str; 3] => texts,
+    middle_tower_rank: i64 => i64,
+    middle_tower_cells: [&'static str; 3] => texts,
     tower_cells: [&'static str; 3] => texts,
     nightmare_rank: &'static str => text,
 );
@@ -180,6 +184,7 @@ pub use creature_removal::CreatureRemoval;
 mod dense_ground;
 mod dense_step_teleport;
 mod effects;
+pub mod elemental_gate;
 mod endurance;
 pub use endurance::{BEAT_SECONDS, Endurance, EnduranceArea, EnduranceMessage};
 #[cfg(test)]
@@ -2382,6 +2387,11 @@ fn validate_document(
                 && !callback.has_personal_state())
             || !shared_offerings::valid(callback)
             || callback.effects.combat_gate.as_ref().is_some_and(|gate| !gate.valid_for(callback))
+            || callback.effects.passage_exit.as_ref().is_some_and(|exit| {
+                !super::valid_quest_key(exit) || callback.lever.is_none() || !callback.reversible
+                    || callback.opening_only || callback.passages.is_empty()
+                    || callback.passages.iter().any(|p| !p.require_state || p.if_present)
+            })
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
@@ -2446,12 +2456,14 @@ fn validate_document(
                     Some(NativeRule::MakeBelieveGong { interaction }) => interaction.accepts(callback),
                     _ => false,
                 })
+            || (!callback.effects.ground_outputs.is_empty() && !per_use_reward::ground_outputs_admitted(callback))
             || (callback.opening_only
                 && (callback.trigger != Trigger::Use
                     || callback.lever.is_none()
                     || !callback.reversible
                     || !callback.has_state()
                     || (callback.offerings.is_empty()
+                        && callback.effects.ground_outputs.is_empty()
                         && callback.effects.paired_transform.is_none()
                         && !callback.effects.party_transfer.as_ref().is_some_and(|party| party.carried_admission.is_some()))
                     || callback.experience.is_some()
@@ -2563,7 +2575,7 @@ fn validate_document(
             || callback
                 .passages
                 .iter()
-                .any(|p| p.if_present && callback.effects.passages_reset_after_ms.is_none())
+                .any(|p| p.if_present && callback.effects.passages_reset_after_ms.is_none() && !callback.resets_guarded_exit())
             || unique_storage.len() != callback.storage.len()
             || callback.storage.iter().filter(|s| s.add.is_some()).count() > 1
             || callback.storage.iter().any(|s| {
@@ -2747,7 +2759,7 @@ fn validate_document(
             })
             || ((!callback.present.is_empty() || !callback.required_travel.is_empty())
                 && (!callback.has_state() || callback.is_read_only()))
-            || callback.offerings.len() > MAX_EFFECTS
+            || (callback.offerings.len() > MAX_EFFECTS && !callback.consumes_required_stacks())
             || callback
                 .experience
                 .is_some_and(|xp| !(1..=super::QUESTGATE0_RL_05).contains(&xp))
@@ -3164,12 +3176,24 @@ pub(super) fn value_marker_key(callback: &Callback) -> Result<String, String> {
 
 pub(super) const TOWER_BROTHERHOOD_RANK: &str = FACTS.brotherhood_rank;
 
-/// Crystal movement_tower.lua admits rank four from either order on these three cells.
+/// Crystal movement_tower.lua accepts either order at the floor's required rank.
+pub(super) const TOWER_NIGHTMARE_RANK: &str = FACTS.nightmare_rank;
+
+pub(super) fn tower_minimum_rank(key: &str) -> Option<i64> {
+    if FACTS.lower_tower_cells.contains(&key) {
+        Some(FACTS.lower_tower_rank)
+    } else if FACTS.middle_tower_cells.contains(&key) {
+        Some(FACTS.middle_tower_rank)
+    } else {
+        FACTS
+            .tower_cells
+            .contains(&key)
+            .then_some(super::TOWER_MINIMUM_RANK)
+    }
+}
+
 pub fn tower_nightmare_rank(key: &str) -> Option<&'static str> {
-    FACTS
-        .tower_cells
-        .contains(&key)
-        .then_some(FACTS.nightmare_rank)
+    tower_minimum_rank(key).map(|_| FACTS.nightmare_rank)
 }
 
 /// Exact canonical state operation used by both lowering and the mutation boundary.
@@ -3286,10 +3310,10 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
     if let Some(policy) = super::world_change_journals::policy_binding(&callback.key)? {
         fields.insert("journal_policy".into(), policy);
     }
-    if let Some(alternate) = tower_nightmare_rank(&callback.key) {
+    if let Some(minimum) = tower_minimum_rank(&callback.key) {
         fields.insert(
             "tower_nightmare_rank".into(),
-            serde_json::json!([alternate, 4]),
+            serde_json::json!([FACTS.nightmare_rank, minimum]),
         );
     }
     fields.remove("sources");

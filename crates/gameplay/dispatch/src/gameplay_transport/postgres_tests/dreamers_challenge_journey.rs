@@ -41,7 +41,7 @@ const QUEST: &str = "oteryn:quest.dreamer_s_challenge_quest";
 const TRACK: &str = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/";
 const REPORT: &str = "oteryn:quest-reward/dreamers-challenge/report";
 const NPC: &str = "oteryn:npc.the_dream_master";
-const START: Position = pos(32861, 32240, 9);
+const START: Position = pos(32837, 32252, 7);
 const NAME: &str = "dreamers_challenge_full_journey";
 
 // Crystal actions_walls.lua and actions_tic_tac_teleport.lua on the committed cells.
@@ -99,15 +99,26 @@ fn dreamer_death_ring_exit_needs_a_current_character_fence() -> TestResult {
     use super::kill_reward_e2e_fixtures::scenario_thread;
     scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
         let harness = Harness::create_appearance(admin, "dreamer_death_ring_fence").await?;
-        scenario_thread::with_fixture(harness, async |h| exercise_journey(h, true).await).await
+        scenario_thread::with_fixture(harness, async |h| exercise_journey(h, true, false).await)
+            .await
     })
 }
 
 async fn exercise(h: &Harness) -> TestResult {
-    exercise_journey(h, false).await
+    exercise_journey(h, false, false).await
 }
 
-async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
+#[test]
+fn dreamer_physical_board_replay() -> TestResult {
+    use super::kill_reward_e2e_fixtures::scenario_thread;
+    scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
+        let harness = Harness::create_appearance(admin, "dreamer_board").await?;
+        scenario_thread::with_fixture(harness, async |h| exercise_journey(h, false, true).await)
+            .await
+    })
+}
+
+async fn exercise_journey(h: &Harness, fail_exit_fence: bool, board_replay: bool) -> TestResult {
     prepare_current_session(h).await?;
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
     assert!(
@@ -144,7 +155,11 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
     let frame = world.frame_binding_digest(world_id);
     let server = generation.identity().server_artifact_digest();
     let client = generation.identity().client_artifact_digest();
-    let start = local(START);
+    let start = local(if board_replay {
+        pos(32839, 32264, 14)
+    } else {
+        START
+    });
     let pin = ChannelContentPin::from_activation(
         world_id,
         1,
@@ -157,12 +172,27 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
     let deps = Dependencies::with_content(
         pin,
         active_pin.qualified_room().clone(),
-        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        native.spell_book().clone(),
     )?;
+    let combat_room = active_pin
+        .qualified_room()
+        .bundle_view(
+            cells.clone(),
+            frame,
+            world.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: start.x,
+                y: start.y,
+                floor: start.floor,
+            },
+        )
+        .ok_or("field rune room")?;
     let mut owner = deps.owner(h, &authority);
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&combat_room));
     owner.active_generation = Some(generation);
     owner.quest_catalogue = Some(catalogue);
     owner.quest_log_content = Some(QuestLogLines::new(journal.content).ok_or("quest log")?);
+    super::dreamer_room_fixtures::field_policy(&mut owner, &deps.admitted)?;
     owner.movement_cells = (&cells).into();
     let mut admitted = deps.admitted;
     deps.runtime
@@ -183,6 +213,8 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(server.as_slice()).bind(client.as_slice())
         .bind(frame.as_slice()).execute(&h.pool).await?;
+    super::full_world_support::publish_pvp_field_policy(h, fence.item_fence().runtime_scope)
+        .await?;
     let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
     h.root
         .initialize_admission_equipment(
@@ -241,12 +273,21 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
             15,
             16,
             18,
+            oteryn_protocol_oteryn::world_object::CAPABILITY_RUNE_USE_V1,
             25,
+            30,
             oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
+            oteryn_protocol_oteryn::world_object::CAPABILITY_FIELD_RUNES_V1,
         ],
     )
     .ok_or("journey capabilities")?;
     deps.initialize(&owner).await;
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
     // As a real first login does: without its track the logout saves no final position, and the
@@ -258,8 +299,48 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
         fence,
     ));
 
+    if board_replay {
+        let mut journey = Journey {
+            owner,
+            admitted,
+            h,
+            mission: 0,
+            inventory: inventory(h).await?,
+        };
+        let lever = pos(32836, 32278, 14);
+        journey.walk(lever, 1).await?;
+        let target = super::questpc7_hoist_story_fixtures::target(&journey.owner, lever, 2772)?;
+        let command = journey.admitted.continuity.next_command_id;
+        journey.tick(Duration::from_millis(250))?;
+        let reply = wire(&journey.owner, &mut journey.admitted, command, 2, target).await?;
+        assert_eq!(
+            decode_use_result(&reply).map_err(debug)?,
+            UseDisposition::Rejected
+        );
+        journey.check("no passage before mission three").await?;
+        journey
+            .owner
+            .admit_progression_session(&mut journey.admitted)
+            .await;
+        let prerequisites: Vec<_> = (1..=3).map(|i| (format!("{TRACK}s{i}"), 1_i64)).collect();
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            h,
+            &journey.owner,
+            &journey.admitted,
+            &prerequisites,
+            152,
+        )
+        .await?;
+        journey
+            .owner
+            .refresh_quest_session(journey.admitted.game_session_id, false)
+            .await;
+        journey.mission = 3;
+        return Box::pin(journey.board()).await;
+    }
+
     // Equipment from outside the quest. The essence supply stays on the floor until MOVE.
-    for (serial, item) in [(60, 3595), (61, 5467), (62, 6299)] {
+    for (serial, item) in [(60, 3595), (61, 5467), (62, 6299), (63, 3457), (64, 3456)] {
         input_item(
             &owner,
             fence.item_fence(),
@@ -336,7 +417,37 @@ impl Journey<'_, '_, '_> {
         }
     }
 
+    async fn tool(&mut self, tool: u16, hole: Position) -> TestResult<UseDisposition> {
+        super::classic_quest_native_fixtures::use_tool(
+            &mut self.owner,
+            &mut self.admitted,
+            tool,
+            hole,
+            0,
+            0,
+        )
+        .await
+    }
+
     async fn entrance(&mut self, fail_exit_fence: bool) -> TestResult {
+        for (tool, hole, below) in [
+            (3457, pos(32837, 32253, 7), pos(32837, 32253, 8)),
+            (3456, pos(32856, 32252, 8), pos(32856, 32252, 9)),
+        ] {
+            self.walk(hole, 1).await?;
+            if tool == 3456 {
+                assert_ne!(self.tool(3457, hole).await?, UseDisposition::Committed);
+                self.check("wrong tool").await?;
+            }
+            assert_eq!(
+                self.tool(tool, hole).await?,
+                UseDisposition::Committed,
+                "open {hole:?}"
+            );
+            self.walk(hole, 0).await?;
+            self.arrived(below).await?;
+            self.check("surface approach").await?;
+        }
         self.use_item(pos(32860, 32249, 9), 4240, Some(6195))
             .await?;
         self.update(2854, 1);
@@ -371,7 +482,19 @@ impl Journey<'_, '_, '_> {
         self.check("Death Ring room exit").await
     }
 
+    async fn move_count(&self) -> TestResult<i64> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM game_item_loop_move_receipts WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(41).as_slice())
+        .fetch_one(&self.h.pool)
+        .await?)
+    }
+
     async fn puzzles(&mut self) -> TestResult {
+        // A STEP can succeed while its Ground batch is refused. Count the six
+        // committed pillow moves, not how many times the actor stepped on a pad.
+        let mut committed = self.move_count().await?;
         for (index, (control, count)) in COLOUR_MOVES.into_iter().enumerate() {
             let plate = if control < 6 {
                 pos(32816, 32334 + control, 9)
@@ -395,9 +518,18 @@ impl Journey<'_, '_, '_> {
                 .await?;
             }
             for _ in 0..count {
-                self.walk(plate, 0).await?;
-                self.walk(beside, 0).await?;
-                self.check("matching-colour floor switch").await?;
+                for attempt in 1..=3 {
+                    self.walk(plate, 0).await?;
+                    self.walk(beside, 0).await?;
+                    self.check("matching-colour floor switch").await?;
+                    let after = self.move_count().await?;
+                    if after == committed && attempt < 3 {
+                        continue;
+                    }
+                    assert_eq!(after - committed, 6, "rotation at {plate:?}");
+                    committed = after;
+                    break;
+                }
             }
         }
         self.walk(pos(32826, 32347, 9), 0).await?;
@@ -436,27 +568,90 @@ impl Journey<'_, '_, '_> {
             book,
             "Book of the Lost Heroes\nAskuro\nMantar\nIldoni\nMaxmof\nXemodo\nOxanti"
         );
-        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
-            .await?;
+        Box::pin(self.board()).await
+    }
+
+    async fn board(&mut self) -> TestResult {
+        self.dispense_tokens().await?;
         self.update(3547, 8);
         self.update(3548, 12);
         self.check("token switch").await?;
-        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
-            .await?;
+        self.dispense_tokens().await?;
         self.update(3547, 8);
         self.update(3548, 12);
         self.check("token switch can replenish lost pieces").await?;
+        let outputs: i64 = sqlx::query_scalar("SELECT count(*) FROM game_quest_ground_outputs")
+            .fetch_one(&self.h.pool)
+            .await?;
+        assert_eq!(outputs, 4, "two pulls per pair of stacks despite replay");
         for (x, y, item) in TOKENS {
             self.drop_item(pos(x, y, 14), item, 1).await?;
             self.update(item, -1);
             self.check("tic-tac-toe token placed through MOVE").await?;
         }
         self.use_item(pos(32836, 32278, 14), 2772, None).await?;
+        // Cross the passage before the inner lever restores the pillars.
+        self.walk(pos(32835, 32286, 14), 0).await?;
+        self.use_item(pos(32834, 32285, 14), 2772, None).await?;
+        self.assert_board_state(false, 6298)?;
+        self.use_item(pos(32834, 32285, 14), 2772, None).await?;
+        self.assert_board_state(true, 1949)?;
         self.check("tic-tac-toe switch").await?;
         self.walk(pos(32836, 32288, 14), 0).await?;
-        self.arrived(pos(32920, 32296, 13)).await?;
+        self.arrived(pos(32874, 32275, 14)).await?;
+        self.assert_board_state(true, 6298)?;
+        self.check_board_consumption().await?;
         self.mission = 4;
-        self.check("tic-tac-toe exit").await
+        self.check("tic-tac-toe exit").await?;
+        super::dreamer_room_fixtures::dream_room!(self, self.h);
+        self.update(2874, 1);
+        self.check("dream room").await
+    }
+
+    fn assert_board_state(&self, open: bool, appearance: u16) -> TestResult {
+        let map = self.owner.bundle_map().ok_or("map")?;
+        for x in 32835..=32838 {
+            let key =
+                oteryn_world_bundle::bundle::placement_key(-14, x, 32285, 1).ok_or("pillar")?;
+            assert_eq!(map.facts.base_hidden(key), open, "pillar at {x}");
+        }
+        let at = crate::map::overlay::TilePos {
+            x: 32836,
+            y: 32288,
+            floor: -14,
+        };
+        let base = map
+            .overlay
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .ok_or("exit tile")?;
+        let entry = map.facts.base_entry(at, 1, base.ids()[1]).ok_or("exit")?;
+        assert_eq!(entry.appearance_id, appearance);
+        Ok(())
+    }
+
+    async fn check_board_consumption(&self) -> TestResult {
+        let spent: (i64, i64) = sqlx::query_as(
+            "SELECT count(*), count(*) FILTER (WHERE i.lifecycle=2 AND i.quantity=0 AND g.item_instance_id IS NULL)
+             FROM game_quest_callback_consumptions c
+             JOIN game_item_instances i USING(item_instance_id)
+             LEFT JOIN game_item_ground_locations g USING(item_instance_id)
+             WHERE c.transition_key=$1 AND c.quantity=1"
+        ).bind(oteryn_gameplay_quests::quest::dreamer_puzzles::BOARD_EXIT)
+            .fetch_one(&self.h.pool).await?;
+        assert_eq!(spent, (9, 9), "retire all nine physical tokens once");
+        Ok(())
+    }
+
+    async fn lucid_dreamer(&self, expected: i64) -> TestResult {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_achievements WHERE account_id=encode($1,'hex')::uuid AND achievement_key='oteryn:achievement/lucid_dreamer'",
+        )
+        .bind(id(40).as_slice())
+        .fetch_one(&self.h.pool)
+        .await?;
+        assert_eq!(count, expected, "Lucid Dreamer on Guardian arrival");
+        Ok(())
     }
 
     async fn maze(&mut self) -> TestResult {
@@ -468,10 +663,70 @@ impl Journey<'_, '_, '_> {
             (pos(32976, 32271, 14), pos(32933, 32282, 13)),
             (pos(32933, 32269, 13), pos(32753, 32344, 14)),
         ] {
+            self.lucid_dreamer(0).await?;
             self.walk(source, 0).await?;
             self.arrived(destination).await?;
+            if destination == pos(32976, 32270, 14) || destination == pos(32933, 32282, 13) {
+                let runtime = self.owner.runtime.lock().await;
+                let states = self.owner.states.spell_states.lock().await;
+                let state = states
+                    .get(
+                        &runtime,
+                        self.admitted.runtime_actor.ok_or("actor")?,
+                        self.admitted.game_session_id,
+                    )
+                    .ok_or("spell state")?;
+                use crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown;
+                let drowning = state
+                    .owned_conditions()
+                    .instances()
+                    .iter()
+                    .any(|condition| is_environment_drown(condition.provenance()));
+                assert_eq!(
+                    drowning,
+                    destination.floor == -14,
+                    "underwater path at {destination:?}"
+                );
+            }
+            if destination == pos(32933, 32282, 13) {
+                let mut cursor = self
+                    .owner
+                    .bundle_map()
+                    .ok_or("world")?
+                    .facts
+                    .movement_speech_since(0)
+                    .last()
+                    .map_or(0, |entry| entry.0);
+                for y in [32281, 32282, 32281] {
+                    let at = pos(32933, y, 13);
+                    self.walk(at, 0).await?;
+                    self.arrived(at).await?;
+                    let cues = self
+                        .owner
+                        .bundle_map()
+                        .ok_or("world")?
+                        .facts
+                        .movement_speech_since(cursor);
+                    assert_eq!(cues.len(), usize::from(y == 32281), "clock step {at:?}");
+                    if let Some((id, line)) = cues.first() {
+                        cursor = *id;
+                        assert_eq!(line.speaker, self.admitted.runtime_actor.ok_or("actor")?);
+                        assert_eq!(line.talk_type, 36);
+                        assert!(matches!(
+                            line.text.as_str(),
+                            "YOU ARE DREAMING!" | "WAKE UP!" | "TIC TAC" | "TAC" | "TIC"
+                        ));
+                        assert_eq!(line.position.floor, at.floor);
+                        assert!(
+                            line.position.x.abs_diff(at.x) <= 3
+                                && line.position.y.abs_diff(at.y) <= 3
+                        );
+                    }
+                }
+            }
             self.check("dream maze STEP").await?;
         }
+        self.lucid_dreamer(1).await?;
         self.use_item(pos(32753, 32341, 14), 2469, Some(6199))
             .await?;
         self.update(2853, 1);
@@ -500,7 +755,7 @@ impl Journey<'_, '_, '_> {
         self.walk(pos(32760, 32330, 14), 0).await?;
         self.arrived(pos(32844, 32238, 14)).await?;
         self.walk(pos(32840, 32226, 14), 0).await?;
-        self.arrived(pos(32844, 32229, 14)).await?;
+        self.arrived(pos(32844, 32228, 14)).await?;
         self.check("Nightmare entrance").await
     }
 
@@ -518,7 +773,7 @@ impl Journey<'_, '_, '_> {
         self.mission = 5;
         self.check("Nightmare Knights chosen").await?;
 
-        let at = pos(32844, 32229, 14);
+        let at = pos(32844, 32228, 14);
         let fence = self
             .owner
             .current_quest_fence(self.admitted.game_session_id)
@@ -549,6 +804,7 @@ impl Journey<'_, '_, '_> {
         self.talk(npc, &hand_in).await?;
         self.check("hand-in prompt").await?;
         self.reconnect(npc, id(110)).await?;
+        self.lucid_dreamer(1).await?;
         self.talk(npc, &hand_in).await?;
         self.check("hand-in prompt reopened after reconnect")
             .await?;
@@ -572,6 +828,9 @@ impl Journey<'_, '_, '_> {
         let replay = wire(&self.owner, &mut self.admitted, command, 7, payload).await?;
         assert_eq!(replay, reply);
         self.check("terminal command replay").await?;
+        super::dreamer_room_fixtures::check(self.h, 3).await?;
+        self.assert_board_state(true, 6298)?;
+        self.check_board_consumption().await?;
         self.terminal_receipts().await?;
         self.reconnect(npc, id(111)).await?;
         // Crystal the_dream_master.lua:70-80 says nothing to "advancement" without a rank, and
@@ -678,6 +937,14 @@ impl Journey<'_, '_, '_> {
                     z: i32::from(current.floor),
                 };
                 // Travel between the colour controls without pressing another switch.
+                // Approach offerings from a free neighbour, keeping the board intact.
+                if current.floor == 14
+                    && TOKENS
+                        .iter()
+                        .any(|&(x, y, _)| (i32::from(x), i32::from(y)) == next)
+                {
+                    continue;
+                }
                 let colour_switch = current.floor == 9
                     && ((next.0 == 32816 && (32334..=32339).contains(&next.1))
                         || (next.1 == 32332 && (32818..=32823).contains(&next.0)));
@@ -721,7 +988,8 @@ impl Journey<'_, '_, '_> {
         }
         for direction in steps.into_iter().rev() {
             self.tick(Duration::from_millis(450))?;
-            let (outcome, _) = self
+            let start = self.current().await?;
+            let (mut outcome, _) = self
                 .owner
                 .paced_step(
                     self.admitted.runtime_actor.ok_or("actor")?,
@@ -729,6 +997,20 @@ impl Journey<'_, '_, '_> {
                     direction,
                 )
                 .await;
+            // A rejected STEP can be retried only while the actor is still
+            // at the source. Never issue the next direction after a lost reply.
+            if outcome.disposition == StepDisposition::Rejected {
+                assert_eq!(self.current().await?, start, "refused step moved the actor");
+                self.tick(Duration::from_millis(450))?;
+                (outcome, _) = self
+                    .owner
+                    .paced_step(
+                        self.admitted.runtime_actor.ok_or("actor")?,
+                        self.admitted.game_session_id,
+                        direction,
+                    )
+                    .await;
+            }
             assert_eq!(
                 outcome.disposition,
                 StepDisposition::Moved,
@@ -738,6 +1020,30 @@ impl Journey<'_, '_, '_> {
                 // A diagonal step costs three cardinal beats.
                 self.tick(Duration::from_millis(900))?;
             }
+        }
+        Ok(())
+    }
+
+    async fn dispense_tokens(&mut self) -> TestResult {
+        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
+            .await?;
+        self.check("first pull only turns the lever").await?;
+        // USE addresses the original placement, including after its first turn.
+        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
+            .await?;
+        for (at, item, count) in [
+            (pos(32838, 32264, 14), 3547, 8),
+            (pos(32839, 32263, 14), 3548, 12),
+        ] {
+            self.walk(at, 1).await?;
+            self.admitted = super::dreamer_board_fixtures::pickup(
+                &self.owner,
+                self.admitted,
+                at,
+                item_reference(&self.owner, item)?,
+                count,
+            )
+            .await?;
         }
         Ok(())
     }
@@ -759,7 +1065,11 @@ impl Journey<'_, '_, '_> {
         let payload = encode_use_intent(&target).map_err(debug)?;
         let command = self.admitted.continuity.next_command_id;
         self.tick(Duration::from_millis(250))?;
-        let reply = wire(&self.owner, &mut self.admitted, command, 2, payload).await?;
+        let reply = wire(&self.owner, &mut self.admitted, command, 2, payload.clone()).await?;
+        if uid == Some(2272) {
+            let replay = wire(&self.owner, &mut self.admitted, command, 2, payload).await?;
+            assert_eq!(reply, replay, "dispenser replay");
+        }
         assert_eq!(
             decode_use_result(&reply).map_err(debug)?,
             UseDisposition::Committed,
@@ -948,13 +1258,12 @@ impl Journey<'_, '_, '_> {
         );
         let next = super::full_world_support::relogin_as(self.h, id(41), id(40), successor).await?;
         assert_ne!(next, previous);
-        let transport = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
-            self.h.root.clone(),
-        )
-        .current_session(next)
-        .await?
-        .current_transport()
-        .ok_or("successor transport")?;
+        let transport =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.h.root.clone())
+                .current_session(next)
+                .await?
+                .current_transport()
+                .ok_or("successor transport")?;
         let fence = self
             .owner
             .current_quest_fence(next)

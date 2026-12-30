@@ -129,12 +129,27 @@ async fn exercise(h: &Harness) -> TestResult {
     let deps = Dependencies::with_content_and_capacity(
         pin,
         active_pin.qualified_room().clone(),
-        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        native.spell_book().clone(),
         16,
     )?;
+    let combat_room = active_pin
+        .qualified_room()
+        .bundle_view(
+            cells.clone(),
+            frame,
+            world.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: start.x,
+                y: start.y,
+                floor: start.floor,
+            },
+        )
+        .ok_or("field rune room")?;
     let mut owner = deps.owner(h, &authority);
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&combat_room));
     owner.active_generation = Some(generation);
     owner.quest_catalogue = Some(catalogue);
+    super::dreamer_room_fixtures::field_policy(&mut owner, &deps.admitted)?;
     owner.movement_cells = (&cells).into();
     let mut admitted = deps.admitted;
     deps.runtime
@@ -213,8 +228,11 @@ async fn exercise(h: &Harness) -> TestResult {
             15,
             16,
             18,
+            oteryn_protocol_oteryn::world_object::CAPABILITY_RUNE_USE_V1,
             25,
+            30,
             oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
+            oteryn_protocol_oteryn::world_object::CAPABILITY_FIELD_RUNES_V1,
         ],
     )
     .ok_or("journey capabilities")?;
@@ -250,7 +268,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .await?;
     }
     let mut parent = Parent { owner, admitted };
-    Box::pin(parent.puzzles()).await?;
+    Box::pin(parent.puzzles(h)).await?;
     let Parent {
         mut owner,
         mut admitted,
@@ -437,7 +455,7 @@ async fn exercise(h: &Harness) -> TestResult {
     // as Dread Lord with a purchased small diamond for each independent claim.
     let levers = oteryn_gameplay_quests::quest::world_callbacks::load_for(lowered.catalogue())?;
     let mut player = Parent { owner, admitted };
-    for (uid, output, approach) in [(3045, 7844, 1_i16), (3046, 7846, -1)] {
+    for (uid, output, approach) in [(3045, 768, 1_i16), (3046, 770, -1)] {
         let lever = levers
             .iter()
             .find(|row| row.quest == join.quest && row.selector.unique == Some(uid))
@@ -473,22 +491,10 @@ async fn exercise(h: &Harness) -> TestResult {
         player
             .use_item(source.position, source.appearance, None)
             .await?;
-        let entries = player
-            .owner
-            .bundle_map()
-            .ok_or("world")?
-            .facts
-            .movement_item_entries();
         assert_eq!(
-            entries
-                .iter()
-                .filter(|(pos, entry)| {
-                    (pos.x, pos.y, pos.floor) == (altar.x, altar.y, altar.floor)
-                        && entry.facts.appearance_id == output
-                })
-                .count(),
+            super::m07_dreamer_levers_fixtures::documents(h, altar, output).await?,
             1,
-            "ground output for {uid}"
+            "portable ground output for {uid}"
         );
         let [rank, claim] = lever.storage.as_slice() else {
             return Err("rank and claim".into());
@@ -575,7 +581,7 @@ impl Parent<'_, '_, '_> {
         Ok(line)
     }
 
-    async fn puzzles(&mut self) -> TestResult {
+    async fn puzzles(&mut self, h: &Harness) -> TestResult {
         self.walk(pos(32861, 32239, 9), 0).await?;
         self.arrived(pos(32861, 32235, 9)).await?;
         self.use_item(dreamer_fire_bug::SOURCE, 3134, Some(2243))
@@ -638,14 +644,17 @@ impl Parent<'_, '_, '_> {
         }
         self.walk(pos(32762, 32290, 14), 0).await?;
         self.arrived(pos(32852, 32287, 14)).await?;
-        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
-            .await?;
+        self.dispense_tokens().await?;
         for (x, y, item) in TOKENS {
             self.drop_item(pos(x, y, 14), item, 1).await?;
         }
         self.use_item(pos(32836, 32278, 14), 2772, None).await?;
+        // Cross the passage before the inner lever restores the pillars.
+        self.walk(pos(32835, 32286, 14), 0).await?;
+        self.use_item(pos(32834, 32285, 14), 2772, None).await?;
+        self.use_item(pos(32834, 32285, 14), 2772, None).await?;
         self.walk(pos(32836, 32288, 14), 0).await?;
-        self.arrived(pos(32920, 32296, 13)).await?;
+        super::dreamer_room_fixtures::dream_room!(self, h);
         for (source, destination) in [
             (pos(32920, 32297, 13), pos(32916, 32278, 14)),
             (pos(32915, 32278, 14), pos(32915, 32263, 14)),
@@ -660,7 +669,7 @@ impl Parent<'_, '_, '_> {
         self.walk(pos(32760, 32330, 14), 0).await?;
         self.arrived(pos(32844, 32238, 14)).await?;
         self.walk(pos(32840, 32226, 14), 0).await?;
-        self.arrived(pos(32844, 32229, 14)).await?;
+        self.arrived(pos(32844, 32228, 14)).await?;
         Ok(())
     }
     fn tick(&mut self, duration: Duration) -> TestResult {
@@ -738,6 +747,14 @@ impl Parent<'_, '_, '_> {
                     z: i32::from(current.floor),
                 };
                 // Travel between the colour controls without pressing another switch.
+                // Approach offerings from a free neighbour, keeping the board intact.
+                if current.floor == 14
+                    && TOKENS
+                        .iter()
+                        .any(|&(x, y, _)| (i32::from(x), i32::from(y)) == next)
+                {
+                    continue;
+                }
                 let colour_switch = current.floor == 9
                     && ((next.0 == 32816 && (32334..=32339).contains(&next.1))
                         || (next.1 == 32332 && (32818..=32823).contains(&next.0)));
@@ -798,6 +815,29 @@ impl Parent<'_, '_, '_> {
                 // A diagonal step costs three cardinal beats.
                 self.tick(Duration::from_millis(900))?;
             }
+        }
+        Ok(())
+    }
+
+    async fn dispense_tokens(&mut self) -> TestResult {
+        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
+            .await?;
+        // USE addresses the original placement, including after its first turn.
+        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
+            .await?;
+        for (at, item, count) in [
+            (pos(32838, 32264, 14), 3547, 8),
+            (pos(32839, 32263, 14), 3548, 12),
+        ] {
+            self.walk(at, 1).await?;
+            self.admitted = super::dreamer_board_fixtures::pickup(
+                &self.owner,
+                self.admitted,
+                at,
+                item_reference(&self.owner, item)?,
+                count,
+            )
+            .await?;
         }
         Ok(())
     }

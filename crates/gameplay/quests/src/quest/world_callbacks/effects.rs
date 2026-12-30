@@ -399,6 +399,14 @@ impl RewardChance {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RankDestination {
+    pub track: String,
+    pub minimum: i64,
+    pub position: super::Position,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
@@ -456,6 +464,14 @@ pub struct CallbackEffects {
     pub timed_swap_close: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub add_item: Option<GroundAddItem>,
+    /// Fresh portable stacks produced at fixed cells on the opening stroke.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ground_outputs: Vec<super::Offering>,
+    /// Reference to the guarded STEP projected by linked reversible switches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passage_exit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elemental_gate: Option<super::elemental_gate::ElementalGate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offering_fluid_subtype: Option<u8>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -618,6 +634,8 @@ pub struct CallbackEffects {
     /// Repeat the committed magic cue independently of any item transform.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub magic_repeat_after_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank_destination: Option<RankDestination>,
     /// One cue at a committed landing, or at the restored STEP origin on refusal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub teleport_effect: Option<u16>,
@@ -1793,6 +1811,14 @@ pub const TBI_TECHNOMANCER_LEVER: &str = FACTS.technomancer_lever;
 pub(super) fn valid(callback: &Callback) -> bool {
     if callback
         .effects
+        .elemental_gate
+        .as_ref()
+        .is_some_and(|gate| !gate.valid(callback))
+    {
+        return false;
+    }
+    if callback
+        .effects
         .shared_trial
         .as_ref()
         .is_some_and(|trial| !trial.valid(callback))
@@ -1800,6 +1826,17 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let effects = &callback.effects;
+    if let Some(rank) = &effects.rank_destination
+        && (callback.trigger != Trigger::StepIn
+            || callback.actor_kind != ActorKind::Player
+            || callback.teleport.is_none()
+            || callback.remote_teleport.is_some()
+            || !rank.track.starts_with("oteryn:quest-progress/")
+            || rank.minimum <= 0
+            || !(-15..=0).contains(&rank.position.floor))
+    {
+        return false;
+    }
     if effects.teleport_departure_effect
         && (effects.teleport_effect.is_none() || callback.teleport.is_none())
     {
