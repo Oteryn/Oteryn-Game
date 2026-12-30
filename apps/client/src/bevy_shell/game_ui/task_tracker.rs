@@ -57,7 +57,7 @@ fn progress(name: &str, current: u32, required: u32) -> String {
     format!(
         "{name}: {current}/{required}{}",
         if current >= required {
-            " (complete)"
+            tr!(" (complete)")
         } else {
             ""
         }
@@ -69,9 +69,9 @@ fn content(
     names: &BTreeMap<u32, String>,
     server_time: Option<Duration>,
 ) -> String {
-    let mut rows = vec!["Task tracker".to_owned()];
+    let mut rows = vec![tr!("Task tracker").to_owned()];
     if !prey.selected {
-        rows.push("Prey unavailable in this session".into());
+        rows.push(tr!("Prey unavailable in this session").into());
     } else if let Some(reply) = &prey.confirmed {
         let mut active = false;
         for slot in &reply.slots {
@@ -79,8 +79,8 @@ fn content(
                 continue;
             }
             active = true;
-            rows.push(format!("Prey · {}", prey::slot_text(slot)));
-            rows.push(format!(
+            rows.push(lfmt!("Prey · {}", prey::slot_text(slot)));
+            rows.push(lfmt!(
                 "Hunting time: {}",
                 duration(u64::from(slot.hunting_seconds))
             ));
@@ -88,17 +88,17 @@ fn content(
                 && !remaining.is_zero()
             {
                 let seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
-                rows.push(format!("Free reroll in {}", duration(seconds)));
+                rows.push(lfmt!("Free reroll in {}", duration(seconds)));
             }
         }
         if !active {
-            rows.push("No active Prey".into());
+            rows.push(tr!("No active Prey").into());
         }
     } else {
-        rows.push("Loading Prey…".into());
+        rows.push(tr!("Loading Prey…").into());
     }
     if !board.selected {
-        rows.push("Task Board unavailable in this session".into());
+        rows.push(tr!("Task Board unavailable in this session").into());
     } else if let Some(reply) = &board.weekly {
         let bounty = &reply.bounty;
         if bounty.selected != 0 {
@@ -107,7 +107,7 @@ fn content(
                 .as_ref()
                 .or_else(|| bounty.offers.get(usize::from(bounty.selected - 1)))
             {
-                rows.push(format!(
+                rows.push(lfmt!(
                     "Bounty · {}",
                     progress(
                         &task_board::creature_name(&offer.race),
@@ -115,26 +115,27 @@ fn content(
                         offer.required
                     )
                 ));
-                rows.push(format!(
+                rows.push(lfmt!(
                     "{} · {} XP · {} points · {} dust",
-                    task_board::rarity_name(offer.grade),
+                    oteryn_client_ui::localization::tr(task_board::rarity_name(offer.grade)),
                     offer.experience,
                     offer.points,
                     offer.dust
                 ));
             }
         } else {
-            rows.push("No active Bounty".into());
+            rows.push(tr!("No active Bounty").into());
         }
         let weekly = &reply.weekly;
         if weekly.started {
-            rows.push(format!(
+            rows.push(lfmt!(
                 "Weekly · week {} · x{}",
-                reply.period, weekly.multiplier
+                reply.period,
+                weekly.multiplier
             ));
             for task in &weekly.kills {
                 let name = if task.race.is_empty() {
-                    "Any creature".into()
+                    tr!("Any creature").into()
                 } else {
                     task_board::creature_name(&task.race)
                 };
@@ -144,59 +145,40 @@ fn content(
                 let name = names
                     .get(&task.item)
                     .cloned()
-                    .unwrap_or_else(|| format!("Item {}", task.item));
+                    .unwrap_or_else(|| lfmt!("Item {}", task.item));
                 rows.push(format!(
                     "{}{}",
                     progress(&name, task.current, task.required),
-                    if task.delivered { " (delivered)" } else { "" }
+                    if task.delivered {
+                        tr!(" (delivered)")
+                    } else {
+                        ""
+                    }
                 ));
             }
-            rows.push(format!(
+            rows.push(lfmt!(
                 "{} points · {} soulseals",
-                weekly.pending_points, weekly.pending_soulseals
+                weekly.pending_points,
+                weekly.pending_soulseals
             ));
-            rows.push(format!(
+            rows.push(lfmt!(
                 "Kill XP {} · Delivery XP {}",
-                weekly.kill_experience, weekly.delivery_experience
+                weekly.kill_experience,
+                weekly.delivery_experience
             ));
         } else {
-            rows.push("No active Weekly Tasks".into());
+            rows.push(tr!("No active Weekly Tasks").into());
         }
     } else {
-        rows.push("Loading tasks…".into());
+        rows.push(tr!("Loading tasks…").into());
     }
     if let Some(feedback) = board.feedback() {
-        rows.push(feedback.into());
+        rows.push(oteryn_client_ui::localization::tr(feedback).into());
     }
     if let Some(feedback) = prey.feedback {
-        rows.push(feedback.into());
+        rows.push(oteryn_client_ui::localization::tr(feedback).into());
     }
-    rows.push("Click to open Task Board".into());
-    use oteryn_client_ui::localization::{Language, current};
-    if current() == Language::Pl {
-        for row in &mut rows {
-            let translated = match row.as_str() {
-                "Task tracker" => "Cele",
-                "Loading Prey…" => "Wczytywanie zdobyczy…",
-                "Loading tasks…" => "Wczytywanie zadań…",
-                "This action is temporarily unavailable." => {
-                    "Ta czynność jest chwilowo niedostępna."
-                }
-                "The server is busy. Try again shortly." => {
-                    "Serwer jest zajęty. Spróbuj ponownie za chwilę."
-                }
-                "You are sending requests too quickly. Try again shortly." => {
-                    "Zbyt wiele żądań. Spróbuj ponownie za chwilę."
-                }
-                "No active Prey" => "Brak aktywnej zdobyczy",
-                "No active Bounty" => "Brak aktywnego zlecenia",
-                "No active Weekly Tasks" => "Brak zadań tygodniowych",
-                "Click to open Task Board" => "Otwórz tablicę zadań",
-                _ => continue,
-            };
-            *row = translated.to_owned();
-        }
-    }
+    rows.push(tr!("Click to open Task Board").into());
     rows.join("\n")
 }
 fn project(
@@ -316,14 +298,14 @@ fn project(
         (
             Destination::Toggle,
             if state.collapsed {
-                "Show task tracker"
+                tr!("Show task tracker")
             } else {
-                "Hide task tracker"
+                tr!("Hide task tracker")
             },
         ),
-        (Destination::Weekly, "Open weekly tasks"),
-        (Destination::Prey, "Open Prey"),
-        (Destination::Close, "Close task tracker"),
+        (Destination::Weekly, tr!("Open weekly tasks")),
+        (Destination::Prey, tr!("Open Prey")),
+        (Destination::Close, tr!("Close task tracker")),
     ] {
         if state.collapsed && kind != Destination::Toggle {
             continue;

@@ -65,7 +65,7 @@ fn project(
                 .next()?;
             Some((
                 entry.definition,
-                format!(
+                lfmt!(
                     "{} · {} / {} XP ({}%)",
                     entry.name,
                     entry.experience,

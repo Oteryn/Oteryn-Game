@@ -104,7 +104,7 @@ fn question(
     let Some(offer) = confirmation.quote.offers.first() else {
         return;
     };
-    let (body, buttons) = window(commands, skin, root, "Confirmation of Purchase", 380.);
+    let (body, buttons) = window(commands, skin, root, tr!("Confirmation of Purchase"), 380.);
     let (count, name) = offers::stack(&offer.title);
     let cost = format!(
         "{} {}",
@@ -115,7 +115,11 @@ fn question(
         commands,
         skin,
         body,
-        &format!("Do you want to buy the product \"{name}\" for {cost}?"),
+        &lfmt!(
+            "Do you want to buy the product \"{name}\" for {cost}?",
+            name = name,
+            cost = cost
+        ),
     );
     let product = row(commands, body);
     let artwork = panel
@@ -135,21 +139,42 @@ fn question(
         commands,
         skin,
         product,
-        &format!("{count}x {name}\nPrice: {cost}"),
+        &lfmt!(
+            "{count}x {name}\nPrice: {cost}",
+            count = count,
+            name = name,
+            cost = cost
+        ),
     );
     if hiring(&confirmation.quote)
         && let Some(sex) = hireling_sex(&confirmation.fields)
     {
         let name = confirmation.fields[HIRELING].trim();
         let text = if name.is_empty() {
-            format!("Sex: {sex}")
+            lfmt!("Sex: {sex}", sex = sex)
         } else {
-            format!("Name: {name}\nSex: {sex}")
+            lfmt!("Name: {name}\nSex: {sex}", name = name, sex = sex)
         };
         label(commands, skin, body, &text);
     }
-    button(commands, skin, buttons, key, Kind::Confirm, "Buy", true);
-    button(commands, skin, buttons, key, Kind::Cancel, "Cancel", true);
+    button(
+        commands,
+        skin,
+        buttons,
+        key,
+        Kind::Confirm,
+        tr!("Buy"),
+        true,
+    );
+    button(
+        commands,
+        skin,
+        buttons,
+        key,
+        Kind::Cancel,
+        tr!("Cancel"),
+        true,
+    );
 }
 fn rename(
     commands: &mut Commands,
@@ -159,12 +184,12 @@ fn rename(
     state: &State,
     panel: &StorePanel,
 ) {
-    let (body, buttons) = window(commands, skin, root, "Enter New Character Name", 359.);
+    let (body, buttons) = window(commands, skin, root, tr!("Enter New Character Name"), 359.);
     label(
         commands,
         skin,
         body,
-        "Please enter the new name for your character:",
+        tr!("Please enter the new name for your character:"),
     );
     field(commands, skin, body, NEW_NAME, &state.fields[NEW_NAME]);
     let feedback = label(commands, skin, body, "");
@@ -176,10 +201,18 @@ fn rename(
         buttons,
         key,
         Kind::ValidateName,
-        "Ok",
+        tr!("Ok"),
         ready,
     );
-    button(commands, skin, buttons, key, Kind::Cancel, "Cancel", true);
+    button(
+        commands,
+        skin,
+        buttons,
+        key,
+        Kind::Cancel,
+        tr!("Cancel"),
+        true,
+    );
 }
 fn transfer(
     commands: &mut Commands,
@@ -189,16 +222,17 @@ fn transfer(
     state: &State,
     panel: &StorePanel,
 ) {
-    let (body, buttons) = window(commands, skin, root, "Gift Tibia Coins", 278.);
+    let (body, buttons) = window(commands, skin, root, tr!("Gift Tibia Coins"), 278.);
     label(
         commands,
         skin,
         body,
-        "Please select the amount of Tibia Coins you like to gift and enter the name of the \
-         character that should receive the Tibia Coins.",
+        tr!(
+            "Please select the amount of Tibia Coins you like to gift and enter the name of the character that should receive the Tibia Coins."
+        ),
     );
     let recipient = row(commands, body);
-    label(commands, skin, recipient, "Recipient:");
+    label(commands, skin, recipient, tr!("Recipient:"));
     field(
         commands,
         skin,
@@ -211,7 +245,7 @@ fn transfer(
         commands,
         skin,
         body,
-        &format!("Transferable Tibia Coins: {}", grouped(giftable)),
+        &lfmt!("Transferable Tibia Coins: {}", grouped(giftable)),
     );
     if giftable >= 25 {
         let slider = amount(
@@ -226,18 +260,26 @@ fn transfer(
                 total: Arc::new(|coins: u32| {
                     // The server takes whole packs of 25.
                     let coins = (coins + 12) / 25 * 25;
-                    format!("Amount to gift: {}", grouped(u64::from(coins)))
+                    lfmt!("Amount to gift: {}", grouped(u64::from(coins)))
                 }),
             },
         );
         commands.entity(slider).observe(change_coins);
     } else {
-        label(commands, skin, body, "Amount to gift: 0");
+        label(commands, skin, body, tr!("Amount to gift: 0"));
     }
     let ready = idle(panel) && giftable >= 25;
     let gift = Kind::GiftControl(0);
-    button(commands, skin, buttons, key, gift, "Gift", ready);
-    button(commands, skin, buttons, key, Kind::Cancel, "Cancel", true);
+    button(commands, skin, buttons, key, gift, tr!("Gift"), ready);
+    button(
+        commands,
+        skin,
+        buttons,
+        key,
+        Kind::Cancel,
+        tr!("Cancel"),
+        true,
+    );
 }
 fn change_coins(event: On<ValueChange<u32>>, mut state: ResMut<State>, guard: ModalGuard) {
     if guard.allows(event.source) {
@@ -255,29 +297,37 @@ fn message(
     let ready = idle(panel);
     let (title, text) = match &notice {
         Notice::Processing => (
-            "Processing purchase.",
-            "Your purchase is being processed".to_owned(),
+            tr!("Processing purchase."),
+            tr!("Your purchase is being processed").to_owned(),
         ),
-        Notice::Unresolved(text) => ("Store", text.clone()),
+        Notice::Unresolved(text) => (tr!("Store"), text.clone()),
         Notice::Purchase(text) => {
             let accepted = panel.purchase.as_ref().is_some_and(|result| {
                 result.code == oteryn_client_runtime::cui3::store::StorePurchaseCode::Accepted
             });
             let title = if accepted {
-                "Transaction successful"
+                tr!("Transaction successful")
             } else {
-                "Transaction failed"
+                tr!("Transaction failed")
             };
             (title, text.clone())
         }
-        Notice::Gift(text, _) => ("Gift Tibia Coins", text.clone()),
+        Notice::Gift(text, _) => (tr!("Gift Tibia Coins"), text.clone()),
     };
     let (body, buttons) = window(commands, skin, root, title, 340.);
     label(commands, skin, body, &text);
     match notice {
         Notice::Unresolved(_) => {
             let retry = Kind::RetryPurchase;
-            button(commands, skin, buttons, key, retry, "Retry purchase", ready);
+            button(
+                commands,
+                skin,
+                buttons,
+                key,
+                retry,
+                tr!("Retry purchase"),
+                ready,
+            );
             button(
                 commands,
                 skin,
@@ -291,11 +341,19 @@ fn message(
         }
         Notice::Gift(_, true) => {
             let retry = Kind::GiftControl(3);
-            button(commands, skin, buttons, key, retry, "Retry", ready);
+            button(commands, skin, buttons, key, retry, tr!("Retry"), ready);
             let check = Kind::GiftControl(4);
-            button(commands, skin, buttons, key, check, "Check receipt", ready);
+            button(
+                commands,
+                skin,
+                buttons,
+                key,
+                check,
+                tr!("Check receipt"),
+                ready,
+            );
         }
         _ => {}
     }
-    button(commands, skin, buttons, key, Kind::Dismiss, "Ok", true);
+    button(commands, skin, buttons, key, Kind::Dismiss, tr!("Ok"), true);
 }

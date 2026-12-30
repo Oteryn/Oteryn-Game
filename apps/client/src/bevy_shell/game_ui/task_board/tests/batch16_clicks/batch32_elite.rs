@@ -1,5 +1,5 @@
 //! The elite switch of the bounties: refused, on, off, on again, and fixed by the choice.
-use super::{REFRESH, board, bounty};
+use super::{REFRESH, board, bounty, card_button, card_reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
     game_ui::live_client_tests::{
@@ -101,8 +101,18 @@ fn elite_is_switched_until_a_bounty_is_chosen() -> TestResult {
             let switched = [ON, ON, OFF, ON];
             assert_eq!(played.sent(COMMAND_ELITE_BOUNTY), switched);
 
-            press(&mut played, "cyclops: 0/75 | Silver | Available")?;
-            shows(&mut played, "Active: cyclops: 0/75 | Silver | Active")?;
+            let cyclops = "cyclops: 0/75 | Silver | Available";
+            played
+                .client
+                .option_press(cyclops, |app| card_button(app, cyclops))?;
+            let active = "Active: cyclops: 0/75 | Silver | Active";
+            played.until(active, |app| {
+                card_reads(
+                    app,
+                    active,
+                    &["cyclops", "0/75 kills", "Elite", "In progress"],
+                )
+            })?;
             shows(&mut played, "Elite: On")?;
             let switch = button_captioned(&mut played.client.app, "Elite: On");
             assert!(switch.is_none(), "the switch after the choice");

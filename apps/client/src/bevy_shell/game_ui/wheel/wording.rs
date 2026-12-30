@@ -10,7 +10,10 @@ pub(super) const GRADES: [&str; 4] = ["I", "II", "III", "IV"];
 
 pub(super) fn gem_name(quality: u8) -> String {
     let quality = QUALITIES.get(usize::from(quality)).copied();
-    format!("{} Gem", quality.unwrap_or("Unknown"))
+    lfmt!(
+        "{} Gem",
+        oteryn_client_ui::localization::tr(quality.unwrap_or("Unknown"))
+    )
 }
 
 /// The gem as the client draws it: the quality changes its cut and colour.
@@ -115,14 +118,14 @@ pub(super) fn effects(panel: &WheelPanel, (kind, id): Modifier, grade: u8) -> Ve
                 0 => "%",
                 1 => "",
                 2 => " s",
-                _ => " points",
+                _ => tr!(" points"),
             };
             let name = if effect
                 .name
                 .replace('_', "")
                 .eq_ignore_ascii_case("MasteryIncrease")
             {
-                "Revelation Mastery".to_owned()
+                tr!("Revelation Mastery").to_owned()
             } else {
                 effect.name.replace('_', " ")
             };
@@ -192,14 +195,20 @@ impl Vessel {
         let quality = self
             .quality
             .and_then(|quality| QUALITIES.get(usize::from(quality)));
-        let name = quality.map_or("Vessel".to_owned(), |quality| {
-            format!("Vessel for a {} Gem", quality.to_lowercase())
+        let name = quality.map_or(tr!("Vessel").to_owned(), |quality| {
+            lfmt!(
+                "Vessel for a {} Gem",
+                oteryn_client_ui::localization::tr(quality).to_lowercase()
+            )
         });
         match self.gem.and_then(|id| gem(panel, id)) {
             _ if !self.open => {
-                format!("{name}\nLocked. Fill a slice with the conviction perk Gem Vessel.")
+                lfmt!(
+                    "{name}\nLocked. Fill a slice with the conviction perk Gem Vessel.",
+                    name = name
+                )
             }
-            None => format!("{name}\nEmpty"),
+            None => lfmt!("{name}\nEmpty", name = name),
             Some(gem) => {
                 let mut text = gem_name(gem.quality);
                 for modifier in modifiers(gem) {
@@ -218,13 +227,19 @@ pub(super) fn reshape_question(panel: &WheelPanel) -> String {
         .selected_gem()
         .and_then(|gem| model::reshape_position(panel, gem));
     let Some((position, modifier)) = position.zip(panel.modifier) else {
-        return "Do you want to reshape this mod?".into();
+        return tr!("Do you want to reshape this mod?").into();
     };
     let (gold, count, kind) = model::reshape_cost(position);
-    format!(
+    lfmt!(
         "Do you want to reshape the mod '{}' for {} gold and {count} {kind} {}?",
         modifier_name(panel, modifier),
         grouped(gold),
-        if count == 1 { "fragment" } else { "fragments" },
+        if count == 1 {
+            tr!("fragment")
+        } else {
+            tr!("fragments")
+        },
+        count = count,
+        kind = kind
     )
 }

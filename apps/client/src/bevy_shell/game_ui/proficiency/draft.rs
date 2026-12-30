@@ -278,7 +278,9 @@ pub(super) fn perform(
                 .zip(panel.weapon_entry())
                 .is_none_or(|(base, current)| !same_catalogue(base, current, false))
             {
-                d.abandon("The weapon changed on the server. Choose the perks again.");
+                d.abandon(tr!(
+                    "The weapon changed on the server. Choose the perks again."
+                ));
                 return;
             }
             d.applying = true;
@@ -295,7 +297,7 @@ pub(super) fn perform(
             link.close_weapon_proficiency(panel, state.recovery_notice.as_ref());
         }
         Kind::Modify(_) | Kind::Shape(_) if d.unsaved() => {
-            d.feedback = "Apply your perks before you shape a slot.".into();
+            d.feedback = tr!("Apply your perks before you shape a slot.").into();
         }
         Kind::Slot(slot) => {
             link.weapon_proficiency_action_bound(panel, ModelAction::Slot(slot));
@@ -319,7 +321,7 @@ pub(super) fn perform(
                     ModelAction::Shape(Intent::ConfirmClear),
                 );
             } else {
-                d.feedback = "The slot changed on the server. It was not cleared.".into();
+                d.feedback = tr!("The slot changed on the server. It was not cleared.").into();
             }
         }
         Kind::Shape(intent) => {
@@ -360,12 +362,14 @@ fn send_next(link: &crate::play::PlayLink, d: &mut Draft, panel: &WeaponProficie
         if link.weapon_proficiency_action_bound(panel, ModelAction::Perk(level, perk)) {
             d.waiting = Some((level, perk));
         } else {
-            d.abandon("The server no longer allows these perks. Choose them again.");
+            d.abandon(tr!(
+                "The server no longer allows these perks. Choose them again."
+            ));
         }
     } else {
         d.applying = false;
         d.base = None;
-        d.feedback = SAVED.into();
+        d.feedback = oteryn_client_ui::localization::tr(SAVED).into();
         if let Some(observed) = d.close.take() {
             link.close_weapon_proficiency(panel, observed.as_ref());
         }
@@ -420,7 +424,9 @@ pub(super) fn advance(
         .zip(panel.weapon_entry())
         .is_none_or(|(base, current)| !same_catalogue(base, current, d.waiting.is_some()))
     {
-        d.abandon("The weapon changed on the server. The other perks were not sent.");
+        d.abandon(tr!(
+            "The weapon changed on the server. The other perks were not sent."
+        ));
         return;
     }
     if let Some((level, perk)) = d.waiting.take() {
@@ -431,7 +437,9 @@ pub(super) fn advance(
             .map(usize::from)
             != perk
         {
-            d.abandon("The server did not save the perk. The other perks were not sent.");
+            d.abandon(tr!(
+                "The server did not save the perk. The other perks were not sent."
+            ));
             return;
         }
         d.choices.remove(&level);

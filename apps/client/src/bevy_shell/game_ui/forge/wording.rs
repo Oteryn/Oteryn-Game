@@ -65,12 +65,14 @@ pub(super) fn grouped(value: u64) -> String {
 
 pub(super) fn action(operation: Operation) -> &'static str {
     match operation {
-        Operation::Fusion => "Fusion",
-        Operation::ConvergenceFusion => "Convergence Fusion",
-        Operation::Transfer => "Transfer",
-        Operation::ConvergenceTransfer => "Convergence Transfer",
-        Operation::DustToSlivers | Operation::SliversToCores | Operation::DustLimit => "Conversion",
-        Operation::QueryHistory => "History",
+        Operation::Fusion => tr!("Fusion"),
+        Operation::ConvergenceFusion => tr!("Convergence Fusion"),
+        Operation::Transfer => tr!("Transfer"),
+        Operation::ConvergenceTransfer => tr!("Convergence Transfer"),
+        Operation::DustToSlivers | Operation::SliversToCores | Operation::DustLimit => {
+            tr!("Conversion")
+        }
+        Operation::QueryHistory => tr!("History"),
     }
 }
 
@@ -78,28 +80,33 @@ pub(super) fn action(operation: Operation) -> &'static str {
 pub(super) fn bonus(bonus: u8, cost: Option<wire::Cost>) -> String {
     let used = |amount: Option<String>, what: &str| {
         amount.map_or_else(
-            || format!("used {what}"),
-            |amount| format!("used {amount} {what}"),
+            || lfmt!("used {what}", what = what),
+            |amount| lfmt!("used {amount} {what}", amount = amount, what = what),
         )
     };
     match bonus {
-        1 => format!(
+        1 => lfmt!(
             "Near! The {} was not consumed.",
-            used(cost.map(|cost| cost.dust.to_string()), "dust")
+            used(cost.map(|cost| cost.dust.to_string()), tr!("dust"))
         ),
-        2 => format!(
+        2 => lfmt!(
             "Fantastic! The {} were not consumed.",
-            used(cost.map(|cost| cost.cores.to_string()), "exalted cores")
+            used(
+                cost.map(|cost| cost.cores.to_string()),
+                tr!("exalted cores")
+            )
         ),
-        3 => format!(
+        3 => lfmt!(
             "Awesome! The {} was not consumed.",
-            used(cost.map(|cost| grouped(cost.gold)), "gold")
+            used(cost.map(|cost| grouped(cost.gold)), tr!("gold"))
         ),
-        4 => "What luck! Your item only lost one tier instead of being consumed.".into(),
-        5 => "What luck! The second item was not consumed and keeps its tier.".into(),
-        6 => "What luck! The second item was not consumed and got the new tier as well.".into(),
-        7 => "What luck! Your item gained an additional tier.".into(),
-        8 => "The protection saved the tier of your item.".into(),
+        4 => tr!("What luck! Your item only lost one tier instead of being consumed.").into(),
+        5 => tr!("What luck! The second item was not consumed and keeps its tier.").into(),
+        6 => {
+            tr!("What luck! The second item was not consumed and got the new tier as well.").into()
+        }
+        7 => tr!("What luck! Your item gained an additional tier.").into(),
+        8 => tr!("The protection saved the tier of your item.").into(),
         _ => String::new(),
     }
 }
@@ -112,44 +119,45 @@ pub(super) fn details(receipt: &Receipt) -> String {
         .map(oteryn_client_ui::item_forge::reply::reason_text);
     if !receipt.applied {
         return reason
-            .unwrap_or("The server refused the Forge action.")
+            .unwrap_or(tr!("The server refused the Forge action."))
             .into();
     }
     let spent = receipt.resources.as_ref();
     let mut text = match receipt.operation {
         Operation::DustToSlivers => spent.map_or_else(
-            || "Dust converted to slivers.".into(),
-            |r| format!("Dust converted to {} slivers.", r.slivers_created),
+            || tr!("Dust converted to slivers.").into(),
+            |r| lfmt!("Dust converted to {} slivers.", r.slivers_created),
         ),
         Operation::SliversToCores => spent.map_or_else(
-            || "Slivers converted to an exalted core.".into(),
+            || tr!("Slivers converted to an exalted core.").into(),
             |r| {
-                format!(
+                lfmt!(
                     "{} slivers converted to {} exalted core.",
-                    r.slivers_spent, r.cores_created
+                    r.slivers_spent,
+                    r.cores_created
                 )
             },
         ),
         Operation::DustLimit => spent.map_or_else(
-            || "Dust limit raised.".into(),
-            |r| format!("Dust limit raised to {}.", r.dust_limit),
+            || tr!("Dust limit raised.").into(),
+            |r| lfmt!("Dust limit raised to {}.", r.dust_limit),
         ),
         _ => {
             let tier = spent.and_then(|r| r.first_tier).map_or_else(
-                || "The item was forged.".into(),
-                |tier| format!("The item is now tier {tier}."),
+                || tr!("The item was forged.").into(),
+                |tier| lfmt!("The item is now tier {tier}.", tier = tier),
             );
             let mut text = if receipt.succeeded {
                 tier
             } else {
-                "The attempt failed.".into()
+                tr!("The attempt failed.").into()
             };
             if let Some(r) = spent {
-                text.push_str(&format!(" {} gold", grouped(r.gold_spent)));
+                text.push_str(&lfmt!(" {} gold", grouped(r.gold_spent)));
                 if r.cores_spent > 0 {
-                    text.push_str(&format!(" and {} exalted cores", r.cores_spent));
+                    text.push_str(&lfmt!(" and {} exalted cores", r.cores_spent));
                 }
-                text.push_str(" spent.");
+                text.push_str(tr!(" spent."));
             }
             text
         }
@@ -167,10 +175,10 @@ pub(super) fn effects(effects: &wire::Effects) -> String {
         .tiers
         .iter()
         .filter(|tier| tier.contains(|sign: char| !sign.is_ascii_digit()))
-        .map(|tier| format!("Tier {tier}"))
+        .map(|tier| lfmt!("Tier {tier}", tier = tier))
         .collect();
     if given.is_empty() {
-        format!("{}: no tier of this item has an effect.", effects.item.name)
+        lfmt!("{}: no tier of this item has an effect.", effects.item.name)
     } else {
         format!("{}\n{}", effects.item.name, given.join("\n"))
     }
@@ -179,7 +187,7 @@ pub(super) fn effects(effects: &wire::Effects) -> String {
 /// The word the player needs: what the server said last, or what stands in the way.
 pub(super) fn status(panel: &Panel) -> String {
     if !panel.selected {
-        return "This server has not enabled the Exaltation Forge.".into();
+        return tr!("This server has not enabled the Exaltation Forge.").into();
     }
     if let Some(feedback) = &panel.feedback {
         return feedback.clone();
@@ -197,13 +205,13 @@ pub(super) fn status(panel: &Panel) -> String {
         return feedback.clone();
     }
     if panel.pending {
-        return "Waiting for the server…".into();
+        return tr!("Waiting for the server…").into();
     }
     if panel.retry.is_some() {
-        return "The result of your last attempt is not known yet.".into();
+        return tr!("The result of your last attempt is not known yet.").into();
     }
     if !panel.preview.selected {
-        return "This server does not list the items for the forge.".into();
+        return tr!("This server does not list the items for the forge.").into();
     }
     String::new()
 }

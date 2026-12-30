@@ -33,9 +33,13 @@ fn shortcut_app(link: crate::play::PlayLink) -> TestResult<App> {
 fn click(app: &mut App, label: &str, button: PointerButton) -> TestResult {
     let entity = app
         .world_mut()
-        .query::<(Entity, &Text)>()
+        .query::<(Entity, AnyOf<(&Text, &Name)>)>()
         .iter(app.world())
-        .find_map(|(entity, text)| text.0.starts_with(label).then_some(entity))
+        .find_map(|(entity, (text, name))| {
+            let row = text.map(|text| text.0.as_str()).or(name.map(Name::as_str));
+            row.is_some_and(|row| row.starts_with(label))
+                .then_some(entity)
+        })
         .ok_or("Task Board row")?;
     app.world_mut().trigger(PointerClick {
         entity,

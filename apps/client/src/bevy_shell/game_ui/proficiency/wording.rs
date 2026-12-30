@@ -77,10 +77,26 @@ fn titled(value: &str) -> String {
 }
 fn skill(name: &str) -> String {
     match name {
-        "magic" | "magic level" => "Magic Level".into(),
-        "shield" | "shielding" => "Shielding".into(),
-        "distance" => "Distance Fighting".into(),
-        "sword" | "club" | "axe" | "fist" => format!("{} Fighting", titled(name)),
+        "magic" | "magic level" => tr!("Magic Level").into(),
+        "shield" | "shielding" => tr!("Shielding").into(),
+        "distance" => tr!("Distance Fighting").into(),
+        "sword" => tr!("Sword Fighting").into(),
+        "club" => tr!("Club Fighting").into(),
+        "axe" => tr!("Axe Fighting").into(),
+        "fist" => tr!("Fist Fighting").into(),
+        other => titled(other),
+    }
+}
+
+fn element_name(name: &str) -> String {
+    match name {
+        "physical" => tr!("Physical").into(),
+        "fire" => tr!("Fire").into(),
+        "energy" => tr!("Energy").into(),
+        "earth" => tr!("Earth").into(),
+        "ice" => tr!("Ice").into(),
+        "holy" => tr!("Holy").into(),
+        "death" => tr!("Death").into(),
         other => titled(other),
     }
 }
@@ -102,32 +118,38 @@ fn known(description: &str) -> Option<Perk> {
             .filter_map(|field| field.split_once(": "))
             .collect(),
     );
-    let element = || fields.get("element").map(titled);
+    let element = || fields.get("element").map(element_name);
     let skilled = || fields.get("skill").map(skill);
     let of_skill = |end: &str| {
-        Some(format!(
+        Some(lfmt!(
             "{} of your {} {end}",
             fields.percent()?,
-            skilled()?
+            skilled()?,
+            end = end
         ))
     };
     let share = |end: &str| Some(format!("{} {end}", fields.percent()?));
     let plain = |end: &str| Some(format!("{} {end}", fields.flat()?));
     let (name, text, letters, ground) = match kind {
-        "attack damage" => ("Attack Damage", plain("attack")?, "ATK", RED),
-        "defence" => ("Defence", plain("defence")?, "DEF", BLUE),
-        "weapon shield defence" => ("Weapon Shield Mod", plain("defence modifier")?, "MOD", BLUE),
-        "skill bonus" => ("Skill Bonus", plain(&skilled()?)?, "SKL", GREEN),
+        "attack damage" => (tr!("Attack Damage"), plain(tr!("attack"))?, "ATK", RED),
+        "defence" => (tr!("Defence"), plain(tr!("defence"))?, "DEF", BLUE),
+        "weapon shield defence" => (
+            tr!("Weapon Shield Mod"),
+            plain(tr!("defence modifier"))?,
+            "MOD",
+            BLUE,
+        ),
+        "skill bonus" => (tr!("Skill Bonus"), plain(&skilled()?)?, "SKL", GREEN),
         "specialized magic level" => (
-            "Special Magic Boost",
-            plain(&format!("{} Magic Level", element()?))?,
+            tr!("Special Magic Boost"),
+            plain(&lfmt!("{} Magic Level", element()?))?,
             "ML",
             PURPLE,
         ),
-        "spell augment" => ("Spell Augment", augment(&fields)?, "SPL", PURPLE),
+        "spell augment" => (tr!("Spell Augment"), augment(&fields)?, "SPL", PURPLE),
         "bestiary class damage" => (
-            "Bestiary Damage",
-            share(&format!(
+            tr!("Bestiary Damage"),
+            share(&lfmt!(
                 "damage against {}",
                 fields.get("bestiary class name")?
             ))?,
@@ -135,20 +157,20 @@ fn known(description: &str) -> Option<Perk> {
             GREEN,
         ),
         "boss damage" => (
-            "Powerful Foe Bonus",
-            share("damage against bosses and Sinister Embraced")?,
+            tr!("Powerful Foe Bonus"),
+            share(tr!("damage against bosses and Sinister Embraced"))?,
             "BOS",
             RED,
         ),
         "critical hit chance" => (
-            "Critical Hit Chance",
-            share("critical hit chance")?,
+            tr!("Critical Hit Chance"),
+            share(tr!("critical hit chance"))?,
             "CRT",
             GOLD,
         ),
         "elemental critical hit chance" => (
-            "Element Critical Hit Chance",
-            share(&format!(
+            tr!("Element Critical Hit Chance"),
+            share(&lfmt!(
                 "critical hit chance for {} spells and runes",
                 element()?
             ))?,
@@ -156,26 +178,26 @@ fn known(description: &str) -> Option<Perk> {
             PURPLE,
         ),
         "rune critical hit chance" => (
-            "Rune Critical Hit Chance",
-            share("critical hit chance for offensive runes")?,
+            tr!("Rune Critical Hit Chance"),
+            share(tr!("critical hit chance for offensive runes"))?,
             "CRT",
             BLUE,
         ),
         "auto attack critical hit chance" => (
-            "Auto-Attack Critical Hit Chance",
-            share("critical hit chance for auto-attacks")?,
+            tr!("Auto-Attack Critical Hit Chance"),
+            share(tr!("critical hit chance for auto-attacks"))?,
             "CRT",
             RED,
         ),
         "critical extra damage" => (
-            "Critical Extra Damage",
-            share("critical extra damage")?,
+            tr!("Critical Extra Damage"),
+            share(tr!("critical extra damage"))?,
             "CXD",
             GOLD,
         ),
         "elemental critical extra damage" => (
-            "Element Critical Extra Damage",
-            share(&format!(
+            tr!("Element Critical Extra Damage"),
+            share(&lfmt!(
                 "critical extra damage for {} spells and runes",
                 element()?
             ))?,
@@ -183,70 +205,95 @@ fn known(description: &str) -> Option<Perk> {
             PURPLE,
         ),
         "rune critical extra damage" => (
-            "Rune Critical Extra Damage",
-            share("critical extra damage for offensive runes")?,
+            tr!("Rune Critical Extra Damage"),
+            share(tr!("critical extra damage for offensive runes"))?,
             "CXD",
             BLUE,
         ),
         "auto attack critical extra damage" => (
-            "Auto-Attack Critical Extra Damage",
-            share("critical extra damage for auto-attacks")?,
+            tr!("Auto-Attack Critical Extra Damage"),
+            share(tr!("critical extra damage for auto-attacks"))?,
             "CXD",
             RED,
         ),
-        "life leech" => ("Life Leech", share("life leech")?, "HP", RED),
-        "mana leech" => ("Mana Leech", share("mana leech")?, "MP", BLUE),
-        "life on hit" => ("Life Gain on Hit", plain("hit points on hit")?, "HP", RED),
-        "mana on hit" => ("Mana Gain on Hit", plain("mana on hit")?, "MP", BLUE),
-        "life on kill" => ("Life Gain on Kill", plain("hit points on kill")?, "HP", RED),
-        "mana on kill" => ("Mana Gain on Kill", plain("mana on kill")?, "MP", BLUE),
+        "life leech" => (tr!("Life Leech"), share(tr!("life leech"))?, "HP", RED),
+        "mana leech" => (tr!("Mana Leech"), share(tr!("mana leech"))?, "MP", BLUE),
+        "life on hit" => (
+            tr!("Life Gain on Hit"),
+            plain(tr!("hit points on hit"))?,
+            "HP",
+            RED,
+        ),
+        "mana on hit" => (
+            tr!("Mana Gain on Hit"),
+            plain(tr!("mana on hit"))?,
+            "MP",
+            BLUE,
+        ),
+        "life on kill" => (
+            tr!("Life Gain on Kill"),
+            plain(tr!("hit points on kill"))?,
+            "HP",
+            RED,
+        ),
+        "mana on kill" => (
+            tr!("Mana Gain on Kill"),
+            plain(tr!("mana on kill"))?,
+            "MP",
+            BLUE,
+        ),
         "damage at range" => (
-            "Perfect Shot Damage",
-            plain(&format!("damage at range {}", fields.get("range")?))?,
+            tr!("Perfect Shot Damage"),
+            plain(&lfmt!("damage at range {}", fields.get("range")?))?,
             "PSD",
             GREEN,
         ),
-        "ranged hit chance" => ("Ranged Hit Chance", share("hit chance")?, "HIT", GREEN),
-        "attack range" => ("Attack Range", plain("range")?, "RNG", GREEN),
+        "ranged hit chance" => (
+            tr!("Ranged Hit Chance"),
+            share(tr!("hit chance"))?,
+            "HIT",
+            GREEN,
+        ),
+        "attack range" => (tr!("Attack Range"), plain(tr!("range"))?, "RNG", GREEN),
         "skill scaled auto attack damage" => (
-            "Skill Percentage Auto-Attack Damage",
-            of_skill("as extra damage for auto-attacks")?,
+            tr!("Skill Percentage Auto-Attack Damage"),
+            of_skill(tr!("as extra damage for auto-attacks"))?,
             "S%",
             RED,
         ),
         "skill scaled spell damage" => (
-            "Skill Percentage Spell Damage",
-            of_skill("as extra damage for your spells")?,
+            tr!("Skill Percentage Spell Damage"),
+            of_skill(tr!("as extra damage for your spells"))?,
             "S%",
             PURPLE,
         ),
         "skill scaled healing" => (
-            "Skill Percentage Spell Healing",
-            of_skill("as extra healing for your spells")?,
+            tr!("Skill Percentage Spell Healing"),
+            of_skill(tr!("as extra healing for your spells"))?,
             "S%",
             GREEN,
         ),
         "armor penetration" => (
-            "Armor Penetration",
-            share("armor penetration")?,
+            tr!("Armor Penetration"),
+            share(tr!("armor penetration"))?,
             "PEN",
             GOLD,
         ),
         "elemental pierce" => (
-            "Elemental Pierce",
-            share(&format!("{} pierce", element()?))?,
+            tr!("Elemental Pierce"),
+            share(&lfmt!("{} pierce", element()?))?,
             "PRC",
             PURPLE,
         ),
         "alpha strike damage" => (
-            "Damage vs Full HP",
-            share("damage against targets with full hit points")?,
+            tr!("Damage vs Full HP"),
+            share(tr!("damage against targets with full hit points"))?,
             "MAX",
             RED,
         ),
         "omega strike damage" => (
-            "Damage vs Low HP",
-            share("damage against targets below 30% hit points")?,
+            tr!("Damage vs Low HP"),
+            share(tr!("damage against targets below 30% hit points"))?,
             "LOW",
             RED,
         ),
@@ -265,18 +312,29 @@ fn augment(fields: &Fields) -> Option<String> {
         .get("spell client id")
         .and_then(|id| id.parse::<u32>().ok())
         .and_then(|id| SPELLS.iter().find(|(known, _)| *known == id))
-        .map_or("a spell", |(_, name)| *name);
+        .map_or(tr!("a spell"), |(_, name)| *name);
     let effect = match fields.get("augment")? {
-        "cooldown" => return Some(format!("{}s cooldown for {spell}", fields.flat()?)),
-        "healing" => "healing",
-        "base damage" => "base damage",
-        "life leech" => "life leech",
-        "mana leech" => "mana leech",
-        "critical extra damage" => "critical extra damage",
-        "critical hit chance" => "critical hit chance",
+        "cooldown" => {
+            return Some(lfmt!(
+                "{}s cooldown for {spell}",
+                fields.flat()?,
+                spell = spell
+            ));
+        }
+        "healing" => tr!("healing"),
+        "base damage" => tr!("base damage"),
+        "life leech" => tr!("life leech"),
+        "mana leech" => tr!("mana leech"),
+        "critical extra damage" => tr!("critical extra damage"),
+        "critical hit chance" => tr!("critical hit chance"),
         _ => return None,
     };
-    Some(format!("{} {effect} for {spell}", fields.percent()?))
+    Some(lfmt!(
+        "{} {effect} for {spell}",
+        fields.percent()?,
+        effect = effect,
+        spell = spell
+    ))
 }
 
 /// The spells of the perks by their client ids (`SpellAugmentIcons` of `const.lua`).
@@ -356,29 +414,29 @@ pub(super) fn outcome(result: &str) -> &str {
         .and_then(|(_, rest)| rest.split(';').next())
         .map_or(result, str::trim);
     match name {
-        "Accepted" => ACCEPTED,
-        "Rejected" | "NotAdmitted" => "The server does not offer this change for the weapon.",
-        "UnknownTrack" => "You have no proficiency with this weapon yet.",
-        "NotUnlocked" => "This level is not unlocked yet.",
-        "InvalidPerk" => "The weapon does not have this perk.",
-        "NotInProtectionZone" => "You can change perks only in a protection zone.",
-        "ModifiedLevel" => "Clear the slot that shapes this level first.",
-        "Busy" => "The server is busy. Try again.",
-        "RateLimited" => "You are changing perks too fast. Try again in a moment.",
+        "Accepted" => oteryn_client_ui::localization::tr(ACCEPTED),
+        "Rejected" | "NotAdmitted" => tr!("The server does not offer this change for the weapon."),
+        "UnknownTrack" => tr!("You have no proficiency with this weapon yet."),
+        "NotUnlocked" => tr!("This level is not unlocked yet."),
+        "InvalidPerk" => tr!("The weapon does not have this perk."),
+        "NotInProtectionZone" => tr!("You can change perks only in a protection zone."),
+        "ModifiedLevel" => tr!("Clear the slot that shapes this level first."),
+        "Busy" => tr!("The server is busy. Try again."),
+        "RateLimited" => tr!("You are changing perks too fast. Try again in a moment."),
         "Conflict" | "StaleRevision" | "RevisionChanged" | "ShapingOutdated" => {
-            "The weapon changed on the server. Try again."
+            tr!("The weapon changed on the server. Try again.")
         }
-        "NoSelection" => "Choose a perk for this level first.",
-        "SlotOccupied" => "This slot already shapes a level.",
-        "LevelTaken" => "The other slot already shapes this level.",
-        "NotModified" => "This slot is empty.",
-        "RankMax" => "This slot has the highest rank.",
-        "OfferPending" => "Choose or decline the offered perks first.",
-        "NoOffer" => "The server has no offer for this slot.",
-        "PoolTooSmall" => "There are not enough perks to offer.",
-        "InsufficientDust" => "You do not have enough dust.",
-        "NoOrb" => "You do not have an orb.",
-        _ if result.contains(';') => "The server refused the change.",
+        "NoSelection" => tr!("Choose a perk for this level first."),
+        "SlotOccupied" => tr!("This slot already shapes a level."),
+        "LevelTaken" => tr!("The other slot already shapes this level."),
+        "NotModified" => tr!("This slot is empty."),
+        "RankMax" => tr!("This slot has the highest rank."),
+        "OfferPending" => tr!("Choose or decline the offered perks first."),
+        "NoOffer" => tr!("The server has no offer for this slot."),
+        "PoolTooSmall" => tr!("There are not enough perks to offer."),
+        "InsufficientDust" => tr!("You do not have enough dust."),
+        "NoOrb" => tr!("You do not have an orb."),
+        _ if result.contains(';') => tr!("The server refused the change."),
         _ => result,
     }
 }

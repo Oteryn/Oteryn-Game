@@ -349,3 +349,23 @@ fn the_further_items_are_read_without_a_button() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn a_polish_player_reads_and_uses_the_forge_in_polish() -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+    scenario(|| {
+        with_language(Language::Pl, || {
+            for size in SIZES {
+                let mut live = opened(size)?;
+                live.reads("Kuźnia egzaltacji", window)?;
+                live.reads("Wybierz przedmiot do fuzji", window)?;
+                live.client
+                    .click("Wymiana", |app| button_captioned(app, "Wymiana"))?;
+                for caption in ["Zamień pył", "Zamień odłamki", "Zwiększ limit pyłu"] {
+                    live.reads(caption, window)?;
+                }
+            }
+            Ok(())
+        })
+    })
+}

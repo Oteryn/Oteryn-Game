@@ -56,12 +56,13 @@ impl WeeklyDeliveryConfirmation {
         let quantity = self.quantity;
         name.map_or_else(
             || {
-                format!(
-                    "Do you really want to deliver {quantity}x item {}?",
+                lfmt!(
+                    "Do you really want to deliver {}x item {}?",
+                    quantity,
                     self.item
                 )
             },
-            |name| format!("Do you really want to deliver {quantity}x {name}?"),
+            |name| lfmt!("Do you really want to deliver {}x {}?", quantity, name),
         )
     }
 

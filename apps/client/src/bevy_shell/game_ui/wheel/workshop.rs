@@ -132,7 +132,7 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View 
         commands,
         skins,
         page,
-        "Enhance Mod Grade",
+        tr!("Enhance Mod Grade"),
         Vec2::new(352., 522.),
     );
     let right = group(
@@ -161,7 +161,7 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View 
         },
     );
     let filter = &draw.state.shop;
-    label(commands, skins, bar, "Type to search", Some(DIM));
+    label(commands, skins, bar, tr!("Type to search"), Some(DIM));
     let spec = SearchSpec {
         text: &filter.search,
         width: px(155.),
@@ -170,7 +170,9 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View 
     };
     let field = search(commands, skins, bar, spec);
     commands.entity(field).observe(searched);
-    let options = FILTERS.map(str::to_owned).to_vec();
+    let options = FILTERS
+        .map(|caption| oteryn_client_ui::localization::tr(caption).to_owned())
+        .to_vec();
     let field = combo(commands, skins, bar, options, filter.filter, 155.);
     commands.entity(field).observe(filtered);
     let holder = commands
@@ -244,7 +246,7 @@ impl View {
             if let Some(details) = details {
                 show_details(commands, draw.skins, holder, details);
             } else {
-                let text = "There are no mods that match your filters.";
+                let text = tr!("There are no mods that match your filters.");
                 label(commands, draw.skins, holder, text, Some(DIM));
             }
         });
@@ -294,7 +296,7 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
                 ..default()
             },
         );
-        let caption = format!("Grade {}", wording::GRADES[index]);
+        let caption = lfmt!("Grade {}", wording::GRADES[index]);
         label(commands, skins, name, caption, color);
         let text = group(
             commands,
@@ -332,25 +334,25 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
         skins,
         row,
         Kind::Enhance(details.modifier, cost.grade),
-        "Enhance",
+        tr!("Enhance"),
         64.,
         details.ready && !short,
     );
     let hint = if short {
-        "You do not have enough gold or fragments."
+        tr!("You do not have enough gold or fragments.")
     } else {
-        "Raises the grade of this mod in all your gems."
+        tr!("Raises the grade of this mod in all your gems.")
     };
     commands.entity(entity).try_insert(HoverText(hint.into()));
     let kind = if details.modifier.0 == 0 {
-        "lesser"
+        tr!("lesser")
     } else {
-        "greater"
+        tr!("greater")
     };
     for (text, short) in [
-        (format!("{} gold", wording::price(cost.gold)), cost.short[0]),
+        (lfmt!("{} gold", wording::price(cost.gold)), cost.short[0]),
         (
-            format!("{} {kind} fragments", cost.fragments),
+            lfmt!("{} {kind} fragments", cost.fragments, kind = kind),
             cost.short[1],
         ),
     ] {
@@ -384,9 +386,9 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
     let grade = wording::GRADES[usize::from(wording::active_grade(panel, modifier))];
     let count = holding(panel, modifier).count();
     let foot = if count > 0 {
-        format!("Grade {grade}   x {count}")
+        lfmt!("Grade {grade}   x {count}", grade = grade, count = count)
     } else {
-        format!("Grade {grade}")
+        lfmt!("Grade {grade}", grade = grade)
     };
     for (text, color) in [
         (wording::modifier_name(panel, modifier), None),

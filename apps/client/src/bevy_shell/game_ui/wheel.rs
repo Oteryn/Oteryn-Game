@@ -345,11 +345,11 @@ fn review(commands: &mut Commands, skins: &Skins, state: &mut State, panel: &Whe
             let reshape =
                 review.command.kind == model::atelier::v2::COMMAND_TYPE_ATELIER_V2_RESHAPE;
             let (title, message) = if reshape {
-                ("Reshape Mod", wording::reshape_question(panel))
+                (tr!("Reshape Mod"), wording::reshape_question(panel))
             } else {
                 (
-                    "Destroy Gem",
-                    "Are you sure you want to destroy this gem?".to_owned(),
+                    tr!("Destroy Gem"),
+                    tr!("Are you sure you want to destroy this gem?").to_owned(),
                 )
             };
             parts::ask(commands, skins, asking, title, &message);

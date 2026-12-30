@@ -69,17 +69,17 @@ pub(super) fn picture(artwork: &Artwork, count: u32) -> Picture {
 /// The name of a payment as OTClient's purchase question writes it.
 pub(super) fn money(currency: &str) -> &'static str {
     if currency == cosmetic_tokens::CURRENCY {
-        "cosmetic tokens"
+        tr!("cosmetic tokens")
     } else {
-        "regular coins"
+        tr!("regular coins")
     }
 }
 /// A price as the lists show it.
 pub(super) fn price(offer: &StoreOffer) -> String {
     let unit = if offer.currency == cosmetic_tokens::CURRENCY {
-        "tokens"
+        tr!("tokens")
     } else {
-        "coins"
+        tr!("coins")
     };
     format!("{} {unit}", super::super::hud::grouped(offer.price))
 }
@@ -105,9 +105,9 @@ pub(super) fn refusal(
     fields: &[String; 5],
 ) -> Option<&'static str> {
     if !affordable(panel, offer) {
-        Some("You don't have enough coins")
+        Some(tr!("You don't have enough coins"))
     } else if offer.offer_key == CHARACTER_NAME_CHANGE_OFFER && !panel.name_input_supported {
-        Some("The product is not available for this character")
+        Some(tr!("The product is not available for this character"))
     } else if offer.offer_key == HIRE_OFFER && hireling_sex(fields).is_none() {
         Some(oteryn_client_ui::tr!(
             "Choose Male or Female before buying the hireling"

@@ -185,21 +185,31 @@ fn grid(commands: &mut Commands, draw: &Draw, parent: Entity, role: Role) -> (En
         .observe(choose);
     let text = match (role, convergence(draw.panel.operation)) {
         (Role::Fuse, false) => {
-            "Select an item to fuse. You need a second item of the same kind and tier, which will be consumed."
+            tr!(
+                "Select an item to fuse. You need a second item of the same kind and tier, which will be consumed."
+            )
         }
         (Role::Fuse, true) => {
-            "Select a classification 4 item to fuse. The second item can be another classification 4 item of the same tier."
+            tr!(
+                "Select a classification 4 item to fuse. The second item can be another classification 4 item of the same tier."
+            )
         }
         (Role::Partner, _) => {
-            "Select the second item. It is worn in the same place as the first one and will be consumed."
+            tr!(
+                "Select the second item. It is worn in the same place as the first one and will be consumed."
+            )
         }
         (Role::Donor, true) => {
-            "You can transfer the tier of a classification 4 item to another item of the same classification. To do this, you must have at least one tier 1 item that will be consumed during the transfer and additional resources. The other item will receive the tier of the consumed item."
+            tr!(
+                "You can transfer the tier of a classification 4 item to another item of the same classification. To do this, you must have at least one tier 1 item that will be consumed during the transfer and additional resources. The other item will receive the tier of the consumed item."
+            )
         }
         (Role::Donor, false) => {
-            "You can transfer the tier of an item to another item of the same classification. To do so, you need at least a tier 2 item that will be consumed during the transfer and additional resources. The other item will receive the consumed item's tier reduced by one."
+            tr!(
+                "You can transfer the tier of an item to another item of the same classification. To do so, you need at least a tier 2 item that will be consumed during the transfer and additional resources. The other item will receive the consumed item's tier reduced by one."
+            )
         }
-        (Role::Receiver, _) => "Select the item to which you want to transfer the tier.",
+        (Role::Receiver, _) => tr!("Select the item to which you want to transfer the tier."),
     };
     hint(commands, entity, text);
     (entity, role)
@@ -227,9 +237,9 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
     let fusion = draw.state.tab == Tab::Fusion;
     let size = Vec2::new(465., 116.);
     let title = if fusion {
-        "Select Item For Fusion"
+        tr!("Select Item For Fusion")
     } else {
-        "Select Items for the Transfer"
+        tr!("Select Items for the Transfer")
     };
     let upper = boxed(commands, skins, page, title, size);
     let role = if fusion { Role::Fuse } else { Role::Donor };
@@ -246,15 +256,17 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
     for _ in 0..3 {
         arrow(commands, arrows, true);
     }
-    let check = check_box(commands, skins, centre, "Convergence", converging);
+    let check = check_box(commands, skins, centre, tr!("Convergence"), converging);
     commands.entity(check).observe(converge);
     hint(
         commands,
         check,
         if fusion {
-            "A convergence fusion always succeeds and fuses two different classification 4 items of the same tier."
+            tr!(
+                "A convergence fusion always succeeds and fuses two different classification 4 items of the same tier."
+            )
         } else {
-            "A convergence transfer does not reduce the tier of the consumed item."
+            tr!("A convergence transfer does not reduce the tier of the consumed item.")
         },
     );
     let mut other = None;
@@ -265,10 +277,10 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, convergi
         other = Some(grid(commands, draw, upper, Role::Receiver));
     }
     let title = match (fusion, converging) {
-        (true, false) => "Further Items Needed For Fusion",
-        (true, true) => "Further Items Needed For Convergence Fusion",
-        (false, false) => "Transfer Requirements",
-        (false, true) => "Convergence Transfer Requirements",
+        (true, false) => tr!("Further Items Needed For Fusion"),
+        (true, true) => tr!("Further Items Needed For Convergence Fusion"),
+        (false, false) => tr!("Transfer Requirements"),
+        (false, true) => tr!("Convergence Transfer Requirements"),
     };
     let lower = boxed(commands, skins, page, title, size);
     if fusion && converging {
@@ -345,11 +357,11 @@ impl View {
                     commands,
                     entity,
                     match slot {
-                        Some(slot) => format!(
+                        Some(slot) => lfmt!(
                             "{} after the fusion. Click it to see what each tier gives.",
                             slot.name
                         ),
-                        None => "Select an item to fuse.".into(),
+                        None => tr!("Select an item to fuse.").into(),
                     },
                 );
             });
@@ -385,13 +397,13 @@ impl View {
                 commands,
                 entity,
                 match (fusion, shown.enabled) {
-                    (true, true) => "Click here to fuse the two items.",
+                    (true, true) => tr!("Click here to fuse the two items."),
                     (true, false) => {
-                        "Select an item and have all that the fusion needs to fuse it."
+                        tr!("Select an item and have all that the fusion needs to fuse it.")
                     }
-                    (false, true) => "Click here to transfer the tier.",
+                    (false, true) => tr!("Click here to transfer the tier."),
                     (false, false) => {
-                        "Select both items and have all that the transfer needs to transfer the tier."
+                        tr!("Select both items and have all that the transfer needs to transfer the tier.")
                     }
                 },
             );
@@ -463,14 +475,18 @@ impl View {
                 let (count, about) = match &shown.consumed {
                     Some((slot, count)) => (
                         *count,
-                        format!(
+                        lfmt!(
                             "{} with tier {} will be consumed during the {}.",
                             slot.name,
                             slot.tier,
-                            if fusion { "fusion" } else { "transfer" }
+                            if fusion {
+                                tr!("fusion")
+                            } else {
+                                tr!("transfer")
+                            }
                         ),
                     ),
-                    None => (0, "No item is selected yet.".into()),
+                    None => (0, tr!("No item is selected yet.").into()),
                 };
                 need(
                     commands,
@@ -480,10 +496,14 @@ impl View {
                     about,
                 );
             }
-            let what = if fusion { "fusion" } else { "transfer" };
+            let what = if fusion {
+                tr!("fusion")
+            } else {
+                tr!("transfer")
+            };
             let lacking = |short: bool| {
                 if short {
-                    " Unfortunately you do not have the needed amount."
+                    tr!(" Unfortunately you do not have the needed amount.")
                 } else {
                     ""
                 }
@@ -493,10 +513,11 @@ impl View {
                 Some(&Slot::resource(DUST)),
                 shown.dust.to_string(),
                 shown.dust_short,
-                format!(
+                lfmt!(
                     "A {what} requires {} dust.{}",
                     shown.dust,
-                    lacking(shown.dust_short)
+                    lacking(shown.dust_short),
+                    what = what
                 ),
             );
             if !fusion {
@@ -506,9 +527,10 @@ impl View {
                     Some(&Slot::resource(CORE)),
                     cores.clone(),
                     shown.cores_short,
-                    format!(
+                    lfmt!(
                         "A transfer requires {cores} exalted cores.{}",
-                        lacking(shown.cores_short)
+                        lacking(shown.cores_short),
+                        cores = cores
                     ),
                 );
             }
@@ -546,21 +568,21 @@ impl View {
             for (kind, name, value, caption, on, possible, about) in [
                 (
                     Kind::Boost,
-                    "Success Rate:",
+                    tr!("Success Rate:"),
                     shown.success,
-                    "Improve to 65%",
+                    tr!("Improve to 65%"),
                     shown.boost,
                     shown.possible[0],
-                    "Use an exalted core to improve the success rate of the fusion.",
+                    tr!("Use an exalted core to improve the success rate of the fusion."),
                 ),
                 (
                     Kind::Protect,
-                    "Tier Loss:",
+                    tr!("Tier Loss:"),
                     shown.loss,
-                    "Reduce to 50%",
+                    tr!("Reduce to 50%"),
                     shown.protect,
                     shown.possible[1],
-                    "Use an exalted core to reduce the chance that the second item loses a tier when the fusion fails.",
+                    tr!("Use an exalted core to reduce the chance that the second item loses a tier when the fusion fails."),
                 ),
             ] {
                 let option = group(

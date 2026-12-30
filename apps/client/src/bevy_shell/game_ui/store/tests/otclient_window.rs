@@ -250,3 +250,29 @@ fn history_dates_and_names_are_words_for_the_player() {
         "Mount Corpsefire Skull"
     );
 }
+
+#[test]
+fn a_polish_player_reads_and_uses_the_store_in_polish() -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+    scenario(|| {
+        with_language(Language::Pl, || {
+            for size in SIZES {
+                let mut live = Live::opened_by(size, "store", &[STORE], &[])?;
+                browsed(&mut live, &stock())?;
+                live.shows("6 monet")?;
+                for caption in ["Szukaj", "Historia", "Ostatnio dodane"] {
+                    live.shows(caption)?;
+                }
+                press(&mut live, "Cosmetics")?;
+                browsed(&mut live, &stock())?;
+                press(&mut live, "Najpopularniejsze")?;
+                press(&mut live, "Najtańsze")?;
+                assert_eq!(browsed(&mut live, &stock())?.sort, 3);
+                for english in ["Search", "History", "Recently Added", "Lowest Price"] {
+                    assert!(!live.says(english), "{size:?} {english}");
+                }
+            }
+            Ok(())
+        })
+    })
+}

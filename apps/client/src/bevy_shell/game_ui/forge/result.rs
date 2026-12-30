@@ -95,17 +95,17 @@ impl Show {
     /// changes between the press and the release does not take the button away.
     pub fn button(&self) -> Option<&'static str> {
         if self.bonus {
-            Some("Close")
+            Some(tr!("Close"))
         } else {
             (self.step >= DONE).then_some(if self.receipt.bonus > 0 {
-                "Next"
+                tr!("Next")
             } else {
-                "Close"
+                tr!("Close")
             })
         }
     }
     pub fn shown(&self) -> Shown {
-        let title = format!("{} Result", action(self.receipt.operation));
+        let title = lfmt!("{} Result", action(self.receipt.operation));
         let done = self.step >= DONE;
         let good = self.receipt.succeeded;
         let tiers = self
@@ -206,13 +206,13 @@ pub(super) fn draw(commands: &mut Commands, skins: &Skins, body: Entity, shown: 
             commands,
             skins,
             text,
-            format!("Your {what} attempt was"),
+            lfmt!("Your {what} attempt was", what = what),
             None,
         );
         let (word, color) = if good {
-            ("successful.", GOOD)
+            (tr!("successful."), GOOD)
         } else {
-            ("failed.", SHORT)
+            (tr!("failed."), SHORT)
         };
         label(commands, skins, text, word, Some(color));
     }

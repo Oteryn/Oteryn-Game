@@ -371,3 +371,25 @@ fn a_refused_reset_brings_the_points_back_and_an_accepted_one_empties_the_wheel(
         Ok(())
     })
 }
+
+#[test]
+fn a_polish_player_reads_and_uses_the_wheel_in_polish() -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+    scenario(|| {
+        with_language(Language::Pl, || {
+            for size in SIZES {
+                let mut live = open(size)?;
+                for caption in ["Dostępne punkty awansu", "Pracownia klejnotów"] {
+                    live.shows(caption)?;
+                }
+                live.shows("Atuty oddania")?;
+                press(&mut live, "the summary", &Kind::Fold)?;
+                live.shows("Podsumowanie")?;
+                for english in ["Promotion Points", "Gem Atelier", "Dedication Perks"] {
+                    assert!(!live.says(english), "{size:?} {english}");
+                }
+            }
+            Ok(())
+        })
+    })
+}

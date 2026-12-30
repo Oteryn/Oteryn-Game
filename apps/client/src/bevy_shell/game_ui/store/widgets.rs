@@ -237,7 +237,7 @@ fn footer(
         // The same button leaves the history again.
         (Kind::Products, ready)
     };
-    button(commands, skin, bar, key, kind, "History", enabled);
+    button(commands, skin, bar, key, kind, tr!("History"), enabled);
     button(
         commands,
         skin,

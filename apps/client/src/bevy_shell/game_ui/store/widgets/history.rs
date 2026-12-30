@@ -59,7 +59,7 @@ fn table(state: &State) -> Option<Table> {
 }
 fn paid(text: String, currency: &str) -> String {
     if currency == cosmetic_tokens::CURRENCY {
-        format!("{text} (cosmetic tokens)")
+        lfmt!("{text} (cosmetic tokens)", text = text)
     } else {
         text
     }
@@ -90,9 +90,25 @@ pub(super) fn page(
     let switches = row(commands, root);
     let bought = idle(panel) && snapshot.history.selected && !snapshot.history.pending;
     let kind = (key, Kind::History(false));
-    choice(commands, skin, switches, kind, "Purchases", bought, !ledger);
+    choice(
+        commands,
+        skin,
+        switches,
+        kind,
+        tr!("Purchases"),
+        bought,
+        !ledger,
+    );
     let kind = (key, Kind::Ledger(false));
-    choice(commands, skin, switches, kind, "Coins", idle(panel), ledger);
+    choice(
+        commands,
+        skin,
+        switches,
+        kind,
+        tr!("Coins"),
+        idle(panel),
+        ledger,
+    );
     let list = scrolled(commands, root, if ledger { 6 } else { 5 });
     commands
         .entity(list)
@@ -100,7 +116,7 @@ pub(super) fn page(
         .and_modify(|mut node| {
             node.row_gap = px(0.);
         });
-    let texts = ["Date", "Balance", "Description"];
+    let texts = [tr!("Date"), tr!("Balance"), tr!("Description")];
     entry(commands, skin, list, texts, source::TEXT_COLOR, HEADER);
     let table = table(state);
     if let Some(table) = &table {
@@ -121,7 +137,7 @@ pub(super) fn page(
             );
         }
         if table.rows.is_empty() {
-            label(commands, skin, list, "No transactions");
+            label(commands, skin, list, tr!("No transactions"));
         }
     }
     if !ledger && !snapshot.history.feedback.is_empty() {
@@ -146,13 +162,13 @@ pub(super) fn page(
         foot,
         key,
         Kind::HistoryBack,
-        "Prev Page",
+        tr!("Prev Page"),
         back,
     );
     if table.is_some() {
         let text = pages.map_or_else(
-            || format!("Page {}", at + 1),
-            |pages| format!("Page {}/{pages}", at + 1),
+            || lfmt!("Page {}", at + 1),
+            |pages| lfmt!("Page {}/{pages}", at + 1, pages = pages),
         );
         label(commands, skin, foot, &text);
     }
@@ -161,7 +177,15 @@ pub(super) fn page(
     } else {
         Kind::History(true)
     };
-    button(commands, skin, foot, key, next, "Next Page", ready && more);
+    button(
+        commands,
+        skin,
+        foot,
+        key,
+        next,
+        tr!("Next Page"),
+        ready && more,
+    );
 }
 const HEADER: Color = Color::srgb_u8(54, 54, 54);
 fn entry(

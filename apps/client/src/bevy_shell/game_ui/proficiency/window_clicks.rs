@@ -333,3 +333,25 @@ fn another_weapon_drops_the_choice_and_the_close_asks_to_save_it() -> TestResult
         Ok(())
     })
 }
+
+#[test]
+fn a_polish_player_reads_and_uses_the_window_in_polish() -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+    scenario(|| {
+        with_language(Language::Pl, || {
+            for size in SIZES {
+                let mut played = opened(size, Some(0), 0)?;
+                for caption in ["Biegłość w broni", "Broń: Wszystkie", "Prof.", "Zastosuj"] {
+                    played.reads(caption)?;
+                }
+                category(&mut played, "Broń: Topory")?;
+                let english = ["Weapon Proficiency", "Weapons: Axes", "Voc.", "Apply"];
+                played.texts("the chosen axes in Polish", |texts| {
+                    let has = |wanted: &str| texts.iter().any(|text| text == wanted);
+                    has("Broń: Topory") && !has("Broń: Wszystkie") && !english.into_iter().any(has)
+                })?;
+            }
+            Ok(())
+        })
+    })
+}

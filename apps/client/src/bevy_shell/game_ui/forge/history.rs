@@ -97,18 +97,24 @@ impl View {
             let head = line(commands, HEAD, Color::srgb_u8(54, 54, 54));
             for (name, width) in COLUMNS {
                 let field = cell(commands, head, width);
-                label(commands, skins, field, name, None);
+                label(
+                    commands,
+                    skins,
+                    field,
+                    oteryn_client_ui::localization::tr(name),
+                    None,
+                );
             }
             match &shown.rows {
                 None => {
-                    label(commands, skins, table, "Waiting for the server…", None);
+                    label(commands, skins, table, tr!("Waiting for the server…"), None);
                 }
                 Some(rows) if rows.is_empty() => {
                     label(
                         commands,
                         skins,
                         table,
-                        "You have not used the forge yet.",
+                        tr!("You have not used the forge yet."),
                         None,
                     );
                 }
@@ -122,9 +128,9 @@ impl View {
                         let row = line(commands, ROW, color);
                         let good = receipt.applied && receipt.succeeded;
                         let (word, color) = if good {
-                            ("Successful", GOOD)
+                            (tr!("Successful"), GOOD)
                         } else {
-                            ("Failed", SHORT)
+                            (tr!("Failed"), SHORT)
                         };
                         for ((_, width), (text, color)) in COLUMNS.into_iter().zip([
                             (action(receipt.operation).to_owned(), None),
@@ -162,14 +168,22 @@ impl View {
             let left = side(commands);
             if shown.page > 0 {
                 let kind = Kind::HistoryPage(shown.page - 1);
-                button(commands, skins, left, kind, "Previous Page", 100., true);
+                button(
+                    commands,
+                    skins,
+                    left,
+                    kind,
+                    tr!("Previous Page"),
+                    100.,
+                    true,
+                );
             }
             let text = format!("{}/{}", shown.page + 1, shown.last + 1);
             label(commands, skins, bar, text, None);
             let right = side(commands);
             if shown.page < shown.last {
                 let kind = Kind::HistoryPage(shown.page + 1);
-                button(commands, skins, right, kind, "Next Page", 100., true);
+                button(commands, skins, right, kind, tr!("Next Page"), 100., true);
             }
         });
     }

@@ -175,16 +175,16 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View 
         )
     };
     let left = column(commands, 146.);
-    let vessels = boxed(commands, skins, left, "Vessels", Vec2::new(146., 154.));
+    let vessels = boxed(commands, skins, left, tr!("Vessels"), Vec2::new(146., 154.));
     let unrevealed = boxed(
         commands,
         skins,
         left,
-        "Gem Revelation",
+        tr!("Gem Revelation"),
         Vec2::new(146., 363.),
     );
     let right = column(commands, 812.);
-    let details = boxed(commands, skins, right, "Gem", Vec2::new(812., 170.));
+    let details = boxed(commands, skins, right, tr!("Gem"), Vec2::new(812., 170.));
     let bar = group(
         commands,
         right,
@@ -198,7 +198,7 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View 
         },
     );
     let filter = &draw.state.gems;
-    label(commands, skins, bar, "Type to search", Some(DIM));
+    label(commands, skins, bar, tr!("Type to search"), Some(DIM));
     let spec = SearchSpec {
         text: &filter.search,
         width: px(155.),
@@ -208,15 +208,15 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View 
     let field = search(commands, skins, bar, spec);
     commands.entity(field).observe(searched);
     let qualities = vec![
-        "All Qualities".to_owned(),
-        "Lesser Gems".into(),
-        "Regular Gems".into(),
-        "Greater Gems".into(),
+        tr!("All Qualities").to_owned(),
+        tr!("Lesser Gems").into(),
+        tr!("Regular Gems").into(),
+        tr!("Greater Gems").into(),
     ];
     let picked = filter.quality.map_or(0, |quality| usize::from(quality) + 1);
     let field = combo(commands, skins, bar, qualities, picked, 155.);
     commands.entity(field).observe(quality);
-    let field = check_box(commands, skins, bar, "Locked only", filter.locked);
+    let field = check_box(commands, skins, bar, tr!("Locked only"), filter.locked);
     commands.entity(field).observe(locked);
     let holder = commands
         .spawn((
@@ -304,24 +304,30 @@ fn details(panel: &WheelPanel, state: &State) -> Option<Details> {
                     name: wording::modifier_name(panel, modifier),
                     grade,
                     effects: wording::effects(panel, modifier, grade),
-                    cost: format!(
+                    cost: lfmt!(
                         "Replace this mod for {} gold and {count} {kind} {}.",
                         wording::grouped(gold),
-                        if count == 1 { "fragment" } else { "fragments" }
+                        if count == 1 {
+                            tr!("fragment")
+                        } else {
+                            tr!("fragments")
+                        },
+                        count = count,
+                        kind = kind
                     ),
                 }
             })
             .collect(),
         offer,
         returned: quote.map_or_else(String::new, |quote| {
-            format!(
+            lfmt!(
                 "Gives {} to {} {} fragments.",
                 quote.fragment_min,
                 quote.fragment_max,
                 if quote.fragment_kind == 0 {
-                    "lesser"
+                    tr!("lesser")
                 } else {
-                    "greater"
+                    tr!("greater")
                 }
             )
         }),
@@ -403,7 +409,7 @@ impl View {
         self.empty
             .show(commands, self.entries.is_empty(), |commands, empty| {
                 if *empty {
-                    let text = "There are no gems that match your filters.";
+                    let text = tr!("There are no gems that match your filters.");
                     label(commands, skins, holder, text, Some(DIM));
                 }
             });
@@ -447,16 +453,16 @@ fn reveal(
         skins,
         block,
         Kind::Reveal(quality),
-        "Reveal",
+        tr!("Reveal"),
         64.,
         ready && price.is_some() && !short && count != Some(0),
     );
     let hint = if count == Some(0) {
-        "You do not have a gem of this quality.".to_owned()
+        tr!("You do not have a gem of this quality.").to_owned()
     } else if short {
-        "You do not have enough gold.".into()
+        tr!("You do not have enough gold.").into()
     } else {
-        "Reveal one gem. Its mods are drawn at random.".into()
+        tr!("Reveal one gem. Its mods are drawn at random.").into()
     };
     commands.entity(entity).try_insert(HoverText(hint));
     label(
@@ -464,7 +470,7 @@ fn reveal(
         skins,
         block,
         price.map_or("-".to_owned(), |price| {
-            format!("{} gold", wording::price(price))
+            lfmt!("{} gold", wording::price(price))
         }),
         short.then_some(SHORT),
     );
@@ -501,7 +507,7 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
     picture(commands, skins, left, &draw.gem(gem.quality), 64.);
     label(commands, skins, left, wording::gem_name(gem.quality), None);
     if let Some(slot) = gem.held {
-        let text = format!("In vessel {}", slot + 1);
+        let text = lfmt!("In vessel {}", slot + 1);
         label(commands, skins, left, text, Some(DIM));
     }
     let middle = group(
@@ -543,22 +549,22 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
             230.,
             true,
         );
-        commands
-            .entity(name)
-            .try_insert(HoverText("Show this mod in the Fragment Workshop".into()));
+        commands.entity(name).try_insert(HoverText(
+            tr!("Show this mod in the Fragment Workshop").into(),
+        ));
         let reshape = button(
             commands,
             skins,
             row,
             Kind::Reshape(gem.id, line.modifier),
-            "Reshape",
+            tr!("Reshape"),
             64.,
             gem.ready && !gem.locked && gem.offer.is_none(),
         );
         commands
             .entity(reshape)
             .try_insert(HoverText(if gem.locked {
-                "The gem must be unlocked first.".into()
+                tr!("The gem must be unlocked first.").into()
             } else {
                 line.cost.clone()
             }));
@@ -566,9 +572,9 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
     }
     let right = side(commands, 150.);
     if let Some([current, draw]) = &gem.offer {
-        label(commands, skins, right, "Your reshape is paid.", None);
+        label(commands, skins, right, tr!("Your reshape is paid."), None);
         for (keep, name) in [(true, current), (false, draw)] {
-            let word = if keep { "Keep" } else { "Take" };
+            let word = if keep { tr!("Keep") } else { tr!("Take") };
             label(commands, skins, right, name.clone(), None);
             button(
                 commands,
@@ -588,7 +594,7 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
             skins,
             right,
             Kind::Remove(slot),
-            "Remove from Vessel",
+            tr!("Remove from Vessel"),
             130.,
             gem.ready,
         );
@@ -598,13 +604,13 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
             skins,
             right,
             Kind::Place(gem.id, gem.target.unwrap_or_default()),
-            "Place in Vessel",
+            tr!("Place in Vessel"),
             130.,
             gem.ready && gem.target.is_some(),
         );
         let hint = gem.target.map_or_else(
-            || "No open vessel takes this gem.".to_owned(),
-            |slot| format!("Puts the gem into vessel {}.", slot + 1),
+            || tr!("No open vessel takes this gem.").to_owned(),
+            |slot| lfmt!("Puts the gem into vessel {}.", slot + 1),
         );
         commands.entity(entity).try_insert(HoverText(hint));
     }
@@ -613,7 +619,11 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
         skins,
         right,
         Kind::Lock(gem.id, !gem.locked),
-        if gem.locked { "Unlock" } else { "Lock" },
+        if gem.locked {
+            tr!("Unlock")
+        } else {
+            tr!("Lock")
+        },
         86.,
         gem.ready,
     );
@@ -622,14 +632,14 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
         skins,
         right,
         Kind::Destroy(gem.id),
-        "Destroy",
+        tr!("Destroy"),
         86.,
         gem.ready && !gem.locked && gem.held.is_none(),
     );
     let hint = if gem.locked {
-        "Unlock the gem before you destroy it.".into()
+        tr!("Unlock the gem before you destroy it.").into()
     } else if gem.held.is_some() {
-        "Remove the gem from its vessel before you destroy it.".into()
+        tr!("Remove the gem from its vessel before you destroy it.").into()
     } else {
         gem.returned.clone()
     };
@@ -683,14 +693,18 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
         &skins,
         icon,
         Kind::Lock(gem.id, !gem.locked),
-        if gem.locked { "Unlock" } else { "Lock" },
+        if gem.locked {
+            tr!("Unlock")
+        } else {
+            tr!("Lock")
+        },
         44.,
         true,
     );
     commands.entity(lock).try_insert(HoverText(if gem.locked {
-        "Locked. Click to unlock the gem.".into()
+        tr!("Locked. Click to unlock the gem.").into()
     } else {
-        "Click to lock the gem.".into()
+        tr!("Click to lock the gem.").into()
     }));
     let text = group(
         &mut commands,
@@ -711,7 +725,7 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
         commands.entity(line).try_insert(Pickable::IGNORE);
     }
     if gem.vessel {
-        let line = label(&mut commands, &skins, text, "In vessel", Some(DIM));
+        let line = label(&mut commands, &skins, text, tr!("In vessel"), Some(DIM));
         commands.entity(line).try_insert(Pickable::IGNORE);
     }
 }

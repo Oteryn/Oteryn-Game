@@ -77,7 +77,12 @@ pub(super) fn project(
             ChildOf(root),
         ))
         .id();
-    source::dialog_caption(&mut commands, frame, "Weekly Results", skins.font.clone());
+    source::dialog_caption(
+        &mut commands,
+        frame,
+        tr!("Weekly Results"),
+        skins.font.clone(),
+    );
     commands
         .spawn((
             source::text(
@@ -89,7 +94,7 @@ pub(super) fn project(
         .try_insert(TextLayout::default());
     commands
         .spawn((source::button(skins.buttons.clone(), 100.), ChildOf(frame)))
-        .with_child(source::button_caption("Close", skins.font.clone()))
+        .with_child(source::button_caption(tr!("Close"), skins.font.clone()))
         .observe(
             move |event: On<Activate>, owner: NonSend<HostOwner>, guard: ModalGuard| {
                 if !owner.modal_active() && guard.allows(event.entity) {
@@ -100,8 +105,10 @@ pub(super) fn project(
 }
 
 pub(super) fn summary(results: &WeeklyResults) -> String {
-    format!(
+    lfmt!(
         "Week {} rewards already paid: {} points, {} soulseals",
-        results.period, results.points, results.soulseals
+        results.period,
+        results.points,
+        results.soulseals
     )
 }

@@ -161,7 +161,12 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
             ChildOf(root),
         ))
         .id();
-    source::dialog_caption(commands, panel, "Weapon Proficiency", skins.font.clone());
+    source::dialog_caption(
+        commands,
+        panel,
+        tr!("Weapon Proficiency"),
+        skins.font.clone(),
+    );
     // A window made smaller by the player scrolls its two columns.
     let body = commands
         .spawn((
@@ -283,7 +288,7 @@ impl Window {
         let pages = panel.state_selected.then_some(state.page);
         self.pages.show(commands, pages, |commands, pages| {
             let Some(open) = pages else { return };
-            for (page, caption) in [(Page::Perks, "Perks"), (Page::Shaping, "Shaping")] {
+            for (page, caption) in [(Page::Perks, tr!("Perks")), (Page::Shaping, tr!("Shaping"))] {
                 let tab = button(commands, skins, row, Kind::Page(page), caption, 60., true);
                 press(commands, tab, page == *open);
             }
@@ -339,7 +344,7 @@ fn status(draw: &Draw) -> String {
     let (panel, state) = (draw.panel, draw.state);
     let mut lines: Vec<String> = Vec::new();
     if !panel.selected {
-        lines.push("Weapon proficiency is unavailable in this session".into());
+        lines.push(tr!("Weapon proficiency is unavailable in this session").into());
     }
     if draft::busy(panel) || (panel.pending && panel.catalogue.is_none()) {
         lines.push(tr!("Waiting for the server…").into());
@@ -358,14 +363,16 @@ fn status(draw: &Draw) -> String {
             .result
             .as_deref()
             .map(outcome)
-            .filter(|result| *result != ACCEPTED || feedback.is_empty())
+            .filter(|result| {
+                *result != oteryn_client_ui::localization::tr(ACCEPTED) || feedback.is_empty()
+            })
             .map(str::to_owned),
     );
     if !feedback.is_empty() {
         lines.push(feedback.clone());
     }
     if state.filters.unknown > 0 {
-        lines.push(format!(
+        lines.push(lfmt!(
             "The server has yet to describe {} of the weapons for this filter.",
             state.filters.unknown
         ));

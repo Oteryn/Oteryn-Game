@@ -90,14 +90,16 @@ pub(super) fn build(
             skins,
             line,
             Kind::Filter(change),
-            caption,
+            oteryn_client_ui::localization::tr(caption),
             47.,
             true,
         );
-        hover(commands, toggle, hint);
+        hover(commands, toggle, oteryn_client_ui::localization::tr(hint));
         toggle
     });
-    let options = CATEGORIES.map(|(caption, _)| caption.to_owned()).to_vec();
+    let options = CATEGORIES
+        .map(|(caption, _)| oteryn_client_ui::localization::tr(caption).to_owned())
+        .to_vec();
     let category = combo(commands, skins, parent, options, filters.category, LEFT);
     commands.entity(category).observe(categorised);
 
@@ -112,7 +114,7 @@ pub(super) fn build(
         },
     );
     commands.entity(field).observe(searched);
-    hover(commands, field, "Type to search");
+    hover(commands, field, tr!("Type to search"));
     clear_button(commands, skins, line, field);
 
     let holder = group(
@@ -157,7 +159,11 @@ fn clear_button(commands: &mut Commands, skins: &Skins, parent: Entity, field: E
     commands
         .entity(entity)
         .try_remove::<bevy::input_focus::tab_navigation::TabIndex>();
-    hover(commands, entity, "Clear all text from the search field.");
+    hover(
+        commands,
+        entity,
+        tr!("Clear all text from the search field."),
+    );
     for step in 0..7 {
         for x in [step, 6 - step] {
             mark(
@@ -193,7 +199,7 @@ impl Left {
             Some(item) => describe(commands, skins, place, item),
             None => {
                 let text = if panel.catalogue.is_some() {
-                    "Choose a weapon to see its perks."
+                    tr!("Choose a weapon to see its perks.")
                 } else {
                     ""
                 };
@@ -296,9 +302,9 @@ fn describe(commands: &mut Commands, skins: &Skins, parent: Entity, item: &Item)
         None,
     );
     let rest = if item.mastered {
-        "Mastery achieved".into()
+        tr!("Mastery achieved").into()
     } else {
-        format!(
+        lfmt!(
             "{} XP for next level",
             grouped(item.goal.saturating_sub(item.experience))
         )

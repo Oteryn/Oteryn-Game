@@ -65,7 +65,7 @@ pub(super) fn rotate_banners(
             let (title, top) = match banner.data.images.get(index).map_or("", String::as_str) {
                 "home/banner_armouredarcher.png" => ("Armoured Archer", Some(0.)),
                 "home/banner_podiumoftenacity.png" => ("Podium of Tenacity", Some(512.)),
-                _ => ("Promotional artwork unavailable", None),
+                _ => (tr!("Promotional artwork unavailable"), None),
             };
             caption.0 = title.into();
             image.rect = top.map(|top| Rect::new(12., top, 1524., top + 504.));
@@ -130,11 +130,11 @@ pub(super) fn name_feedback(
         .as_ref()
         .and_then(|(name, status)| (text.value() == name.as_str()).then_some(*status));
     let label = match status {
-        Some(NameInputStatus::Checking) => "Checking name syntax…",
-        Some(NameInputStatus::Valid) => "Name syntax is valid",
-        Some(NameInputStatus::Invalid) => "Name has invalid syntax",
-        Some(NameInputStatus::TooLong) => "Name must fit within 128 UTF-8 bytes",
-        Some(NameInputStatus::Unavailable) => "Name validation is unavailable",
+        Some(NameInputStatus::Checking) => tr!("Checking name syntax…"),
+        Some(NameInputStatus::Valid) => tr!("Name syntax is valid"),
+        Some(NameInputStatus::Invalid) => tr!("Name has invalid syntax"),
+        Some(NameInputStatus::TooLong) => tr!("Name must fit within 128 UTF-8 bytes"),
+        Some(NameInputStatus::Unavailable) => tr!("Name validation is unavailable"),
         None => "",
     };
     for mut text in &mut feedback {

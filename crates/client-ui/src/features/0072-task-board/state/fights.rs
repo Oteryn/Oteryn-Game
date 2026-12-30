@@ -18,37 +18,37 @@ pub enum FightIntent {
 pub fn request(panel: &mut TaskBoardPanel, intent: FightIntent) -> Option<FeatureCommand> {
     let p = &mut panel.fights;
     if !panel.selected {
-        p.feedback = "Soulseal fights unavailable in this session".into();
+        p.feedback = tr!("Soulseal fights unavailable in this session").into();
         return None;
     }
     if p.pending.is_some() {
-        p.feedback = "Waiting for the server".into();
+        p.feedback = tr!("Waiting for the server").into();
         return None;
     }
     let request = match intent {
         FightIntent::Catalogue { after } => wire::Request::Catalogue { after },
         FightIntent::EnterSelected => {
             let Some(reply) = &p.reply else {
-                p.feedback = "Refresh the fight catalogue".into();
+                p.feedback = tr!("Refresh the fight catalogue").into();
                 return None;
             };
             let Some(fight) = reply.entries.iter().find(|f| Some(f.race) == p.selected) else {
-                p.feedback = "Select a confirmed fight".into();
+                p.feedback = tr!("Select a confirmed fight").into();
                 return None;
             };
             let Some(authorization) = reply.authorization else {
-                p.feedback = "Refresh for a new entrance authorization".into();
+                p.feedback = tr!("Refresh for a new entrance authorization").into();
                 return None;
             };
             if p.received_at.is_none_or(|at| {
                 at.elapsed()
                     >= std::time::Duration::from_millis(u64::from(reply.rules.authorization_ms))
             }) {
-                p.feedback = "Entrance authorization expired; refresh the catalogue".into();
+                p.feedback = tr!("Entrance authorization expired; refresh the catalogue").into();
                 return None;
             }
             if reply.balance.is_none_or(|b| b < u64::from(fight.cost)) {
-                p.feedback = "Not enough confirmed Soulseals; refresh the balance".into();
+                p.feedback = tr!("Not enough confirmed Soulseals; refresh the balance").into();
                 return None;
             }
             wire::Request::Enter {
@@ -83,18 +83,18 @@ pub fn apply(panel: &mut TaskBoardPanel, command: &FeatureCommand, result: &Gate
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        p.feedback = "The server refused the fight request; refresh to retry".into();
+        p.feedback = tr!("The server refused the fight request; refresh to retry").into();
         return;
     }
     let Ok(reply) = wire::Reply::decode(&result.payload) else {
-        p.feedback = "Invalid fight reply".into();
+        p.feedback = tr!("Invalid fight reply").into();
         return;
     };
     if let Some(wire::Request::Catalogue { after }) = request
         && reply.status == wire::Status::Catalogue
         && reply.entries.iter().any(|f| f.race <= after)
     {
-        p.feedback = "Invalid catalogue order".into();
+        p.feedback = tr!("Invalid catalogue order").into();
         return;
     }
     if reply.status == wire::Status::Catalogue {
@@ -105,7 +105,7 @@ pub fn apply(panel: &mut TaskBoardPanel, command: &FeatureCommand, result: &Gate
         p.received_at = None;
     }
     p.feedback = if reply.status == wire::Status::Started {
-        "Fight entry committed by the server".into()
+        tr!("Fight entry committed by the server").into()
     } else {
         reply.reason.clone()
     };

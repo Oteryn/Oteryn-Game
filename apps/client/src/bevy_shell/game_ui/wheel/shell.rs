@@ -167,7 +167,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
 /// The word the player needs: what the server said last, or what stands in the way.
 fn status(panel: &WheelPanel) -> String {
     if panel.reshape_offer.is_some() {
-        return "Choose one of the two mods of your paid reshape in the Gem Atelier.".into();
+        return tr!("Choose one of the two mods of your paid reshape in the Gem Atelier.").into();
     }
     if panel.pending.is_some() && panel.feedback.is_none() {
         return oteryn_client_ui::tr!("Waiting for the server…").into();
@@ -221,9 +221,9 @@ impl Window {
         let bar = self.tabs.entity;
         self.tabs.show(commands, state.tab, |commands, tab| {
             let entries = [
-                (Picture::None, "Wheel of Destiny"),
-                (Picture::None, "Gem Atelier"),
-                (Picture::None, "Fragment Workshop"),
+                (Picture::None, tr!("Wheel of Destiny")),
+                (Picture::None, tr!("Gem Atelier")),
+                (Picture::None, tr!("Fragment Workshop")),
             ];
             let spec = TabsSpec {
                 selected: *tab,
@@ -305,16 +305,20 @@ impl Window {
         };
         self.funds.show(commands, next, |commands, shown| {
             for (name, amount, hint) in [
-                ("Gold", shown.gold, "Your gold in the bank and carried"),
                 (
-                    "Lesser",
-                    shown.fragments[0],
-                    "Lesser fragments, carried and in the Supply Stash",
+                    tr!("Gold"),
+                    shown.gold,
+                    tr!("Your gold in the bank and carried"),
                 ),
                 (
-                    "Greater",
+                    tr!("Lesser"),
+                    shown.fragments[0],
+                    tr!("Lesser fragments, carried and in the Supply Stash"),
+                ),
+                (
+                    tr!("Greater"),
                     shown.fragments[1],
-                    "Greater fragments, carried and in the Supply Stash",
+                    tr!("Greater fragments, carried and in the Supply Stash"),
                 ),
             ] {
                 let field = commands
@@ -342,12 +346,20 @@ impl Window {
                     None,
                 );
             }
-            let copy = button(commands, skins, funds, Kind::CopyCode, "Copy", 40., true);
-            commands
-                .entity(copy)
-                .try_insert(HoverText("Copy the export code to the clipboard".into()));
+            let copy = button(
+                commands,
+                skins,
+                funds,
+                Kind::CopyCode,
+                tr!("Copy"),
+                40.,
+                true,
+            );
+            commands.entity(copy).try_insert(HoverText(
+                tr!("Copy the export code to the clipboard").into(),
+            ));
             let preset = if shown.preset.is_empty() {
-                "none"
+                tr!("none")
             } else {
                 shown.preset.as_str()
             };
@@ -355,7 +367,7 @@ impl Window {
                 commands,
                 skins,
                 funds,
-                format!("Current Preset: {preset}"),
+                lfmt!("Current Preset: {preset}", preset = preset),
                 None,
             );
         });
@@ -366,10 +378,14 @@ impl Window {
             reset: editable && diagram::metadata(panel).is_some_and(|r| r.removal_permitted),
         };
         self.buttons.show(commands, next, |commands, shown| {
-            let close = if shown.changed { "Cancel" } else { "Close" };
+            let close = if shown.changed {
+                tr!("Cancel")
+            } else {
+                tr!("Close")
+            };
             for (kind, caption, enabled) in [
-                (Kind::Ok, "Ok", shown.changed),
-                (Kind::Apply, "Apply", shown.changed),
+                (Kind::Ok, tr!("Ok"), shown.changed),
+                (Kind::Apply, tr!("Apply"), shown.changed),
                 (Kind::Reset, oteryn_client_ui::tr!("Reset"), shown.reset),
                 (Kind::Close, close, true),
             ] {

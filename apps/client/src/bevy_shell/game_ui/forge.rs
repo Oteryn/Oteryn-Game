@@ -49,10 +49,10 @@ impl Tab {
     ];
     fn label(self) -> &'static str {
         match self {
-            Self::Fusion => "Fusion",
-            Self::Transfer => "Transfer",
-            Self::Conversion => "Conversion",
-            Self::History => "History",
+            Self::Fusion => tr!("Fusion"),
+            Self::Transfer => tr!("Transfer"),
+            Self::Conversion => tr!("Conversion"),
+            Self::History => tr!("History"),
         }
     }
     /// The operation this tab forges with, while the panel still holds the other one.

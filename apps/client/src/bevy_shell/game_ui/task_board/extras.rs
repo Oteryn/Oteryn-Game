@@ -10,6 +10,13 @@ pub(super) enum Action {
     Fight(u16),
     Page(u16),
 }
+/// One of the choices that stand in columns; without an action it waits.
+fn choice(rows: &mut Vec<Entry>, text: impl Into<String>, action: Option<Kind>) {
+    place(rows, Place::Choice, text, action);
+    if let Some(row) = rows.last_mut() {
+        row.button = true;
+    }
+}
 pub(super) fn entries(panel: &TaskBoardPanel, tab: Tab) -> Vec<Entry> {
     filtered(panel, tab, "", None, 0)
 }
@@ -98,16 +105,16 @@ pub(super) fn filtered(
     if tab == Tab::Soulseals {
         entry(&mut rows, &panel.fights.feedback, None);
         let Some(reply) = &panel.fights.reply else {
-            entry(&mut rows, "Refresh to load Soulseal fights", None);
+            entry(&mut rows, tr!("Refresh to load Soulseal fights"), None);
             return rows;
         };
         entry(
             &mut rows,
-            format!(
+            lfmt!(
                 "Soulseals: {}",
                 reply
                     .balance
-                    .map_or_else(|| "unavailable".into(), |v| v.to_string())
+                    .map_or_else(|| tr!("unavailable").into(), |v| v.to_string())
             ),
             None,
         );
@@ -116,11 +123,13 @@ pub(super) fn filtered(
             .iter()
             .filter(|f| matches_fight(f, &search, category))
         {
-            entry(
+            choice(
                 &mut rows,
-                format!(
+                lfmt!(
                     "{} · {} stars · {} Soulseals",
-                    fight.name, fight.stars, fight.cost
+                    fight.name,
+                    fight.stars,
+                    fight.cost
                 ),
                 (panel.fights.pending.is_none()
                     && reply.balance.is_some_and(|b| b >= u64::from(fight.cost)))
@@ -128,21 +137,21 @@ pub(super) fn filtered(
             );
         }
         if let Some(after) = reply.next {
-            entry(
+            choice(
                 &mut rows,
-                "Next fights",
+                tr!("Next fights"),
                 (panel.fights.pending.is_none()).then_some(Kind::Extra(Action::Page(after))),
             );
         }
         return rows;
     }
     let Some(reply) = &panel.weekly else {
-        entry(&mut rows, "Refresh to load preferences", None);
+        entry(&mut rows, tr!("Refresh to load preferences"), None);
         return rows;
     };
     entry(
         &mut rows,
-        format!("Bounty points: {}", reply.bounty_points),
+        lfmt!("Bounty points: {}", reply.bounty_points),
         None,
     );
     let choices = model::creature_choices(panel);
@@ -154,14 +163,14 @@ pub(super) fn filtered(
             let cost = i as u64 * 300;
             entry(
                 &mut rows,
-                format!("Unlock list {} · {cost} bounty points", i + 1),
+                lfmt!("Unlock list {} · {} bounty points", i + 1, cost),
                 (reply.bounty_points >= cost).then_some(Kind::Extra(Action::Unlock)),
             );
             break;
         }
         entry(
             &mut rows,
-            format!(
+            lfmt!(
                 "List {}: preferred {} · unwanted {}",
                 i + 1,
                 model::creature_name(&list.preferred),
@@ -176,21 +185,21 @@ pub(super) fn filtered(
             key.is_empty() || model::creature_name(key).to_lowercase().contains(&search)
         }) {
             let label = if race.is_empty() {
-                "Clear (10 bounty points)".into()
+                tr!("Clear (10 bounty points)").into()
             } else {
                 model::creature_name(race)
             };
             if race != &list.preferred {
-                entry(
+                choice(
                     &mut rows,
-                    format!("Preferred: {label}"),
+                    lfmt!("Preferred: {}", label),
                     Some(Kind::Extra(Action::Preferred(slot, race.clone()))),
                 );
             }
             if race != &list.unwanted {
-                entry(
+                choice(
                     &mut rows,
-                    format!("Unwanted: {label}"),
+                    lfmt!("Unwanted: {}", label),
                     Some(Kind::Extra(Action::Unwanted(slot, race.clone()))),
                 );
             }
@@ -200,26 +209,21 @@ pub(super) fn filtered(
 }
 pub(super) fn summary(panel: &TaskBoardPanel, action: &Action) -> String {
     match action {
-        Action::Preferred(slot, race) | Action::Unwanted(slot, race) => format!(
-            "Set {} for list {} to {}? {}",
-            if matches!(action, Action::Preferred(..)) {
-                "preferred"
+        Action::Preferred(slot, race) | Action::Unwanted(slot, race) => {
+            let (race, cost) = if race.is_empty() {
+                (tr!("none").into(), tr!("Clearing costs 10 bounty points."))
             } else {
-                "unwanted"
-            },
-            slot + 1,
-            if race.is_empty() {
-                "none".into()
+                (model::creature_name(race), tr!("No assignment cost."))
+            };
+            let list = slot + 1;
+            let question = if matches!(action, Action::Preferred(..)) {
+                lfmt!("Set preferred for list {} to {}?", list, race)
             } else {
-                model::creature_name(race)
-            },
-            if race.is_empty() {
-                "Clearing costs 10 bounty points."
-            } else {
-                "No assignment cost."
-            }
-        ),
-        Action::Unlock => format!(
+                lfmt!("Set unwanted for list {} to {}?", list, race)
+            };
+            format!("{question} {cost}")
+        }
+        Action::Unlock => lfmt!(
             "Unlock the next list for {} bounty points?",
             panel
                 .weekly
@@ -234,16 +238,17 @@ pub(super) fn summary(panel: &TaskBoardPanel, action: &Action) -> String {
             .as_ref()
             .and_then(|r| r.entries.iter().find(|f| f.race == *race))
             .map_or_else(
-                || "Refresh the fight catalogue".into(),
+                || tr!("Refresh the fight catalogue").into(),
                 |f| {
-                    format!(
+                    lfmt!(
                         "Enter a solo fight against {} for {} Soulseals?",
-                        f.name, f.cost
+                        f.name,
+                        f.cost
                     )
                 },
             ),
-        Action::Claim => "Claim reward for completing the bounty task?".into(),
-        Action::Page(_) => "Load the next fight page?".into(),
+        Action::Claim => tr!("Claim reward for completing the bounty task?").into(),
+        Action::Page(_) => tr!("Load the next fight page?").into(),
     }
 }
 pub(super) fn send(link: &crate::play::PlayLink, expected: &TaskBoardPanel, action: &Action) {
@@ -297,91 +302,102 @@ pub(super) fn search(
 pub(super) fn search_controls(
     commands: &mut Commands,
     skins: &Skins,
-    frame: Entity,
+    head: Entity,
     state: &State,
     draft: &str,
 ) {
-    if matches!(state.tab, Tab::Preferences | Tab::Soulseals) {
-        widget(commands, skins, frame, state, "Search by name", None);
-        let mut edit = bevy::text::EditableText::new(draft);
-        edit.max_characters = Some(128);
-        let field = commands
+    if !matches!(state.tab, Tab::Preferences | Tab::Soulseals) {
+        return;
+    }
+    let bar = |commands: &mut Commands| {
+        commands
             .spawn((
-                SearchField(state.tab),
-                KeepFocus("task_board.search"),
-                bevy::ui_widgets::TextInput,
-                edit,
-                source::font(skins.font.clone(), false),
-                TextColor(source::TEXT_COLOR),
-                bevy::input_focus::tab_navigation::TabIndex(0),
                 Node {
-                    height: px(26.),
                     width: percent(100.),
+                    column_gap: px(8.),
+                    align_items: AlignItems::Center,
                     ..default()
                 },
+                ChildOf(head),
             ))
-            .id();
-        commands.entity(frame).add_child(field);
-    }
+            .id()
+    };
+    let controls = bar(commands);
+    let label = tr!("Search by name");
+    widget(commands, skins, controls, state, label, None);
+    let border = commands
+        .spawn((
+            source::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                width: px(240.),
+                padding: px(3.).all(),
+                ..default()
+            },
+            ChildOf(controls),
+        ))
+        .id();
+    let mut edit = bevy::text::EditableText::new(draft);
+    edit.max_characters = Some(128);
+    commands.spawn((
+        SearchField(state.tab),
+        KeepFocus("task_board.search"),
+        bevy::ui_widgets::TextInput,
+        edit,
+        source::font(skins.font.clone(), false),
+        TextColor(source::TEXT_COLOR),
+        bevy::input_focus::tab_navigation::TabIndex(0),
+        Node {
+            height: px(16.),
+            width: percent(100.),
+            ..default()
+        },
+        ChildOf(border),
+    ));
     if state.tab == Tab::Soulseals {
-        let label = extras::category_label(state.category);
+        let label = tr(category_label(state.category));
         let list = Some(Kind::Open(Choices::Category));
-        widget(commands, skins, frame, state, label, list);
+        widget(commands, skins, controls, state, label, list);
         if state.choices == Some(Choices::Category) {
+            let choices = bar(commands);
             for category in std::iter::once(None).chain((0..6).map(Some)) {
-                let label = extras::category_label(category);
+                let label = tr(category_label(category));
                 let choice = Some(Kind::Category(category));
-                widget(commands, skins, frame, state, label, choice);
+                widget(commands, skins, choices, state, label, choice);
             }
         }
     }
 }
 
-pub(super) fn shop_confirmation(
+/// The open question of the board, over the page.
+pub(super) fn questions(
     commands: &mut Commands,
     skins: &Skins,
-    frame: Entity,
+    head: Entity,
     state: &State,
     panel: &TaskBoardPanel,
 ) {
-    if let Some(offer) = state.shop_selection.and_then(|id| {
-        panel
-            .weekly
-            .as_ref()?
-            .shop
-            .iter()
-            .find(|offer| offer.index == id)
-    }) {
-        widget(
-            commands,
-            skins,
-            frame,
-            state,
-            &format!(
-                "Confirm purchase of {} for {} points?",
-                model::shop_offer_text(offer, panel.weekly.as_ref().map_or(0, |r| r.points)),
-                offer.price
-            ),
-            Some(Kind::ConfirmShop(offer.index)),
-        );
-        widget(commands, skins, frame, state, "Cancel", Some(Kind::Cancel));
+    if let Some(extra) = &state.extra {
+        let yes = Kind::ConfirmExtra(extra.clone());
+        let text = summary(panel, extra);
+        layout::question(commands, skins, (head, state), &text, yes);
     }
-}
-
-pub(super) fn delivery_confirmation(
-    commands: &mut Commands,
-    skins: &Skins,
-    frame: Entity,
-    state: &State,
-) {
-    let Some(chosen) = state.delivery else {
-        return;
-    };
-    let name = state.names.get(&chosen.item()).map(String::as_str);
-    widget(commands, skins, frame, state, &chosen.prompt(name), None);
-    let confirm = Some(Kind::ConfirmDeliver);
-    widget(commands, skins, frame, state, "Confirm", confirm);
-    widget(commands, skins, frame, state, "Cancel", Some(Kind::Cancel));
+    if let Some(offer) = state.shop_selection.and_then(|id| {
+        let mut shop = panel.weekly.as_ref()?.shop.iter();
+        shop.find(|offer| offer.index == id)
+    }) {
+        let text = lfmt!(
+            "Confirm purchase of {} for {} points?",
+            model::shop_offer_name(offer),
+            offer.price
+        );
+        let yes = Kind::ConfirmShop(offer.index);
+        layout::question(commands, skins, (head, state), &text, yes);
+    }
+    if let Some(chosen) = state.delivery {
+        let name = state.names.get(&chosen.item()).map(String::as_str);
+        let text = chosen.prompt(name);
+        layout::question(commands, skins, (head, state), &text, Kind::ConfirmDeliver);
+    }
 }
 
 pub(super) fn select_tab(link: &crate::play::PlayLink, state: &mut State, tab: Tab) {

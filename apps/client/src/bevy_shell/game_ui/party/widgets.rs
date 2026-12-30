@@ -60,7 +60,7 @@ pub(super) fn build(
             serial,
             kind: Kind::Refresh,
         },
-        "Refresh",
+        tr!("Refresh"),
         68.,
         panel.selected && !panel.busy(),
     );
@@ -74,12 +74,17 @@ pub(super) fn build(
             serial,
             kind: Kind::Close,
         },
-        "Close",
+        tr!("Close"),
         60.,
         true,
     );
     if !panel.selected {
-        label(commands, skin, root, "Party unavailable in this session");
+        label(
+            commands,
+            skin,
+            root,
+            tr!("Party unavailable in this session"),
+        );
         return root;
     }
     let pending = panel.busy();
@@ -92,13 +97,13 @@ pub(super) fn build(
             skin,
             root,
             if state.shared_xp_enabled {
-                "Shared experience: enabled"
+                tr!("Shared experience: enabled")
             } else {
-                "Shared experience: disabled"
+                tr!("Shared experience: disabled")
             },
         );
         combat::controls(commands, skin, kept, root, generation, serial, panel);
-        label(commands, skin, root, "Members");
+        label(commands, skin, root, tr!("Members"));
         let members = list(commands, root, 0);
         let rows = panel.list_rows();
         let entries = rows
@@ -229,10 +234,10 @@ pub(super) fn build(
             commands.entity(members).add_child(button);
         }
         if rows.is_empty() && state.members.iter().all(|m| !m.list.is_empty()) {
-            label(commands, skin, members, "No visible members");
+            label(commands, skin, members, tr!("No visible members"));
         }
         if !state.invitations.is_empty() {
-            label(commands, skin, root, "Invitations");
+            label(commands, skin, root, tr!("Invitations"));
             let invitations = list(commands, root, 1);
             for invitation in &state.invitations {
                 let entry = button(
@@ -255,7 +260,7 @@ pub(super) fn build(
             }
         }
         if !outgoing.is_empty() {
-            label(commands, skin, root, "Outgoing invitations");
+            label(commands, skin, root, tr!("Outgoing invitations"));
             let invitations = list(commands, root, 2);
             for (entity, name) in outgoing {
                 let entry = row(commands, invitations);
@@ -270,7 +275,7 @@ pub(super) fn build(
                         serial,
                         kind: Kind::Revoke(*entity),
                     },
-                    "Revoke",
+                    tr!("Revoke"),
                     58.,
                     panel.can_revoke(*entity),
                 );
@@ -287,7 +292,7 @@ pub(super) fn build(
                 serial,
                 kind: Kind::Join,
             },
-            "Join",
+            tr!("Join"),
             74.,
             !pending && panel.selected_invitation.is_some(),
         );
@@ -301,7 +306,7 @@ pub(super) fn build(
                 serial,
                 kind: Kind::Leave,
             },
-            "Leave",
+            tr!("Leave"),
             74.,
             !pending && !state.members.is_empty(),
         );
@@ -316,7 +321,7 @@ pub(super) fn build(
                 serial,
                 kind: Kind::Pass,
             },
-            "Pass leader",
+            tr!("Pass leader"),
             90.,
             panel.can_manage_member(),
         );
@@ -330,7 +335,7 @@ pub(super) fn build(
                 serial,
                 kind: Kind::Kick,
             },
-            "Kick",
+            tr!("Kick"),
             60.,
             panel.can_manage_member(),
         );
@@ -344,15 +349,20 @@ pub(super) fn build(
                 serial,
                 kind: Kind::Shared,
             },
-            "Shared experience",
+            tr!("Shared experience"),
             160.,
             !pending && panel.chat_selected && panel.is_leader(),
         );
     } else {
-        label(commands, skin, root, "Refresh to load the current party.");
+        label(
+            commands,
+            skin,
+            root,
+            tr!("Refresh to load the current party."),
+        );
     }
     if pending {
-        label(commands, skin, root, "Waiting for the server…");
+        label(commands, skin, root, tr!("Waiting for the server…"));
     }
     if let Some(feedback) = panel.feedback {
         label(commands, skin, root, feedback);

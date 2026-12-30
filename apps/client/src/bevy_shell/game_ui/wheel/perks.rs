@@ -59,7 +59,13 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, page: Entity) -> Vie
         )
     };
     let left = column(commands, 213.);
-    let selection = boxed(commands, skins, left, "Selection", Vec2::new(213., 250.));
+    let selection = boxed(
+        commands,
+        skins,
+        left,
+        tr!("Selection"),
+        Vec2::new(213., 250.),
+    );
     let chosen = group(
         commands,
         selection,
@@ -270,7 +276,13 @@ impl View {
         let column = self.vessels.entity;
         self.vessels.show(commands, next, |commands, shown| {
             if !shown.summary {
-                let holder = boxed(commands, skins, column, "Vessels", Vec2::new(213., 125.));
+                let holder = boxed(
+                    commands,
+                    skins,
+                    column,
+                    tr!("Vessels"),
+                    Vec2::new(213., 125.),
+                );
                 vessel_tiles(commands, draw, holder, &shown.vessels, &shown.gems);
             }
         });
@@ -365,7 +377,7 @@ pub(super) fn vessel_tiles(
     held: &[Option<u8>],
 ) {
     if vessels.is_empty() {
-        label(commands, draw.skins, parent, "No vessels", Some(DIM));
+        label(commands, draw.skins, parent, tr!("No vessels"), Some(DIM));
         return;
     }
     let row = group(
@@ -453,16 +465,16 @@ fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Ch
             );
             let area = scrolling(commands, column);
             let given = if *points > 0 { ACTIVE } else { DIM };
-            label(commands, skins, area, "Dedication Perk", None);
+            label(commands, skins, area, tr!("Dedication Perk"), None);
             label(
                 commands,
                 skins,
                 area,
-                format!("Each point: {}", dedication.join(", ")),
+                lfmt!("Each point: {}", dedication.join(", ")),
                 Some(given),
             );
             let full = if points == capacity { ACTIVE } else { DIM };
-            label(commands, skins, area, "Conviction Perk", None);
+            label(commands, skins, area, tr!("Conviction Perk"), None);
             label(commands, skins, area, conviction.clone(), Some(full));
             for line in details {
                 label(commands, skins, area, line.clone(), Some(full));
@@ -498,7 +510,7 @@ fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Ch
                 skins,
                 column,
                 Kind::ChangeGem(*slot),
-                "Change Gem",
+                tr!("Change Gem"),
                 100.,
                 *open,
             );
@@ -509,7 +521,7 @@ fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Ch
             maximum,
             stages,
         } => {
-            label(commands, skins, column, "Revelation Perk", None);
+            label(commands, skins, column, tr!("Revelation Perk"), None);
             progress(
                 commands,
                 skins,
@@ -521,7 +533,7 @@ fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Ch
             label(commands, skins, column, name.clone(), None);
             let area = scrolling(commands, column);
             if !stages.iter().any(|(reached, ..)| *reached) {
-                label(commands, skins, area, "Locked", Some(DIM));
+                label(commands, skins, area, tr!("Locked"), Some(DIM));
             }
             for (reached, title, effects) in stages {
                 let color = if *reached { ACTIVE } else { DIM };
@@ -547,10 +559,10 @@ fn show_steps(commands: &mut Commands, skins: &Skins, column: Entity, steps: &St
             },
         );
         for (change, caption, enabled) in [
-            (WheelChange::Empty, "- Max", steps.remove),
+            (WheelChange::Empty, tr!("- Max"), steps.remove),
             (WheelChange::Remove(1), "-1", steps.remove),
             (WheelChange::Add(1), "+1", steps.add),
-            (WheelChange::Fill, "+ Max", steps.add),
+            (WheelChange::Fill, tr!("+ Max"), steps.add),
         ] {
             let entity = commands
                 .spawn((
@@ -589,7 +601,13 @@ fn show_steps(commands: &mut Commands, skins: &Skins, column: Entity, steps: &St
             .entity(foot)
             .try_insert(HoverText(steps.hint.clone()));
     }
-    label(commands, skins, foot, "Available Promotion Points", None);
+    label(
+        commands,
+        skins,
+        foot,
+        tr!("Available Promotion Points"),
+        None,
+    );
     label(commands, skins, foot, steps.left.clone(), None);
 }
 
@@ -604,7 +622,7 @@ fn switch(commands: &mut Commands, skins: &Skins, column: Entity, presets: bool)
             ..default()
         },
     );
-    for (information, caption) in [(true, "Information"), (false, "Manage Presets")] {
+    for (information, caption) in [(true, tr!("Information")), (false, tr!("Manage Presets"))] {
         let entity = button(
             commands,
             skins,
@@ -643,7 +661,7 @@ fn show_information(commands: &mut Commands, skins: &Skins, column: Entity, show
         commands,
         skins,
         text,
-        "Fill or empty a slice with a\nright-click.",
+        tr!("Fill or empty a slice with a\nright-click."),
         Some(DIM),
     );
     button(
@@ -675,18 +693,18 @@ fn show_book(commands: &mut Commands, skins: &Skins, column: Entity, book: &Book
     let selected = book.current.is_some();
     for row in [
         [
-            (Action::New, "New", book.editable),
-            (Action::Rename, "Rename", selected && book.editable),
+            (Action::New, tr!("New"), book.editable),
+            (Action::Rename, tr!("Rename"), selected && book.editable),
             (
                 Action::Delete,
-                "Delete",
+                tr!("Delete"),
                 selected && book.editable && book.rows.len() > 1,
             ),
         ],
         [
-            (Action::Save, "Apply", selected && book.editable),
-            (Action::Import, "Import", book.editable),
-            (Action::Export, "Export", true),
+            (Action::Save, tr!("Apply"), selected && book.editable),
+            (Action::Import, tr!("Import"), book.editable),
+            (Action::Export, tr!("Export"), true),
         ],
     ] {
         let line = group(
@@ -721,8 +739,8 @@ fn show_book(commands: &mut Commands, skins: &Skins, column: Entity, book: &Book
             ..default()
         },
     );
-    label(commands, skins, head, "Name", None);
-    label(commands, skins, head, "Points", None);
+    label(commands, skins, head, tr!("Name"), None);
+    label(commands, skins, head, tr!("Points"), None);
     let holder = group(
         commands,
         column,
@@ -765,20 +783,20 @@ fn show_book(commands: &mut Commands, skins: &Skins, column: Entity, book: &Book
             skins,
             line,
             Kind::PresetVessel(*slot),
-            &format!("Vessel {}", slot + 1),
+            &lfmt!("Vessel {}", slot + 1),
             65.,
             book.editable && !book.changed,
         );
         commands
             .entity(entity)
-            .try_insert(HoverText(format!("Apply preset to vessel {}", slot + 1)));
+            .try_insert(HoverText(lfmt!("Apply preset to vessel {}", slot + 1)));
     }
 }
 
 fn show_gains(commands: &mut Commands, skins: &Skins, column: Entity, gains: &Gains) {
     let none = |text: &[String]| -> Vec<String> {
         if text.is_empty() {
-            vec!["None".into()]
+            vec![tr!("None").into()]
         } else {
             text.to_vec()
         }
@@ -788,25 +806,36 @@ fn show_gains(commands: &mut Commands, skins: &Skins, column: Entity, gains: &Ga
         .iter()
         .map(|(name, points, wanted, stage)| {
             if *stage == 0 {
-                format!("{name}: Locked ({points} / {wanted})")
+                lfmt!(
+                    "{name}: Locked ({points} / {wanted})",
+                    name = name,
+                    points = points,
+                    wanted = wanted
+                )
             } else {
-                format!("{name}: Stage {stage} ({points} / {wanted})")
+                lfmt!(
+                    "{name}: Stage {stage} ({points} / {wanted})",
+                    name = name,
+                    stage = stage,
+                    points = points,
+                    wanted = wanted
+                )
             }
         })
         .collect();
     let boxes = if gains.summary {
-        let mut all = vec!["Dedication Perks".to_owned()];
+        let mut all = vec![tr!("Dedication Perks").to_owned()];
         all.extend(none(&gains.dedication));
-        all.extend([String::new(), "Conviction Perks".to_owned()]);
+        all.extend([String::new(), tr!("Conviction Perks").to_owned()]);
         all.extend(none(&gains.conviction));
-        all.extend([String::new(), "Revelation Perks".to_owned()]);
+        all.extend([String::new(), tr!("Revelation Perks").to_owned()]);
         all.extend(none(&revelations));
-        vec![("Summary", 517., all)]
+        vec![(tr!("Summary"), 517., all)]
     } else {
         vec![
-            ("Dedication Perks", 87., none(&gains.dedication)),
-            ("Conviction Perks", 185., none(&gains.conviction)),
-            ("Revelation Perks", 110., none(&revelations)),
+            (tr!("Dedication Perks"), 87., none(&gains.dedication)),
+            (tr!("Conviction Perks"), 185., none(&gains.conviction)),
+            (tr!("Revelation Perks"), 110., none(&revelations)),
         ]
     };
     for (index, (title, height, lines)) in boxes.into_iter().enumerate() {
@@ -820,7 +849,9 @@ fn show_gains(commands: &mut Commands, skins: &Skins, column: Entity, gains: &Ga
             let fold = button(commands, skins, column, Kind::Fold, caption, 14., true);
             commands
                 .entity(fold)
-                .try_insert(HoverText("Switch between the lists and the summary".into()))
+                .try_insert(HoverText(
+                    tr!("Switch between the lists and the summary").into(),
+                ))
                 .entry::<Node>()
                 .and_modify(|mut node| {
                     node.position_type = PositionType::Absolute;

@@ -25,14 +25,15 @@ fn enter_is_yes_and_escape_is_no_in_the_shop_question() -> TestResult {
         let mut live = open(SIZES[0], &board())?;
         press_exactly(&mut live, "Shop")?;
         press(&mut live, "Shop 2 — Feral Trapper (Addon 1)")?;
-        live.shows("Confirm purchase of Shop 2")?;
+        live.shows("Confirm purchase of Feral Trapper (Addon 1)")?;
         live.client.player_key(PlayerKey::ESCAPE)?;
         live.client.wait("the closed question", |app| {
-            row(app, "Confirm purchase").is_none() && row(app, "Shop 5").is_some()
+            text_where(app, |text| text.starts_with("Confirm purchase")).is_none()
+                && row(app, "Shop 5").is_some()
         })?;
 
         press(&mut live, "Shop 5 — Falconer (Addon 1)")?;
-        live.shows("Confirm purchase of Shop 5")?;
+        live.shows("Confirm purchase of Falconer (Addon 1)")?;
         live.client.player_key(PlayerKey::ENTER)?;
         // The refused addon of the first question was never asked for.
         let addon = [8, 16, 16, 4, 26, 0];
@@ -146,7 +147,13 @@ fn a_delivery_shows_the_name_of_its_item_and_opens_its_page() -> TestResult {
         played
             .client
             .option_press("Weekly", |app| button_captioned(app, "Weekly"))?;
-        let named = |app: &mut App| text_where(app, |text| text == "brown mushroom: 0/2");
+        let named = |app: &mut App| {
+            let shown = card_reads(app, "brown mushroom: 0/2", &["brown mushroom", "0/2 items"]);
+            let card = cards(app, |name| name == "brown mushroom: 0/2");
+            card.first()
+                .filter(|_| shown)
+                .and_then(|nodes| nodes.first().copied())
+        };
         played.until("the name of the item", |app| named(app).is_some())?;
         played.client.player_right_click("the delivery", named)?;
         played.client.choose("Cyclopedia")?;

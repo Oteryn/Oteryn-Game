@@ -527,11 +527,14 @@ fn taskboard_talisman_tab_shows_jeweller_and_sends_upgrade()
     outbox.bevy_task_board_full_result(&result(&reply)?);
     app.update();
     let texts = shown(&mut app);
-    assert!(
-        texts
-            .iter()
-            .any(|t| t == "Talisman 1 (Damage): level 1, bonus 3.00%, next cost 10")
-    );
+    for line in [
+        "Damage",
+        "Level 1",
+        "Bonus: 3.00%",
+        "Upgrade (10 bounty points)",
+    ] {
+        assert!(texts.iter().any(|t| t == line), "{line}");
+    }
     assert!(texts.iter().any(|t| t == "Bounty points: 25"));
     extra_click(&mut app, |kind| matches!(kind, Kind::UpgradeTalisman(0)))?;
     let PlayCommand::Feature(upgrade) = commands.try_recv()? else {
@@ -547,11 +550,10 @@ fn taskboard_talisman_tab_shows_jeweller_and_sends_upgrade()
     };
     outbox.bevy_task_board_full_result(&result(&reply)?);
     app.update();
-    assert!(
-        shown(&mut app)
-            .iter()
-            .any(|t| t == "Talisman 1 (Damage): level 2, bonus 6.25%, next cost 20")
-    );
+    let texts = shown(&mut app);
+    for line in ["Level 2", "Bonus: 6.25%", "Upgrade (20 bounty points)"] {
+        assert!(texts.iter().any(|t| t == line), "{line}");
+    }
     Ok(())
 }
 

@@ -410,7 +410,7 @@ fn warning(commands: &mut Commands, skins: &Skins, parent: Entity) {
         commands,
         skins,
         strip,
-        "Perks are inactive because you don't meet the requirements to use this weapon.",
+        tr!("Perks are inactive because you don't meet the requirements to use this weapon."),
         Some(Color::BLACK),
     );
 }

@@ -51,12 +51,12 @@ fn offer(balance: &Balance, operation: Operation) -> Offer {
                 cost: Some(SLIVER_COST),
                 short,
                 ended: false,
-                result: "Generate 1".into(),
-                about: "Convert slivers into exalted cores. Exalted cores are useful for fusions and transfers.".into(),
+                result: tr!("Generate 1").into(),
+                about: tr!("Convert slivers into exalted cores. Exalted cores are useful for fusions and transfers.").into(),
                 act: if short {
-                    "You do not have enough slivers to generate an exalted core.".into()
+                    tr!("You do not have enough slivers to generate an exalted core.").into()
                 } else {
-                    format!("Click here to convert {SLIVER_COST} slivers into 1 exalted core.")
+                    lfmt!("Click here to convert {SLIVER_COST} slivers into 1 exalted core.", SLIVER_COST = SLIVER_COST)
                 },
             }
         }
@@ -69,19 +69,19 @@ fn offer(balance: &Balance, operation: Operation) -> Offer {
                 short,
                 ended: next.is_none() && balance.limit.is_some(),
                 result: match (next, balance.limit) {
-                    (Some((_, to)), Some(from)) => format!("Raise limit from\n{from} to {to}"),
-                    (None, Some(_)) => "Maximum Reached".into(),
-                    _ => "Raise limit".into(),
+                    (Some((_, to)), Some(from)) => lfmt!("Raise limit from\n{from} to {to}", from = from, to = to),
+                    (None, Some(_)) => tr!("Maximum Reached").into(),
+                    _ => tr!("Raise limit").into(),
                 },
                 about: balance.limit.map_or_else(
-                    || "Use dust to increase permanently the amount of dust you can gather.".into(),
-                    |limit| format!("Use dust to increase permanently the amount of dust you can gather (currently {limit})."),
+                    || tr!("Use dust to increase permanently the amount of dust you can gather.").into(),
+                    |limit| lfmt!("Use dust to increase permanently the amount of dust you can gather (currently {limit}).", limit = limit),
                 ),
                 act: match (next, balance.limit) {
-                    (Some(_), _) if short => "You do not have enough dust to raise the limit.".into(),
-                    (Some((cost, to)), Some(from)) => format!("Click here to spend {cost} dust to increase your limit from {from} to {to}."),
-                    (None, None) => "Click here to spend dust to increase your limit.".into(),
-                    _ => "Your dust limit cannot be raised further.".into(),
+                    (Some(_), _) if short => tr!("You do not have enough dust to raise the limit.").into(),
+                    (Some((cost, to)), Some(from)) => lfmt!("Click here to spend {cost} dust to increase your limit from {from} to {to}.", cost = cost, from = from, to = to),
+                    (None, None) => tr!("Click here to spend dust to increase your limit.").into(),
+                    _ => tr!("Your dust limit cannot be raised further.").into(),
                 },
             }
         }
@@ -92,12 +92,12 @@ fn offer(balance: &Balance, operation: Operation) -> Offer {
                 cost: Some(DUST_COST),
                 short,
                 ended: false,
-                result: format!("Generate {SLIVERS}"),
-                about: "Convert your dust into slivers. Slivers are used to create exalted cores which are useful for fusions and transfers.".into(),
+                result: lfmt!("Generate {SLIVERS}", SLIVERS = SLIVERS),
+                about: tr!("Convert your dust into slivers. Slivers are used to create exalted cores which are useful for fusions and transfers.").into(),
                 act: if short {
-                    "You do not have enough dust to generate slivers.".into()
+                    tr!("You do not have enough dust to generate slivers.").into()
                 } else {
-                    format!("Click here to convert {DUST_COST} dust into {SLIVERS} slivers.")
+                    lfmt!("Click here to convert {DUST_COST} dust into {SLIVERS} slivers.", DUST_COST = DUST_COST, SLIVERS = SLIVERS)
                 },
             }
         }
@@ -147,7 +147,12 @@ impl View {
         let columns = self.columns;
         let page = self.page;
         let offers = self.offers.get_or_insert_with(|| {
-            ["Convert Dust", "Convert Slivers", "Increase Dust Limit"].map(|title| {
+            [
+                tr!("Convert Dust"),
+                tr!("Convert Slivers"),
+                tr!("Increase Dust Limit"),
+            ]
+            .map(|title| {
                 let inner = boxed(commands, skins, columns, title, Vec2::new(151., 258.));
                 Region::new(group(
                     commands,

@@ -23,280 +23,374 @@ fn bounty_marker_labels(panel: &TaskBoardPanel, bit: u8) -> (&'static str, &'sta
     (bestiary, rarity)
 }
 
-fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
-    if matches!(tab, Tab::Preferences | Tab::Soulseals) { return extras::entries(panel, tab); }
-    let mut rows = Vec::new();
-    let daily_claim_entry = |rows: &mut Vec<Entry>| {
-        use model::DailyBountyClaim;
-        let (text, action) = match panel.daily_bounty_claim() {
-            DailyBountyClaim::Unavailable => ("Daily token claim unavailable in this session", None),
-            DailyBountyClaim::Unknown => (
-                "Daily token claim status is unknown; refresh the Task Board",
-                None,
-            ),
-            DailyBountyClaim::AtTokenCap => (
-                "Daily token claim unavailable: reroll token limit reached",
-                None,
-            ),
-            DailyBountyClaim::AlreadyClaimed => (
-                "The daily reroll token is unavailable until the World resets",
-                None,
-            ),
-            DailyBountyClaim::Available => (
-                "Claim daily reroll token",
-                Some(Kind::ClaimDailyBountyToken),
-            ),
-        };
-        entry(rows, text, action);
+/// The rows of the board's settings: `always` keeps a button that waits in its place.
+fn setup(rows: &mut Vec<Entry>, text: impl Into<String>, action: Option<Kind>, always: bool) {
+    place(rows, Place::Setup, text, action);
+    if let Some(row) = rows.last_mut() {
+        row.button |= always;
+    }
+}
+
+fn daily_claim(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
+    use model::DailyBountyClaim;
+    let (text, action) = match panel.daily_bounty_claim() {
+        DailyBountyClaim::Unavailable => {
+            (tr!("Daily token claim unavailable in this session"), None)
+        }
+        DailyBountyClaim::Unknown => (
+            tr!("Daily token claim status is unknown; refresh the Task Board"),
+            None,
+        ),
+        DailyBountyClaim::AtTokenCap => (
+            tr!("Daily token claim unavailable: reroll token limit reached"),
+            None,
+        ),
+        DailyBountyClaim::AlreadyClaimed => (
+            tr!("The daily reroll token is unavailable until the World resets"),
+            None,
+        ),
+        DailyBountyClaim::Available => (
+            tr!("Claim daily reroll token"),
+            Some(Kind::ClaimDailyBountyToken),
+        ),
     };
+    setup(rows, text, action, false);
+}
+
+/// One creature of the bounty board with what it pays.
+fn bounty_card(
+    panel: &TaskBoardPanel,
+    offer: &model::task_board::full::BountyOffer,
+    (progress, elite): (u32, bool),
+    bit: u8,
+    button: Option<String>,
+) -> Card {
+    let mut lines = vec![
+        lfmt!("{}/{} kills", progress, offer.required),
+        tr(model::rarity_name(offer.grade)).into(),
+    ];
+    if elite {
+        lines.push(tr!("Elite").into());
+    }
+    let (bestiary, rarity) = bounty_marker_labels(panel, bit);
+    if !bestiary.is_empty() {
+        lines.push(tr!("Bestiary complete").into());
+    }
+    if !rarity.is_empty() {
+        lines.push(tr!("Rarity bonus").into());
+    }
+    lines.push(lfmt!("Reward: {} XP", offer.experience));
+    lines.push(lfmt!("Bounty points: {}", offer.points));
+    if offer.dust > 0 {
+        lines.push(format!("{}: {}", tr!("Dust (Premium)"), offer.dust));
+    }
+    Card {
+        title: model::creature_name(&offer.race),
+        picture: Picture::Creature(offer.race.clone()),
+        lines,
+        button,
+    }
+}
+
+fn bounty_setup(rows: &mut Vec<Entry>, panel: &TaskBoardPanel, confirm: bool) {
+    let Some(b) = panel.weekly.as_ref().map(|r| &r.bounty) else {
+        return;
+    };
+    if panel.weekly_results_selected {
+        let elite = model::displayed_bounty_elite(b);
+        let can_toggle = can_toggle_elite(panel);
+        let label = match elite {
+            Some(true) => tr!("Elite: On"),
+            Some(false) => tr!("Elite: Off"),
+            None if can_toggle => tr!("Mixed offers — enable Elite for all"),
+            None => tr!("Elite: Mixed offers"),
+        };
+        let toggle = can_toggle.then_some(Kind::Elite(elite != Some(true)));
+        setup(rows, label, toggle, false);
+    }
+    let tokens = lfmt!("Reroll Tokens: {} / {}", b.rerolls, model::REROLL_TOKEN_CAP);
+    setup(rows, tokens, None, false);
+    daily_claim(rows, panel);
+    if unopened(b) {
+        setup(rows, tr!("Open bounty"), Some(Kind::OpenBounty), false);
+    }
+    setup(
+        rows,
+        lfmt!(
+            "Task Difficulty: {}",
+            tr(model::difficulty_name(b.difficulty))
+        ),
+        Some(Kind::Open(Choices::Difficulty)),
+        true,
+    );
+    for (level, (name, _)) in (0..).zip(model::DIFFICULTIES) {
+        setup(rows, tr(name), Some(Kind::Difficulty(level)), false);
+    }
+    if confirm {
+        setup(rows, tr!("Reroll these tasks for 1 token?"), None, false);
+        let yes = Some(Kind::ConfirmReroll);
+        setup(rows, tr!("Confirm reroll (1 token)"), yes, false);
+        setup(rows, tr!("Cancel"), Some(Kind::Cancel), false);
+    } else {
+        let reroll = (b.rerolls > 0).then_some(Kind::Reroll);
+        setup(rows, tr!("Reroll (1 token)"), reroll, true);
+    }
+}
+
+fn bounty_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel, confirm: bool) {
+    bounty_setup(rows, panel, confirm);
+    let Some(b) = panel.weekly.as_ref().map(|r| &r.bounty) else {
+        return;
+    };
+    let mixed = model::displayed_bounty_elite(b).is_none();
+    let done = completed(panel);
+    let taken = || -> String {
+        if done {
+            tr!("Claim reward").into()
+        } else {
+            tr!("In progress").into()
+        }
+    };
+    for (index, offer) in b.offers.iter().enumerate() {
+        let active = usize::from(b.selected) == index + 1;
+        let progress = if active { b.current } else { 0 };
+        let state = match (active, done) {
+            (true, true) => "Completed",
+            (true, false) => "Active",
+            (false, _) => "Available",
+        };
+        let bit = if active && b.active.as_ref() == Some(offer) {
+            model::task_board::full::ACTIVE_BOUNTY_MARKER
+        } else {
+            1 << index
+        };
+        let (bestiary, rarity) = bounty_marker_labels(panel, bit);
+        let text = format!(
+            "{}: {}/{} | {} | {}{}{bestiary}{rarity}",
+            model::creature_name(&offer.race),
+            progress,
+            offer.required,
+            model::rarity_name(offer.grade),
+            state,
+            if mixed && offer.elite { " | Elite" } else { "" }
+        );
+        let button = if active {
+            taken()
+        } else {
+            tr!("Select task").into()
+        };
+        let action = if active {
+            done.then_some(Kind::Claim)
+        } else if b.selected == 0 {
+            u8::try_from(index).ok().map(Kind::Select)
+        } else {
+            None
+        };
+        let shown = (progress, offer.elite);
+        let card = bounty_card(panel, offer, shown, bit, Some(button));
+        place(rows, Place::Card(card), text, action);
+    }
+    if let Some(active) = &b.active
+        && b.offers.get(usize::from(b.selected.saturating_sub(1))) != Some(active)
+    {
+        let bit = model::task_board::full::ACTIVE_BOUNTY_MARKER;
+        let (bestiary, rarity) = bounty_marker_labels(panel, bit);
+        let text = format!(
+            "Active: {}: {}/{} | {} | {}{bestiary}{rarity}",
+            model::creature_name(&active.race),
+            b.current,
+            active.required,
+            model::rarity_name(active.grade),
+            if done { "Completed" } else { "Active" }
+        );
+        let shown = (b.current, active.elite);
+        let card = bounty_card(panel, active, shown, bit, Some(taken()));
+        place(rows, Place::Card(card), text, done.then_some(Kind::Claim));
+    }
+}
+
+fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
     let Some(r) = &panel.weekly else {
-        entry(&mut rows, "Refresh to load the Task Board", None);
+        return;
+    };
+    let w = &r.weekly;
+    let head = lfmt!(
+        "Week {} | Difficulty {} | Multiplier {}",
+        r.period,
+        w.difficulty,
+        w.multiplier
+    );
+    entry(rows, head, None);
+    let rewards = lfmt!(
+        "Kill XP: {} | Delivery XP: {} | Pending points: {} | Soulseals: {}",
+        w.kill_experience,
+        w.delivery_experience,
+        w.pending_points,
+        w.pending_soulseals
+    );
+    entry(rows, rewards, None);
+    if !w.kills.is_empty() {
+        entry(rows, tr!("Kill Tasks"), None);
+    }
+    for (index, task) in w.kills.iter().enumerate() {
+        let any = task.race.is_empty();
+        let known = !any && panel.markers.weekly_bestiary & (1 << index) != 0;
+        let name = if any {
+            tr!("Any creature").into()
+        } else {
+            model::creature_name(&task.race)
+        };
+        let mark = if known { " | Bestiary complete" } else { "" };
+        let mut lines = vec![lfmt!("{}/{} kills", task.current, task.required)];
+        if known {
+            lines.push(tr!("Bestiary complete").into());
+        }
+        let card = Card {
+            title: name.clone(),
+            picture: if any {
+                Picture::Unknown
+            } else {
+                Picture::Creature(task.race.clone())
+            },
+            lines,
+            button: None,
+        };
+        let text = format!("{name}: {}/{}{mark}", task.current, task.required);
+        place(rows, Place::Card(card), text, None);
+    }
+    if !w.deliveries.is_empty() {
+        entry(rows, tr!("Delivery Tasks"), None);
+    }
+    for (slot, task) in (0..).zip(&w.deliveries) {
+        let mut lines = vec![lfmt!("{}/{} items", task.current, task.required)];
+        if task.delivered {
+            lines.push(tr!("Delivered").into());
+        }
+        // Without the shared item numbers the reply names a donor item, which has no picture here.
+        let appearance = Some(task.item)
+            .filter(|_| panel.daily_bounty_selected)
+            .and_then(crate::play::PlayLink::definition_appearance);
+        let card = Card {
+            title: lfmt!("Item {}", task.item),
+            picture: appearance.map_or(Picture::Unknown, |appearance| Picture::Item {
+                appearance,
+                count: task.required,
+            }),
+            lines,
+            button: (!task.delivered).then(|| tr!("Deliver").into()),
+        };
+        let text = format!(
+            "Item {}: {}/{}{}",
+            task.item,
+            task.current,
+            task.required,
+            if task.delivered { " (delivered)" } else { "" },
+        );
+        let ready = !task.delivered && task.current >= task.required;
+        place(
+            rows,
+            Place::Card(card),
+            text,
+            ready.then_some(Kind::Deliver(slot)),
+        );
+        if let Some(row) = rows.last_mut() {
+            row.delivery_market =
+                (panel.daily_bounty_selected && task.item != 0).then_some(task.item);
+        }
+    }
+    if !w.started {
+        for (level, (name, _)) in (0..).zip(model::DIFFICULTIES) {
+            let text = lfmt!("Start weekly: {}", tr(name));
+            place(rows, Place::Choice, text, Some(Kind::Start(level)));
+        }
+    }
+    if let Some(results) = &r.weekly_results {
+        entry(rows, weekly_results::summary(results), None);
+    }
+}
+
+fn talisman_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
+    entry(rows, lfmt!("Bounty points: {}", r.bounty_points), None);
+    let seller = tr!("Jewellers sell Bounty Talismans for 5,000 gold.");
+    entry(rows, seller, None);
+    let names = [
+        ("Damage", tr!("Damage")),
+        ("Life leech", tr!("Life leech")),
+        ("Loot", tr!("Loot")),
+        ("Bestiary", tr!("Bestiary")),
+    ];
+    for (path, (value, (name, title))) in (0..).zip(r.talisman.iter().zip(names)) {
+        // The reply carries hundredths of one percent (300 is 3.00%).
+        let bonus = format!("{}.{:02}%", value.bonus / 100, value.bonus % 100);
+        let open = value.level < model::talisman::MAX_LEVEL;
+        let card = Card {
+            title: title.into(),
+            picture: Picture::None,
+            lines: vec![lfmt!("Level {}", value.level), lfmt!("Bonus: {}", bonus)],
+            button: open.then(|| lfmt!("Upgrade ({} bounty points)", value.next_cost)),
+        };
+        let text = format!(
+            "Talisman {} ({name}): level {}, bonus {bonus}, next cost {}",
+            path + 1,
+            value.level,
+            value.next_cost
+        );
+        let action = open.then_some(Kind::UpgradeTalisman(path));
+        place(rows, Place::Card(card), text, action);
+    }
+}
+
+fn shop_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
+    let balance = lfmt!(
+        "Points: {} | Bounty points: {} | Soulseals: {}",
+        r.points,
+        r.bounty_points,
+        r.soulseals
+    );
+    entry(rows, balance, None);
+    for offer in &r.shop {
+        let price = u64::from(offer.price);
+        let affordable = r.points >= price;
+        let mut lines = vec![lfmt!("{} task points", price)];
+        if offer.bought {
+            lines.push(tr!("Already owned").into());
+        } else if !affordable {
+            lines.push(lfmt!("{} points short", price - r.points));
+        }
+        let card = Card {
+            title: model::shop_offer_name(offer),
+            picture: match offer.kind {
+                1 | 2 => Picture::Look(offer.primary),
+                0 | 3 => Picture::item_key(&format!("oteryn:item.tibia.i{}", offer.primary), 1),
+                _ => Picture::None,
+            },
+            lines,
+            button: Some(tr!("Buy").into()),
+        };
+        let buy = (!offer.bought && affordable).then_some(Kind::Buy(offer.index));
+        let text = model::shop_offer_text(offer, r.points);
+        place(rows, Place::Card(card), text, buy);
+    }
+}
+
+fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
+    if matches!(tab, Tab::Preferences | Tab::Soulseals) {
+        return extras::entries(panel, tab);
+    }
+    let mut rows = Vec::new();
+    let Some(r) = &panel.weekly else {
+        entry(&mut rows, tr!("Refresh to load the Task Board"), None);
         if tab == Tab::Bounty {
-            daily_claim_entry(&mut rows);
+            daily_claim(&mut rows, panel);
         }
         return rows;
     };
     match tab {
-        Tab::Bounty => {
-            let b = &r.bounty;
-            let elite = model::displayed_bounty_elite(b);
-            if panel.weekly_results_selected {
-                let can_toggle = can_toggle_elite(panel);
-                let label = match elite {
-                    Some(true) => "Elite: On",
-                    Some(false) => "Elite: Off",
-                    None if can_toggle => "Mixed offers — enable Elite for all",
-                    None => "Elite: Mixed offers",
-                };
-                entry(
-                    &mut rows,
-                    label,
-                    can_toggle.then_some(Kind::Elite(elite != Some(true))),
-                );
-            }
-            entry(
-                &mut rows,
-                format!("Reroll Tokens: {} / {}", b.rerolls, model::REROLL_TOKEN_CAP),
-                None,
-            );
-            daily_claim_entry(&mut rows);
-            if unopened(b) {
-                entry(&mut rows, "Open bounty", Some(Kind::OpenBounty));
-            }
-            for (index, offer) in b.offers.iter().enumerate() {
-                let active = usize::from(b.selected) == index + 1;
-                let progress = if active { b.current } else { 0 };
-                let state = if active && completed(panel) {
-                    "Completed"
-                } else if active {
-                    "Active"
-                } else {
-                    "Available"
-                };
-                let bit = if active && b.active.as_ref() == Some(offer) {
-                    model::task_board::full::ACTIVE_BOUNTY_MARKER
-                } else {
-                    1 << index
-                };
-                let (bestiary, rarity) = bounty_marker_labels(panel, bit);
-                entry(
-                    &mut rows,
-                    format!(
-                        "{}: {}/{} | {} | {}{}{bestiary}{rarity}",
-                        model::creature_name(&offer.race),
-                        progress,
-                        offer.required,
-                        model::rarity_name(offer.grade),
-                        state,
-                        if elite.is_none() && offer.elite {
-                            " | Elite"
-                        } else {
-                            ""
-                        }
-                    ),
-                    if b.selected == 0 {
-                        u8::try_from(index).ok().map(Kind::Select)
-                    } else {
-                        None
-                    },
-                );
-            }
-            if let Some(active) = &b.active
-                && b.offers.get(usize::from(b.selected.saturating_sub(1))) != Some(active)
-            {
-                let (bestiary, rarity) =
-                    bounty_marker_labels(panel, model::task_board::full::ACTIVE_BOUNTY_MARKER);
-                entry(
-                    &mut rows,
-                    format!(
-                        "Active: {}: {}/{} | {} | {}{bestiary}{rarity}",
-                        model::creature_name(&active.race),
-                        b.current,
-                        active.required,
-                        model::rarity_name(active.grade),
-                        if completed(panel) {
-                            "Completed"
-                        } else {
-                            "Active"
-                        }
-                    ),
-                    None,
-                );
-            }
-            entry(
-                &mut rows,
-                "Claim reward",
-                completed(panel).then_some(Kind::Claim),
-            );
-            entry(
-                &mut rows,
-                format!("Task Difficulty: {}", model::difficulty_name(b.difficulty)),
-                Some(Kind::Open(Choices::Difficulty)),
-            );
-            for (i, (name, _)) in model::DIFFICULTIES.iter().enumerate() {
-                entry(&mut rows, *name, Some(Kind::Difficulty(i as u8)));
-            }
-            if confirm {
-                entry(&mut rows, "Reroll these tasks for 1 token?", None);
-                entry(
-                    &mut rows,
-                    "Confirm reroll (1 token)",
-                    Some(Kind::ConfirmReroll),
-                );
-                entry(&mut rows, "Cancel", Some(Kind::Cancel));
-            } else {
-                entry(
-                    &mut rows,
-                    "Reroll (1 token)",
-                    (b.rerolls > 0).then_some(Kind::Reroll),
-                );
-            }
-        }
-        Tab::Weekly => {
-            let w = &r.weekly;
-            entry(
-                &mut rows,
-                format!(
-                    "Week {} | Difficulty {} | Multiplier {}",
-                    r.period, w.difficulty, w.multiplier
-                ),
-                None,
-            );
-            entry(
-                &mut rows,
-                format!(
-                    "Kill XP: {} | Delivery XP: {} | Pending points: {} | Soulseals: {}",
-                    w.kill_experience, w.delivery_experience, w.pending_points, w.pending_soulseals
-                ),
-                None,
-            );
-            for (index, task) in w.kills.iter().enumerate() {
-                let bestiary =
-                    if !task.race.is_empty() && panel.markers.weekly_bestiary & (1 << index) != 0 {
-                        " | Bestiary complete"
-                    } else {
-                        ""
-                    };
-                entry(
-                    &mut rows,
-                    format!(
-                        "{}: {}/{}{bestiary}",
-                        if task.race.is_empty() {
-                            "Any creature".into()
-                        } else {
-                            model::creature_name(&task.race)
-                        },
-                        task.current,
-                        task.required
-                    ),
-                    None,
-                );
-            }
-            for (i, task) in w.deliveries.iter().enumerate() {
-                rows.push(Entry {
-                    text: format!(
-                        "Item {}: {}/{}{}",
-                        task.item,
-                        task.current,
-                        task.required,
-                        if task.delivered { " (delivered)" } else { "" },
-                    ),
-                    action: (!task.delivered && task.current >= task.required)
-                        .then_some(Kind::Deliver(i as u8)),
-                    delivery_market: (panel.daily_bounty_selected && task.item != 0)
-                        .then_some(task.item),
-                });
-            }
-            if !w.started {
-                for (i, (name, _)) in model::DIFFICULTIES.iter().enumerate() {
-                    entry(
-                        &mut rows,
-                        format!("Start weekly: {name}"),
-                        Some(Kind::Start(i as u8)),
-                    );
-                }
-            }
-            if let Some(results) = &r.weekly_results {
-                entry(&mut rows, weekly_results::summary(results), None);
-            }
-        }
+        Tab::Bounty => bounty_entries(&mut rows, panel, confirm),
+        Tab::Weekly => weekly_entries(&mut rows, panel),
+        Tab::Talisman => talisman_entries(&mut rows, r),
+        Tab::Shop => shop_entries(&mut rows, r),
         Tab::Preferences | Tab::Soulseals => {}
-        Tab::Talisman => {
-            entry(
-                &mut rows,
-                format!("Bounty points: {}", r.bounty_points),
-                None,
-            );
-            entry(
-                &mut rows,
-                "Jewellers sell Bounty Talismans for 5,000 gold.",
-                None,
-            );
-            for (path, (value, name)) in r
-                .talisman
-                .iter()
-                .zip(["Damage", "Life leech", "Loot", "Bestiary"])
-                .enumerate()
-            {
-                entry(
-                    &mut rows,
-                    format!(
-                        "Talisman {} ({name}): level {}, bonus {}.{:02}%, next cost {}",
-                        path + 1,
-                        value.level,
-                        // The reply carries hundredths of one percent (300 is 3.00%).
-                        value.bonus / 100,
-                        value.bonus % 100,
-                        value.next_cost
-                    ),
-                    None,
-                );
-                if value.level < model::talisman::MAX_LEVEL {
-                    entry(
-                        &mut rows,
-                        format!("Upgrade {name} ({} bounty points)", value.next_cost),
-                        u8::try_from(path).ok().map(Kind::UpgradeTalisman),
-                    );
-                }
-            }
-        }
-        Tab::Shop => {
-            entry(
-                &mut rows,
-                format!(
-                    "Points: {} | Bounty points: {} | Soulseals: {}",
-                    r.points, r.bounty_points, r.soulseals
-                ),
-                None,
-            );
-            for offer in &r.shop {
-                entry(
-                    &mut rows,
-                    model::shop_offer_text(offer, r.points),
-                    (!offer.bought).then_some(Kind::Buy(offer.index)),
-                );
-            }
-        }
     }
     rows
 }

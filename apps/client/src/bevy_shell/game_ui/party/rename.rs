@@ -12,7 +12,7 @@ pub(super) struct Widgets {
 
 pub(super) fn title(panel: &PartyPanel) -> &str {
     if panel.list_title.is_empty() {
-        "Party"
+        tr!("Party")
     } else {
         &panel.list_title
     }
@@ -55,7 +55,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, title: &str) -> Widge
         .entity(field)
         .entry::<bevy::a11y::AccessibilityNode>()
         .and_modify(|mut node| {
-            node.set_label("Party List title");
+            node.set_label(tr!("Party List title"));
         });
     let button = commands
         .spawn((
@@ -65,7 +65,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, title: &str) -> Widge
         .observe(request)
         .id();
     let caption = commands
-        .spawn(source::button_caption("Rename", skin.font.clone()))
+        .spawn(source::button_caption(tr!("Rename"), skin.font.clone()))
         .id();
     commands.entity(button).add_child(caption);
     commands.entity(row).add_children(&[field, button]);

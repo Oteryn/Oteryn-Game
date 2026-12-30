@@ -68,10 +68,12 @@ fn refusal(dialog: &Dialog, link: &PlayLink, panel: &WheelPanel) -> Option<&'sta
         || (panel.preset_book.0.contains_key(name)
             && (dialog.task == Task::New || name != dialog.current))
     {
-        return Some("Preset names must be unique and have at least two letters.");
+        return Some(tr!(
+            "Preset names must be unique and have at least two letters."
+        ));
     }
     (dialog.task == Task::New && dialog.source == IMPORT && !link.wheel_code_valid(&dialog.code))
-        .then_some("The code does not match a valid Wheel of Destiny.")
+        .then_some(tr!("The code does not match a valid Wheel of Destiny."))
 }
 
 pub(super) fn act(
@@ -109,12 +111,15 @@ pub(super) fn act(
         }
         Action::Delete if known && panel.preset_book.0.len() > 1 => {
             if let Some(root) = state.window.as_ref().map(|window| window.root) {
-                let message = format!("Do you really want to delete the preset '{current}'?");
+                let message = lfmt!(
+                    "Do you really want to delete the preset '{current}'?",
+                    current = current
+                );
                 let asking = commands
                     .spawn((Asked::DeletePreset(current), ChildOf(root)))
                     .observe(answered)
                     .id();
-                parts::ask(commands, skins, asking, "Delete Preset", &message);
+                parts::ask(commands, skins, asking, tr!("Delete Preset"), &message);
             }
         }
         Action::Save if known => {
@@ -177,9 +182,9 @@ fn open(
 ) {
     close(commands, state);
     let (title, height) = match task {
-        Task::New => ("New Preset", 225.),
-        Task::Rename => ("Rename Preset", 135.),
-        Task::Export => ("Export Preset", 200.),
+        Task::New => (tr!("New Preset"), 225.),
+        Task::Rename => (tr!("Rename Preset"), 135.),
+        Task::Export => (tr!("Export Preset"), 200.),
     };
     let root = commands
         .spawn((
@@ -229,7 +234,7 @@ fn open(
     };
     if task == Task::Export {
         for (index, code) in codes.iter().enumerate() {
-            let caption = ["Export code", "URL", "Tibia code"];
+            let caption = [tr!("Export code"), "URL", tr!("Tibia code")];
             label(commands, skins, frame, caption[index.min(2)], None);
             let row = group(
                 commands,
@@ -252,10 +257,10 @@ fn open(
                 },
             );
             let kind = Kind::Preset(Action::Copy(index));
-            button(commands, skins, row, kind, "Copy", 43., true);
+            button(commands, skins, row, kind, tr!("Copy"), 43., true);
         }
     } else {
-        label(commands, skins, frame, "Preset name:", None);
+        label(commands, skins, frame, tr!("Preset name:"), None);
         let spec = SearchSpec {
             text: &name,
             max: 64,
@@ -269,11 +274,11 @@ fn open(
         field = Some(entity);
     }
     if task == Task::New {
-        let mut rows = vec![(EMPTY, "Use empty Wheel of Destiny".to_owned())];
+        let mut rows = vec![(EMPTY, tr!("Use empty Wheel of Destiny").to_owned())];
         if let Some(current) = &current {
-            rows.push((COPY, format!("Copy preset '{current}'")));
+            rows.push((COPY, lfmt!("Copy preset '{current}'", current = current)));
         }
-        rows.push((IMPORT, "Import".into()));
+        rows.push((IMPORT, tr!("Import").into()));
         for (index, caption) in rows {
             let row = check_box(commands, skins, frame, &caption, index == source);
             commands.entity(row).observe(
@@ -395,13 +400,13 @@ pub(super) fn project_dialog(
         .show(&mut commands, refused.is_none(), |commands, ready| {
             if export {
                 let kind = Kind::Preset(Action::Cancel);
-                button(commands, &skins, holder, kind, "Close", 43., true);
+                button(commands, &skins, holder, kind, tr!("Close"), 43., true);
                 return;
             }
             let kind = Kind::Preset(Action::Accept);
-            button(commands, &skins, holder, kind, "Ok", 43., *ready);
+            button(commands, &skins, holder, kind, tr!("Ok"), 43., *ready);
             let kind = Kind::Preset(Action::Cancel);
-            button(commands, &skins, holder, kind, "Cancel", 43., true);
+            button(commands, &skins, holder, kind, tr!("Cancel"), 43., true);
         });
     let holder = dialog.hint.entity;
     // An untouched field is no mistake yet.
@@ -482,12 +487,13 @@ pub(super) fn chosen(
         link.wheel_switch_preset(&name, None);
         return;
     };
-    let message = format!(
-        "You have not saved the changes you made to preset '{current}'.\nDo you want to save your current changes and activate the preset?"
+    let message = lfmt!(
+        "You have not saved the changes you made to preset '{current}'.\nDo you want to save your current changes and activate the preset?",
+        current = current
     );
     let asking = commands
         .spawn((Asked::SwitchPreset(current.clone(), name), ChildOf(root)))
         .observe(answered)
         .id();
-    parts::ask(&mut commands, &skins, asking, "Save?", &message);
+    parts::ask(&mut commands, &skins, asking, tr!("Save?"), &message);
 }

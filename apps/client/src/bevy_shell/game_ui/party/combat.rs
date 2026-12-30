@@ -72,13 +72,13 @@ pub(super) fn controls(
 ) {
     use super::widgets::{button, row};
     for (line_index, groups) in [
-        "Players",
-        "Knights",
-        "Paladins",
-        "Druids",
-        "Sorcerers",
-        "Monks",
-        "Summons",
+        tr!("Players"),
+        tr!("Knights"),
+        tr!("Paladins"),
+        tr!("Druids"),
+        tr!("Sorcerers"),
+        tr!("Monks"),
+        tr!("Summons"),
     ]
     .chunks(2)
     .enumerate()
@@ -107,10 +107,10 @@ pub(super) fn controls(
     }
     let line = row(commands, root);
     for (sort, title) in [
-        (ListSort::Time, "Time"),
-        (ListSort::Distance, "Dist"),
-        (ListSort::Health, "HP"),
-        (ListSort::Name, "Name"),
+        (ListSort::Time, tr!("Time")),
+        (ListSort::Distance, tr!("Dist")),
+        (ListSort::Health, tr!("HP")),
+        (ListSort::Name, tr!("Name")),
     ] {
         let entry = button(
             commands,
@@ -232,12 +232,12 @@ pub(super) fn row(
         }
         if let Some(skull) = row.skull.filter(|skull| *skull != 0) {
             let title = match skull {
-                1 => "Yellow skull",
-                2 => "Green skull",
-                3 => "White skull",
-                4 => "Red skull",
-                5 => "Black skull",
-                _ => "Orange skull",
+                1 => tr!("Yellow skull"),
+                2 => tr!("Green skull"),
+                3 => tr!("White skull"),
+                4 => tr!("Red skull"),
+                5 => tr!("Black skull"),
+                _ => tr!("Orange skull"),
             };
             let badge = label(commands, skin, details, title);
             commands.entity(badge).try_insert(Name::new("party.skull"));

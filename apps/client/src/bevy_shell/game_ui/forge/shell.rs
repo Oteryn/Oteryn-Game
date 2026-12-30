@@ -108,7 +108,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
             },
         ))
         .id();
-    let panel = dialog(commands, skins, root, "Exaltation Forge", MAIN.x + 16.);
+    let panel = dialog(commands, skins, root, tr!("Exaltation Forge"), MAIN.x + 16.);
     let row = |commands: &mut Commands, height: f32| {
         group(
             commands,
@@ -152,7 +152,15 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
             ..default()
         },
     );
-    button(commands, skins, footer, Kind::Close, "Close", 50., true);
+    button(
+        commands,
+        skins,
+        footer,
+        Kind::Close,
+        tr!("Close"),
+        50.,
+        true,
+    );
     Window {
         root,
         panel,
@@ -313,7 +321,15 @@ impl Window {
                     node.min_width = px(0.);
                 });
             if status.retry {
-                button(commands, draw.skins, line, Kind::Retry, "Retry", 50., true);
+                button(
+                    commands,
+                    draw.skins,
+                    line,
+                    Kind::Retry,
+                    tr!("Retry"),
+                    50.,
+                    true,
+                );
             }
         });
     }
@@ -346,22 +362,28 @@ impl Window {
                     number(balance.gold),
                     130.,
                     short(balance.gold, price.map(|cost| cost.gold)),
-                    "Your gold, carried and in the bank",
+                    tr!("Your gold, carried and in the bank"),
                 ),
                 (
                     DUST,
                     dust,
                     90.,
                     short(balance.dust, price.map(|cost| cost.dust.into())),
-                    "Your dust and the most you can hold",
+                    tr!("Your dust and the most you can hold"),
                 ),
-                (SLIVER, number(balance.slivers), 60., false, "Your slivers"),
+                (
+                    SLIVER,
+                    number(balance.slivers),
+                    60.,
+                    false,
+                    tr!("Your slivers"),
+                ),
                 (
                     CORE,
                     number(balance.cores),
                     60.,
                     short(balance.cores, price.map(|cost| cost.cores.into())),
-                    "Your exalted cores",
+                    tr!("Your exalted cores"),
                 ),
             ] {
                 amount(
@@ -645,7 +667,7 @@ pub(super) fn place(
 }
 pub(super) fn hover(slot: &Slot) -> String {
     if slot.tier > 0 {
-        format!("{}\nTier {}", slot.name, slot.tier)
+        lfmt!("{}\nTier {}", slot.name, slot.tier)
     } else {
         slot.name.clone()
     }

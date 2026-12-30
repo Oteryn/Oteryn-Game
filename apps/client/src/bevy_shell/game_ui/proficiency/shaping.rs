@@ -17,9 +17,10 @@ pub(super) struct Clearing {
 }
 impl Clearing {
     pub fn message(&self) -> String {
-        format!(
+        lfmt!(
             "Do you want to clear slot {}? This costs {} dust.",
-            self.slot, self.dust
+            self.slot,
+            self.dust
         )
     }
 }
@@ -155,21 +156,21 @@ fn slots(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sh
             skins,
             card,
             Kind::Slot(number),
-            &format!("Slot {number}"),
+            &lfmt!("Slot {number}", number = number),
             80.,
             shown.enabled,
         );
         press(commands, choice, shown.slot == number);
         let Some(slot) = slot else {
-            label(commands, skins, card, "Empty", None);
+            label(commands, skins, card, tr!("Empty"), None);
             continue;
         };
         for text in [
-            format!("Shapes level {}", slot.level + 1),
-            format!("Rank {} of {}", slot.rank, shaped.rank_dust.len()),
-            format!("Now: {}", perk(&slot.current).text),
-            format!("Next rank: {}", perk(&slot.next).text),
-            format!("Highest rank: {}", perk(&slot.maximum).text),
+            lfmt!("Shapes level {}", slot.level + 1),
+            lfmt!("Rank {} of {}", slot.rank, shaped.rank_dust.len()),
+            lfmt!("Now: {}", perk(&slot.current).text),
+            lfmt!("Next rank: {}", perk(&slot.next).text),
+            lfmt!("Highest rank: {}", perk(&slot.maximum).text),
         ] {
             label(commands, skins, card, text, None);
         }
@@ -179,8 +180,8 @@ fn slots(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sh
 /// What the player can do with the chosen slot, with its price.
 fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, shaped: &Shaped) {
     let orbs = match shaped.orbs {
-        1 => "You carry 1 orb.".to_owned(),
-        orbs => format!("You carry {orbs} orbs."),
+        1 => tr!("You carry 1 orb.").to_owned(),
+        orbs => lfmt!("You carry {orbs} orbs.", orbs = orbs),
     };
     label(commands, skins, page, orbs, None);
     let Some(slot) = current(shaped, shown.slot) else {
@@ -189,9 +190,10 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
             commands,
             skins,
             page,
-            format!(
+            lfmt!(
                 "Choose the level this slot shapes. The first slot costs {} dust, the second {}.",
-                prices[0], prices[1]
+                prices[0],
+                prices[1]
             ),
             None,
         );
@@ -214,22 +216,28 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
     };
     // The server sends the price of each step from rank zero.
     let step = shaped.rank_dust.get(usize::from(slot.rank)).copied();
-    let price = step.map_or("This slot has the highest rank.".into(), |dust| {
-        format!("{dust} dust")
+    let price = step.map_or(tr!("This slot has the highest rank.").into(), |dust| {
+        lfmt!("{dust} dust", dust = dust)
     });
-    line(commands, Intent::RankUp, "Rank up", price, step.is_some());
+    line(
+        commands,
+        Intent::RankUp,
+        tr!("Rank up"),
+        price,
+        step.is_some(),
+    );
     line(
         commands,
         Intent::OrbRank,
-        "Rank up with orb",
-        "1 orb".into(),
+        tr!("Rank up with orb"),
+        tr!("1 orb").into(),
         step.is_some(),
     );
     line(
         commands,
         Intent::ReshapeOffer,
-        "Reshape",
-        format!(
+        tr!("Reshape"),
+        lfmt!(
             "{} dust for three perks to choose from",
             shaped.reshape_dust
         ),
@@ -238,12 +246,12 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
     line(
         commands,
         Intent::Clear,
-        "Clear slot",
-        format!("{} dust", shaped.clear_dust),
+        tr!("Clear slot"),
+        lfmt!("{} dust", shaped.clear_dust),
         true,
     );
     if !slot.offers.is_empty() {
-        label(commands, skins, page, "The offered perks:", None);
+        label(commands, skins, page, tr!("The offered perks:"), None);
         for (choice, offer) in (0u8..).zip(&slot.offers) {
             let offered = button(
                 commands,
@@ -258,14 +266,14 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
         }
         let line = row(commands, page);
         for (intent, caption) in [
-            (Intent::ReshapeChoose, "Take the perk"),
-            (Intent::DeclineOffer, "Decline all"),
+            (Intent::ReshapeChoose, tr!("Take the perk")),
+            (Intent::DeclineOffer, tr!("Decline all")),
         ] {
             let kind = Kind::Shape(intent);
             button(commands, skins, line, kind, caption, 110., enabled);
         }
     }
-    label(commands, skins, page, "Shape another level:", None);
+    label(commands, skins, page, tr!("Shape another level:"), None);
     modify(commands, skins, page, shown);
 }
 
@@ -275,7 +283,7 @@ fn modify(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown) {
     for (level, text) in shown.perks.iter().enumerate() {
         let Some(text) = text else { continue };
         any = true;
-        let caption = format!("Level {}: {}", level + 1, perk(text).text);
+        let caption = lfmt!("Level {}: {}", level + 1, perk(text).text);
         button(
             commands,
             skins,
@@ -287,7 +295,7 @@ fn modify(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown) {
         );
     }
     if !any {
-        let text = "Choose and apply a perk first.";
+        let text = tr!("Choose and apply a perk first.");
         label(commands, skins, page, text, None);
     }
 }

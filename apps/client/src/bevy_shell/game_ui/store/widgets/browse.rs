@@ -104,8 +104,16 @@ pub(super) fn categories(
     let clear = button(commands, skin, search, key, Kind::ClearSearch, "X", ready);
     commands
         .entity(clear)
-        .try_insert(HoverText("Clear the search".into()));
-    let go = button(commands, skin, left, key, Kind::Search, "Search", ready);
+        .try_insert(HoverText(tr!("Clear the search").into()));
+    let go = button(
+        commands,
+        skin,
+        left,
+        key,
+        Kind::Search,
+        tr!("Search"),
+        ready,
+    );
     commands
         .entity(go)
         .entry::<Node>()
@@ -170,7 +178,7 @@ pub(super) fn home(
     if let Some(banners) = &panel.home_banners {
         banner(commands, skin, root, banners);
     }
-    label(commands, skin, root, "Recently Added");
+    label(commands, skin, root, tr!("Recently Added"));
     let list = scrolled(commands, root, 3);
     let grid = row(commands, list);
     let products = panel
@@ -196,7 +204,7 @@ pub(super) fn home(
         price(commands, skin, text, panel, &product.offer, "");
     }
     if products.is_empty() && panel.browser.page.is_some() {
-        label(commands, skin, list, "No recent offers on this page");
+        label(commands, skin, list, tr!("No recent offers on this page"));
     }
     pages(commands, skin, root, key, panel);
 }
@@ -301,7 +309,9 @@ pub(super) fn products(
 ) {
     let ready = free(panel);
     let order = usize::from(panel.browser.sort).min(SORTS.len() - 1);
-    let options = SORTS.map(str::to_owned).to_vec();
+    let options = SORTS
+        .map(|caption| oteryn_client_ui::localization::tr(caption).to_owned())
+        .to_vec();
     let sorter = combo(commands, skin, root, options, order, 260.);
     commands
         .entity(sorter)
@@ -345,7 +355,7 @@ pub(super) fn products(
         product(commands, skin, list, key, panel, products, group);
     }
     if panel.browser.page.is_some() && products.is_empty() {
-        label(commands, skin, list, "No products on this page");
+        label(commands, skin, list, tr!("No products on this page"));
     }
     pages(commands, skin, left, key, panel);
     let right = scrolled(commands, content, 4);
@@ -362,7 +372,7 @@ fn pages(commands: &mut Commands, skin: &Skins, parent: Entity, key: Key, panel:
     }
     let ready = free(panel);
     let line = row(commands, parent);
-    for (step, title, there) in [(-1, "Previous page", back), (1, "Next page", on)] {
+    for (step, title, there) in [(-1, tr!("Previous page"), back), (1, tr!("Next page"), on)] {
         let kind = Kind::Page(step);
         button(commands, skin, line, key, kind, title, ready && there);
     }
@@ -509,9 +519,9 @@ fn amount(
         .id();
     let count = offers::stack(&offer.title).0;
     let caption = if several || count > 1 {
-        format!("Buy {count}x")
+        lfmt!("Buy {count}x", count = count)
     } else {
-        "Buy".to_owned()
+        tr!("Buy").to_owned()
     };
     let buy = button(commands, skin, cell, key, kind, &caption, ready);
     if let Some(reason) = refusal {
@@ -546,7 +556,7 @@ fn extras(
         HIRE_OFFER | "store:hireling:25438" | "store:hireling:25437"
     ) {
         let name = row(commands, root);
-        label(commands, skin, name, "Hireling name");
+        label(commands, skin, name, tr!("Hireling name"));
         field(commands, skin, name, HIRELING, &fields[HIRELING]);
         // Only hiring sends a sex; renaming and the sex change keep or toggle the current one.
         if offer.offer_key == HIRE_OFFER {
@@ -575,9 +585,9 @@ fn extras(
                 .and_then(|page| page.products.get(panel.browser.selected))
                 .is_some_and(|product| cosmetic_tokens::eligible(&product.category));
         let title = if panel.cosmetic_tokens.is_none() {
-            "Refresh token balance"
+            tr!("Refresh token balance")
         } else {
-            "Switch coins / tokens"
+            tr!("Switch coins / tokens")
         };
         let switch = Kind::TokenPayment;
         button(

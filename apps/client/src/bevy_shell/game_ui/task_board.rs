@@ -7,6 +7,7 @@ mod batch28_daily_token;
 mod batch34_results;
 mod delivery_market;
 mod extras;
+mod layout;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -20,6 +21,8 @@ use super::{
     window_focus::{DefaultButton, KeepFocus},
 };
 use bevy::{prelude::*, ui_widgets::Activate};
+use layout::{Card, Place};
+use oteryn_client_ui::localization::tr;
 use oteryn_client_ui::task_board::{
     self as model, FullIntent, TaskBoardPanel, WeeklyDeliveryConfirmation,
 };
@@ -69,15 +72,24 @@ enum Kind {
     UpgradeTalisman(u8),
 }
 struct Entry {
+    /// What the row reads; a card is known by it and shows its own parts.
     text: String,
     action: Option<Kind>,
+    /// Drawn as a button also while it has nothing to do.
+    button: bool,
+    place: Place,
     /// The delivered item, named by its number until the server has told its name.
     delivery_market: Option<u32>,
 }
 fn entry(rows: &mut Vec<Entry>, text: impl Into<String>, action: Option<Kind>) {
+    place(rows, Place::Line, text, action);
+}
+fn place(rows: &mut Vec<Entry>, place: Place, text: impl Into<String>, action: Option<Kind>) {
     rows.push(Entry {
         text: text.into(),
+        button: action.is_some(),
         action,
+        place,
         delivery_market: None,
     });
 }
@@ -274,119 +286,13 @@ fn project(
     let Some(panel) = &state.seen else {
         return;
     };
-    let root = commands
-        .spawn((
-            Root,
-            GameModal,
-            crate::bevy_shell::ui::window_layout::WindowLayer("task_board"),
-            GlobalZIndex(159),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ))
-        .id();
-    let frame = commands
-        .spawn((
-            crate::bevy_shell::window_drag::DraggableDialog,
-            bevy::input_focus::tab_navigation::TabGroup {
-                order: 3,
-                modal: true,
-            },
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(1000.),
-                max_width: percent(96.),
-                max_height: percent(92.),
-                padding: UiRect {
-                    top: px(25.),
-                    bottom: px(10.),
-                    left: px(10.),
-                    right: px(10.),
-                },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
-            bevy::ui_widgets::ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("task_board", 0),
-        ))
-        .id();
-    commands.entity(root).add_child(frame);
-    source::dialog_caption(&mut commands, frame, "Task Board", skins.font.clone());
-    for (name, tab) in [
-        ("Bounty Tasks", Tab::Bounty),
-        ("Weekly", Tab::Weekly),
-        ("Shop", Tab::Shop),
-        ("Bounty Talisman", Tab::Talisman),
-        ("Preferred / unwanted", Tab::Preferences),
-        ("Soulseals", Tab::Soulseals),
-    ] {
-        let file = match tab {
-            Tab::Bounty => Some("images/taskboard/icon-bountytasks.png"),
-            Tab::Weekly => Some("images/taskboard/icon-weeklytasks.png"),
-            Tab::Shop => Some("images/taskboard/icon-huntingtaskshop.png"),
-            Tab::Talisman | Tab::Preferences | Tab::Soulseals => None,
-        };
-        let entity = widget(
-            &mut commands,
-            &skins,
-            frame,
-            &state,
-            name,
-            Some(Kind::Tab(tab)),
-        );
-        if let Some(file) = file {
-            let icon = Picture::Local(LocalPicture::whole(file, 32, 32), Box::default());
-            let icon = picture(&mut commands, &skins, entity, &icon, 32.);
-            commands.entity(entity).insert_children(0, &[icon]);
-        }
-    }
-    if let Some(extra) = &state.extra {
-        widget(
-            &mut commands,
-            &skins,
-            frame,
-            &state,
-            &extras::summary(panel, extra),
-            None,
-        );
-        widget(
-            &mut commands,
-            &skins,
-            frame,
-            &state,
-            "Confirm",
-            Some(Kind::ConfirmExtra(extra.clone())),
-        );
-        widget(
-            &mut commands,
-            &skins,
-            frame,
-            &state,
-            "Cancel",
-            Some(Kind::Cancel),
-        );
-    }
-    extras::shop_confirmation(&mut commands, &skins, frame, &state, panel);
-    extras::delivery_confirmation(&mut commands, &skins, frame, &state);
-    widget(
-        &mut commands,
-        &skins,
-        frame,
-        &state,
-        "Task Store offers",
-        Some(Kind::Store),
-    );
+    let panes = layout::panes(&mut commands, &skins);
+    layout::tabs(&mut commands, &skins, panes.tabs, &state);
+    extras::questions(&mut commands, &skins, panes.head, &state, panel);
     extras::search_controls(
         &mut commands,
         &skins,
-        frame,
+        panes.head,
         &state,
         draft.as_deref().unwrap_or(&state.search),
     );
@@ -405,46 +311,15 @@ fn project(
             .iter()
             .any(|row| row.action.is_none() && row.text == *feedback)
     });
-    for mut row in rows {
-        if let Some(id) = row.delivery_market
-            && let Some(name) = state.names.get(&id)
-        {
-            row.text = row.text.replacen(&format!("Item {id}"), name, 1);
-        }
-        let entity = widget(
-            &mut commands,
-            &skins,
-            frame,
-            &state,
-            &row.text,
-            row.action.filter(|_| panel.selected && !panel.pending),
-        );
-        delivery_market::attach(&mut commands, entity, &state, row.delivery_market, panel);
+    layout::rows(&mut commands, &skins, panes.page, &state, panel, rows);
+    let market = panel
+        .weekly_market_feedback
+        .filter(|_| state.tab == Tab::Weekly);
+    for feedback in feedback.into_iter().chain(market) {
+        widget(&mut commands, &skins, panes.footer, &state, feedback, None);
     }
-    if let Some(feedback) = feedback {
-        widget(&mut commands, &skins, frame, &state, feedback, None);
-    }
-    if state.tab == Tab::Weekly
-        && let Some(feedback) = panel.weekly_market_feedback
-    {
-        widget(&mut commands, &skins, frame, &state, feedback, None);
-    }
-    widget(
-        &mut commands,
-        &skins,
-        frame,
-        &state,
-        "Refresh",
-        (!panel.pending && panel.selected).then_some(Kind::Refresh),
-    );
-    widget(
-        &mut commands,
-        &skins,
-        frame,
-        &state,
-        "Close",
-        Some(Kind::Close),
-    );
+    let ready = !panel.pending && panel.selected;
+    layout::footer(&mut commands, &skins, panes.footer, &state, ready);
 }
 fn widget(
     commands: &mut Commands,
@@ -464,7 +339,7 @@ fn widget(
         );
         let button = commands
             .spawn((
-                source::button(skins.buttons.clone(), 580.),
+                source::button_width(skins.buttons.clone(), Val::Auto),
                 Action {
                     generation: state.generation,
                     revision: state.revision,
@@ -472,11 +347,13 @@ fn widget(
                 },
             ))
             .try_insert(Node {
-                width: percent(100.),
-                min_height: px(24.),
-                height: Val::Auto,
+                min_width: px(100.),
+                min_height: px(22.),
+                border: px(1.).all(),
+                padding: px(10.).horizontal(),
                 flex_shrink: 0.,
-                padding: px(3.).all(),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
                 ..default()
             })
             .observe(activate)
@@ -492,6 +369,13 @@ fn widget(
     } else {
         commands
             .spawn(source::text(text, source::font(skins.font.clone(), false)))
+            .try_insert((
+                TextLayout::default(),
+                Node {
+                    max_width: percent(100.),
+                    ..default()
+                },
+            ))
             .id()
     };
     commands.entity(parent).add_child(entity);

@@ -26,7 +26,7 @@ mod status;
 pub use status::{DailyBountyClaim, TaskBoardStatus};
 pub use view::{
     DIFFICULTIES, REROLL_TOKEN_CAP, difficulty_name, difficulty_tooltip, displayed_bounty_elite,
-    rarity_name, shop_offer_choice, shop_offer_text,
+    rarity_name, shop_offer_choice, shop_offer_name, shop_offer_text,
 };
 pub use weekly_controls::{WeeklyDeliveryConfirmation, weekly_start_click};
 

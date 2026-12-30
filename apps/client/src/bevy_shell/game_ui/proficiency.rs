@@ -324,11 +324,14 @@ fn ask(commands: &mut Commands, skins: &Skins, owner: Entity, question: Question
             commands,
             skins,
             owner,
-            "Save?",
-            "You did not save the changes you have made to your perks.\n\nWould you like to save \
-             your perks?",
+            tr!("Save?"),
+            tr!(
+                "You did not save the changes you have made to your perks.\n\nWould you like to save your perks?"
+            ),
         ),
-        Question::Clear(slot) => parts::ask(commands, skins, owner, "Clear Slot", &slot.message()),
+        Question::Clear(slot) => {
+            parts::ask(commands, skins, owner, tr!("Clear Slot"), &slot.message())
+        }
     }
 }
 fn answered(

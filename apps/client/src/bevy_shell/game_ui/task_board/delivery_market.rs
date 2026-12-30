@@ -72,7 +72,7 @@ fn delivery_market(
         scale.as_deref(),
         event.pointer.location().position,
         generation,
-        &["Cyclopedia", "Show in Market"],
+        &[tr!("Cyclopedia"), tr!("Show in Market")],
     );
     let [page, book] = entries.as_slice() else {
         return;

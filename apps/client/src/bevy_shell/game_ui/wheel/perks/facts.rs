@@ -142,7 +142,7 @@ pub(super) fn chosen(panel: &WheelPanel, state: &State) -> Chosen {
             Chosen::Vessel {
                 slot,
                 name: gem.map_or_else(
-                    || "Vessel contains no gem".into(),
+                    || tr!("Vessel contains no gem").into(),
                     |gem| wording::gem_name(gem.quality),
                 ),
                 lines: gem
@@ -187,7 +187,7 @@ pub(super) fn chosen(panel: &WheelPanel, state: &State) -> Chosen {
                     .map(|(index, stage)| {
                         (
                             index < reached,
-                            format!("Stage {} ({} points)", index + 1, stage.minimum_points),
+                            lfmt!("Stage {} ({} points)", index + 1, stage.minimum_points),
                             stage.effects.clone(),
                         )
                     })
@@ -220,13 +220,16 @@ pub(super) fn steps(panel: &WheelPanel, state: &State) -> Steps {
         .map(|level| level.saturating_sub(50))
         .filter(|points| *points <= reply.unlock_points)
     {
-        Some(points) => format!(
+        Some(points) => lfmt!(
             "Level: {points}\nTasks and pilgrimage: {}\nEnhanced mods: {grades}",
-            reply.unlock_points - points
+            reply.unlock_points - points,
+            points = points,
+            grades = grades
         ),
-        None => format!(
+        None => lfmt!(
             "Level, tasks and pilgrimage: {}\nEnhanced mods: {grades}",
-            reply.unlock_points
+            reply.unlock_points,
+            grades = grades
         ),
     };
     if let Pick::Slice(index) = state.pick
@@ -257,8 +260,12 @@ pub(super) fn information(panel: &WheelPanel, state: &State) -> Information {
     if let Some((stage, seconds)) = panel.gift_status {
         gift.push(match (stage, seconds) {
             (0, _) => oteryn_client_ui::tr!("Gift of Life is locked.").into(),
-            (_, 0) => format!("Gift of Life stage {stage} · Ready"),
-            _ => format!("Gift of Life stage {stage} · Cooldown {seconds} s"),
+            (_, 0) => lfmt!("Gift of Life stage {stage} · Ready", stage = stage),
+            _ => lfmt!(
+                "Gift of Life stage {stage} · Cooldown {seconds} s",
+                stage = stage,
+                seconds = seconds
+            ),
         });
     }
     if let Some(message) = panel.gift_activation_feedback {
