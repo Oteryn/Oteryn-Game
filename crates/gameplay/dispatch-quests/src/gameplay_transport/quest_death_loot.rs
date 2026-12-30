@@ -37,7 +37,7 @@ pub fn rules() -> Result<&'static [Rule], ()> {
                 oteryn_gameplay_quests::quest::death_objectives::load().map_err(|_| ())?;
             let mut seen = BTreeSet::new();
             if document.schema != 1
-                || document.rules.len() > 48
+                || document.rules.len() > 52
                 || document.rules.iter().any(|rule| {
                     !seen.insert(&rule.objective)
                         || !known_objective(rule, objectives)
