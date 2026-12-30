@@ -1,3 +1,6 @@
+#[path = "questpc7_hero_fixtures/chambers.rs"]
+mod chambers;
+
 use super::fixture::{Harness, debug};
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
@@ -268,7 +271,8 @@ pub(super) async fn exercise(
     walk(owner, a, 33568, 31951).await?;
     assert_eq!(value(owner, a, TRACK).await?, 3);
     if shared {
-        return exercise_shared(owner, a, &callbacks).await;
+        exercise_shared(owner, a, &callbacks, "hero-shared-deep-entry").await?;
+        return chambers::exercise(owner, a, &callbacks).await;
     }
     owner.refresh_quest_session(a.game_session_id, false).await;
     assert_eq!(
@@ -492,11 +496,12 @@ async fn exercise_shared(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     callbacks: &[Callback],
+    key: &str,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
     let entry = callbacks
         .iter()
-        .find(|row| row.key == "oteryn:quest-callback/hero-shared-deep-entry")
+        .find(|row| row.key.ends_with(key))
         .ok_or("Deep Terror entry")?;
     let Some(SharedTrial::Entry { group, trial }) = &entry.effects.shared_trial else {
         return Err("Deep Terror trial".into());
