@@ -23,6 +23,7 @@ type QuestRewardResult<T> =
 pub(crate) mod captain_stock;
 mod claim;
 mod twenty_miles_recovery;
+mod weighted_plan;
 mod winterlight_sleighs;
 pub(crate) use claim::QuestMintClaim;
 
@@ -627,12 +628,15 @@ pub(crate) async fn apply(
     } else {
         QuestRefusal::StageMismatch
     };
+    // Draw only once, after historical command replay and before recording custody.
+    let (mut plan, drawn) = weighted_plan::resolve(tx, callback).await?;
     if !equipment_exchange
         && !super::super::quest_world_callback::consume_reward_inputs(
             tx,
             fence,
             request,
             callback,
+            &plan,
             admission.carried_use,
             admission.selected_fish,
         )
@@ -704,7 +708,7 @@ pub(crate) async fn apply(
         None
     };
     let callback = weighted.as_ref().map_or(callback, |(selected, _)| selected);
-    let (reward, percentile) = if let Some(rule) = callback.corpse_transform() {
+    let reward = if let Some(rule) = callback.corpse_transform() {
         let (Some(proof), Some(carried)) = (admission.creature_use, admission.carried_use) else {
             return Ok(Err(QuestRefusal::StageMismatch));
         };
@@ -715,25 +719,12 @@ pub(crate) async fn apply(
             return Ok(Err(QuestRefusal::StageMismatch));
         };
         let selected = rule.outcome(draw).ok_or(DurabilityError::InvalidStoredState)?;
-        let reward = match &selected.effect {
+        match &selected.effect {
             oteryn_gameplay_quests::quest::world_callbacks::CorpseOutcomeEffect::Item { reward } => Some(reward),
             _ => None,
-        };
-        (reward, None)
-    } else if callback.weighted_rewards.is_empty() {
-        (callback.give.as_ref().filter(|_| refund_eligible), None)
+        }
     } else {
-        let draws = i32::try_from(callback.reward_draws())
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
-        let draw: i16 = sqlx::query_scalar("SELECT floor(random() * $1::int4)::smallint")
-            .bind(draws)
-            .fetch_one(&mut **tx)
-            .await?;
-        let percentile = u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?;
-        let reward = callback
-            .reward_for_percentile(percentile)
-            .ok_or(DurabilityError::InvalidStoredState)?;
-        (Some(reward), Some(percentile))
+        drawn.or_else(|| callback.give.as_ref().filter(|_| refund_eligible))
     };
     let minted = if let Some(reward) = reward {
         match mint_npc(tx, tuple, node, fence, command, callback, reward, admission).await? {
@@ -767,6 +758,7 @@ pub(crate) async fn apply(
             fence,
             request,
             callback,
+            &plan,
             admission.carried_use,
             admission.selected_fish,
         )
@@ -850,9 +842,9 @@ pub(crate) async fn apply(
             .await?
             .map_err(|_| DurabilityError::InvalidStoredState)?;
     }
-    let mut plan = oteryn_gameplay_quests::quest::reward_callbacks::durable_plan(callback)
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
     if let Some((_, outcome)) = weighted.as_ref() {
+        plan = oteryn_gameplay_quests::quest::reward_callbacks::durable_plan(callback)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
         plan["weighted_outcome"] = outcome.clone();
     }
     if !refund_eligible {
@@ -863,14 +855,6 @@ pub(crate) async fn apply(
     }
     if let Some(season) = winterlight_season {
         plan["winterlight_season"] = season.into();
-    }
-    if let Some(percentile) = percentile {
-        // Bind the exact minted bundle, its draw and the authored alternatives
-        // in the same receipt. The receipt guard checks the bundle in plan.give.
-        let selected = reward.ok_or(DurabilityError::InvalidStoredState)?;
-        plan["give"] =
-            serde_json::to_value(selected).map_err(|_| DurabilityError::InvalidStoredState)?;
-        plan["reward_percentile"] = percentile.into();
     }
     if callback.temporary_creature.is_some()
         && let Some(use_) = admission.carried_use

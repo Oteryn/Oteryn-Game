@@ -13,7 +13,10 @@ super::const_facts::facts!(include_str!("../../../../../content/quests/last-cree
     report: Key,
     reward_prefix: Key,
     period_seconds: i64,
+    notice_seconds: i64,
+    notice_text: Key,
     play_seconds: i64,
+    premium_entry: bool,
     respawn_rate: i32,
     first_day: i32,
     final_day: i32,
@@ -60,6 +63,8 @@ const REWARD_PREFIX: &str = DATA.reward_prefix;
 pub struct CompetitiveTrial {
     pub key: &'static str,
     pub period_seconds: i64,
+    pub notice_seconds: i64,
+    pub notice_text: &'static str,
     pub play_seconds: i64,
     /// Relative spawn rate in percent.
     pub respawn_rate: i32,
@@ -93,6 +98,8 @@ impl CompetitiveTrial {
 pub const TRIAL: CompetitiveTrial = CompetitiveTrial {
     key: QUEST,
     period_seconds: DATA.period_seconds,
+    notice_seconds: DATA.notice_seconds,
+    notice_text: DATA.notice_text,
     play_seconds: DATA.play_seconds,
     respawn_rate: DATA.respawn_rate,
     first_day: DATA.first_day,
@@ -295,6 +302,7 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
         document.start_appearance,
         document.central,
     );
+    start.requires_premium = DATA.premium_entry;
     start.storage = vec![state(stage(DATA.first_stage), 1, 1, 0, true)];
     start.item_on_target = Some(super::world_callbacks::ItemOnTarget {
         source_fluid_subtype: None,
@@ -535,6 +543,9 @@ mod tests {
             );
         }
         assert!(lowered.catalogue().transition(CLAIM).is_some());
+        for callback in super::callbacks()? {
+            assert_eq!(callback.requires_live_premium(), callback.key == START);
+        }
         Ok(())
     }
 

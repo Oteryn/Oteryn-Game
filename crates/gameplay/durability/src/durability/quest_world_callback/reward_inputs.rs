@@ -1,6 +1,5 @@
 //! Bounded stack hand-ins keep the existing row guards and transaction deadline.
 use super::*;
-use oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, QueryBuilder, types::Uuid};
 
@@ -40,7 +39,7 @@ pub(super) async fn apply(
     tx: &mut sqlx::Transaction<'_, Postgres>,
     fence: CurrentCharacterGameplayFence,
     request: &super::super::quest_state::QuestTransitionRequest,
-    callback: &RewardCallback,
+    plan: &serde_json::Value,
     carried_use: Option<&super::super::reward_claim_mint::QuestCarriedUse>,
     inputs: &[Input],
 ) -> Result<bool, DurabilityError> {
@@ -110,7 +109,7 @@ pub(super) async fn apply(
     let cause = Uuid::from_bytes(*command.game_session_id().as_bytes());
     let ordinal = command.command_id().get().to_string();
     let proofs = inputs.iter().map(|input| {
-        let mut proof = serde_json::json!({"reward_callback":oteryn_gameplay_quests::quest::reward_callbacks::durable_plan(callback).map_err(|_| DurabilityError::InvalidStoredState)?,"before":input.before,"location":input.location,"count":input.count});
+        let mut proof = serde_json::json!({"reward_callback":plan,"before":input.before,"location":input.location,"count":input.count});
         if let Some(use_) = carried_use {
             proof["carried_use"] = serde_json::to_value(use_).map_err(|_| DurabilityError::InvalidStoredState)?;
         }
