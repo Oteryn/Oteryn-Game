@@ -59,7 +59,7 @@ pub(super) async fn escape(
     use_object(owner, a, pos(33057, 31019, 2), 2, Committed).await?;
     assert_eq!(carried(h, TOME).await?, 2);
     travel_to(owner, a, pos(33080, 31020, 2)).await?;
-    use_object(owner, a, entrance, 1, Rejected).await?;
+    use_object(owner, a, entrance, 1, UseDisposition::Locked).await?;
     travel_to(owner, a, HORIZON_CONTACTS[1].2).await?;
     say(owner, a, chrak, &["hi", "battle", "yes"], Spoken).await?;
     assert_eq!(track(h, "questline").await?, 25);
@@ -67,5 +67,7 @@ pub(super) async fn escape(
     assert_eq!(track(h, "mission09_1").await?, 1);
     travel_to(owner, a, pos(33080, 31020, 2)).await?;
     use_object(owner, a, entrance, 1, Committed).await?;
+    at(owner, a, entrance).await?;
+    step(owner, a, a.continuity.next_command_id, StepDirection::North).await?;
     at(owner, a, pos(33080, 31018, 2)).await
 }

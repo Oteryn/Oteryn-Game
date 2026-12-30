@@ -222,28 +222,28 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         .map_err(debug)?
         .ok_or("peer fence")?;
     let questline = &rule.effects[0].track;
-    let settlement = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+    let permission = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
-    let authored = settlement
+    let authored = permission
         .catalogue()
         .authored_bindings()
         .ok_or("authored bindings")?;
-    let settlement_stage = authored
+    let permission_stage = authored
         .quests
         .iter()
         .find(|quest| quest.quest == lever.quest)
-        .and_then(|quest| quest.stages.iter().find(|stage| stage.key == "settlement"))
-        .ok_or("settlement stage")?;
+        .and_then(|quest| quest.stages.iter().find(|stage| stage.key == "arena-permission"))
+        .ok_or("permission stage")?;
     let oteryn_gameplay_quests::quest::authored_bindings::Trigger::NpcDialogue { callback, .. } =
-        &settlement_stage.trigger
+        &permission_stage.trigger
     else {
-        return Err("settlement trigger".into());
+        return Err("permission trigger".into());
     };
     let eligible = callback
         .storage
         .iter()
         .find(|state| &state.track == questline)
-        .ok_or("settlement track")?
+        .ok_or("permission track")?
         .set;
     for (active, fence) in [(session, first_fence), (peer, peer_fence)] {
         seed_production_progression_context(&h, &owner, active).await?;
@@ -260,6 +260,10 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         sqlx::query("INSERT INTO game_character_quest_tracks(character_id, track_key, quest_key, value, committed_character_revision)
                      SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).bind(questline).bind(&lever.quest).bind(eligible)
+            .execute(&mut *import).await?;
+        sqlx::query("INSERT INTO game_character_quest_tracks(character_id, track_key, quest_key, value, committed_character_revision)
+                     SELECT character_id,$2,$3,1,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+            .bind(fence.character_id.as_bytes().as_slice()).bind(&rule.effects[1].track).bind(&lever.quest)
             .execute(&mut *import).await?;
         import.commit().await?;
     }
