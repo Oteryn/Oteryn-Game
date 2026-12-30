@@ -55,10 +55,33 @@ async fn cross(
             floor: -6,
         };
         let target = super::questpc8_authored_programmes_fixtures::object_target(owner, door, 1)?;
+        let key = crate::map::view::placement_key(door, 1).ok_or("door key")?;
+        let map = owner.bundle_map().ok_or("published map")?;
+        assert_eq!(
+            map.facts.doors().opening_requirement(key),
+            Some(crate::map::door::DoorEntryRequirement::Level(30)),
+            "door {door:?}, action {:?}",
+            map.facts.action_at(key)
+        );
         let payload = encode_use_intent(&target).map_err(debug)?;
         owner.clock_origin -= std::time::Duration::from_secs(2);
         let next = a.continuity.next_command_id;
         let reply = wire(owner, a, next, 2, payload.clone()).await?;
+        {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let player = states
+                .get(
+                    &runtime,
+                    a.runtime_actor.ok_or("player")?,
+                    a.game_session_id,
+                )
+                .ok_or("live character")?;
+            assert_eq!(
+                player.character_facts().level,
+                if allowed { 30 } else { 29 }
+            );
+        }
         assert_eq!(
             decode_use_result(&reply).map_err(debug)?,
             if allowed {
