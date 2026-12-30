@@ -21,7 +21,9 @@ For quest walk-in qualification that needs the other regions, set
 existing row or group selectors. The default `town` profile serves the ordinary
 node-boot shards. The 20-region bundle has 29,367 compiled spawn points versus
 4,063 in `town`, increasing the work in actor censuses shared by gameplay and
-admission. The `quests` profile adds the following regions.
+admission. `NODE_BOOT_WORLD_PROFILE=full` serves the whole published bundle and stops when its
+digest differs from `content/world/pins/oteryn.json`; it needs the most memory and boot time.
+The `quests` profile adds the following regions.
 
 | Region | Coverage |
 | --- | --- |

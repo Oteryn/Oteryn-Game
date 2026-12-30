@@ -645,7 +645,8 @@ GAME_SOURCE=/fixture/game
 WORLD_REGIONS=126,125
 WORK=.
 '''
-        for profile, command in [('town', 'compile-town-qualification'), ('quests', 'compile-regions')]:
+        for profile, command in [('town', 'compile-town-qualification'), ('quests', 'compile-regions'),
+                                 ('full', 'compile')]:
             with self.subTest(profile=profile), tempfile.TemporaryDirectory() as work:
                 result = bash(setup + compile_world, {'NODE_BOOT_WORLD_PROFILE': profile}, cwd=work)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
