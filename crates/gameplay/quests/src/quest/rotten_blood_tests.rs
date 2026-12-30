@@ -570,3 +570,32 @@ fn putrefactory_reservoirs_advance_the_gate_and_share_only_their_own_clock() -> 
     assert_eq!(loaded.catalogue().track(track).ok_or("counter")?.initial, 0);
     Ok(())
 }
+
+#[test]
+fn jaded_roots_reservoirs_have_an_independent_area_counter() -> TestResult {
+    let rows = crate::quest::world_callbacks::load()?;
+    let mut clocks = std::collections::BTreeSet::new();
+    for c in rows
+        .iter()
+        .filter(|c| c.key.contains("rotten-jaded-roots-charge-"))
+    {
+        let native = c.selector.native.as_ref().ok_or("station")?;
+        assert!(area_icons::in_upper_left_source_cell(
+            i32::from(native.position.x),
+            i32::from(native.position.y),
+            -i16::from(native.position.floor)
+        ));
+        assert_eq!(
+            c.storage[0].track,
+            "oteryn:quest-progress/rotten-blood/jaded-roots-charges"
+        );
+        assert_eq!(
+            c.storage[0].set,
+            if c.storage[0].increment { 15 } else { 100 }
+        );
+        assert!(c.has_repeating_clock());
+        clocks.insert(&c.state_operations[0].track);
+    }
+    assert_eq!(clocks.len(), 5);
+    Ok(())
+}

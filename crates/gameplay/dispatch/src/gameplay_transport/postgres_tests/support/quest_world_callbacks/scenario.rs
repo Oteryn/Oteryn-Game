@@ -908,6 +908,7 @@ fn scenario_case(
                 | "conditional-quest-greetings"
         );
     let pool_entry = name == "rotten-blood-entrance";
+    let charge_station = name.starts_with("rotten-") && name.contains("-charge-");
     let rotten_purchase = name == "rotten-blood-access-purchase";
     let target_swap = name == "fish-napping-key-target-swap";
     let sewer = name.starts_with("devil-helmet-sewer");
@@ -1567,7 +1568,7 @@ fn scenario_case(
             )],
             &[],
         )?
-    } else if name.starts_with("rotten-putrefactory-") {
+    } else if charge_station || name.starts_with("rotten-putrefactory-") {
         let source = callback.selector.native.as_ref().ok_or("sphere placement")?;
         let mut physical = callback.clone();
         physical.selector.action = None;
@@ -5753,7 +5754,7 @@ fn scenario_case(
                 name,
             ))
             .await?;
-        } else if name.starts_with("rotten-putrefactory-charge-") {
+        } else if charge_station {
             pin_scenario_future!(super::rotten_blood::reservoir(
                 &mut owner, &mut admitted, &h, &authority, fence, &callback,
             )).await?;

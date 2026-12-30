@@ -19,3 +19,21 @@ fn putrefactory_reservoir_use_replay_and_cooldown() -> TestResult {
         )
     })
 }
+
+#[test]
+fn jaded_roots_reservoir_use_replay_and_cooldown() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("rotten-reservoir", || {
+        super::quest_world_callbacks_fixtures::scenario(
+            "rotten-jaded-roots-charge-1-add",
+            Position {
+                x: 33839,
+                y: 31728,
+                floor: -14,
+            },
+            false,
+        )
+    })
+}
