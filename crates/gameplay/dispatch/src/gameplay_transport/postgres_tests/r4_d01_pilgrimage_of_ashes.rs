@@ -51,7 +51,9 @@ async fn exercise(h: &Harness) -> TestResult {
             Trigger::NpcDialogue {
                 callback,
                 alternatives,
-            } if alternatives.is_empty() => Ok(callback),
+            } if alternatives.is_empty() || (stage.key == "s1" && alternatives.len() == 2) => {
+                Ok(callback)
+            }
             _ => Err("expected unambiguous NPC dialogue"),
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -188,16 +190,36 @@ async fn exercise(h: &Harness) -> TestResult {
     )?;
     seed_purse(h, character, &reward.item, u32::try_from(gold / 100)?).await?;
     for (visit, (callback, npc)) in visits.iter().zip(actors).enumerate() {
-        let command = 1100 + u64::try_from(visit)? * 4;
+        let command = 1100 + u64::try_from(visit)? * 5;
         talk(&mut owner, &admitted, npc, command, "hi").await?;
-        let opening = talk(
-            &mut owner,
-            &admitted,
-            npc,
-            command + 1,
-            &callback.keywords[0],
-        )
-        .await?;
+        let opening = if visit == 0 {
+            let question = talk(&mut owner, &admitted, npc, command + 1, "mission").await?;
+            assert!(
+                question[0].contains("guided Pilgrimage of Ashes"),
+                "{question:?}"
+            );
+            let terms = talk(&mut owner, &admitted, npc, command + 2, "yes").await?;
+            assert_eq!(terms.len(), 2);
+            assert!(terms[0].contains("1000 gold coins less each"));
+            assert!(terms[1].contains("are you still interested?"));
+            let pending = outcome(h, character, &quest.quest, &track.key, &reward.item).await?;
+            assert_eq!(
+                (pending.0, pending.1, pending.3, pending.4),
+                (0, None, 0, initial.4 + i64::try_from(gold / 100)?)
+            );
+            let accepted = talk(&mut owner, &admitted, npc, command + 3, "yes").await?;
+            assert!(accepted[0].contains("Whiteflower Temple"));
+            accepted
+        } else {
+            talk(
+                &mut owner,
+                &admitted,
+                npc,
+                command + 1,
+                &callback.keywords[0],
+            )
+            .await?
+        };
         if callback.blessing_purchase.is_some() {
             // The first keyword only opens the offer; the confirmed purchase moves the route.
             let confirmation = talk(&mut owner, &admitted, npc, command + 2, "yes").await?;
@@ -211,7 +233,7 @@ async fn exercise(h: &Harness) -> TestResult {
         } else {
             assert_eq!(opening, callback.reply);
         }
-        talk(&mut owner, &admitted, npc, command + 3, "bye").await?;
+        talk(&mut owner, &admitted, npc, command + 4, "bye").await?;
     }
     let before = outcome(h, character, &quest.quest, &track.key, &reward.item).await?;
     assert_eq!(
@@ -219,7 +241,7 @@ async fn exercise(h: &Harness) -> TestResult {
         (
             track.maximum - 1,
             None,
-            i64::try_from(visits.len())?,
+            i64::try_from(visits.len())? + 2,
             0,
             initial.4
         )
