@@ -128,6 +128,7 @@ impl NativeDecision {
             counter_stages: [0; crate::counter::COUNTER_COUNT],
             counter_generations: [0; crate::counter::COUNTER_COUNT],
             counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
+            counter_age: [0; crate::counter::COUNTER_COUNT],
             counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
             shared_used_sources_mask: 0,
             lightbearer_active: false,

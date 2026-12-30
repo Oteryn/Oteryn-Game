@@ -25,6 +25,61 @@
     }
   },
   {
+    "change": "hive_born",
+    "speakers": [
+      "oteryn:npc.guide_alexena",
+      "oteryn:npc.guide_behil",
+      "oteryn:npc.guide_davina",
+      "oteryn:npc.guide_edna",
+      "oteryn:npc.guide_elena",
+      "oteryn:npc.guide_jonathan",
+      "oteryn:npc.guide_kunibert",
+      "oteryn:npc.guide_luke",
+      "oteryn:npc.guide_meruka",
+      "oteryn:npc.guide_rahlkora",
+      "oteryn:npc.guide_thelandil",
+      "oteryn:npc.guide_tiko"
+    ],
+    "keyword": "hive",
+    "alternate": {
+      "oteryn:npc.orockle": "status"
+    },
+    "stages": {
+      "1": "The hive is well defended and prepared for war. ...",
+      "2": "The defences of the hive are breached. The hive structure to the east is open. ...",
+      "3": "The hives defences have fallen. Its armies are confused and in shambles. All structures are open for invaders. ..."
+    },
+    "details": [
+      {
+        "stage": 1,
+        "lane": 0,
+        "line": "{count} actions have been taken against the Hive Born. 200 actions are necessary to advance further into the hive."
+      },
+      {
+        "stage": 2,
+        "lane": 1,
+        "line": "{count} actions have been taken against the Hive Born. Enough to advance even further into the hive.",
+        "minimum": 200
+      },
+      {
+        "stage": 2,
+        "lane": 1,
+        "line": "{count} actions have been taken against the Hive Born. 200 actions are necessary to advance further into the hive."
+      },
+      {
+        "stage": 3,
+        "lane": 1,
+        "line": "{count} actions have been taken against the Hive Born. It is impossible to hold this position any longer, however.",
+        "minimum_age": 4
+      },
+      {
+        "stage": 3,
+        "lane": 1,
+        "line": "{count} actions have been taken against the Hive Born. This position will hold for a while."
+      }
+    ]
+  },
+  {
     "change": "noodles_is_gone",
     "speakers": [
       "oteryn:npc.king_tibianus"

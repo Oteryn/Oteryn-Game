@@ -6,7 +6,11 @@ use oteryn_gameplay_world_change::escort::{EscortState, NOODLES_CHANGE};
 pub enum Status {
     Available,
     Following,
-    Stage(u8),
+    Stage {
+        stage: u8,
+        counts: [u64; 3],
+        age: u64,
+    },
 }
 
 impl DurabilityRoot {
@@ -49,7 +53,11 @@ impl DurabilityRoot {
                     } else if let Some(kind) = CounterKind::from_key(change)
                         && day.counter_enabled(kind)
                     {
-                        Some(Status::Stage(day.counter_stages[kind.index()]))
+                        Some(Status::Stage {
+                            stage: day.counter_stages[kind.index()],
+                            counts: day.counter_progress[kind.index()],
+                            age: day.counter_age[kind.index()],
+                        })
                     } else {
                         None
                     };
