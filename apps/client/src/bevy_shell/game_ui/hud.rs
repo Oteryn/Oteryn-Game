@@ -21,6 +21,7 @@ pub(super) struct EquipmentWidget {
     pub minimised: bool,
     pub blessings: bool,
 }
+mod monk_points;
 mod shield_bar;
 #[path = "hud/skills.rs"]
 mod skills;
@@ -176,6 +177,7 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<EquipmentWidget>()
         .init_resource::<shield_bar::ManaShield>();
     vip::install(app);
+    app.add_systems(Update, (monk_points::attach, monk_points::project).chain());
     app.add_systems(
         Startup,
         setup.after(super::setup).after(super::super::ui::setup),
