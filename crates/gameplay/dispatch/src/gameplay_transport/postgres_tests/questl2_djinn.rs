@@ -79,6 +79,7 @@ fn questl2_djinn_marid_full_player_journey() -> TestResult {
     }
     drop(world);
     drop(bytes);
+    blue_fortress_doors()?;
     journey(
         "qengine-rewards-l2-djinn-marid",
         &[
@@ -89,5 +90,53 @@ fn questl2_djinn_marid_full_player_journey() -> TestResult {
             "/djinn-greeting-word",
             "/marid-umar-passage",
         ],
+    )
+}
+
+// The fortress gate precedes Umar. The level 40 door belongs to the later Orc King visit.
+fn blue_fortress_doors() -> TestResult {
+    use super::questpc6_fibula_route_fixtures::level;
+    use oteryn_gameplay_quests::quest::world_callbacks::Position;
+    use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial::StepDirection};
+
+    let west = Position {
+        x: 33102,
+        y: 32537,
+        floor: -6,
+    };
+    let east = Position {
+        x: west.x + 1,
+        ..west
+    };
+    let approach = Position {
+        y: west.y + 1,
+        ..west
+    };
+    super::the_way_of_the_monk_journey_fixtures::run(
+        "blue_fortress_doors",
+        "oteryn:quest.the_djinn_war_marid_faction",
+        vec![(west.x, west.y)],
+        async move |j| {
+            j.seat(approach).await?;
+            level(&j.owner, &mut j.admitted, 29).await?;
+            for door in [west, east] {
+                j.use_at(door, 1, UseDisposition::Locked).await?;
+                assert_eq!(j.position().await?, approach);
+            }
+            level(&j.owner, &mut j.admitted, 30).await?;
+            for door in [west, east, west] {
+                j.use_at(door, 1, UseDisposition::Committed).await?;
+                assert_eq!(j.position().await?, door);
+                j.step(StepDirection::South).await?;
+                assert_eq!(
+                    j.position().await?,
+                    Position {
+                        y: approach.y,
+                        ..door
+                    }
+                );
+            }
+            Ok(())
+        },
     )
 }

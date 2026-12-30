@@ -297,6 +297,9 @@ async fn play(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?;
     owner.admit_quest_session(&member).await;
+    // The poison field at the stair resolves against the admitted actor, even
+    // without a vocation. Keep the starting progression and load the live facts.
+    super::quest_journey_runner_fixtures::durable_cast_state(&owner, &member).await?;
     for (sequence, tool) in TOOLS.into_iter().enumerate() {
         super::quest_world_callbacks_fixtures::input_item(
             &owner,
@@ -626,6 +629,7 @@ async fn reconnect(
 ) -> TestResult<AdmittedSession> {
     let last_position = position(owner, &old).await?;
     let successor = super::serpentine_tower_journey_fixtures::reconnect(owner, old, h).await?;
+    super::quest_journey_runner_fixtures::durable_cast_state(owner, &successor).await?;
     assert_eq!(position(owner, &successor).await?, last_position);
     let session = successor.game_session_id;
     owner

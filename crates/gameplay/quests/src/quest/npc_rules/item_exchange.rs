@@ -3,6 +3,10 @@ use super::*;
 use crate::quest::rule_bindings::NPC_RULES;
 use std::collections::BTreeSet;
 
+#[cfg(test)]
+#[path = "item_exchange_fluid_tests.rs"]
+mod fluid_tests;
+
 const BIGFOOT: &str = NPC_RULES.bigfoot;
 const GNOMERAL: &str = NPC_RULES.gnomeral;
 const MATCHMAKER_ACCEPT: &str = NPC_RULES.matchmaker_accept;
@@ -19,10 +23,24 @@ pub(in crate::quest) fn matchmaker_target(draw: u8) -> Option<u16> {
 }
 
 impl NpcRuleCatalog {
-    /// A source NPC may require nine distinct plain item types across its recipes and grant twenty types.
+    /// The locked inventory query loads all subtypes for each distinct definition.
     /// Outfit effects and the fixed Olrik wager use their dedicated durable participants.
     /// Bigfoot daily tools and promotion effects use the same fenced participants.
     pub fn item_exchange_keys(&self, npc: &str) -> Option<Vec<String>> {
+        let mut keys: Vec<_> = self
+            .item_exchange_inputs(npc)?
+            .into_iter()
+            .map(|key| key.item)
+            .collect();
+        keys.dedup();
+        Some(keys)
+    }
+
+    fn item_exchange_inputs(&self, npc: &str) -> Option<BTreeSet<NpcItemKey>> {
+        let plain = |item: &String| NpcItemKey {
+            item: item.clone(),
+            subtype: None,
+        };
         self.equipped_requirements(npc)?;
         let mut keys = BTreeSet::new();
         let mut items = false;
@@ -51,7 +69,7 @@ impl NpcRuleCatalog {
                         subtype: None,
                         op: NpcComparison::Ge | NpcComparison::Lt,
                     } => {
-                        keys.insert(item.clone());
+                        keys.insert(plain(item));
                         // An item can qualify a topic without being consumed.
                         items |= [NPC_RULES.eshaya, NPC_RULES.noodles].contains(&npc);
                     }
@@ -62,7 +80,7 @@ impl NpcRuleCatalog {
                     NpcRuleGuard::ItemTotal {
                         items: ingredients, ..
                     } => {
-                        keys.extend(ingredients.iter().cloned());
+                        keys.extend(ingredients.iter().map(plain));
                         items = true;
                     }
                     _ => return None,
@@ -75,7 +93,10 @@ impl NpcRuleCatalog {
                     NpcRuleEffect::GnomallyRenown { .. }
                         if rule.quest == BIGFOOT && npc == NPC_RULES.gnomally =>
                     {
-                        keys.insert(NPC_RULES.token.into());
+                        keys.insert(NpcItemKey {
+                            item: NPC_RULES.token.into(),
+                            subtype: None,
+                        });
                         items = true;
                     }
                     NpcRuleEffect::Set { .. }
@@ -102,10 +123,13 @@ impl NpcRuleCatalog {
                     NpcRuleEffect::TakeItem {
                         item,
                         count: count @ 1..=100,
-                        subtype: _,
+                        subtype,
                         optional,
-                    } if !optional || (bigfoot_daily && *count == 1) => {
-                        keys.insert(item.clone());
+                    } if !optional || (bigfoot_daily && *count == 1 && subtype.is_none()) => {
+                        keys.insert(NpcItemKey {
+                            item: item.clone(),
+                            subtype: *subtype,
+                        });
                         items = true;
                     }
                     NpcRuleEffect::TakeMoney {
@@ -114,13 +138,16 @@ impl NpcRuleCatalog {
                     } if rule.key == NPC_RULES.olrik_roll => {
                         items = true;
                     }
+                    // Separate payment topics do not supply item keys. The
+                    // selected plan must still prove its payment owner below.
+                    NpcRuleEffect::TakeMoney { .. } => {}
                     // No owner takes this fee yet, so the rule answers that the money is missing.
                     NpcRuleEffect::TakeMoney {
                         include_bank: false,
                         ..
                     } if rule.quest == crate::quest::isle_of_evil::QUEST => {}
                     NpcRuleEffect::TakeAllItems { items: ingredients } => {
-                        keys.extend(ingredients.iter().cloned());
+                        keys.extend(ingredients.iter().map(plain));
                         items = true;
                     }
                     NpcRuleEffect::GiveItem {
@@ -143,45 +170,15 @@ impl NpcRuleCatalog {
                 return None;
             }
         }
-        items.then(|| keys.into_iter().collect())
+        items.then_some(keys)
     }
 
     pub fn optimistic_item_inventory(&self, npc: &str) -> Option<NpcInventorySnapshot> {
-        // A flask of one fluid is another key than the plain item.
-        let fluids = self
-            .programs
-            .iter()
-            .flat_map(|program| &program.document.rules)
-            .filter(|rule| rule.npc == npc)
-            .flat_map(|rule| &rule.effects)
-            .filter_map(|effect| match effect {
-                NpcRuleEffect::TakeItem {
-                    item,
-                    subtype: subtype @ Some(_),
-                    ..
-                } => Some((
-                    NpcItemKey {
-                        item: item.clone(),
-                        subtype: *subtype,
-                    },
-                    100,
-                )),
-                _ => None,
-            });
         Some(NpcInventorySnapshot {
             items: self
-                .item_exchange_keys(npc)?
+                .item_exchange_inputs(npc)?
                 .into_iter()
-                .map(|item| {
-                    (
-                        NpcItemKey {
-                            item,
-                            subtype: None,
-                        },
-                        100,
-                    )
-                })
-                .chain(fluids)
+                .map(|key| (key, 100))
                 .collect(),
             money: if npc == NPC_RULES.olrik { WAGER } else { 0 },
             equipped: self.equipped_requirements(npc)?,
@@ -223,6 +220,15 @@ impl NpcRuleCatalog {
                     );
                 }
                 let mut plan = evaluate::plan(self, input, &resolutions, false)?;
+                if let Some(plan) = &plan
+                    && plan
+                        .effects
+                        .iter()
+                        .any(|effect| matches!(effect, NpcRuleEffect::TakeMoney { .. }))
+                    && plan.selected_rule_keys.as_slice() != [NPC_RULES.olrik_roll]
+                {
+                    return Err(NpcRuleError::MissingNativeResolution("payment".into()));
+                }
                 if let Some(plan) = &mut plan
                     && plan.quest == BIGFOOT
                     && bigfoot_daily_contact(input.npc)

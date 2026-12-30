@@ -23,7 +23,8 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpell
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::ghost_swimming_blocked;
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::underwater_drown::underwater;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{
-    CallbackGuards, Pending, ROUTES, local, matches, native, tile, world_requirements_match,
+    CallbackGuards, Pending, ROUTES, local, matches, native, party_transfer::base_vocation, tile,
+    world_requirements_match,
 };
 use oteryn_gameplay_quests::quest::source_world_objects::source_is_ready;
 use oteryn_gameplay_quests::quest::world_callbacks;
@@ -342,6 +343,15 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         // Another user may have obtained the lane after this caller's first
         // receipt check. Only the original batch or its exact receipt can
         // release this placement for a new close.
+        if callback.trigger == Trigger::StepIn
+            && let Some(required) = callback.effects.base_vocation.as_deref()
+            && states
+                .get(runtime, actor, session)
+                .and_then(|state| base_vocation(state.source_party_vocation()))
+                != Some(required)
+        {
+            return refused();
+        }
         if callback.level_only_step().is_some_and(|minimum| {
             states
                 .get(runtime, actor, session)
