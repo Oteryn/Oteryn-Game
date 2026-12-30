@@ -132,6 +132,8 @@ fn scenario(ring: bool) -> TestResult {
         };
         let mut entries = vec![("oteryn:item.tibia.i3031", 100)];
         if ring {
+            let content = deps.runtime.lock().await.content_pin().clone();
+            super::e2e_mkt_rows::record_activation(&h, &content).await?;
             entries.extend([("oteryn:item.tibia.i3097", 1); 2]);
         }
         super::item_look_fixtures::seed_main_backpack(&h, &entries).await?;
@@ -210,11 +212,8 @@ fn scenario(ring: bool) -> TestResult {
             seed_questlines(&h, 8, 30).await?;
             owner.clock_origin -= std::time::Duration::from_secs(1);
             let _ = talk(&owner, &deps, npc, command + 2, "helheim").await?;
-            assert!(
-                talk(&owner, &deps, npc, command + 3, "yes")
-                    .await?
-                    .inventory_changed
-            );
+            let arrival = talk(&owner, &deps, npc, command + 3, "yes").await?;
+            assert!(arrival.inventory_changed, "{:?}", arrival.conversation);
             super::npc_paid_travel_fixtures::dispatch_talk(&owner, &deps, npc, command + 3, "yes")
                 .await?;
             assert_eq!(rings(&h).await?, 1);
