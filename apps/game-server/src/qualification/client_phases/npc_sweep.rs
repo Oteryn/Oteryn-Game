@@ -1078,6 +1078,7 @@ impl Fixture<'_> {
             }
             Err(error) => {
                 rows.emit("placement", "placement_or_fixture", Err(error));
+                rows.emit("look", "blocked", Err("blocked-by-placement".into()));
                 rows.emit("premium", "blocked", Err("blocked-by-placement".into()));
                 for (step, _) in steps {
                     rows.emit(step, "blocked", Err("blocked-by-placement".into()));
@@ -1086,6 +1087,12 @@ impl Fixture<'_> {
                 return;
             }
         };
+        let looked = within_step(async {
+            let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
+            look_sweep::creature(client, actor, &name).await
+        })
+        .await;
+        rows.emit("look", "look", looked);
         let premium = within_step(async {
             let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
             current_premium(client).await

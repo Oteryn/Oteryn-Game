@@ -94,6 +94,7 @@ enum Entry {
     Interaction(Placement, MapAction),
     Claim,
     Shrine(DailyRewardContent),
+    Look(look_sweep::Viewpoint),
 }
 
 impl Entry {
@@ -104,6 +105,7 @@ impl Entry {
                 &["bind", "walk", "open", "text"]
             }
             Self::Interaction(..) | Self::Claim => &["bind", "walk", "use", "effect", "reset"],
+            Self::Look(_) => &["bind", "look"],
             Self::Shrine(_) => &[
                 "bind",
                 "walk",
@@ -126,6 +128,7 @@ impl Entry {
             Self::Interaction(..) => "interactions",
             Self::Claim => "claims",
             Self::Shrine(_) => "shrines",
+            Self::Look(_) => "looks",
         }
     }
 }
@@ -136,6 +139,7 @@ const FAMILIES: &[&str] = &[
     "interactions",
     "claims",
     "shrines",
+    "looks",
 ];
 
 fn slices(value: Option<&str>) -> TestResult<Vec<(&str, usize, usize)>> {
@@ -1965,6 +1969,27 @@ async fn reposition(
     Ok(())
 }
 
+/// Admits the fixture exactly at `target`; LOOK needs no walk and no neighbouring object.
+async fn stand_at(
+    slot: &mut Option<DevClientSession>,
+    clients: &SeamClients<'_>,
+    target: TilePos,
+) -> TestResult {
+    let client = session(slot, clients).await?;
+    if tile(client.world_spatial().actor_position)? == target {
+        return Ok(());
+    }
+    if let Err(error) = release(client).await {
+        // The dropped connection is released by loss detection, which the placement awaits.
+        evidence(&format!("interaction_sweep look logout={error}"));
+    }
+    *slot = None;
+    character_prep::place_released_character(clients, 1, "interaction_sweep", target, "viewpoint")
+        .await?;
+    session(slot, clients).await?;
+    Ok(())
+}
+
 fn bound_claim<'a>(bindings: &'a BindingReport, key: &str) -> TestResult<&'a [BoundPlacement]> {
     if let Some(claim) = bindings
         .served
@@ -2007,6 +2032,11 @@ pub(super) async fn run(
     verdict::Harness::global().progress("interaction-sweep-census");
     let mut entries = census(&root)?;
     map_entries(bytes, world, &mut entries)?;
+    // The key sorts after every other entry, so existing batch ranges keep their entries.
+    let viewpoints = look_sweep::viewpoints(bytes, world)?;
+    for (index, viewpoint) in viewpoints.into_iter().enumerate() {
+        entries.insert(format!("zz-look.{index:05}"), Entry::Look(viewpoint));
+    }
     let total = entries.len();
     for family in FAMILIES {
         let count = entries
@@ -2074,7 +2104,7 @@ pub(super) async fn run(
     let entries = selected_entries.into_iter();
     let items = entries
         .clone()
-        .any(|(_, _, entry)| matches!(entry, Entry::Claim | Entry::Shrine(_)))
+        .any(|(_, _, entry)| matches!(entry, Entry::Claim | Entry::Shrine(_) | Entry::Look(_)))
         .then(provisioning::item_index);
     let bindings = entries
         .clone()
@@ -2121,7 +2151,9 @@ pub(super) async fn run(
         };
         let result =
             tokio::time::timeout(Duration::from_secs(deadline_seconds), async {
-                if !matches!(entry, Entry::Document(_)) {
+                if let Entry::Look(viewpoint) = entry {
+                    stand_at(&mut client, clients, viewpoint.at).await?;
+                } else if !matches!(entry, Entry::Document(_)) {
                     let beside = match entry {
                         Entry::Interaction(placement, action) => {
                             Some((placement.at, matches!(action, MapAction::Teleport(_))))
@@ -2135,6 +2167,23 @@ pub(super) async fn run(
                     reposition(&mut client, clients, &mut home, &routes, beside).await?;
                 }
                 match entry {
+                    Entry::Look(viewpoint) => {
+                        rows.pass("standing-at-the-viewpoint");
+                        let items = items
+                            .as_ref()
+                            .ok_or("missing look item index")?
+                            .as_ref()
+                            .map_err(|error| format!("item-index: {error}"))?;
+                        let looked = look_sweep::look_around(
+                            session(&mut client, clients).await?,
+                            world,
+                            items,
+                            viewpoint,
+                        )
+                        .await?;
+                        rows.pass(&looked);
+                        Ok(())
+                    }
                     Entry::Document(document) => {
                         let race = reports.get(key).copied().flatten().ok_or(
                             "bestiary-race-unavailable: authored report has no canonical wire race",

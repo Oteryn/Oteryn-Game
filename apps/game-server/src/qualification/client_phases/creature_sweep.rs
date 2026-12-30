@@ -37,7 +37,15 @@ use std::collections::BTreeSet;
 
 const BATCH_VARIABLE: &str = "OTERYN_E2E_CREATURE_BATCH";
 const BATCH_DEFAULT: (usize, usize) = (0, 3);
-const STEPS: [&str; 5] = ["spawn", "kill", "xp", "corpse", "loot"];
+const STEPS: [&str; 7] = [
+    "spawn",
+    "look",
+    "kill",
+    "xp",
+    "corpse",
+    "corpse_look",
+    "loot",
+];
 const HUNTER_LEVEL: u32 = 1000;
 const HUNTER_WEAPON: u32 = full_row_p11::WEAPON_ID;
 const GROUNDS: usize = 40;
@@ -105,7 +113,7 @@ struct Tally {
 /// The rows of one species; each step is emitted once.
 struct Rows<'a> {
     short: &'a str,
-    emitted: [bool; 5],
+    emitted: [bool; STEPS.len()],
     lap: std::time::Instant,
     counts: Tally,
 }
@@ -114,7 +122,7 @@ impl<'a> Rows<'a> {
     fn new(short: &'a str) -> Self {
         Self {
             short,
-            emitted: [false; 5],
+            emitted: [false; STEPS.len()],
             lap: std::time::Instant::now(),
             counts: Tally::default(),
         }
@@ -203,6 +211,8 @@ fn failure(step: &'static str, cause: &'static str, detail: impl std::fmt::Displ
 
 struct Definition {
     name: String,
+    /// What LOOK shows after "You see": the name with its article.
+    inspection: String,
     experience: u64,
     reward_boss: bool,
 }
@@ -300,6 +310,11 @@ fn definitions(root: &Path) -> TestResult<BTreeMap<String, (Definition, Option<S
             (
                 Definition {
                     name: name.to_owned(),
+                    inspection: profile["details"]["inspection"]
+                        .as_str()
+                        .filter(|text| !text.trim().is_empty())
+                        .unwrap_or(name)
+                        .to_owned(),
                     experience: profile["experience"].as_u64().unwrap_or(0),
                     reward_boss: profile["details"]["system_eligibility"]["reward_boss"]
                         .as_bool()
@@ -472,6 +487,7 @@ pub(super) async fn run(
             short: token(key.strip_prefix("oteryn:creature.").unwrap_or(key)),
             definition: Some(Definition {
                 name: definition.name.clone(),
+                inspection: definition.inspection.clone(),
                 experience: definition.experience,
                 reward_boss: definition.reward_boss,
             }),
@@ -971,6 +987,11 @@ async fn hunt(
         &format!("answer:{answer};name:{name};player:{}", at(here)),
     );
 
+    match look_sweep::creature(client, target.entity, &definition.inspection).await {
+        Ok(()) => rows.pass("look", &definition.inspection),
+        Err(error) => rows.fail("look", "look", &error.to_string()),
+    }
+
     // Kill: attack in chase mode until that exact entity is gone, with damage observed.
     let modes = attack::FightModes {
         chase: attack::ChaseMode::Chase,
@@ -1202,13 +1223,20 @@ async fn hunt(
     );
     let (EntityDetail::Object {
         item_handle: Some(handle),
+        item_definition_ref,
         ..
     }
     | EntityDetail::ObjectWithAppearance {
         item_handle: Some(handle),
+        item_definition_ref,
         ..
     }) = corpse.detail
     else {
+        rows.fail(
+            "corpse_look",
+            "protocol",
+            "the corpse has no server-issued item handle",
+        );
         rows.fail(
             "loot",
             "protocol",
@@ -1216,6 +1244,11 @@ async fn hunt(
         );
         return Ok(());
     };
+
+    match look_sweep::item(client, items, item_definition_ref, handle).await {
+        Ok(served) => rows.pass("corpse_look", &served),
+        Err(error) => rows.fail("corpse_look", "look", &error.to_string()),
+    }
 
     let creature_boosted = selection.creature_key == species.key;
     let boss_boosted = selection.boss_key == species.key;

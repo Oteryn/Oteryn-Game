@@ -19,6 +19,8 @@ use harness_support::logout_retrying_busy;
 
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
+#[path = "look_sweep.rs"]
+mod look_sweep;
 #[path = "interaction_sweep.rs"]
 mod interaction_sweep;
 #[path = "item_sweep.rs"]
