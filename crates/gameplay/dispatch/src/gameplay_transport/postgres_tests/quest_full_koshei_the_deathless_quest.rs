@@ -761,11 +761,38 @@ async fn play(
     expected.mission[2] = 1;
     let session = admitted.game_session_id;
     assert_eq!(State::read(h).await?, expected);
+    let first = owner.runtime.lock().await.spawn_point_creatures()[0]
+        .2
+        .ok_or("first visit")?;
+    let entry = super::koshei_the_deathless_journey_fixtures::callback()?;
+    let room = entry.effects.encounter.as_ref().ok_or("tomb room")?;
+    let [min, max] = room.areas().next().ok_or("tomb bounds")?;
+    let edge = (min.x..=max.x)
+        .find(|&x| {
+            walkable(owner, at(x, max.y, max.floor)) && walkable(owner, at(x, max.y + 1, max.floor))
+        })
+        .ok_or("walkable southern tomb exit")?;
+    move_to(owner, admitted, at(edge, max.y, max.floor)).await?;
+    let leaving = admitted.continuity.next_command_id;
+    step(owner, admitted, leaving, StepDirection::South).await?;
+    step(owner, admitted, leaving, StepDirection::South).await?;
+    {
+        let runtime = owner.runtime.lock().await;
+        assert!(!runtime.contains_live_creature(first));
+        assert!(runtime.spawn_point_creatures()[0].2.is_none());
+    }
+    assert_eq!(State::read(h).await?, expected);
+    move_to(owner, admitted, STAGING).await?;
+    assert_eq!(
+        use_object(owner, admitted, TOMB_STATUE, 1).await?,
+        UseDisposition::Committed
+    );
     let boss = {
         let runtime = owner.runtime.lock().await;
         let native_boss = runtime.spawn_point_creatures()[0]
             .2
             .ok_or("unoccupied native point")?;
+        assert_ne!(native_boss, first);
         let visible = runtime.visible_entities();
         let mut matching = visible.creatures.into_iter().filter(|creature| {
             runtime.matches_live_creature_identity(creature.actor, CREATURE.as_bytes())

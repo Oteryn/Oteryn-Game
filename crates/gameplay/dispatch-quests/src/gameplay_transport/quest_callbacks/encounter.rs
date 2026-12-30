@@ -2460,6 +2460,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 },
                 defeated: Vec::new(),
             };
+            visits.remember_native(&visit);
             if let Some((deadline, timer)) = room_return {
                 // A hunter can enter again before the old return fires.
                 visits.returns.cancel_where(|pending| {
