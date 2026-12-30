@@ -384,6 +384,9 @@ fn plan<C: ItemLoopContent>(
         return Ok(None);
     };
     let definition = &source.definition;
+    if deployment::fragile(&definition.production_key) {
+        return Ok(None);
+    }
     let quantity = source.quantity;
     let (Some(facts), Some(height)) = (content.loop_facts(definition), height) else {
         return Ok(None);
@@ -533,6 +536,7 @@ fn plan_drop<C: ItemLoopContent>(
         || inventory.bound.contains(&request.item)
         || inventory.clock_runs(&request.item)
         || inventory.key_action(request.item).is_some()
+        || deployment::fragile(&definition.production_key)
         || oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
             &definition.production_key,
             &definition.revision_ref,

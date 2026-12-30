@@ -118,6 +118,16 @@
       ]
     },
     {
+      "key": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+      "quest": "oteryn:quest.oramond_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/door",
       "quest": "oteryn:quest.oramond_quest",
       "initial": -1,
@@ -149,6 +159,52 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doubleday.lua:77",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doubleday.lua:100"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/oramond/sabotage/racks",
+      "quest": "oteryn:quest.oramond_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 10,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41970-41975",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/terrence.lua:1-12"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/oramond/turnip-party/dumped",
+      "quest": "oteryn:quest.oramond_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 10,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/terrence.lua:1-12"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/oramond/merlay/letters",
+      "quest": "oteryn:quest.oramond_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 8,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/oramond/merlay/bloom-ready",
+      "quest": "oteryn:quest.oramond_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 9223372036854775807,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
       ]
     }
   ],
@@ -1231,7 +1287,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-npc/oramond_quest/jacob/sewers-report-first",
+      "key": "oteryn:quest-npc/oramond_quest/jacob/sewers-report-first-journal",
       "quest": "oteryn:quest.oramond_quest",
       "npc": "oteryn:npc.jacob",
       "trigger": "say",
@@ -1242,8 +1298,14 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
-          "op": "ge",
+          "op": "eq",
           "value": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "op": "eq",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -1284,7 +1346,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-npc/oramond_quest/jacob/sewers-report-repeat",
+      "key": "oteryn:quest-npc/oramond_quest/jacob/sewers-report-first",
       "quest": "oteryn:quest.oramond_quest",
       "npc": "oteryn:npc.jacob",
       "trigger": "say",
@@ -1295,8 +1357,79 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "between",
+          "value": 1,
+          "maximum": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
           "op": "ge",
+          "value": 20
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [
+        "Good. Thanks, man. That's one vote you got for helping us with this."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "value": 22
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "value": -20
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jacob.lua:102"
+      ],
+      "topics": [
+        3
+      ],
+      "exclude_keywords": [
+        "abandoned sewers",
+        "mission",
+        "yes"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/jacob/sewers-report-repeat-journal",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.jacob",
+      "trigger": "say",
+      "keywords": [
+        "ok"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "eq",
           "value": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "op": "eq",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -1313,6 +1446,71 @@
           "kind": "set",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "value": 22
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jacob.lua:102"
+      ],
+      "topics": [
+        3
+      ],
+      "exclude_keywords": [
+        "abandoned sewers",
+        "mission",
+        "yes"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/jacob/sewers-report-repeat",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.jacob",
+      "trigger": "say",
+      "keywords": [
+        "ok"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "between",
+          "value": 1,
+          "maximum": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "op": "ge",
+          "value": 20
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "ne",
+          "value": -1
+        }
+      ],
+      "reply": [
+        "Good. Thanks, man. That's one vote you got for helping us with this."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "value": 22
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "value": -20
         },
         {
           "kind": "add",
@@ -1451,7 +1649,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-npc/oramond_quest/elliott/sewers-report-first",
+      "key": "oteryn:quest-npc/oramond_quest/elliott/sewers-report-first-journal",
       "quest": "oteryn:quest.oramond_quest",
       "npc": "oteryn:npc.elliott",
       "trigger": "say",
@@ -1462,8 +1660,14 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
-          "op": "ge",
+          "op": "eq",
           "value": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "op": "eq",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -1504,7 +1708,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-npc/oramond_quest/elliott/sewers-report-repeat",
+      "key": "oteryn:quest-npc/oramond_quest/elliott/sewers-report-first",
       "quest": "oteryn:quest.oramond_quest",
       "npc": "oteryn:npc.elliott",
       "trigger": "say",
@@ -1515,8 +1719,79 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "between",
+          "value": 1,
+          "maximum": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
           "op": "ge",
+          "value": 20
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [
+        "Good. Thanks, man. That's one vote you got for helping us with this. If you want to redo this task just say {abandoned sewers} to repeat it."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "value": 22
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "value": -20
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/elliott.lua:99"
+      ],
+      "topics": [
+        3
+      ],
+      "exclude_keywords": [
+        "abandoned sewers",
+        "mission",
+        "yes"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/elliott/sewers-report-repeat-journal",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.elliott",
+      "trigger": "say",
+      "keywords": [
+        "ok"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "eq",
           "value": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "op": "eq",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -1533,6 +1808,71 @@
           "kind": "set",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "value": 22
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/elliott.lua:99"
+      ],
+      "topics": [
+        3
+      ],
+      "exclude_keywords": [
+        "abandoned sewers",
+        "mission",
+        "yes"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/elliott/sewers-report-repeat",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.elliott",
+      "trigger": "say",
+      "keywords": [
+        "ok"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "between",
+          "value": 1,
+          "maximum": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "op": "ge",
+          "value": 20
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "ne",
+          "value": -1
+        }
+      ],
+      "reply": [
+        "Good. Thanks, man. That's one vote you got for helping us with this. If you want to redo this task just say {abandoned sewers} to repeat it."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "value": 22
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "value": -20
         },
         {
           "kind": "add",
@@ -1594,6 +1934,830 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/barnabas_dee.lua:61"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/terrence/sabotage-first",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.terrence",
+      "trigger": "say",
+      "keywords": [
+        "sabotage"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/sabotage/racks",
+          "op": "eq",
+          "value": 10
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/sabotage/racks",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41970-41975",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/terrence.lua:1-12"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/terrence/sabotage-repeat",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.terrence",
+      "trigger": "say",
+      "keywords": [
+        "sabotage"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/sabotage/racks",
+          "op": "eq",
+          "value": 10
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "ne",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/sabotage/racks",
+          "value": 0
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41970-41975",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/terrence.lua:1-12"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/terrence/supplies-first",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.terrence",
+      "trigger": "say",
+      "keywords": [
+        "supplies"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "op": "eq",
+          "value": 10
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/terrence.lua:1-12"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/terrence/supplies-repeat",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.terrence",
+      "trigger": "say",
+      "keywords": [
+        "supplies"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "op": "eq",
+          "value": 10
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "ne",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "value": 0
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/terrence.lua:1-12"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/dr_merlay/merlay-ask",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.dr_merlay",
+      "trigger": "say",
+      "keywords": [
+        "help"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/dr_merlay/merlay-accept",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.dr_merlay",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i21141",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/maro/merlay-ask",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.maro",
+      "trigger": "say",
+      "keywords": [
+        "message"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/maro/merlay-accept",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.maro",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/alaistar/merlay-ask",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.alaistar",
+      "trigger": "say",
+      "keywords": [
+        "letter"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/alaistar/merlay-accept",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.alaistar",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i21154",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/alaistar/merlay-lost",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.alaistar",
+      "trigger": "say",
+      "keywords": [
+        "lost"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "ge",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "le",
+          "value": 6
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i21154",
+          "count": 1,
+          "op": "lt"
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i21154",
+          "count": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/azalea/merlay-ask",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.azalea",
+      "trigger": "say",
+      "keywords": [
+        "letter"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/azalea/merlay-accept",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.azalea",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i21213",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 4
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/azalea/merlay-lost",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.azalea",
+      "trigger": "say",
+      "keywords": [
+        "lost"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "ge",
+          "value": 4
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "le",
+          "value": 6
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i21213",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/oramond/merlay/bloom-ready",
+          "op": "le"
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i21213",
+          "count": 1
+        },
+        {
+          "kind": "set_now_plus",
+          "track": "oteryn:quest-progress/oramond/merlay/bloom-ready",
+          "value": 3600
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/fyodor/merlay-ask",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.fyodor",
+      "trigger": "say",
+      "keywords": [
+        "letter"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/fyodor/merlay-accept",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.fyodor",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 5
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/emily/merlay-ask",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.emily",
+      "trigger": "say",
+      "keywords": [
+        "letter"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/emily/merlay-accept",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.emily",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i21141",
+          "count": 1,
+          "optional": true
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 6
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/dr_merlay/merlay-mixture",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.dr_merlay",
+      "trigger": "say",
+      "keywords": [
+        "cool gloothy mixture"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 6
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i21216",
+          "count": 1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 7
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/dr_merlay/merlay-report-first",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.dr_merlay",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 8
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i21142",
+          "count": 1,
+          "optional": true
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": -1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/dr_merlay/merlay-report-repeat",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.dr_merlay",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 8
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "ne",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i21142",
+          "count": 1,
+          "optional": true
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": -1
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
       ]
     }
   ]

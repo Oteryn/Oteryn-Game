@@ -170,6 +170,7 @@ mod corpse_transform;
 mod counter_initials;
 #[cfg(test)]
 mod counter_initials_tests;
+pub(super) mod counter_journal;
 pub use corpse_transform::{CorpseOutcome, CorpseOutcomeEffect, CorpseTransform};
 mod counterparts;
 pub mod court_warlock;
@@ -1525,6 +1526,9 @@ fn load_callback_documents(
     ))?);
     callbacks.extend(parse(arbaziloth::DOCUMENT)?);
     callbacks.extend(parse(shared_offerings::DOCUMENT)?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/oramond-machines.json"
+    ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/oramond-native-roots.json"
     ))?);
@@ -3227,6 +3231,7 @@ pub fn primary_transition(callback: &Callback) -> Result<QuestTransition, String
             },
         })
         .collect();
+    counter_journal::lower(callback, &mut effects)?;
     state_operations::append_effects(
         callback,
         binding.filter(|_| bound_index.is_none()),

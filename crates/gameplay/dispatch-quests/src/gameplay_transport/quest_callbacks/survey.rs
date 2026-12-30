@@ -166,6 +166,25 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .map_err(|_| ())?,
         });
         drop(runtime);
+        let native = self
+            .active_generation
+            .and_then(|generation| generation.native_gameplay());
+        let weights = native.filter(|_| callback.has_item_reward()).map(|content| {
+            oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::NativeItemWeights(content)
+                .for_admission(&self.0)
+        });
+        let admission = native.zip(weights.as_ref()).map(|(native, weights)| {
+            crate::durability::reward_claim_mint::QuestRewardAdmission {
+                native,
+                weights,
+                selected_fish: None,
+                actor_conditions: None,
+                carried_use: None,
+                creature_use: None,
+                peer_use: None,
+                fee_payment: None,
+            }
+        });
         let outcome = slot
             .commit_world_callback_with_items_selected(
                 self.root,
@@ -179,9 +198,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 std::sync::Arc::clone(catalogue),
                 &permit,
                 context,
-                self.active_generation
-                    .and_then(|generation| generation.native_gameplay()),
-                None,
+                native,
+                admission,
                 &self.premium_coordinator,
             )
             .await;
