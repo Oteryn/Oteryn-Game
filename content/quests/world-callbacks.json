@@ -4442,7 +4442,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/dreamers_challenge/guardian",
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 1,
           "set": 1,
           "at_least": true
@@ -4482,7 +4482,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/dreamers_challenge/guardian",
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 1,
           "set": 1,
           "at_least": true

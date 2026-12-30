@@ -339,6 +339,13 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
             .bind(generation.identity().server_artifact_digest().as_slice())
             .bind(generation.identity().client_artifact_digest().as_slice())
             .bind(activated.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+        if guardian {
+            super::full_world_support::publish_pvp_field_policy(
+                &h,
+                fence.item_fence().runtime_scope,
+            )
+            .await?;
+        }
         let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
         h.root
             .initialize_admission_equipment(
@@ -353,6 +360,14 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
         owner.admit_quest_session(&admitted).await;
+        if guardian {
+            assert!(owner.track_restored(
+                admitted.game_session_id,
+                deps.actor,
+                &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+                fence,
+            ));
+        }
         let before = owner
             .root
             .read_character_quest_state(&authority, fence.character_id)
@@ -551,6 +566,20 @@ fn questpc6_cults_orc_passages_preserve_progress_and_replay() -> TestResult {
             stateless_callback(name, pos(origin), pos(destination))?;
         }
         Ok(())
+    })
+}
+
+#[test]
+fn dreamer_guardian_step_replay() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("guardian-step", || {
+        stateless_callback(
+            "dreamers_challenge_quest/maze_2254",
+            pos((32933, 32269, -13)),
+            pos((32753, 32344, -14)),
+        )
     })
 }
 
