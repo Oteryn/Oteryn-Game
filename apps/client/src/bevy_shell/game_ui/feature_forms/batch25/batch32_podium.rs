@@ -1,5 +1,5 @@
 //! The House podium window: the display it loads, a draft, its artwork, and saving it.
-use super::{fill, id, press, reads, typed};
+use super::{fill, fits, id, press, press_own, reads, typed};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -105,6 +105,11 @@ fn draft(played: &mut Played, key: &str, flagged: bool) -> TestResult {
     reads(client, &format!("{turned} south (unsaved)"))?;
     press(client, "Turn clockwise")?;
     reads(client, &format!("{turned} west (unsaved)"))?;
+    // The way back is only chosen; the next button of the form takes it along.
+    press_own(client, "<")?;
+    reads(client, "Facing: south")?;
+    press(client, "Turn clockwise")?;
+    reads(client, "Facing: west")?;
     if flagged {
         reads(client, "Platform shown | outfit shown | mount shown")?;
         press(client, "Toggle mount")?;
@@ -143,6 +148,7 @@ fn a_podium_display_is_drafted_refused_and_saved_from_the_window() -> TestResult
             })?;
             played.client.press_chord("Ctrl+Alt+P")?;
             reads(&mut played.client, "House podium")?;
+            fits(&mut played.client, 754.)?;
             fill(&mut played.client, 0, &typed(PODIUM))?;
             press(&mut played.client, "Set")?;
             let unloaded = "Refresh this podium before editing";

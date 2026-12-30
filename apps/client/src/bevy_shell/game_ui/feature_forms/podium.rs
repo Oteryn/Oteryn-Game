@@ -1,5 +1,5 @@
 //! The house podium's artwork preview: once the server resolves a Preview request, the podium
-//! window shows the composed outfit, mount or creature graphic beside its controls.
+//! window shows the composed outfit, mount or creature graphic between its controls.
 use super::*;
 use crate::play::feature_0150_house_podium::view::{TITLE, preview_assets::Assets as Artwork};
 use oteryn_client_runtime::cui3::house_podium::preview::Artwork as Resolved;
@@ -10,7 +10,11 @@ pub(super) struct PodiumArtwork {
     pub(super) loaded: Option<Result<Artwork, String>>,
 }
 
-/// The preview beside one shown podium window, built from one resolved artwork.
+/// The place in the podium window where the preview stands.
+#[derive(Component)]
+pub(super) struct Stage;
+
+/// The preview in one shown podium window, built from one resolved artwork.
 #[derive(Component)]
 pub(super) struct PodiumPreview {
     root: Entity,
@@ -29,6 +33,7 @@ pub(super) fn project(
     mut artwork: ResMut<PodiumArtwork>,
     mut images: ResMut<Assets<Image>>,
     previews: Query<(Entity, &PodiumPreview)>,
+    stages: Query<Entity, With<Stage>>,
 ) {
     let wanted = owner.play.as_ref().and_then(|play| {
         let shown = state.shown.as_ref()?;
@@ -49,6 +54,9 @@ pub(super) fn project(
     let Some((root, resolved)) = wanted.filter(|_| !kept) else {
         return;
     };
+    let Ok(stage) = stages.single() else {
+        return;
+    };
     let rendered = artwork
         .loaded
         .get_or_insert_with(|| {
@@ -67,28 +75,14 @@ pub(super) fn project(
                 root,
                 artwork: resolved,
             },
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
-                margin: UiRect::left(px(8.)),
-                padding: UiRect {
-                    top: px(24.),
-                    bottom: px(10.),
-                    left: px(12.),
-                    right: px(12.),
-                },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
+                align_items: AlignItems::Center,
+                max_width: percent(100.),
                 ..default()
             },
+            ChildOf(stage),
         ))
         .id();
-    commands.entity(root).add_child(panel);
-    source::dialog_caption(
-        &mut commands,
-        panel,
-        "Podium artwork preview",
-        skin.font.clone(),
-    );
     match rendered {
         Ok(pictures) => {
             for pixels in pictures {

@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 mod boss_difficulty;
 mod captions;
 mod exiva;
+mod podium;
 use captions::caption;
 pub(super) use captions::title;
 
@@ -35,6 +36,10 @@ pub(super) fn window(title: &str) -> Option<&'static Window> {
     [
         (tr!("Exiva permissions"), &exiva::WINDOW),
         (tr!("Boss difficulty"), &boss_difficulty::WINDOW),
+        (
+            crate::play::feature_0150_house_podium::view::TITLE,
+            &podium::WINDOW,
+        ),
     ]
     .into_iter()
     .find_map(|(known, window)| (known == title).then_some(window))
