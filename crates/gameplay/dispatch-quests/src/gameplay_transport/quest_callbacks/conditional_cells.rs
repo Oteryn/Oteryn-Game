@@ -5,15 +5,29 @@ use crate::map::facts::QuestCallbackProjection;
 use crate::map::view::{EntryFacts, MapFacts, placement_key};
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::tile;
 use oteryn_gameplay_quests::quest::children_puzzle as puzzle;
-use oteryn_gameplay_quests::quest::world_callbacks::Callback;
+use oteryn_gameplay_quests::quest::column_puzzle::BOARD;
+use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
-pub type Cells = [(u64, u64, EntryFacts); 4];
+mod columns;
+
+type Cell = (u64, u64, EntryFacts);
+pub type Cells = [Cell; 4];
 
 pub fn read(map: &BundleMap) -> Option<Cells> {
+    read_cells(map, puzzle::CELLS.into_iter().zip(puzzle::PAIRS).map(Some))?
+        .try_into()
+        .ok()
+}
+
+fn read_cells(
+    map: &BundleMap,
+    positions: impl Iterator<Item = Option<(Position, [u16; 2])>>,
+) -> Option<Vec<Cell>> {
     let mut cells = Vec::new();
-    for (position, pair) in puzzle::CELLS.iter().zip(puzzle::PAIRS) {
-        let position = tile(*position);
+    for entry in positions {
+        let (position, pair) = entry?;
+        let position = tile(position);
         if map.facts.house_tile(position) {
             return None;
         }
@@ -42,10 +56,13 @@ pub fn read(map: &BundleMap) -> Option<Cells> {
         }
         cells.push(cell);
     }
-    cells.try_into().ok()
+    Some(cells)
 }
 
 pub fn matches(map: &BundleMap, callback: &Callback) -> bool {
+    if let Some((index, solved)) = BOARD.binding(&callback.key) {
+        return columns::plan(map, index).is_ok_and(|p| p.solved == solved);
+    }
     let Some((index, solved)) = puzzle::binding(&callback.key) else {
         return true;
     };
@@ -59,6 +76,13 @@ pub fn prepare(
     callback: &Callback,
     projection: Option<QuestCallbackProjection>,
 ) -> Result<Option<QuestCallbackProjection>, UseDisposition> {
+    if let Some((index, solved)) = BOARD.binding(&callback.key) {
+        let plan = columns::plan(map, index)?;
+        if plan.solved != solved {
+            return Err(UseDisposition::StaleState);
+        }
+        return project(map, projection, plan.cells, plan.after);
+    }
     let Some((index, solved)) = puzzle::binding(&callback.key) else {
         return Ok(projection);
     };
@@ -68,6 +92,15 @@ pub fn prepare(
     if (after == puzzle::SOLVED) != solved {
         return Err(UseDisposition::StaleState);
     }
+    project(map, projection, cells, after)
+}
+
+fn project(
+    map: &BundleMap,
+    projection: Option<QuestCallbackProjection>,
+    cells: impl IntoIterator<Item = Cell>,
+    after: impl IntoIterator<Item = u16>,
+) -> Result<Option<QuestCallbackProjection>, UseDisposition> {
     let reset = match projection {
         Some(QuestCallbackProjection::TimedTransform { due, restore }) => Some((due, restore)),
         None => None,

@@ -2781,8 +2781,8 @@ fn scenario_case(
             } else if name.starts_with("qengine-rewards-l12-") {
                 128
             } else if name == "qengine-rewards-grimvale-story" {
-                // Player, two retained afflicted guardians, two contacts, one active hunt.
-                6
+                // Player, two retained afflicted guardians, five contacts, one active hunt.
+                9
             } else if name == "qengine-rewards-heart-story" {
                 // Player, six guardians, Anomaly's five waves of four Sparks and a gate, and Yana.
                 33

@@ -1,0 +1,171 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/questpc7-grimvale-daniel-curse",
+      "quest": "oteryn:quest.grimvale_quest",
+      "npc": "oteryn:npc.daniel_steelsoul",
+      "keywords": [
+        "curse"
+      ],
+      "topic": 0,
+      "next_topic": 42,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/edron",
+          "minimum": -1,
+          "maximum": -1,
+          "set": -1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Yes, recently we have a major problem here on Edron. Strange proceedings are troubling me as well as the common citizens. With each full moon, monsters are roaming the woods - monsters that we only knew from tales until now. ...",
+        "They look like badgers and foxes who are transforming into humans. Unfortunately, it's the other way round: Peaceful citizens transform into feral beasts as soon as the moon is full. ...",
+        "Some hunters even claim that they have spotted monstrous humanoid boars, wolves and bears. I know what is going on on Grimvale so I sent a messenger to Maeryn. She confirmed what I already feared: Those creatures are were-beasts. ...",
+        "The so-called Curse of the Full Moon is spreading and reached Edron. I asked Maeryn for help but she has plenty of trouble on Grimvale and can't leave the island. ...",
+        "Do you know something about this curse and - even more important - would you be willing to help us?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Edron"
+      ],
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-grimvale-daniel-help",
+      "quest": "oteryn:quest.grimvale_quest",
+      "npc": "oteryn:npc.daniel_steelsoul",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 42,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/edron",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I'm very relieved to hear that. The most important thing right now is to cure the curse of as many affected people as possible. Maeryn already told me that the purple nightshade is able to revert the effects of lycanthropy. ...",
+        "We tried this but it worked only partially. Strangely, we were able to cure the people living outside the town in the more rural parts of Edron. But there are also some affected people in the town itself and the nightshade doesn't have any effect. ...",
+        "I'm neither a sage nor a magician. But I'm the one who is supposed to find a solution for this problem. Please pay a visit to the Magic Academy of Edron. Perhaps one of the mages there can help you."
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": true,
+        "completed_quests": []
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Edron"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-grimvale-milos-curse",
+      "quest": "oteryn:quest.grimvale_quest",
+      "npc": "oteryn:npc.milos",
+      "keywords": [
+        "curse"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/edron",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I heard about this problem. It is, indeed, very strange that only the people who live inside the town cannot be healed by purple nightshade blossoms. But I have a theory: I have done some research on ley lines. ...",
+        "You could call them ancient, straight 'paths' in the landscape which have spiritual and arcane significance. This means, on a ley line spells could be enhanced or weakened, potions or artefacts might work differently than expected. ...",
+        "One of those ley lines is crossing the town of Edron and I heavily suppose that this is the reason why the purple nightshade doesn't suffice to cure the curse. You have to find a way to potentiate the purple nightshade's efficacy. ...",
+        "I once did some research on the question 'How to increase the potency of herbal substances'. If you find my old notes they might help you."
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": true,
+        "completed_quests": []
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Edron"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-grimvale-milos-notes",
+      "quest": "oteryn:quest.grimvale_quest",
+      "npc": "oteryn:npc.milos",
+      "keywords": [
+        "notes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/edron",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i27464",
+        "count": 1,
+        "additional": [
+          {
+            "item": "oteryn:item.tibia.i27465",
+            "count": 1
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You discovered my notes! Well done! If you find the recommended ingredients you can brew a potion that might cure the ley line enhanced form of the curse. ...",
+        "But as basic ingredient you need a special kind of nightshade. Not the purple but the crimson one. It is even rarer than the purple nightshade but Maeryn sent me one sample from Grimvale. Here, take it and put it to good use. ...",
+        "In addition, take this ancient inscription. It is a map of some of the known Tibian ley lines. Perhaps it can be of use for you."
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": true,
+        "completed_quests": []
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Edron"
+      ],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i27372",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i27371",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i27443",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i27370",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}
