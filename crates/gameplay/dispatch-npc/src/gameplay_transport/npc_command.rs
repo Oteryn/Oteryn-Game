@@ -262,6 +262,7 @@ mod npc_item_exchanges;
 mod planegazer_finale;
 mod premium_purchase;
 mod quest_dialogue;
+mod quest_reminders;
 mod quest_shop;
 pub(super) use quest_shop::refresh_conditional_prices;
 mod rathleton;
@@ -757,6 +758,11 @@ pub async fn npc_bank_talk<H: NpcHost>(
                 Err(disposition) => NpcTalkOutcome::only(disposition),
             };
         }
+    }
+    if let Some((_, _, npc)) = &context
+        && let Some(line) = quest_reminders::reply(admission, session, npc, &intent.text)
+    {
+        return NpcConversations::bank_reply(&intent, line);
     }
     let alternate_opening = context
         .as_ref()
