@@ -672,7 +672,7 @@ async fn carried_recipes(
         }
         Ok(())
     };
-    combine(300, id(71), id(74), UseDisposition::Rejected).await?;
+    combine(300, id(71), id(74), UseDisposition::NothingToUse).await?;
     assert_eq!(carried(h, 21853).await?, 3);
     combine(301, id(71), id(72), UseDisposition::Committed).await?;
     assert_eq!(carried(h, 21853).await?, 1);
@@ -688,20 +688,20 @@ async fn carried_recipes(
     assert_eq!(carried(h, 21857).await?, 0);
     assert_eq!(carried(h, 21856).await?, 1);
 
-    combine(303, id(75), id(74), UseDisposition::Rejected).await?;
+    combine(303, id(75), id(74), UseDisposition::NothingToUse).await?;
     combine(304, id(74), id(75), UseDisposition::Committed).await?;
     assert_eq!(carried(h, 21769).await?, 0);
     assert_eq!(carried(h, 21761).await?, 0);
     assert_eq!(carried(h, 21767).await?, 1);
     let converter = instance(h, 21767).await?;
-    combine(305, id(76), converter, UseDisposition::Rejected).await?;
+    combine(305, id(76), converter, UseDisposition::NothingToUse).await?;
     assert_eq!(carried(h, 21816).await?, 2);
     combine(306, converter, id(76), UseDisposition::Committed).await?;
     assert_eq!(carried(h, 21816).await?, 1);
     assert_eq!(carried(h, 21814).await?, 1);
     assert_eq!(instance(h, 21767).await?, converter);
 
-    combine(307, id(78), id(77), UseDisposition::Rejected).await?;
+    combine(307, id(78), id(77), UseDisposition::NothingToUse).await?;
     combine(308, id(77), id(78), UseDisposition::Committed).await?;
     assert_eq!(carried(h, 21154).await?, 0);
     assert_eq!(carried(h, 21213).await?, 0);
