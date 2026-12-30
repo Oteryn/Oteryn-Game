@@ -635,6 +635,9 @@ pub struct CallbackEffects {
     /// Display an immovable item at the selected target after its paid transition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timed_item_placement: Option<TimedItemPlacement>,
+    /// Replace each consumed ground offering with a temporary field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offering_field: Option<TimedItemPlacement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merchant_entrance: Option<Position>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1790,7 +1793,13 @@ pub struct EncounterRecovery {
 /// The Secret Service lever attempts each spawn in order when opened.
 pub const TBI_TECHNOMANCER_LEVER: &str = FACTS.technomancer_lever;
 
+#[path = "offering_fields.rs"]
+mod offering_fields;
+
 pub(super) fn valid(callback: &Callback) -> bool {
+    if !offering_fields::valid(callback) {
+        return false;
+    }
     if callback
         .effects
         .shared_trial

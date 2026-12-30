@@ -483,6 +483,14 @@ async fn skulls(
         };
     check_fields(owner, 0)?;
     for (idx, offering) in callback.offerings.iter().enumerate() {
+        if idx == 3 {
+            tower::walk(owner, admitted, pos(32566, 31958, -1)).await?;
+            tower::step(owner, admitted, 0, -1).await?;
+            assert_eq!(tower::at(owner, admitted).await?, ALTAR);
+            consumed(h, callback, 0).await?;
+            check_fields(owner, 0)?;
+            tower::step(owner, admitted, 0, 1).await?;
+        }
         tower::walk(owner, admitted, pos(offering.position.x, 31958, -1)).await?;
         offer(owner, admitted, h, offering, 200 + u64::try_from(idx)?).await?;
         assert_eq!(
@@ -491,7 +499,21 @@ async fn skulls(
         );
     }
     tower::walk(owner, admitted, pos(32566, 31958, -1)).await?;
+    use oteryn_protocol_oteryn::world_spatial::{
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
+        encode_step_intent,
+    };
+    let command = admitted.continuity.next_command_id;
     tower::step(owner, admitted, 0, -1).await?;
+    let replay = wire::wire(
+        owner,
+        admitted,
+        command,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        encode_step_intent(StepDirection::North),
+    )
+    .await?;
+    assert_eq!(decode_step_result(&replay).map_err(debug)?, StepDisposition::Moved);
     assert_eq!(tower::at(owner, admitted).await?, pos(32479, 31923, -7));
     assert_eq!(
         track(h, "oteryn:quest-progress/first_paradox_access").await?,

@@ -76,6 +76,8 @@ pub use elemental_arrival::ElementalArrivalReservation;
 #[path = "quest_item_batch.rs"]
 mod item_batch;
 pub use item_batch::QuestMapItemMove;
+#[path = "offering_fields.rs"]
+mod offering_fields;
 #[path = "quest_timed_passages.rs"]
 mod timed_passages;
 pub use timed_passages::QuestTimedPassage;

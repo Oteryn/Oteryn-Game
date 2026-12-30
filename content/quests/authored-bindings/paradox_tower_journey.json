@@ -114,6 +114,12 @@
                   "at_least": true
                 }
               ],
+              "effects": {
+                "offering_field": {
+                  "appearance": 105,
+                  "lifetime_ms": 248000
+                }
+              },
               "offerings": [
                 {
                   "position": {
