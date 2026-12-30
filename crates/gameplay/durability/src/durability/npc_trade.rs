@@ -1243,7 +1243,7 @@ impl DurabilityRoot {
                     if request.cause.side == NpcTradeSide::Buy
                         && let Some(event) = oteryn_gameplay_world_change::seasonal::offers::required_event(
                             &request.cause.npc_key, &request.item.definition.production_key,
-                        )
+                        ).map_err(|_| DurabilityError::InvalidStoredState)?
                         && !super::world_event::change_active(&mut tx, world_id, event).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
