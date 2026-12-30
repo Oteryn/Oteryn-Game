@@ -248,7 +248,6 @@ async fn journey(h: &Harness, vocation: &'static str) -> TestResult {
         use_object(&mut owner, &mut a, page, book_slot).await?,
         UseDisposition::Committed
     );
-    // Written map items remain bound to the tile, so this slice ends at reading.
     let key = placement_key(tile(page), book_slot).ok_or("book placement")?;
     let map = owner.bundle_map().ok_or("map")?;
     let text = map.facts.base_text(key).ok_or("inscription")?;
@@ -274,5 +273,65 @@ async fn journey(h: &Harness, vocation: &'static str) -> TestResult {
         map.facts.pickup_entry(tile(page), book_slot, id).err(),
         Some(oteryn_gameplay_items::map_pickup::Ineligible::Text)
     );
+    // Plain pickups cannot preserve writing. MOVE must use the text-preserving mint.
+    use crate::gameplay_transport::{
+        connection::UseCommand,
+        item_move::{LoopMove, LoopMoveResult, LoopTarget},
+        item_view::ItemKey,
+    };
+    let inscription = text.to_owned();
+    let request = LoopMove {
+        item: ItemKey::MapBase {
+            bundle_digest: map.overlay.base().digest(),
+            placement_key: key,
+            reset_epoch: owner.reset_epoch,
+        },
+        target: LoopTarget::MainBackpack,
+        count: None,
+        slot: None,
+    };
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let fence = a.item_fence.ok_or("item fence")?;
+    let command = |command_id| UseCommand {
+        game_session_id: a.game_session_id,
+        command_id,
+        item_fence: Some(fence),
+    };
+    for _ in 0..2 {
+        assert_eq!(
+            owner
+                .move_loop_item(actor, command(1_000_000), request)
+                .await,
+            LoopMoveResult::Committed
+        );
+    }
+    assert!(matches!(
+        owner
+            .move_loop_item(actor, command(1_000_001), request)
+            .await,
+        LoopMoveResult::Refused(_)
+    ));
+    let bag = owner
+        .root
+        .read_character_backpack(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?
+        .ok_or("backpack")?;
+    assert_eq!(bag.entries.len(), 2);
+    let copy = bag
+        .entries
+        .iter()
+        .find(|entry| {
+            entry.item.definition.production_key == format!("oteryn:item.tibia.i{appearance}")
+        })
+        .ok_or("collected book")?;
+    assert_eq!(copy.item.quantity, 1);
+    let written: String = sqlx::query_scalar(
+        "SELECT text FROM game_item_texts WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(copy.item.item_instance_id.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(written, inscription);
     Ok(())
 }
