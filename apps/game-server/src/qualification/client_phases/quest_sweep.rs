@@ -13,7 +13,7 @@ use oteryn_gameplay_quests::quest::{
     loader::load_embedded_quest_state,
     log::{QuestLogContent, QuestLogFacts, QuestLogState},
 };
-use oteryn_protocol_oteryn::{npc_service, world_object::UseDisposition};
+use oteryn_protocol_oteryn::{attack, npc_service, world_object::UseDisposition};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
