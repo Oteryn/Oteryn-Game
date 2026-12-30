@@ -31,8 +31,7 @@ pub(super) struct WriterFacts {
     pub(super) grizzly: &'static str,
     pub(super) inquisition: &'static str,
     pub(super) inquisition_track: &'static str,
-    pub(super) orchid_count: &'static str,
-    pub(super) lost_brother: &'static str,
+    pub(super) palace: super::lost_palace_raider::Milestones,
     pub(super) spike: &'static str,
     chest: &'static str,
     brooch: &'static str,
@@ -3044,7 +3043,9 @@ impl DurabilityRoot {
                             return Ok(Ok(super::stage_refusal::at_exit(&request)));
                         }
                     }
-                    if request.transition_key==oteryn_gameplay_quests::quest::fire_feathered_native::COMPLETE {
+                    if matches!(request.transition_key.as_str(),
+                        oteryn_gameplay_quests::quest::fire_feathered_native::COMPLETE
+                        | oteryn_gameplay_quests::quest::fire_feathered_native::FIRST_REPORT) {
                         let world=fence.runtime_scope.world_id();
                         let epoch:String=sqlx::query_scalar("SELECT coalesce((SELECT reset_epoch FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid),0)::text")
                             .bind(world.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
@@ -3359,7 +3360,7 @@ impl DurabilityRoot {
                             return Ok(Ok(super::stage_refusal::at_exit(&request)));
                         }
                     }
-                    if request.transition_key == super::lost_palace_raider::ORCHID {
+                    if request.transition_key == WRITER.palace.orchid {
                         super::lost_palace_raider::earn(&mut tx, character).await?;
                     }
                     super::hero_of_bounac::earn(&mut tx, fence, &request, &changes, lionheart.as_ref()).await?;

@@ -1684,7 +1684,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 });
             let flame = pending.flame.clone();
             let launches_fryclops =
-                pending.callback == crate::gameplay_transport::quest_callbacks::cook_quest::FIRE;
+                pending.callback == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS.fire_catapult;
             let outcome =
                 if pending.callback == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
                     let Some(callback) = self
@@ -3227,7 +3227,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let mut source_boss_use = None;
             let original_use = CommandRef::new(command.game_session_id, id);
             let mut guards = Some(self.lock_callback_guards().await);
-            if callback.effects.weapon_destruction.is_some() {
+            if callback.effects.weapon_destruction.is_some()
+                || callback.item_on_target.as_ref().is_some_and(|tool| {
+                    tool.has_weapon_alternatives() && tool_definition != Some(tool.item.as_str())
+                })
+            {
                 let Some(attack) = weapon_attack else {
                     return refused();
                 };

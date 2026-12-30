@@ -54,9 +54,9 @@ impl NewhavenTravel {
     pub fn roll_jack_fate_storm(&self) -> Option<bool> {
         #[cfg(any(test, feature = "test-support"))]
         if let Some(roll) = self.jack_fate_test_roll.lock().ok()?.take() {
-            return Some(roll);
+            return storm_from_sample(u8::from(!roll));
         }
-        SecureIdentifiers::random::<1>().map(|sample| sample[0] & 7 == 0)
+        storm_from_sample(SecureIdentifiers::random::<1>()?[0])
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -90,4 +90,25 @@ impl NewhavenTravel {
             held.slot.cancel_for_death();
         }
     }
+}
+
+// Crystal jack_fate.lua:95. Only exact divisors of the byte range are unbiased.
+fn storm_from_sample(sample: u8) -> Option<bool> {
+    let one_in = crate::durability::npc_travel::TRAVEL_RULES.storm_one_in;
+    one_in
+        .is_power_of_two()
+        .then(|| sample.is_multiple_of(one_in))
+}
+
+#[test]
+fn storm_draw_uses_the_full_byte_range_without_bias() {
+    let mut storms = 0;
+    for sample in u8::MIN..=u8::MAX {
+        assert_eq!(storm_from_sample(sample), Some(sample & 7 == 0));
+        storms += usize::from(storm_from_sample(sample) == Some(true));
+    }
+    assert_eq!(
+        storms * usize::from(crate::durability::npc_travel::TRAVEL_RULES.storm_one_in),
+        256
+    );
 }

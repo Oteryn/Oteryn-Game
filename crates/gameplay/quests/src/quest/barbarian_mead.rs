@@ -22,8 +22,20 @@ super::const_facts::facts!(include_str!("../../../../../content/quests/barbarian
     limit: i64,
     goal: i64,
     failed_roll: u8,
+    retry: Key,
+    already_passed: Key,
+    victory: Key,
+    success: Key,
+    blackout: Key,
+    town: u32,
+    required_stage: i64,
+    refusal: Key,
 );
 
+pub const TOWN: u32 = DATA.town;
+pub const REQUIRED_STAGE: i64 = DATA.required_stage;
+pub const REFUSAL: &str = DATA.refusal;
+pub const FAILED_ROLL: u8 = DATA.failed_roll;
 pub const KEY: &str = DATA.key;
 pub const AWAKE_BEAR: &str = DATA.awake_bear;
 pub const QUEST: &str = DATA.quest;
@@ -60,22 +72,21 @@ pub fn message(changes: &[super::QuestTrackChange]) -> Option<&'static str> {
     let line = changes.iter().find(|c| c.track == TRACKS[0])?;
     let draw = changes.iter().find(|c| c.track == DRAW)?;
     if line.after == DATA.reset {
-        (changes.iter().find(|c| c.track == TRACKS[3])?.before > DATA.limit)
-            .then_some("Ask Sven for another round.")
+        (changes.iter().find(|c| c.track == TRACKS[3])?.before >= DATA.limit).then_some(DATA.retry)
     } else if line.before >= DATA.passed && line.after == line.before {
-        Some("You already passed the test, no need to torture yourself anymore.")
+        Some(DATA.already_passed)
     } else if line.after == DATA.passed {
-        Some("10 sips in a row. Yeah!")
+        Some(DATA.victory)
     } else if draw.after > i64::from(DATA.failed_roll) {
-        Some("The world seems to spin but you manage to stay on your feet.")
+        Some(DATA.success)
     } else {
-        Some("The mead was too strong. You passed out for a moment.")
+        Some(DATA.blackout)
     }
 }
 
 /// Source randomness is needed only for an eligible sip, not round resets or passed tests.
 pub fn needs_draw(questline: i64, total_sips: i64) -> bool {
-    questline == DATA.drinking && (0..=DATA.limit).contains(&total_sips)
+    questline == DATA.drinking && (0..DATA.limit).contains(&total_sips)
 }
 
 /// Locked source snapshot: questline, mission01, successful sips, total sips.
@@ -86,7 +97,10 @@ pub fn apply(mut state: [i64; 4], roll: u8) -> Result<[i64; 4], QuestRefusal> {
     }
     if needs_draw(state[0], state[3]) {
         state[2] = if roll > DATA.failed_roll {
-            state[2].checked_add(1).ok_or(QuestRefusal::OutOfRange)?
+            state[2]
+                .max(0)
+                .checked_add(1)
+                .ok_or(QuestRefusal::OutOfRange)?
         } else {
             0
         };
@@ -96,7 +110,7 @@ pub fn apply(mut state: [i64; 4], roll: u8) -> Result<[i64; 4], QuestRefusal> {
             return Ok(state);
         }
         state[3] += 1;
-    } else if state[3] > DATA.limit {
+    } else if state[0] == DATA.drinking && state[3] >= DATA.limit {
         state[0] = DATA.reset;
         state[1] = DATA.reset;
     } else if state[0] < DATA.passed && !(state[0] == DATA.reset && state[3] >= DATA.limit) {
@@ -152,7 +166,7 @@ mod tests {
         let transition = catalogue.transition(KEY).ok_or("M47 transition")?;
         let stored = TRACKS
             .into_iter()
-            .zip([2, 2, 8, 19])
+            .zip([2, 2, 9, 19])
             .map(|(k, v)| (k.to_owned(), v))
             .collect();
         assert_eq!(
@@ -237,7 +251,7 @@ mod tests {
                     .iter()
                     .find(|c| c.track == TRACKS[2])
                     .map(|c| c.after),
-                Some(0)
+                Some(i64::from(roll > 1))
             );
             assert_eq!(
                 message(&changes),
@@ -264,7 +278,7 @@ mod tests {
         let transition = catalogue.transition(KEY).ok_or("M47 transition")?;
         let stored = TRACKS
             .into_iter()
-            .zip([2, 2, 8, 19])
+            .zip([2, 2, 9, 19])
             .map(|(k, v)| (k.to_owned(), v))
             .collect();
         assert_eq!(
@@ -293,16 +307,16 @@ mod tests {
 
     #[test]
     fn m47_mead_source_boundaries() {
-        assert_eq!(apply([2, 2, 9, 19], 5), Ok([2, 2, 10, 20]));
+        assert_eq!(apply([2, 2, 9, 19], 5), Ok([3, 3, 10, 19]));
         assert_eq!(apply([2, 2, 9, 19], 1), Ok([2, 2, 0, 20]));
         assert_eq!(apply([2, 2, 0, 21], 5), Ok([1, 1, 0, 21]));
-        assert_eq!(apply([2, 2, 8, 20], 2), Ok([3, 3, 9, 20]));
-        assert_eq!(apply([2, 2, 8, 20], 1), Ok([2, 2, 0, 21]));
+        assert_eq!(apply([2, 2, 8, 20], 2), Ok([1, 1, 8, 20]));
+        assert_eq!(apply([2, 2, 8, 20], 1), Ok([1, 1, 8, 20]));
         for roll in 2..=5 {
-            assert_eq!(apply([2, 2, -1, 0], roll), Ok([2, 2, 0, 1]));
-            assert_eq!(apply([2, 2, 8, 18], roll), Ok([3, 3, 9, 18]));
+            assert_eq!(apply([2, 2, -1, 0], roll), Ok([2, 2, 1, 1]));
+            assert_eq!(apply([2, 2, 8, 18], roll), Ok([2, 2, 9, 19]));
         }
-        for (total, expected) in [(20, None), (21, Some("Ask Sven for another round."))] {
+        for (total, expected) in [(19, None), (20, Some("Ask Sven for another round."))] {
             let changes: Vec<_> = NATIVE_TRACKS
                 .into_iter()
                 .zip([1, 1, 0, total, 0])
@@ -314,6 +328,7 @@ mod tests {
                 .collect();
             assert_eq!(message(&changes), expected);
         }
+        assert_eq!(apply([3, 3, 9, 20], 1), Ok([3, 3, 9, 20]));
         assert_eq!(apply([1, 1, 0, 20], 5), Ok([1, 1, 0, 20]));
         assert!(apply([1, 1, 0, 0], 5).is_err());
         assert!(apply([2, 2, 0, 0], 0).is_err());

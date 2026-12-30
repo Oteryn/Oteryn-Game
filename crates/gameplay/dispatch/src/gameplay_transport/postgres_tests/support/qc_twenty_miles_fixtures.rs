@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
 pub(super) const CHAIN: &str = "qc-twenty-miles";
+pub(super) const FREE: &str = "qc-twenty-miles-free-account";
 pub(super) const GUARDIAN: &str = "qc-twenty-miles-wandering-guardian";
 pub(super) const TRADE: &str = "qc-twenty-miles-open-trade";
 pub(super) const LOSS: &str = "qc-twenty-miles-hoard-loss";
@@ -70,7 +71,7 @@ const NPCS: [(&str, Position); 5] = [
 ];
 
 pub(super) fn matches(name: &str) -> bool {
-    matches!(name, CHAIN | LOSS | RESUME | GUARDIAN | TRADE | GOLD | SPLIT_GOLD | EARLIER_SPLIT_GOLD | BORROWED_REPORT | BORROWED_SONGS)
+    matches!(name, CHAIN | FREE | LOSS | RESUME | GUARDIAN | TRADE | GOLD | SPLIT_GOLD | EARLIER_SPLIT_GOLD | BORROWED_REPORT | BORROWED_SONGS)
 }
 
 fn source(callback: &Callback) -> Option<Position> {
@@ -748,6 +749,13 @@ pub(super) async fn exercise(
     enter(owner, admitted, "sunken-city-entrance", false).await?;
     // The sourced main grounds admit a visitor before the quest agreement, bareheaded.
     enter(owner, admitted, "maelstrom-to-grounds", true).await?;
+    if name == FREE {
+        for _ in 0..2 {
+            say!(0, "brandon-yes", ["assist", "yes"], false);
+            stage(h, -1).await?;
+        }
+        return Ok(());
+    }
     say!(0, "brandon-yes", ["assist", "yes"], true);
     enter(owner, admitted, "maelstrom-to-grounds", true).await?;
     say!(1, "guardian-yes-start", ["wedding ring", "something", "will"], true);
@@ -799,6 +807,8 @@ pub(super) async fn exercise(
     }
     awaken_fire_feathered(owner, h).await?;
     say!(1, "guardian-skulls-laid", ["mission", "yes"], false);
+    assert_eq!(track(h, STAGE).await?, 2);
+    say!(1, "guardian-skulls-laid", ["mission", "yes"], false);
     stage(h, 2).await?;
     let energies = oteryn_gameplay_quests::quest::fire_feathered_native::tracks()
         .into_iter()
@@ -809,11 +819,26 @@ pub(super) async fn exercise(
     ).await?;
     owner.refresh_quest_session(admitted.game_session_id, false).await;
     say!(3, "guardian-skulls-laid", ["yes"], true);
+    let rewards = [
+        "oteryn:item.tibia.i16119",
+        "oteryn:item.tibia.i16120",
+        "oteryn:item.tibia.i16121",
+        "oteryn:item.tibia.i3098",
+    ];
+    for item in rewards {
+        only_live_item(h, item).await?;
+    }
+    assert_eq!(sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/snake_charmer'",
+    ).fetch_one(&h.pool).await?, 1);
     stage(h, 2).await?;
     for (energy, _) in energies {
         assert_eq!(track(h, &energy).await?, 0);
     }
     say!(1, "guardian-skulls-laid", ["mission", "yes"], true);
+    for item in rewards {
+        only_live_item(h, item).await?;
+    }
     if matches!(name, GOLD | SPLIT_GOLD | EARLIER_SPLIT_GOLD | BORROWED_REPORT | BORROWED_SONGS) {
         let gold = "oteryn:item.tibia.i21746";
         let issued = only_live_item(h, gold).await?;

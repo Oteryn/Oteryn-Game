@@ -14,6 +14,7 @@ use super::db::{
 use super::npc_travel::{ArrivalConsume, TravelOccurrence};
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
+use oteryn_gameplay_quests::quest::barbarian_mead;
 
 /// P20's actual first-entry placement and the obligation it supersedes, committed with citizenship.
 pub struct HomeTownRelocation {
@@ -70,17 +71,17 @@ impl DurabilityRoot {
                 Ok(root) => root,
                 Err(error) => return Ok(Err(error)),
             };
-            // Crystal/Canary citizen.lua: Svargrond requires Barbarian Test questline 8.
-            let citizenship = if citizenship == Some(16) {
+            // Crystal citizen.lua checks quest progress before changing citizenship.
+            let citizenship = if citizenship.is_some_and(|town| i64::from(town) == i64::from(barbarian_mead::TOWN)) {
                 let progress: Option<i64> = sqlx::query_scalar(
                     "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid \
                      AND track_key IN ($2,$3) \
                      ORDER BY (track_key=$2) DESC LIMIT 1"
                 ).bind(fence.character_id.as_bytes().as_slice())
-                 .bind(oteryn_gameplay_quests::quest::barbarian_mead::TRACKS[0])
-                 .bind(oteryn_gameplay_quests::quest::barbarian_mead::LEGACY_QUESTLINE)
+                 .bind(barbarian_mead::TRACKS[0])
+                 .bind(barbarian_mead::LEGACY_QUESTLINE)
                  .fetch_optional(&mut *tx).await?;
-                citizenship.filter(|_| progress.is_some_and(|value| value >= 8))
+                citizenship.filter(|_| progress.is_some_and(|value| value >= barbarian_mead::REQUIRED_STAGE))
             } else { citizenship };
             // assert_gameplay_fence already holds the Character root FOR UPDATE.
             // SELECT FOR UPDATE here would require the direct UPDATE grant we revoke.

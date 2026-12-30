@@ -254,7 +254,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             // keeps its ordinary handler there, which also gives the refusal.
             return Ok(None);
         };
-        let weapon_attack = if roll {
+        let weapon_attack = if roll
+            || (required.item != selected.definition.production_key
+                && required.has_weapon_alternatives())
+        {
             let definition = &selected.definition;
             let attack = self
                 .host
