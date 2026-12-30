@@ -49,7 +49,8 @@ pub(super) fn install(app: &mut App) {
             submission::finish.after(bevy::text::EditableTextSystems),
         );
 }
-/// Escape closes the window; an open menu fences the window and takes the key first.
+/// Escape closes the window; an open menu fences the window and takes the key first. Every
+/// ordinary window stands in front of this one, so the key closes that window alone.
 fn escape(
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
@@ -59,6 +60,7 @@ fn escape(
 ) {
     if !keys.is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
         || owner.input_locked()
+        || guard.window_open()
         || !panels.iter().any(|panel| guard.allows(panel))
     {
         return;

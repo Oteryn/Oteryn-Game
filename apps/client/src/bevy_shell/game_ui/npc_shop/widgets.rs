@@ -487,7 +487,7 @@ pub(super) fn inventory_changed_rows(
     } else {
         before == after
     };
-    if unchanged {
+    if unchanged && previous.shop.containers == current.containers {
         return None;
     }
     let same_count = |item| {
@@ -511,5 +511,6 @@ pub(super) fn inventory_changed_rows(
         }
     }
     previous.shop.inventory.clone_from(&current.inventory);
+    previous.shop.containers.clone_from(&current.containers);
     None
 }

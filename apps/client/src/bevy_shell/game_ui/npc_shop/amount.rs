@@ -137,27 +137,26 @@ pub(super) fn limit(
     let mut limit = panel.live.maximum_amount(quote);
     if quote.side == NpcTradeSide::Sell && panel.live.inventory.is_some() {
         // A sale stops at the carried count (OTClient npc_trader.lua `getSellQuantity`).
-        let carried = panel.live.sale_owned(quote.item) / u64::from(quote.count.max(1));
-        limit = limit.min(u32::try_from(carried).unwrap_or(u32::MAX));
+        // A closed bag may hold more, and the server sells from it too.
+        if !hides_stock(owner, &panel.live) {
+            let carried = panel.live.backpack_owned(quote.item) / u64::from(quote.count.max(1));
+            limit = limit.min(u32::try_from(carried).unwrap_or(u32::MAX));
+        }
     }
     if quote.side == NpcTradeSide::Buy && limit > 0 {
         // A purchase stops at the money and the free capacity (`updateAmount`).
-        let money =
-            goods::funds(&panel.live).and_then(|funds| funds.checked_div(quote.price.into()));
-        let weight = panel
-            .live
-            .free_capacity
-            .filter(|_| !panel.live.options.ignore_capacity)
-            .zip(panel.live.total_weight(quote, 1))
-            .and_then(|(free, weight)| u128::from(free).checked_div(weight));
-        if let Some(money) = money {
-            limit = limit.min(u32::try_from(money).unwrap_or(u32::MAX)).max(1);
-        }
-        if let Some(weight) = weight {
-            limit = limit.min(u32::try_from(weight).unwrap_or(u32::MAX)).max(1);
-        }
+        limit = panel.live.purchase_limit(quote, goods::funds(&panel.live));
     }
     (limit > 0).then_some(limit)
+}
+
+/// Whether the backpack holds a bag the player has not opened.
+pub(super) fn hides_stock(owner: &HostOwner, shop: &LiveShop) -> bool {
+    use oteryn_client_ui::world_interaction::menu::Action;
+    owner.play.as_ref().is_some_and(|play| {
+        let scene = play.view.scene();
+        shop.has_closed_bag(|appearance| scene.smart_item_action(appearance) == Some(Action::Open))
+    })
 }
 
 /// The amount the field takes on its own: a new choice starts at 1 to buy and at everything
@@ -173,7 +172,7 @@ pub(super) fn settle(
     };
     let wanted = if std::mem::take(&mut state.reset_amount) {
         if quote.side == NpcTradeSide::Sell && shop.inventory.is_some() {
-            let carried = shop.sale_owned(quote.item) / u64::from(quote.count.max(1));
+            let carried = shop.backpack_owned(quote.item) / u64::from(quote.count.max(1));
             u32::try_from(carried)
                 .unwrap_or(u32::MAX)
                 .min(shop.maximum_amount(quote))

@@ -151,12 +151,8 @@ impl LiveShop {
         use npc_service::NPC_SHOPPING_BAG_PRICE;
         let units = u64::from(quote.count) * u64::from(amount);
         let price = u64::from(quote.price) * u64::from(amount);
-        if self.packs_purchase(quote.side) && units != 0 {
-            let bags = self
-                .quote_index(quote)
-                .and_then(|index| self.window.details.get(index))
-                .and_then(|detail| detail.packed)
-                .map_or(1, |packed| packed.bags(units));
+        let bags = self.purchase_bags(quote, amount);
+        if bags != 0 {
             let fee = bags * NPC_SHOPPING_BAG_PRICE;
             lfmt!(
                 "{} items; {} gold (bags: {}, fee: {} gold)",

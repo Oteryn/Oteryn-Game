@@ -396,3 +396,112 @@ fn a_settled_purchase_stays_with_its_merchant_and_ends_with_the_next_action() ->
     }
     Ok(())
 }
+
+/// The shop of one offer at 10 gold each, with these coins in the backpack.
+fn paying(
+    side: NpcTradeSide,
+    coins: &[(u16, u32)],
+    free_capacity: u32,
+) -> Result<(LiveShop, Quote), String> {
+    use oteryn_client_runtime::npc_shop::{CharacterInventory, ItemEntry};
+    let mut shop = LiveShop {
+        selected: true,
+        options_selected: true,
+        free_capacity: Some(free_capacity),
+        ..Default::default()
+    };
+    shop.apply_window(npc_service::NpcTradeWindow {
+        details: Vec::new(),
+        open: Some((
+            EntityRef {
+                identity: [2; 16],
+                generation: 1,
+            },
+            1,
+        )),
+        offers: vec![npc_service::NpcOffer {
+            item_definition_ref: 42,
+            side,
+            count: 1,
+            unit_price: 10,
+        }],
+    });
+    shop.weights.insert(42, Some(100));
+    let entries = (1..)
+        .zip(coins)
+        .map(|(handle, (appearance, count))| {
+            Ok(ItemEntry {
+                appearance_id: *appearance,
+                handle: std::num::NonZeroU64::new(handle).ok_or("handle")?,
+                item_definition_ref: std::num::NonZeroU32::new(u32::from(*appearance))
+                    .ok_or("item")?,
+                count: std::num::NonZeroU32::new(*count).ok_or("count")?,
+                sub_type: 0,
+            })
+        })
+        .collect::<Result<_, String>>()?;
+    shop.inventory = Some(CharacterInventory {
+        entries,
+        ..Default::default()
+    });
+    let quote = shop.quotes().first().copied().ok_or("quote")?;
+    Ok((shop, quote))
+}
+
+/// The server takes the coins before it weighs the goods, the bags and the change.
+#[test]
+fn a_purchase_counts_the_coins_paid_the_change_and_the_bags() -> Result<(), String> {
+    // A hundred gold coins weigh as much as the ten goods they buy.
+    let (shop, quote) = paying(NpcTradeSide::Buy, &[(3031, 100)], 0)?;
+    assert_eq!(shop.purchase_limit(quote, Some(100)), 10);
+    assert!(shop.can_trade(quote, 10));
+
+    // A platinum coin brings back ninety gold coins of 0.1 oz.
+    let (mut shop, quote) = paying(NpcTradeSide::Buy, &[(3035, 1)], 989)?;
+    assert!(!shop.can_trade(quote, 1));
+    shop.free_capacity = Some(990);
+    assert!(shop.can_trade(quote, 1));
+
+    // One bag costs 20 gold and weighs 18 oz.
+    let (mut shop, quote) = paying(NpcTradeSide::Buy, &[], 2_000)?;
+    assert!(shop.set_options(ShopOptions {
+        buy_in_backpacks: true,
+        ..Default::default()
+    }));
+    assert_eq!(shop.purchase_limit(quote, Some(50)), 2);
+    assert!(!shop.can_trade(quote, 3));
+    assert_eq!(shop.purchase_limit(quote, Some(40)), 2);
+    assert_eq!(shop.purchase_limit(quote, Some(39)), 1);
+    Ok(())
+}
+
+/// The option to sell worn items belongs to Sell All alone.
+#[test]
+fn an_ordinary_sale_does_not_count_the_worn_items() -> Result<(), String> {
+    use oteryn_client_runtime::{
+        equipment::{EquipmentSlot, EquippedItem},
+        npc_shop::ItemEntry,
+    };
+    let (mut shop, _) = paying(NpcTradeSide::Sell, &[(3031, 2)], 0)?;
+    let worn = ItemEntry {
+        handle: std::num::NonZeroU64::new(9).ok_or("handle")?,
+        ..*shop
+            .inventory
+            .as_ref()
+            .and_then(|inventory| inventory.entries.first())
+            .ok_or("coins")?
+    };
+    if let Some(inventory) = &mut shop.inventory {
+        inventory.equipment.push(EquippedItem {
+            slot: EquipmentSlot::LeftHand,
+            item: worn,
+        });
+    }
+    assert!(shop.set_options(ShopOptions {
+        ignore_equipped: false,
+        ..Default::default()
+    }));
+    assert_eq!(shop.sale_owned(3031), 4);
+    assert_eq!(shop.backpack_owned(3031), 2);
+    Ok(())
+}

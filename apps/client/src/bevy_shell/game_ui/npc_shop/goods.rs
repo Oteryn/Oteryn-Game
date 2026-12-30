@@ -45,11 +45,11 @@ pub(super) fn sort(shop: &LiveShop, side: Option<NpcTradeSide>, order: Sort, row
 }
 
 /// The goods chosen after the list changed: the same goods while they are listed and can be
-/// sold, else the first line. A line the player just clicked stays chosen.
+/// sold, else the first line. A line to be kept stays chosen without anything to sell.
 pub(super) fn pick(
     shop: &LiveShop,
     chosen: Option<Quote>,
-    clicked: bool,
+    keep: bool,
     rows: &[Quote],
 ) -> Option<Quote> {
     chosen
@@ -60,10 +60,9 @@ pub(super) fn pick(
                 .copied()
         })
         .filter(|quote| {
-            clicked
-                || quote.side == NpcTradeSide::Buy
+            keep || quote.side == NpcTradeSide::Buy
                 || shop.inventory.is_none()
-                || shop.sale_owned(quote.item) > 0
+                || shop.backpack_owned(quote.item) > 0
         })
         .or_else(|| rows.first().copied())
 }

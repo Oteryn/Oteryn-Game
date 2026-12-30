@@ -284,7 +284,9 @@ impl Outbox {
                     shop_reply(session.feature_exchange(&command, None, &progress).await?)?;
                 if matches!(
                     response.status,
-                    CommandStatus::Accepted | CommandStatus::DuplicateReplay | CommandStatus::Rejected
+                    CommandStatus::Accepted
+                        | CommandStatus::DuplicateReplay
+                        | CommandStatus::Rejected
                 ) {
                     self.settle_sale(&response, Some(&mut attempt));
                     #[cfg(all(test, bevy_shell))]
@@ -298,7 +300,9 @@ impl Outbox {
             } else if sell_all {
                 // The legacy wire command still has a correlated result after Logout queues.
                 let progress = lock(&self.0).receipt_progress();
-                let response = session.npc_shop_sell_all(command, include_equipped, &progress).await?;
+                let response = session
+                    .npc_shop_sell_all(command, include_equipped, &progress)
+                    .await?;
                 self.settle_sale(&response, None);
                 Ok(response)
             } else {
@@ -338,10 +342,19 @@ impl Outbox {
         if let Some(attempt) = attempt {
             attempt.settle_in(&mut mailbox);
         }
-        if let Some(result) = response.result.as_ref().filter(|result| result.disposition == NpcIntentDisposition::Ok) {
-            Receipt::report(&mut mailbox, lfmt!(
-                "Sold {} units for {} gold", result.sold_units, result.total_gold_units,
-            ));
+        if let Some(result) = response
+            .result
+            .as_ref()
+            .filter(|result| result.disposition == NpcIntentDisposition::Ok)
+        {
+            Receipt::report(
+                &mut mailbox,
+                lfmt!(
+                    "Sold {} units for {} gold",
+                    result.sold_units,
+                    result.total_gold_units,
+                ),
+            );
         }
     }
 
@@ -356,11 +369,15 @@ impl Outbox {
         for key in keys {
             let progress = lock(&self.0).receipt_progress();
             let reply = session
-                .feature_exchange(&oteryn_client_runtime::raw_feature::FeatureCommand {
-                    capability: wire::CAPABILITY_NPC_SHOP_V1,
-                    kind: wire::COMMAND_TYPE_NPC_SHOP,
-                    payload: wire::encode_receipt_query(key).to_vec(),
-                }, None, &progress)
+                .feature_exchange(
+                    &oteryn_client_runtime::raw_feature::FeatureCommand {
+                        capability: wire::CAPABILITY_NPC_SHOP_V1,
+                        kind: wire::COMMAND_TYPE_NPC_SHOP,
+                        payload: wire::encode_receipt_query(key).to_vec(),
+                    },
+                    None,
+                    &progress,
+                )
                 .await?;
             if reply.status != CommandStatus::Accepted {
                 continue;
@@ -535,6 +552,10 @@ impl Outbox {
             },
             None,
         );
+    }
+    /// The answer to an ordinary purchase or sale.
+    pub(crate) fn bevy_npc_trade_accepted(&self) {
+        lock(&self.0).npc_shop.live.result(NpcIntentDisposition::Ok);
     }
     pub(crate) fn bevy_npc_sale_rejected(&self) {
         use oteryn_client_runtime::npc_shop::npc_shop::NpcShopResult;

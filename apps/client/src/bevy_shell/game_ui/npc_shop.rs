@@ -84,12 +84,20 @@ struct State {
     sort: Sort,
     /// The amount field starts again for the goods just chosen.
     reset_amount: bool,
+    /// The goods the player chose are gone and the choice moved to other goods by itself.
+    /// Nothing is sold until the player chooses again.
+    moved: bool,
     /// What the line texts were last made from.
     lines: Option<goods::Shown>,
     sale_inventory: Option<(u32, u64)>,
     sales: std::collections::VecDeque<Quote>,
     pending: Option<submission::Pending>,
     conversation: conversation::Ui,
+}
+impl State {
+    fn sale_unchosen(&self) -> bool {
+        self.moved && self.side == Some(NpcTradeSide::Sell)
+    }
 }
 pub(super) fn install(app: &mut App) {
     conversation::install(app);
@@ -126,6 +134,7 @@ fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &st
         Kind::Side(side) => {
             state.side = Some(side);
             state.selection = None;
+            state.moved = false;
             state.query.clear();
             true
         }
@@ -147,6 +156,7 @@ fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &st
                 return false;
             }
             state.selection = Some(quote);
+            state.moved = false;
             state.reset_amount = true;
             state.feedback.clear();
             true
@@ -219,6 +229,9 @@ fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &st
             };
             match action.kind {
                 Kind::Trade => {
+                    if state.sale_unchosen() {
+                        return false;
+                    }
                     let Some(amount) = oteryn_client_ui::npc_shop::parse_amount(amount) else {
                         state.feedback =
                             "Amount must be a positive integer within this offer's limit.".into();
@@ -373,7 +386,7 @@ fn project(
                 NpcTradeSide::Sell
             },
         );
-        state.selection = None;
+        state.moved |= state.selection.take().is_some();
     }
     let mut amount = "1".to_owned();
     if !fresh {
@@ -416,13 +429,16 @@ fn project(
     if let Some(rows) = &changed_rows {
         let clicked = state.selection.is_some()
             && state.rendered.as_ref().map(|shown| shown.selection) != Some(state.selection);
-        let chosen = goods::pick(&panel.live, state.selection, clicked, rows);
+        // A sale out of a closed bag shows no count here, so its goods stay chosen.
+        let keep = clicked || amount::hides_stock(&owner, &panel.live);
+        let chosen = goods::pick(&panel.live, state.selection, keep, rows);
         if !state
             .selection
             .zip(chosen)
             .is_some_and(|(old, new)| goods::same_goods(old, new))
         {
             state.reset_amount = true;
+            state.moved |= state.selection.is_some();
         }
         state.selection = chosen;
     }
@@ -508,6 +524,7 @@ fn project(
             }
             Kind::Trade => {
                 panel.live.selected
+                    && !state.sale_unchosen()
                     && state.selection.is_some_and(|quote| {
                         oteryn_client_ui::npc_shop::parse_amount(&amount)
                             .is_some_and(|amount| panel.live.can_trade(quote, amount))
@@ -563,6 +580,10 @@ fn project(
     {
         status.push('\n');
         status.push_str(&purchase);
+    }
+    if play.link.npc_shop_is_open() && state.sale_unchosen() && state.selection.is_some() {
+        status.push('\n');
+        status.push_str(tr!("Choose the goods to sell."));
     }
     if let Ok(mut caption) = text.get_mut(widgets.status) {
         caption.0 = status;

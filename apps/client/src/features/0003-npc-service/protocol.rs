@@ -20,7 +20,7 @@ impl Outbox {
         if intent.text.eq_ignore_ascii_case("trade") {
             let greeting = self.npc_shop_greet(session, intent.npc_actor).await?;
             if greeting != oteryn_session::NpcIntentDisposition::Ok {
-                lock(&self.0).dialogue.result(greeting);
+                lock(&self.0).dialogue_result(greeting);
                 return Ok(());
             }
             if self.logout_pending() {
@@ -32,7 +32,7 @@ impl Outbox {
         let result = session.npc_talk(intent).await?;
         {
             let mut mailbox = lock(&self.0);
-            mailbox.dialogue.result(result);
+            mailbox.dialogue_result(result);
             mailbox.npc_reply_expected =
                 (result == oteryn_session::NpcIntentDisposition::Ok).then_some(intent.npc_actor);
         }
@@ -45,6 +45,20 @@ impl Outbox {
     }
 }
 impl Mailbox {
+    /// Plain talk has no window, so its refusal is a message on the screen.
+    fn dialogue_result(&mut self, result: oteryn_session::NpcIntentDisposition) {
+        self.dialogue.result(result);
+        #[cfg(bevy_shell)]
+        if result != oteryn_session::NpcIntentDisposition::Ok
+            && (self.npc_dialog_dismissed || !self.npc_shop.open)
+            && let Some(feedback) = self.dialogue.feedback.clone()
+        {
+            self.window_notice(
+                crate::play::feature_local_text_messages::view::NoticeKind::System,
+                feedback,
+            );
+        }
+    }
     /// The name and the place of the NPC whose answer has arrived.
     fn npc_speaker(&self, npc: Option<oteryn_session::EntityRef>) -> NpcSpeaker {
         let entity = npc.and_then(|npc| {
@@ -111,6 +125,6 @@ impl Outbox {
         lock(&self.0).entities_wire = entities;
     }
     pub(crate) fn bevy_npc_dialogue_result(&self, result: oteryn_session::NpcIntentDisposition) {
-        lock(&self.0).dialogue.result(result);
+        lock(&self.0).dialogue_result(result);
     }
 }
