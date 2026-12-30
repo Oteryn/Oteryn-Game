@@ -1198,6 +1198,9 @@ impl PreparedSceneClose {
             if let Some(changed) = self.staged.changed.get(key) {
                 states.changed.insert(*key, *changed);
             }
+            if let Some(action) = self.staged.actions.get(key) {
+                states.actions.insert(*key, *action);
+            }
             if self.staged.hidden.contains(key) {
                 states.hidden.insert(*key);
             } else {
@@ -4201,6 +4204,7 @@ pub enum QuestSceneMutation {
         revision: u64,
     },
     Replace {
+        action: Option<Option<u16>>,
         key: u64,
         revision: u64,
         facts: EntryFacts,
@@ -4272,7 +4276,11 @@ fn project_scene(
                 revision,
                 facts,
                 passable,
+                action,
             } => {
+                if let Some(next) = action {
+                    states.actions.insert(*key, *next);
+                }
                 states.changed.insert(*key, (revision + 1, *facts));
                 states.passable.insert(*key, *passable);
             }

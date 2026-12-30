@@ -70,6 +70,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 entry: facts,
             }));
         }
+        if callback
+            .effects
+            .scene
+            .as_ref()
+            .is_some_and(|s| s.machine.is_some())
+        {
+            return super::scene::machine::prepare(map, callback, after);
+        }
         if callback.effects.scene.is_some() {
             return self.prepare_quest_scene(map, callback, close);
         }

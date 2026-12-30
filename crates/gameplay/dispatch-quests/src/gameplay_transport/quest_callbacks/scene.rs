@@ -14,6 +14,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Trigger};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
+pub(crate) mod machine;
 pub(crate) mod opposite;
 
 pub fn closes_scene(
@@ -330,6 +331,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             mutations.push(match (source, created, edit.passable) {
                 (Some((key, revision)), Some(facts), Some(passable)) => {
                     QuestSceneMutation::Replace {
+                        action: None,
                         key,
                         revision,
                         facts,

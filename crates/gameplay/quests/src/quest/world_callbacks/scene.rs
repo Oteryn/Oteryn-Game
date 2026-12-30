@@ -1,6 +1,7 @@
 //! Bounded source scene edits; every effect publishes through one map projection.
 use super::*;
 
+pub mod machine;
 mod opposite;
 
 pub const MAX_SCENE_EDITS: usize = 32;
@@ -64,6 +65,8 @@ pub struct SceneEvacuation {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SceneEdits {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<machine::Machine>,
     /// Each distinct position must be occupied by a live player when stepping in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub player_pads: Vec<Position>,
@@ -298,7 +301,10 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
             && scene.evacuate_open.is_empty()
             && callback.trigger == Trigger::Use
             && callback.lever.is_some()))
-        && ((callback.trigger == Trigger::Use && valid_control) || movement_scene)
+        && scene.machine.as_ref().map_or_else(
+            || (callback.trigger == Trigger::Use && valid_control) || movement_scene,
+            |machine| machine.valid(callback, scene),
+        )
         && pads_valid
         && (!scene.ground_conversion || ground_conversion)
         && (!scene.idle_turn
@@ -349,7 +355,8 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         && callback.effects.outfit_reward.is_none()
         && !callback.completes
         && !callback.premium_required
-        && (!scene.open.is_empty()
+        && (scene.machine.is_some()
+            || !scene.open.is_empty()
             || scene.remove_self
             || movement_scene
             || (fenced

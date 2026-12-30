@@ -890,6 +890,16 @@
       "failure_message": "You don't know how to use this yet.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:5"
+      ],
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32694,
+            "y": 31495,
+            "floor": -11
+          },
+          "appearance": 7132
+        }
       ]
     },
     {
@@ -930,6 +940,16 @@
       "failure_message": "You don't know how to use this yet.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:6"
+      ],
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32696,
+            "y": 31495,
+            "floor": -11
+          },
+          "appearance": 7132
+        }
       ]
     },
     {
@@ -1343,6 +1363,7 @@
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/wagon-second-rail",
+      "requires_world_admission": true,
       "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
       "trigger": "use",
       "selector": {
@@ -1388,6 +1409,16 @@
       "failure_message": "You don't know how to use this yet.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:19"
+      ],
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32692,
+            "y": 31495,
+            "floor": -11
+          },
+          "appearance": 7132
+        }
       ]
     },
     {
@@ -5450,6 +5481,1619 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_bargate_lever.lua:1-31",
         "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Sweet_as_Chocolate_Cake"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32699",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32699,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7131,
+        "ordinal": 2
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7131,
+              7122
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32702,
+                  "y": 31492,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7122,
+                  7131
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32702",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32702,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7122,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7131,
+              7122
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32705,
+                  "y": 31492,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7122,
+                  7131
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32705",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32705,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7122,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7131,
+              7122
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32708,
+                  "y": 31492,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7122,
+                  7131
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32708",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32708,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7122,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7131,
+              7122
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32711,
+                  "y": 31492,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7122,
+                  7131
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32711",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32711,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7122,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7131,
+              7122
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32714,
+                  "y": 31492,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7122,
+                  7131
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32714",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32714,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7122,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7131,
+              7122
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32717,
+                  "y": 31492,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7122,
+                  7131
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32717",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32717,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7122,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7921,
+              7122
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32715,
+                  "y": 31492,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7122,
+                  7921
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32715",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32715,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7122,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7921,
+              7122
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32712,
+                  "y": 31492,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7122,
+                  7921
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32712",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32712,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7122,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7921,
+              7122
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32709,
+                  "y": 31492,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7122,
+                  7921
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32709",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32709,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7122,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7921,
+              7122
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32706,
+                  "y": 31492,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7122,
+                  7921
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32706",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32706,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7122,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7921,
+              7122
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32703,
+                  "y": 31492,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7122,
+                  7921
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32703",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32703,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7122,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7921,
+              7122
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32700,
+                  "y": 31492,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7122,
+                  7921
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32700",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32700,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7122,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7921,
+              7122
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32699,
+                  "y": 31492,
+                  "floor": -11
+                },
+                "ordinal": 2,
+                "forms": [
+                  7122,
+                  7921
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/load",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32717,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7122,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/ore_wagon",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0,
+          "read_only": false,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3457",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true,
+        "alternatives": [
+          "oteryn:item.tibia.i5710"
+        ]
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:459-478"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7131,
+              7921
+            ],
+            "targets": [],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/unload",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32699,
+          "y": 31492,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7131,
+        "ordinal": 2
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/ore_wagon",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0,
+          "read_only": false,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3457",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true,
+        "alternatives": [
+          "oteryn:item.tibia.i5710"
+        ]
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:459-478"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7921,
+              7131
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32699,
+                  "y": 31494,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7814,
+                  7814
+                ],
+                "passable": false,
+                "actions": [
+                  null,
+                  50119
+                ]
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/ignite",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32699,
+          "y": 31494,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7814,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/ore_wagon",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0,
+          "read_only": false,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/actions_fire_bug.lua:118-120"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7814,
+              7813
+            ],
+            "targets": [],
+            "required_action": 50119
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/pump",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32699,
+          "y": 31495,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7062,
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/moviments_bellow.lua:1-45"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7062,
+              7062
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32699,
+                  "y": 31494,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7813,
+                  7813
+                ],
+                "passable": false,
+                "actions": [
+                  50119,
+                  50120,
+                  50121
+                ]
+              },
+              {
+                "position": {
+                  "x": 32699,
+                  "y": 31495,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  9121,
+                  9120
+                ],
+                "passable": true
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/release",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 32699,
+          "y": 31495,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7062,
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/moviments_bellow.lua:1-45"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              7062,
+              7062
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32699,
+                  "y": 31495,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  9120,
+                  9121
+                ],
+                "passable": true
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/lower-32690",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32691,
+          "y": 31495,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9125,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_levers.lua:13-52"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              9125,
+              9126
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32699,
+                  "y": 31494,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7813,
+                  7814
+                ],
+                "passable": false,
+                "actions": [
+                  50121,
+                  null
+                ]
+              },
+              {
+                "position": {
+                  "x": 32690,
+                  "y": 31495,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7121,
+                  7132
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/lower-32692",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32693,
+          "y": 31495,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9125,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_levers.lua:13-52"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              9125,
+              9126
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32699,
+                  "y": 31494,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7813,
+                  7814
+                ],
+                "passable": false,
+                "actions": [
+                  50121,
+                  null
+                ]
+              },
+              {
+                "position": {
+                  "x": 32692,
+                  "y": 31495,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7121,
+                  7132
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/lower-32694",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32695,
+          "y": 31495,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9125,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_levers.lua:13-52"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              9125,
+              9126
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32699,
+                  "y": 31494,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7813,
+                  7814
+                ],
+                "passable": false,
+                "actions": [
+                  50121,
+                  null
+                ]
+              },
+              {
+                "position": {
+                  "x": 32694,
+                  "y": 31495,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7121,
+                  7132
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/lower-32696",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32697,
+          "y": 31495,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9125,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_levers.lua:13-52"
+      ],
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [],
+          "machine": {
+            "source": [
+              9125,
+              9126
+            ],
+            "targets": [
+              {
+                "position": {
+                  "x": 32699,
+                  "y": 31494,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7813,
+                  7814
+                ],
+                "passable": false,
+                "actions": [
+                  50121,
+                  null
+                ]
+              },
+              {
+                "position": {
+                  "x": 32696,
+                  "y": 31495,
+                  "floor": -11
+                },
+                "ordinal": 1,
+                "forms": [
+                  7121,
+                  7132
+                ],
+                "passable": false,
+                "actions": []
+              }
+            ],
+            "required_action": null
+          }
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
       ]
     }
   ]

@@ -1800,6 +1800,7 @@ fn answer_apart(peer: &Callback, callback: &Callback) -> bool {
         .zip(callback.effects.source_appearance)
         .is_some_and(|(first, second)| first != second);
     coffin_pair
+        || scene::machine::separate_inputs(peer, callback)
         || effects::disjoint_operands(peer, callback)
         || separate_mounds
         || distinct_live_appearances
@@ -2485,7 +2486,8 @@ fn validate_document(
                     })
             })
             || (!callback.world_requirements.is_empty()
-                && ((callback.has_personal_state() && !callback.requires_world_admission)
+                && ((callback.has_personal_state() && !callback.requires_world_admission
+                    && !(callback.is_read_only() && scene::machine::ride(callback)))
                     || ((!callback.offerings.is_empty() || callback.item_on_target.is_some())
                         && !callback.requires_world_admission)
                     || (callback.minimum_level.is_some()
@@ -2924,7 +2926,7 @@ fn validate_document(
                     || s.set_if.is_some_and(|value| {
                         !(s.minimum..=s.maximum).contains(&value)
                             || s.preserve || s.read_only || s.at_least || s.increment || s.add.is_some()
-                            || callback.native_rule.is_some() || callback.requires_world_admission || callback.opening_only
+                            || callback.native_rule.is_some() || (callback.requires_world_admission && !scene::machine::ride(callback)) || callback.opening_only
                     })
                     || (s.at_least && (s.preserve || s.increment || callback.native_rule.is_some()))
                     || (s.increment
