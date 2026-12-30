@@ -146,6 +146,43 @@ fn every_tab_opens_in_the_same_window() -> TestResult {
 }
 
 #[test]
+fn escape_closes_every_tab_once() -> TestResult {
+    use bevy::input::{ButtonState, keyboard::Key};
+    scenario(|| {
+        for size in SIZES {
+            for tab in [
+                Subject::Bestiary,
+                Subject::Charms,
+                Subject::Bosstiary,
+                Subject::Items,
+                Subject::Map,
+                Subject::Houses,
+                Subject::MagicalArchive,
+            ] {
+                let mut client = Client::new(size, |_, outbox| {
+                    outbox.bevy_journal_spellbook_select();
+                    Ok(())
+                })?;
+                open(&mut client)?;
+                go(&mut client, Subject::Character, tab)?;
+                for state in [ButtonState::Pressed, ButtonState::Released] {
+                    client.key(KeyCode::Escape, Key::Escape, state)?;
+                }
+                client.wait(&format!("{tab:?} closed by Escape"), |app| {
+                    named(app, WINDOW).is_none()
+                })?;
+                // A second close in the same press would have opened it again.
+                client.app.update();
+                client.app.update();
+                assert!(named(&mut client.app, WINDOW).is_none(), "{tab:?}");
+                assert!(!client.link()?.cyclopedia_character_panel().open);
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn a_tab_opened_from_outside_replaces_the_open_one() -> TestResult {
     scenario(|| {
         for size in SIZES {

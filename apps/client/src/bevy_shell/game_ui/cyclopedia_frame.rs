@@ -336,6 +336,30 @@ fn closed(
     }
 }
 
+/// Escape closes the front Cyclopedia window, as `onEscape` of `game_cyclopedia.otui` does. The
+/// Bosstiary pages are the only tabs without a keyboard of their own.
+pub(super) fn escape(
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    buttons: Query<(Entity, &Close)>,
+    guard: WindowAccess,
+    mut owner: NonSendMut<HostOwner>,
+) {
+    if !keys.is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
+        || owner.phase != Phase::Playing
+        || owner.modal_active()
+    {
+        return;
+    }
+    let open = buttons.iter().any(|(button, close)| {
+        close.from == Subject::Bosstiary
+            && close.generation == owner.generation()
+            && guard.allows(button)
+    });
+    if open {
+        close_tab(&mut owner, None, Subject::Bosstiary);
+    }
+}
+
 /// `comma_value` of corelib: groups of three digits.
 pub(super) fn comma(value: u64) -> String {
     let digits = value.to_string();
