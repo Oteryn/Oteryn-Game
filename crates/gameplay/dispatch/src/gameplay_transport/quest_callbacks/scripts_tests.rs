@@ -71,7 +71,7 @@ fn a_full_registry_keeps_the_turns_that_did_not_run() -> TestResult {
     scripts.pass(ROW, &waiting, std::iter::once(script), 10);
     for number in 0..5_000_u32 {
         let mut bytes = *waiting.session.ok_or("session")?.as_bytes();
-        bytes[12..].copy_from_slice(&number.to_be_bytes());
+        bytes[12..].copy_from_slice(&(number + 1_000_000).to_be_bytes());
         let session = GameSessionId::decode(&bytes).map_err(|error| format!("{error:?}"))?;
         let id = CommandId::new(1).map_err(|error| format!("{error:?}"))?;
         let at = Position {
