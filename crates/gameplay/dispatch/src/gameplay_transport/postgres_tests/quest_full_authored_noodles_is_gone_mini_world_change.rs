@@ -181,6 +181,40 @@ fn scenario() -> TestResult {
             .await?
             .ok_or("saved day")?;
         assert!(!day.dog_lady);
+        let news = async |expected: bool| -> TestResult {
+            let board = h
+                .root
+                .world_board_announcements(&authority, &h.node, fence.item_fence(), epoch)
+                .await
+                .map_err(debug)?;
+            let cries = h
+                .root
+                .towncryer_announcements(
+                    &authority,
+                    &h.node,
+                    fence.runtime_scope,
+                    fence.scope_ownership_generation,
+                    epoch,
+                )
+                .await?;
+            assert_eq!(
+                board
+                    .iter()
+                    .filter(|line| line.starts_with("Not again! Noodles"))
+                    .count(),
+                usize::from(expected)
+            );
+            assert_eq!(
+                cries
+                    .iter()
+                    .filter(|line| line.contains("Noodles is gone"))
+                    .count(),
+                usize::from(expected)
+            );
+            Ok(())
+        };
+        news(true).await?;
+        news(true).await?;
         let actions = || async {
             sqlx::query_as::<_, (bool, sqlx::types::Uuid)>(
                 "SELECT returned, character_id FROM game_world_change_escort_actions
@@ -303,6 +337,7 @@ fn scenario() -> TestResult {
         assert_eq!(claim.disposition, UseDisposition::Committed);
         assert_eq!(phase(CLAIM).await?, [2]);
         assert_eq!(actions().await?, [(false, character)]);
+        news(false).await?;
         assert!(phase(RETURN).await?.is_empty());
         assert_eq!(experience().await?, before_xp);
         let returned = owner.npc_talk(deps.actor, command(6), talk("reward")).await;
@@ -321,6 +356,7 @@ fn scenario() -> TestResult {
         ));
         assert_eq!(phase(RETURN).await?, [3]);
         assert_eq!(actions().await?, [(false, character), (true, character)]);
+        news(false).await?;
         let retained: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM game_item_instances WHERE item_instance_id=$1 AND lifecycle=1)",
         ).bind(item).fetch_one(&h.pool).await?;

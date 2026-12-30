@@ -1,6 +1,7 @@
 //! Which World changes the World Board and the Towncryer can announce by key.
 use crate::counter::{CounterKind, CounterState};
 use crate::daily::{DailyWorldChanges, NIGHTMARE_LAYERS};
+use crate::escort::NOODLES_CHANGE;
 use crate::owner::{encounters, is_active};
 use crate::{recipes, seasonal};
 use std::collections::BTreeMap;
@@ -45,6 +46,9 @@ fn population(key: &str) -> Option<(CounterKind, u8)> {
 
 /// Whether the saved day announces `key`. A Nightmare Isles key names one of its variants.
 pub fn on_day(day: &DailyWorldChanges, key: &str) -> bool {
+    if key == NOODLES_CHANGE {
+        return day.reset_epoch != 0 && day.noodles_anchor.is_some();
+    }
     if NIGHTMARE_LAYERS.contains(&key) {
         return day.reset_epoch != 0 && day.nightmare_isles == key;
     }
@@ -63,6 +67,7 @@ pub fn valid(texts: &Texts, max_bytes: usize) -> bool {
             && text.len() <= max_bytes
             && !text.contains(|c: char| c.is_control() || matches!(c, '{' | '}'))
             && (is_live(key)
+                || key == NOODLES_CHANGE
                 || population(key).is_some()
                 || DAY_KEYS.contains(&key.as_str())
                 || NIGHTMARE_LAYERS.contains(&key.as_str())
