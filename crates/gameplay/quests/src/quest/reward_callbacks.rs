@@ -22,6 +22,7 @@ mod clock_refresh;
 mod clock_refresh_tests;
 mod colours_peer;
 mod corpse;
+mod experience;
 mod inventory;
 mod published_markers;
 mod questpc7_registry_bounds;
@@ -766,6 +767,8 @@ pub struct RewardCallback {
     pub achievement_progress: Vec<AchievementProgress>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub experience: Option<i64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub experience_per_level: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub magic_effects: Vec<super::npc_magic::Cue>,
     pub reply: Vec<String>,
@@ -2265,6 +2268,7 @@ fn validate_document_with_capacity(
                     // The PostgreSQL occurrence receipt requires an item-only mint.
                     || c.achievement.is_some()
                     || !c.achievement_progress.is_empty()))
+            || (c.experience_per_level && c.experience.is_none())
             || c.experience
                 .is_some_and(|amount| !(1..=super::QUESTGATE0_RL_05).contains(&amount))
         {
@@ -2949,6 +2953,12 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
         callback.experience,
     ))
     .map_err(|e| e.to_string())?;
+    let legacy = if callback.experience_per_level {
+        serde_json::to_vec(&("oteryn:quest-experience-per-level-v1", legacy))
+            .map_err(|e| e.to_string())?
+    } else {
+        legacy
+    };
     let current =
         if callback.state_ops.is_empty() && callback.fee.is_none() && !callback.requires_premium {
             legacy

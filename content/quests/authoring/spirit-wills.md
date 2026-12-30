@@ -53,5 +53,6 @@ After completion, the Crone offers a read-only stage 2 `confession` conversation
 The PostgreSQL fixture exercises the three pickup locations and both Crone offers
 as separate bounded map crops.
 
-TibiaWiki lists 50 experience per character level. The fixed-amount NPC reward
-field cannot represent that formula.
+The confession awards 50 experience per character level. The quest writer
+uses the level at confession and records the amount with the quest receipt.
+A later admission settles any outstanding award at that original amount.
