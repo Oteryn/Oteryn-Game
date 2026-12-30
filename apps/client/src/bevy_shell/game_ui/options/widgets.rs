@@ -374,16 +374,18 @@ fn checkbox(
     commands.entity(entity).add_children(&[indicator, text]);
     entity
 }
+/// The page, the picked key binding, the search text, the help topic and the preset to remove.
+type Shown<'a> = (
+    Page,
+    Option<&'static str>,
+    &'a str,
+    Option<&'a (crate::play::help::Topic, String)>,
+    Option<&'a str>,
+);
 pub(super) fn page(
     commands: &mut Commands,
     parent: Entity,
-    (page, binding, search, help, removing): (
-        Page,
-        Option<&'static str>,
-        &str,
-        Option<&(crate::play::help::Topic, String)>,
-        Option<&str>,
-    ),
+    (page, binding, search, help, removing): Shown<'_>,
     skins: &Skins,
     checks: &CheckSkins,
     draft: &crate::play::ReferencePreferences,
