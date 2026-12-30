@@ -38,6 +38,7 @@ use std::sync::OnceLock;
 pub mod admission;
 pub mod amphoras;
 pub mod annihilator;
+mod annual;
 pub mod callback_gates;
 pub mod clear_area;
 pub mod committed_copy;
@@ -2809,7 +2810,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if !self.calendar_admits(callback) {
             self.states.chat.push_quest_feedback(
                 command.game_session_id,
-                "This object is unavailable at this time of year.",
+                annual::refusal(&callback.quest),
             );
             return Some(refusal::unstarted_use(command.command_id));
         }
