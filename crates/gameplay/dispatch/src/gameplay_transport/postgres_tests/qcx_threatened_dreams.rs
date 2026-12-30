@@ -62,7 +62,7 @@ fn threatened_dreams_delivers_the_presents_and_earns_each_fragment_before_claimi
 }
 
 #[test]
-fn tooth_fairy_trades_the_complete_collection_without_taking_partial_hand_ins() -> TestResult {
+fn tooth_fairy_trades_each_specimen_once_in_any_order() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -334,7 +334,7 @@ fn scenario(journey: Journey) -> TestResult {
             return report_to_the_published_ghostly_wolf(&mut owner, &admitted, &h, &authority).await;
         }
         if journey == Journey::SwanCloak {
-            return earn_swan_feather_cloak(&mut owner, &admitted, &h, &authority).await;
+            return earn_swan_feather_cloak(&mut owner, &mut admitted, &h, &authority).await;
         }
 
         let fairy_key = "oteryn:npc.dancing_fairy";
@@ -380,7 +380,7 @@ fn scenario(journey: Journey) -> TestResult {
             return exercise_kroazur_room(&mut owner, &mut admitted, &h, &authority, maelyrra).await;
         }
         if journey == Journey::CapturedFairies {
-            return release_the_captured_fairies(&mut owner, &admitted, &h, &authority, maelyrra).await;
+            return release_the_captured_fairies(&mut owner, &mut admitted, &h, &authority, maelyrra).await;
         }
         if journey == Journey::NightmareReport {
             return report_the_nightmare_hunt(&mut owner, &admitted, &h, &authority, maelyrra).await;
@@ -592,7 +592,7 @@ const KROAZUR_POSITION: Position = Position {
 };
 
 #[test]
-fn kroazur_room_needs_access_and_throttles_reentry_after_timed_ejection() -> TestResult {
+fn kroazur_room_allows_free_access_and_throttles_reentry_after_timed_ejection() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -643,22 +643,6 @@ async fn exercise_kroazur_room(
     step_east(owner, admitted).await?;
     assert_eq!(
         read_position(owner.runtime.lock().await)?,
-        local(start),
-        "access is required"
-    );
-
-    relocate(owner, actor, session, west(MOSAIC)).await?;
-    talk(owner, admitted, maelyrra, 2450, "hi").await?;
-    talk(owner, admitted, maelyrra, 2451, "mission").await?;
-    talk(owner, admitted, maelyrra, 2452, "yes").await?;
-    assert_eq!(progress(owner, admitted, authority,
-        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_access"
-    ).await?, 1);
-
-    relocate(owner, actor, session, start).await?;
-    step_east(owner, admitted).await?;
-    assert_eq!(
-        read_position(owner.runtime.lock().await)?,
         local(KROAZUR_LANDING)
     );
     let defender = |runtime: tokio::sync::MutexGuard<'_, ChannelRuntimeV1>| -> TestResult<_> {
@@ -696,6 +680,22 @@ async fn exercise_kroazur_room(
         local(KROAZUR_RETURN)
     );
     assert_eq!(defender(owner.runtime.lock().await)?, None);
+
+    relocate(owner, actor, session, west(MOSAIC)).await?;
+    talk(owner, admitted, maelyrra, 2450, "hi").await?;
+    talk(owner, admitted, maelyrra, 2451, "mission").await?;
+    talk(owner, admitted, maelyrra, 2452, "yes").await?;
+    assert_eq!(progress(owner, admitted, authority,
+        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_access"
+    ).await?, 1);
+
+    relocate(owner, actor, session, start).await?;
+    step_east(owner, admitted).await?;
+    assert_eq!(
+        read_position(owner.runtime.lock().await)?,
+        local(start),
+        "starting the mission cannot clear the cooldown"
+    );
 
     h.root.advance_test_quest_clock(7199)?;
     relocate(owner, actor, session, start).await?;
@@ -797,7 +797,7 @@ fn maelyrra_requires_five_distinct_fairy_releases_and_the_hidden_mirror() -> Tes
 
 async fn release_the_captured_fairies(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
+    admitted: &mut AdmittedSession,
     h: &Harness,
     authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
     maelyrra: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
@@ -835,8 +835,31 @@ async fn release_the_captured_fairies(
     talk(owner, admitted, maelyrra, 2645, "yes").await?;
     assert_eq!(progress(owner, admitted, authority, PHASE).await?, 3);
 
+    const SWORD: &str = "oteryn:item.tibia.i3276";
+    input_item(
+        owner,
+        admitted.item_fence.ok_or("item fence")?,
+        &Offering { position: west(first), item: SWORD.into(), count: 1 },
+        2646,
+        true,
+    )
+    .await?;
     for (index, site) in CAPTURED_FAIRIES.into_iter().enumerate() {
         relocate(owner, actor, session, west(site)).await?;
+        assert_ne!(
+            use_site(owner, admitted, site, 2700 + u64::try_from(index)?).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            super::quest_full_threatened_dreams_quest::use_tool(owner, admitted, SWORD, site, 1).await?,
+            UseDisposition::Committed
+        );
+        assert_ne!(
+            super::quest_full_threatened_dreams_quest::use_tool(owner, admitted, SWORD, site, 1).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(quantity(h, SWORD).await?, 1);
+        assert_eq!(object_target(owner, site, 1)?.expected_revision, 1);
         let command = 2650 + u64::try_from(index)?;
         assert_eq!(
             use_site(owner, admitted, site, command).await?,
@@ -847,6 +870,7 @@ async fn release_the_captured_fairies(
             i64::try_from(index)? + 1
         );
         if index == 0 {
+            assert_eq!(object_target(owner, site, 1)?.expected_revision, 2);
             let free_fairy = owner
                 .active_generation
                 .and_then(|generation| generation.native_gameplay())
@@ -894,11 +918,11 @@ async fn release_the_captured_fairies(
             assert_eq!(cues, [170, 15]);
             let due = map.facts.next_movement_decay_time().ok_or("fairy reset")?;
             let remaining = due.saturating_sub(owner.owner_now().get());
-            assert!((29_000_000..=30_000_000).contains(&remaining));
+            assert!((59_000_000..=60_000_000).contains(&remaining));
             assert_eq!(map.facts.expire_movement_items(due - 1), 0);
             assert_eq!(map.facts.expire_movement_items(due), 1);
             assert_eq!(appearance()?, 25796);
-            assert_eq!(object_target(owner, site, 1)?.expected_revision, 2);
+            assert_eq!(object_target(owner, site, 1)?.expected_revision, 3);
             let before = owner.bundle_map().ok_or("fairy map")?
                 .facts.movement_effects_since(0).last().map_or(0, |(sequence, ..)| *sequence);
             assert_eq!(
@@ -909,7 +933,7 @@ async fn release_the_captured_fairies(
                 .facts.movement_effects_since(before).into_iter()
                 .filter_map(|(_, at, cue)| (at == position).then_some(cue)).collect();
             assert_eq!(repeated, [170]);
-            assert_eq!(object_target(owner, site, 1)?.expected_revision, 2);
+            assert_eq!(object_target(owner, site, 1)?.expected_revision, 3);
             assert_eq!(progress(owner, admitted, authority, FAIRIES).await?, 1);
         }
     }
@@ -1080,9 +1104,9 @@ async fn barrier_arrive(
     let approach = [
         (1, 0),
         (0, 1),
-        (1, 1),
         (-1, 0),
         (0, -1),
+        (1, 1),
         (-1, -1),
         (1, -1),
         (-1, 1),
@@ -1469,17 +1493,17 @@ const SWAN_CLOAK: &str = "oteryn:item.tibia.i25779";
 const SWAN_CLOAK_PHASE: &str =
     "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission05/swan_feather_cloak";
 const SWAN_PONDS: [(Position, u8); 8] = [
-    (ground(33458, 32291), 2),
-    (ground(33495, 32315), 1),
-    (ground(33470, 32249), 1),
-    (ground(33464, 32228), 1),
-    (ground(33531, 32254), 1),
-    (ground(33547, 32222), 1),
-    (ground(33500, 32191), 1),
-    (ground(33591, 32196), 1),
+    (ground(33460, 32293), 0),
+    (ground(33494, 32318), 0),
+    (ground(33471, 32249), 0),
+    (ground(33465, 32228), 0),
+    (ground(33523, 32255), 0),
+    (ground(33547, 32221), 0),
+    (ground(33500, 32193), 0),
+    (ground(33590, 32198), 0),
 ];
 const VALINDARA_APPROACH: Position = ground(33506, 32223);
-const SAME_SWAN_POND: (Position, u8) = (ground(33533, 32253), 1);
+const SAME_SWAN_POND: (Position, u8) = (ground(33524, 32254), 0);
 
 #[test]
 fn valindara_weaves_a_cloak_from_one_hundred_feathers_on_personal_pond_cooldowns() -> TestResult {
@@ -1501,13 +1525,13 @@ fn native_swan_world(
         native,
         &[
             (32362, 32413, 32370, 32418, -7),
-            (33456, 32290, 33459, 32293, -7),
-            (33463, 32227, 33471, 32250, -7),
-            (33494, 32314, 33496, 32316, -7),
-            (33499, 32190, 33501, 32192, -7),
-            (33530, 32221, 33550, 32256, -7),
+            (33456, 32290, 33462, 32295, -7),
+            (33463, 32227, 33473, 32250, -7),
+            (33492, 32314, 33496, 32320, -7),
+            (33499, 32190, 33501, 32195, -7),
+            (33522, 32219, 33550, 32257, -7),
             (33505, 32221, 33509, 32225, -7),
-            (33590, 32195, 33592, 32197, -7),
+            (33588, 32195, 33592, 32200, -7),
         ],
         &[],
         crate::map::overlay::TilePos {
@@ -1518,56 +1542,91 @@ fn native_swan_world(
     )
 }
 
-async fn pluck_swan_feathers(
+async fn step_on_pond(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
     (position, ordinal): (Position, u8),
-    command_id: u64,
-) -> TestResult<UseDisposition> {
+    minute: u64,
+) -> TestResult<i64> {
+    use oteryn_protocol_oteryn::world_spatial::{
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, encode_step_intent,
+    };
+    let before = quantity(h, SWAN_FEATHERS).await?;
     barrier_arrive(owner, admitted, position, false).await?;
-    owner.clock_origin = owner
-        .clock_origin
-        .checked_sub(std::time::Duration::from_secs(2))
-        .ok_or("clock")?;
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|()| "quest fence")?
-        .ok_or("quest fence")?;
-    Ok(owner
-        .use_world_object(
-            admitted.runtime_actor.ok_or("actor")?,
-            UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id,
-                item_fence: Some(fence.item_fence()),
-            },
-            object_target(owner, position, ordinal)?,
+    object_target(owner, position, ordinal)?;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let at = owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position();
+    let direction = match (i32::from(position.x) - at.x, i32::from(position.y) - at.y) {
+        (1, 0) => StepDirection::East,
+        (-1, 0) => StepDirection::West,
+        (0, 1) => StepDirection::South,
+        (0, -1) => StepDirection::North,
+        (1, 1) => StepDirection::SouthEast,
+        (-1, 1) => StepDirection::SouthWest,
+        (1, -1) => StepDirection::NorthEast,
+        (-1, -1) => StepDirection::NorthWest,
+        _ => return Err("non-adjacent pond".into()),
+    };
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    crate::gameplay_transport::quest_callbacks::threatened_dreams::LIGHT_TEST_TIME
+        .scope(
+            minute * crate::world_clock::TIBIAN_MINUTE_MS,
+            wire(
+                owner,
+                admitted,
+                admitted.continuity.next_command_id,
+                COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                encode_step_intent(direction),
+            ),
         )
-        .await
-        .disposition)
+        .await?;
+    assert_eq!(
+        owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+        local(position)
+    );
+    Ok(quantity(h, SWAN_FEATHERS).await? - before)
 }
 
 async fn earn_swan_feather_cloak(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
+    admitted: &mut AdmittedSession,
     h: &Harness,
     authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
 ) -> TestResult {
     use oteryn_protocol_oteryn::chat::ChatLine;
-    const COUPLE: &str = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple";
-    const COUPLE_JOURNAL: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1";
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let session = admitted.game_session_id;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence")?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_attacker_lease(
+            actor,
+            session,
+            crate::foundation::CharacterLease::new(
+                crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                    .map_err(debug)?,
+                fence.character_lease_generation,
+            )
+            .map_err(debug)?,
+        )
+        .map_err(debug)?;
     owner
         .states
         .chat
         .admit(session, "Swan feather collector", owner.owner_now());
     let first_day = 1_700_000_000;
-    h.root.set_test_quest_clock(first_day)?;
-    assert_ne!(
-        pluck_swan_feathers(owner, admitted, SWAN_PONDS[0], 2800).await?,
-        UseDisposition::Committed
+    const STARTED: &str = "oteryn:quest-progress/threatened-dreams/cloak-started";
+    let pond_clock = h.root.scoped_test_quest_clock(first_day)?;
+    assert_eq!(
+        step_on_pond(owner, admitted, h, SWAN_PONDS[0], 720).await?,
+        0
     );
     assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
@@ -1576,8 +1635,7 @@ async fn earn_swan_feather_cloak(
         admitted,
         &[
             (quest::QUESTLINE.into(), 1),
-            (COUPLE.into(), 4),
-            (COUPLE_JOURNAL.into(), 4),
+            (NIGHTMARE_PHASE.into(), 8),
         ],
         0xb5,
     )
@@ -1585,7 +1643,7 @@ async fn earn_swan_feather_cloak(
     owner.refresh_quest_session(session, false).await;
 
     let mut valindara = None;
-    let mut command = 2801;
+    assert_eq!(step_on_pond(owner, admitted, h, SWAN_PONDS[0], 0).await?, 0);
     for (round, ponds) in [&SWAN_PONDS[..], &SWAN_PONDS[..], &SWAN_PONDS[..4]]
         .into_iter()
         .enumerate()
@@ -1593,29 +1651,26 @@ async fn earn_swan_feather_cloak(
         if round > 0 {
             let earliest = first_day + i64::try_from(round)? * 72_000;
             assert_eq!(h.root.advance_test_quest_clock(71_999)?, earliest - 1);
-            assert_ne!(
-                pluck_swan_feathers(owner, admitted, SWAN_PONDS[0], command).await?,
-                UseDisposition::Committed
+            assert_eq!(
+                step_on_pond(owner, admitted, h, SWAN_PONDS[0], 720).await?,
+                0
             );
-            command += 1;
             assert_eq!(h.root.advance_test_quest_clock(1)?, earliest);
         }
         for pond in ponds {
             assert_eq!(
-                pluck_swan_feathers(owner, admitted, *pond, command).await?,
-                UseDisposition::Committed,
+                step_on_pond(owner, admitted, h, *pond, 720).await?,
+                5,
                 "pond {:?} opens after its own personal cooldown",
                 pond.0
             );
-            command += 1;
         }
         if round == 0 {
-            assert_ne!(
-                pluck_swan_feathers(owner, admitted, SAME_SWAN_POND, command).await?,
-                UseDisposition::Committed,
+            assert_eq!(
+                step_on_pond(owner, admitted, h, SAME_SWAN_POND, 720).await?,
+                0,
                 "multiple placements at the same pond share one cooldown"
             );
-            command += 1;
             assert!(owner.states.chat.drain(session).iter().any(|line| {
                 matches!(line, ChatLine::Private { text, .. } if text.contains("20 hours and 0 minutes"))
             }));
@@ -1646,12 +1701,23 @@ async fn earn_swan_feather_cloak(
             assert_eq!(quantity(h, SWAN_CLOAK).await?, 0);
         }
     }
+    drop(pond_clock);
     assert_eq!(quantity(h, SWAN_FEATHERS).await?, 100);
     let valindara = valindara.ok_or("published Valindara")?;
     relocate(owner, actor, session, VALINDARA_APPROACH).await?;
     talk(owner, admitted, valindara, 2853, "hi").await?;
     talk(owner, admitted, valindara, 2854, "cloak").await?;
     talk(owner, admitted, valindara, 2855, "yes").await?;
+    assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
+    assert_eq!(quantity(h, SWAN_CLOAK).await?, 0);
+    let started = progress(owner, admitted, authority, STARTED).await?;
+    let early = h.root.scoped_test_quest_clock(started + 71_999)?;
+    talk_expecting(owner, admitted, valindara, 2860, "cloak", NpcIntentDisposition::Rejected).await?;
+    assert_eq!(quantity(h, SWAN_CLOAK).await?, 0);
+    drop(early);
+    super::classic_quests_fixtures::age_quest_track(h, STARTED, 72_000).await?;
+    owner.refresh_quest_session(session, false).await;
+    talk(owner, admitted, valindara, 2861, "cloak").await?;
     assert_eq!(
         progress(owner, admitted, authority, SWAN_CLOAK_PHASE).await?,
         2
@@ -1692,6 +1758,11 @@ async fn earn_swan_feather_cloak(
         2
     );
     talk(owner, admitted, valindara, 2859, "yes").await?;
+    assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
+    assert_eq!(quantity(h, SWAN_CLOAK).await?, 1);
+    super::classic_quests_fixtures::age_quest_track(h, STARTED, 72_000).await?;
+    owner.refresh_quest_session(session, false).await;
+    talk(owner, admitted, valindara, 2862, "cloak").await?;
     assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
     assert_eq!(quantity(h, SWAN_CLOAK).await?, 2);
     assert_eq!(
@@ -1866,6 +1937,16 @@ async fn help_the_unlikely_couple(
     relocate(owner, actor, admitted.game_session_id, position).await?;
     talk(owner, admitted, taegen, 2501, "hi").await?;
     talk(owner, admitted, taegen, 2502, "mission").await?;
+    assert_eq!(quantity(h, NOTES).await?, 1);
+    assert_eq!(progress(owner, admitted, authority, COUPLE).await?, 2);
+    talk(owner, admitted, aurita, 2520, "hi").await?;
+    let spell = talk(owner, admitted, aurita, 2521, "mission").await?;
+    assert!(spell.iter().any(|line| line.contains("The spell works!")));
+    assert_eq!(quantity(h, NOTES).await?, 0);
+    talk(owner, admitted, aurita, 2522, "mission").await?;
+    talk(owner, admitted, taegen, 2523, "hi").await?;
+    let request = talk(owner, admitted, taegen, 2524, "mission").await?;
+    assert!(request.iter().any(|line| line.contains("raven herb")));
     assert_eq!(quantity(h, NOTES).await?, 0);
     assert_eq!(progress(owner, admitted, authority, COUPLE).await?, 3);
     talk(owner, admitted, taegen, 2503, "sun catcher").await?;
@@ -1946,7 +2027,7 @@ async fn trade_collected_teeth(
         admitted,
         tooth_fairy,
         2420,
-        "yes",
+        "werewolf",
         NpcIntentDisposition::Rejected,
     )
     .await?;
@@ -1964,10 +2045,40 @@ async fn trade_collected_teeth(
     )
     .await?;
     talk(owner, admitted, tooth_fairy, 2422, "yes").await?;
-    assert_eq!(quantity(h, WHITE_PEARL).await?, 0, "the refused hand-in closes its topic");
-    talk(owner, admitted, tooth_fairy, 2423, "cause").await?;
-    talk(owner, admitted, tooth_fairy, 2424, "yes").await?;
-    talk(owner, admitted, tooth_fairy, 2425, "yes").await?;
+    assert_eq!(quantity(h, WHITE_PEARL).await?, 0, "yes cannot trade unnamed teeth");
+    const TRADES: [(&str, usize); 6] = [
+        ("shark", 1),
+        ("werewolf", 5),
+        ("orc", 0),
+        ("carrion worm", 4),
+        ("behemoth", 3),
+        ("vampire", 2),
+    ];
+    for (n, (keyword, index)) in TRADES.into_iter().enumerate() {
+        let command = 2430 + u64::try_from(n)? * 2;
+        let earned = i64::try_from(n)? + 1;
+        assert_eq!(quantity(h, COLLECTION_TEETH[index]).await?, 1);
+        talk(owner, admitted, tooth_fairy, command, keyword).await?;
+        assert_eq!(quantity(h, COLLECTION_TEETH[index]).await?, 0);
+        assert_eq!(quantity(h, WHITE_PEARL).await?, earned);
+        talk_expecting(
+            owner,
+            admitted,
+            tooth_fairy,
+            command + 1,
+            keyword,
+            NpcIntentDisposition::Rejected,
+        )
+        .await?;
+        assert_eq!(quantity(h, WHITE_PEARL).await?, earned);
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
+        )
+        .bind(TOOTHFAIRY_ASSISTANT)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(count, i64::from(n + 1 == TRADES.len()));
+    }
     assert_eq!(quantity(h, WHITE_PEARL).await?, 6, "the complete collection earns six pearls");
     for tooth in COLLECTION_TEETH {
         assert_eq!(quantity(h, tooth).await?, 0);

@@ -179,6 +179,7 @@ mod creature_removal;
 pub use creature_removal::CreatureRemoval;
 mod dense_ground;
 mod dense_step_teleport;
+mod destruction_tools;
 mod effects;
 mod endurance;
 pub use endurance::{BEAT_SECONDS, Endurance, EnduranceArea, EnduranceMessage};
@@ -475,7 +476,11 @@ pub struct ItemOnTarget {
     pub source_fluid_subtype: Option<u8>,
     pub item: String,
     /// Exact interchangeable source definitions, never wildcard identity matching.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "destruction_tools::alternatives",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub alternatives: Vec<String>,
     pub count: u16,
     pub replacement: Option<String>,
@@ -2879,7 +2884,7 @@ fn validate_document(
                             || accepted.contains(input.item.as_str())
                     })
                     || !super::valid_quest_key(&item.item)
-                    || item.alternatives.len() > if callback.effects.pour_fluid.is_some() { 23 } else if callback.effects.weapon_destruction.is_some() { 255 } else { 3 }
+                    || item.alternatives.len() > if callback.effects.pour_fluid.is_some() { 23 } else if callback.effects.weapon_destruction.is_some() || item.uses_destruction_weapons() { 255 } else { 3 }
                     || accepted.len() != item.alternatives.len() + 1
                     || item
                         .alternatives
