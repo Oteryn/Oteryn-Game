@@ -74,8 +74,11 @@ pub(super) async fn consume_splash(
     digest: &str,
     position: Position,
     subtype: u8,
+    allow_decay: bool,
 ) -> Result<bool, DurabilityError> {
     let Position { x, y, floor } = position;
+    // The gate opened on a fresh splash. Its later stages retain the
+    // same fluid and custody while the caster waits for PZ access.
     // The splash belongs to the exact current map tile, irrespective
     // of which base entry the player targeted when pouring.
     let tile_key = u64::from(x) << 32 | u64::from(y) << 16 | u64::from(floor.unsigned_abs()) << 8;
@@ -84,7 +87,7 @@ pub(super) async fn consume_splash(
                      SELECT transaction_id FROM game_item_fluid_splashes \
                      WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid \
                      AND substring(placement FROM 1 FOR 39)=decode($3,'hex') \
-                     AND octet_length(placement)=40 AND splash_item_id=$5 AND fluid_subtype=$4 \
+                     AND octet_length(placement)=40 AND ($6 OR splash_item_id=$5) AND fluid_subtype=$4 \
                      AND expires_at>clock_timestamp() ORDER BY transaction_id LIMIT 1 FOR UPDATE) \
                      AND expires_at>clock_timestamp()",
     )
@@ -93,6 +96,7 @@ pub(super) async fn consume_splash(
     .bind(format!("{digest}{:014x}", tile_key >> 8))
     .bind(i16::from(subtype))
     .bind(i64::from(GROUND_FIELDS.splash_id))
+    .bind(allow_decay)
     .execute(&mut **tx)
     .await?;
     Ok(consumed.rows_affected() == 1)

@@ -1423,6 +1423,7 @@ async fn consume_inputs(
             digest,
             gate.splash,
             gate.fluid,
+            true,
         )
         .await?
         {
@@ -1512,6 +1513,7 @@ async fn consume_inputs(
                     digest,
                     offering.position,
                     subtype,
+                    false,
                 )
                 .await?
             {

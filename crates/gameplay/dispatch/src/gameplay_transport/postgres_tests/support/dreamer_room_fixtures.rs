@@ -287,7 +287,7 @@ macro_rules! dream_room {
             $player.walk(pos(32881, 32271, 14), 0).await?;
             $player.tick(Duration::from_millis(450))?;
             // The portal is in a protection zone. Wait out the field policy lock.
-            $player.tick(Duration::from_secs(61))?;
+            room::wait_for_entry(h, &$player.owner).await?;
             room::verify_entry(&$player.owner, &$player.admitted).await?;
             let (entered, _) = $player
                 .owner
@@ -366,5 +366,22 @@ pub(super) async fn verify_entry(
     }
     let _proof = floor::prepare_bundle_step(&rt, cells, actor, sess, origin, dir, false, &gates)
         .map_err(|e| format!("portal step {e:?}"))?;
+    Ok(())
+}
+
+pub(super) async fn wait_for_entry(h: &Harness, owner: &Owner<'_, '_, '_>) -> TestResult {
+    let remaining:i64=sqlx::query_scalar(
+        "SELECT greatest(0,ceil(1000*extract(epoch FROM pz_block_until-clock_timestamp())))::bigint FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid"
+    ).bind(id(41).as_slice()).fetch_optional(&h.pool).await?.unwrap_or_default();
+    tokio::time::sleep(std::time::Duration::from_millis(remaining.try_into()?)).await;
+    owner
+        .root
+        .expire_item_fluid_splashes(
+            owner.character,
+            *owner.world_id.as_bytes(),
+            *owner.channel_id.as_bytes(),
+        )
+        .await
+        .map_err(debug)?;
     Ok(())
 }
