@@ -710,7 +710,10 @@ async fn terminal_receipts(h: &Harness) -> TestResult<(i64, i64)> {
         .bind(QUEST).fetch_one(&h.pool).await?)
 }
 
-async fn assert_log(owner: &ComposedFreshAdmission<'_, '_, '_>, a: &AdmittedSession) -> TestResult {
+async fn assert_log(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+) -> TestResult {
     use oteryn_protocol_oteryn::quest_log::{
         QuestLogQuery, QuestLogView, decode_quest_log, encode_quest_log_query,
     };
@@ -738,8 +741,14 @@ async fn assert_log(owner: &ComposedFreshAdmission<'_, '_, '_>, a: &AdmittedSess
     .map_err(debug)?;
     let mut input = u32::try_from(command.len())?.to_be_bytes().to_vec();
     input.extend(command);
-    let (_, output) =
-        super::weather_wire_fixtures::fixture_access::serve_input(owner, *a, &input).await?;
+    let (end, output) =
+        super::weather_wire_fixtures::fixture_access::serve_input_session(owner, *a, &input)
+            .await?;
+    let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(next) = end
+    else {
+        return Err("quest log connection ended before the next mission".into());
+    };
+    *a = next;
     let mut output = output.as_slice();
     let mut complete = false;
     while !output.is_empty() {
