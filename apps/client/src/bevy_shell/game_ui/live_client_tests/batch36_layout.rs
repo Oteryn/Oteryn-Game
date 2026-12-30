@@ -1,15 +1,15 @@
 //! The size and the place of the named parts of a window, and texts that stay in their parts.
 use super::Live;
-use crate::bevy_shell::click_harness::{TestResult, options_page::named};
+use crate::bevy_shell::click_harness::{Client, TestResult, options_page::named};
 use bevy::{prelude::*, text::TextLayoutInfo, ui::UiGlobalTransform};
 
 /// A large client and the smallest one that every window has to fit.
 pub(in crate::bevy_shell) const SCREENS: [[u32; 2]; 2] = [[1444, 1328], [1024, 768]];
 
-impl Live {
+impl Client {
     /// Where the named part stands once it stops moving.
     pub fn part(&mut self, name: &str) -> TestResult<Rect> {
-        Ok(self.client.shown(name, |app| named(app, name))?.1)
+        Ok(self.shown(name, |app| named(app, name))?.1)
     }
 
     /// Fails unless the named part has this size, give or take the rounding to pixels.
@@ -24,7 +24,7 @@ impl Live {
 
     /// Fails when a text of the named part is wider than its own place or its parent's.
     pub fn texts_fit(&mut self, root: &str) -> TestResult {
-        let app = &mut self.client.app;
+        let app = &mut self.app;
         let mut open = vec![named(app, root).ok_or_else(|| root.to_owned())?];
         let world = app.world();
         let place = |entity: Entity| {
@@ -55,5 +55,19 @@ impl Live {
             }
         }
         Ok(())
+    }
+}
+
+impl Live {
+    pub fn part(&mut self, name: &str) -> TestResult<Rect> {
+        self.client.part(name)
+    }
+
+    pub fn measures(&mut self, name: &str, width: f32, height: f32) -> TestResult<Rect> {
+        self.client.measures(name, width, height)
+    }
+
+    pub fn texts_fit(&mut self, root: &str) -> TestResult {
+        self.client.texts_fit(root)
     }
 }

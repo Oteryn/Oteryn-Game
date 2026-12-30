@@ -126,18 +126,19 @@ PhantomMiniWindow
         cell-spacing: 2
 
 // Native OTClient 4.2 window extents, before player overrides.
+// The imbuing, prey and reward wall windows have the extents of the original client instead.
 NewMainWindow
   id: quickLoot
   size: 700 425
 NewMainWindow
   id: rewardWall
-  size: 538 522
+  size: 832 522
   Panel
     id: dailyRewardsPanel
-    size: 506 133
+    size: 800 133
     Panel
       id: reward1
-      size: 72 96
+      size: 71 96
       Button
         id: rewardButton1
         size: 66 66

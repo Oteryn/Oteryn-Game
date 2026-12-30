@@ -1,7 +1,10 @@
 //! The daily reward previewed and claimed once by the player's mouse over a real session.
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
+    game_ui::live_client_tests::{
+        batch17_script::{Answer, Played, fault},
+        batch36_layout::SCREENS,
+    },
 };
 use oteryn_session::test_support::wire::{
     daily_reward::{
@@ -111,6 +114,47 @@ fn a_day_is_previewed_and_the_reward_is_claimed_once() -> TestResult {
             played.press("Refresh")?;
             assert!(played.sent(COMMAND_TYPE_DAILY_REWARD_QUERY)?.is_empty());
             assert!(played.unread(COMMAND_TYPE_DAILY_REWARD_CLAIM).is_empty());
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn the_reward_wall_has_the_width_and_columns_of_the_original() -> TestResult {
+    scenario(|| {
+        for size in SCREENS {
+            let mut wall = DailyRewardWall {
+                lane_day: 9,
+                streak: 9,
+                jokers: 2,
+                claimed: false,
+                claim_enabled: true,
+            };
+            let mut refused = false;
+            let mut played = Played::new(size, &[6, 182], &[], move |kind, _| {
+                reward_server(kind, &mut wall, &mut refused)
+            })?;
+            played.open("rewards")?;
+            played.reads("Day 2 - today")?;
+            let client = &mut played.client;
+            let window = client.measures("reward_wall.window", 832., 522.)?;
+            let days = client.part("reward_wall.days")?;
+            assert!((days.width() - 542.).abs() <= 1., "{size:?} {days:?}");
+            assert!((days.min.x - window.min.x - 16.).abs() <= 1., "{size:?}");
+            assert!((days.min.y - window.min.y - 29.).abs() <= 1., "{size:?}");
+            let streak = client.part("reward_wall.streak")?;
+            assert!((streak.width() - 248.).abs() <= 1., "{size:?} {streak:?}");
+            assert!((streak.min.x - days.max.x - 10.).abs() <= 1., "{size:?}");
+            // Seven cells of 66 pixels on a pitch of 71 stand in the middle of their group.
+            let mut edge = days.min.x + 25.;
+            for day in 1..=7 {
+                let cell = client.measures(&format!("reward_wall.free.{day}"), 66., 39.)?;
+                assert!((cell.min.x - edge).abs() <= 1., "{size:?} {day}: {cell:?}");
+                edge += 71.;
+            }
+            let footer = client.measures("reward_wall.footer", 800., 27.)?;
+            assert!((window.max.y - footer.max.y - 16.).abs() <= 1., "{size:?}");
+            client.texts_fit("reward_wall.window")?;
         }
         Ok(())
     })

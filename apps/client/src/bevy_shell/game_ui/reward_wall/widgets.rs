@@ -92,6 +92,7 @@ pub(super) fn build(
         .id();
     let window = commands
         .spawn((
+            Name::new("reward_wall.window"),
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
@@ -100,13 +101,13 @@ pub(super) fn build(
                 max_width: percent(95.),
                 max_height: percent(95.),
                 padding: UiRect {
-                    top: px(26.),
-                    bottom: px(14.),
+                    top: px(29.),
+                    bottom: px(16.),
                     left: px(otui::REWARD_PADDING),
                     right: px(otui::REWARD_PADDING),
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
+                row_gap: px(5.),
                 ..default()
             },
         ))
@@ -118,7 +119,60 @@ pub(super) fn build(
         local("Daily Reward", "Nagrody dzienne"),
         skin.font.clone(),
     );
-    let summary = section(commands, skin, window);
+    let scroll = commands
+        .spawn((
+            ScrollArea,
+            crate::bevy_shell::game_ui::install::RememberScroll("reward_wall", 0),
+            Node {
+                width: percent(100.),
+                flex_basis: px(0.),
+                flex_grow: 1.,
+                min_height: px(0.),
+                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4.),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(window).add_child(scroll);
+    // The days and the texts at the left, the streak in a narrow column at the right.
+    let columns = commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: px(10.),
+                row_gap: px(5.),
+                ..default()
+            },
+            ChildOf(scroll),
+        ))
+        .id();
+    let body = commands
+        .spawn((
+            Node {
+                flex_grow: 1.,
+                // Seven days with their gaps; the streak goes below them in a narrower window.
+                flex_basis: px(CYCLE_DAYS as f32 * (otui::REWARD_CELL + otui::REWARD_GAP)),
+                min_width: px(0.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5.),
+                ..default()
+            },
+            ChildOf(columns),
+        ))
+        .id();
+    let summary = section(commands, skin, columns);
+    commands
+        .entity(summary)
+        .try_insert(Name::new("reward_wall.streak"))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.width = px(248.);
+            node.padding.top = px(15.);
+        });
     let summary = pictures::summary(commands, skin, summary, panel.wall.map(|wall| wall.streak));
     if let Some(wall) = panel.wall {
         label(
@@ -145,25 +199,9 @@ pub(super) fn build(
             ResetClock,
             source::text("", source::font(skin.font.clone(), false)),
         ))
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(summary).add_child(clock);
-    let body = commands
-        .spawn((
-            ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("reward_wall", 0),
-            Node {
-                width: percent(100.),
-                flex_basis: px(0.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(window).add_child(body);
     if let Some(kind) = help {
         label(commands, skin, body, &help_text(panel, kind));
     } else if history {
@@ -185,57 +223,10 @@ pub(super) fn build(
     } else if let Some(details) = &panel.details {
         let today = panel.wall.map(|wall| cycle_day(wall.lane_day));
         let selected = preview.or(today).unwrap_or(1);
-        if let Some(wall) = panel.wall {
-            let streak = section(commands, skin, body);
-            let chance = oteryn_client_ui::daily_reward::streak_bonus_percent(wall.streak);
-            centered(
-                commands,
-                skin,
-                streak,
-                local("Reward Streak Bonus", "Premia za serię"),
-                true,
-            );
-            let steps = row(commands, streak);
-            for level in 1..=CYCLE_DAYS {
-                let active = level <= chance;
-                let step = commands
-                    .spawn((
-                        Name::new(format!("reward.streak.{level}")),
-                        Node {
-                            width: px(otui::REWARD_CELL),
-                            height: px(otui::REWARD_TIER),
-                            align_items: AlignItems::Center,
-                            border: px(1.).all(),
-                            ..default()
-                        },
-                        BorderColor::all(if active {
-                            Color::srgb_u8(185, 149, 82)
-                        } else {
-                            Color::srgb_u8(19, 19, 19)
-                        }),
-                        BackgroundColor(if active {
-                            Color::srgb_u8(65, 59, 44)
-                        } else {
-                            Color::srgb_u8(44, 44, 44)
-                        }),
-                    ))
-                    .id();
-                commands.entity(steps).add_child(step);
-                centered(commands, skin, step, &format!("{level}%"), active);
-            }
-            centered(
-                commands,
-                skin,
-                streak,
-                &localized_format!(
-                    "Double weapon proficiency XP chance: {}%",
-                    "Szansa na podwójne doświadczenie w posługiwaniu się bronią: {}%",
-                    chance
-                ),
-                false,
-            );
-        }
         let group = section(commands, skin, body);
+        commands
+            .entity(group)
+            .try_insert(Name::new("reward_wall.days"));
         centered(
             commands,
             skin,
@@ -349,6 +340,56 @@ pub(super) fn build(
                 &format!("Premium: {}", tier_text(day.premium)),
             );
         }
+        if let Some(wall) = panel.wall {
+            let streak = section(commands, skin, body);
+            let chance = oteryn_client_ui::daily_reward::streak_bonus_percent(wall.streak);
+            centered(
+                commands,
+                skin,
+                streak,
+                local("Reward Streak Bonus", "Premia za serię"),
+                true,
+            );
+            let steps = row(commands, streak);
+            for level in 1..=CYCLE_DAYS {
+                let active = level <= chance;
+                let step = commands
+                    .spawn((
+                        Name::new(format!("reward.streak.{level}")),
+                        Node {
+                            width: px(otui::REWARD_CELL),
+                            height: px(otui::REWARD_TIER),
+                            align_items: AlignItems::Center,
+                            border: px(1.).all(),
+                            ..default()
+                        },
+                        BorderColor::all(if active {
+                            Color::srgb_u8(185, 149, 82)
+                        } else {
+                            Color::srgb_u8(19, 19, 19)
+                        }),
+                        BackgroundColor(if active {
+                            Color::srgb_u8(65, 59, 44)
+                        } else {
+                            Color::srgb_u8(44, 44, 44)
+                        }),
+                    ))
+                    .id();
+                commands.entity(steps).add_child(step);
+                centered(commands, skin, step, &format!("{level}%"), active);
+            }
+            centered(
+                commands,
+                skin,
+                streak,
+                &localized_format!(
+                    "Double weapon proficiency XP chance: {}%",
+                    "Szansa na podwójne doświadczenie w posługiwaniu się bronią: {}%",
+                    chance
+                ),
+                false,
+            );
+        }
     } else {
         label(
             commands,
@@ -448,6 +489,44 @@ pub(super) fn build(
         );
     }
     let actions = controls(commands, window, JustifyContent::FlexEnd);
+    // The separator over the lowest line.
+    commands
+        .entity(actions)
+        .try_insert((
+            Name::new("reward_wall.footer"),
+            BorderColor::all(Color::srgb_u8(33, 33, 33)),
+        ))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.border = px(2.).top();
+            node.padding = px(5.).top();
+        });
+    for (label, search) in [
+        (local("Premium offers", "Oferty premium"), "Premium"),
+        (
+            local("Instant reward offers", "Oferty zdalnego odbioru"),
+            "Instant Reward",
+        ),
+    ] {
+        button(
+            commands,
+            skin,
+            actions,
+            Control {
+                kind: Kind::Offers(search),
+                ..control
+            },
+            label,
+            panel.selected,
+        );
+    }
+    commands.spawn((
+        Node {
+            flex_grow: 1.,
+            ..default()
+        },
+        ChildOf(actions),
+    ));
     button(
         commands,
         skin,
@@ -486,25 +565,6 @@ pub(super) fn build(
         local("Refresh", "Odśwież"),
         panel.selected && !panel.pending,
     );
-    for (label, search) in [
-        (local("Premium offers", "Oferty premium"), "Premium"),
-        (
-            local("Instant reward offers", "Oferty zdalnego odbioru"),
-            "Instant Reward",
-        ),
-    ] {
-        button(
-            commands,
-            skin,
-            actions,
-            Control {
-                kind: Kind::Offers(search),
-                ..control
-            },
-            label,
-            panel.selected,
-        );
-    }
     button(
         commands,
         skin,
@@ -692,7 +752,7 @@ fn controls(commands: &mut Commands, parent: Entity, justify_content: JustifyCon
     let entity = commands
         .spawn(Node {
             width: percent(100.),
-            column_gap: px(6.),
+            column_gap: px(5.),
             row_gap: px(4.),
             flex_wrap: FlexWrap::Wrap,
             justify_content,
@@ -840,7 +900,8 @@ fn button_width(kind: Kind) -> f32 {
         Kind::CollectRemotely => 184.,
         Kind::Offers("Premium") => 132.,
         Kind::Offers(_) => 162.,
-        Kind::Close => 72.,
+        Kind::Close if polish() => 61.,
+        Kind::Close => 43.,
         _ => 96.,
     }
 }
