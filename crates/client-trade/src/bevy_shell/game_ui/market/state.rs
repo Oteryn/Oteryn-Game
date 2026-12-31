@@ -236,11 +236,17 @@ pub fn gold(panel: &MarketPanel) -> Option<u64> {
         .map(|(carried, bank)| carried.saturating_add(bank))
 }
 
+/// The gold a trade can use: the server pays from the bank alone.
+pub fn bank(panel: &MarketPanel) -> Option<u64> {
+    panel.funds.map(|(_, bank)| bank)
+}
+
 pub fn total(row: &MarketRow) -> u64 {
     row.price.saturating_mul(u64::from(row.amount))
 }
 
-/// How much of this offer the character can take: the gold bounds a purchase, the depot a sale.
+/// How much of this offer the character can take: the gold in the bank bounds a
+/// purchase, the depot a sale.
 pub(super) fn limit(panel: &MarketPanel, row: &MarketRow) -> u32 {
     let maximum = row.amount.min(64_000);
     if row.price == 0 || row.state != 1 {
@@ -252,6 +258,6 @@ pub(super) fn limit(panel: &MarketPanel, row: &MarketRow) -> u32 {
             DepotCount::Unknown => 0,
         };
     }
-    let gold = gold(panel).unwrap_or(u64::MAX).min(999_999_999_999);
+    let gold = bank(panel).unwrap_or(u64::MAX).min(999_999_999_999);
     u32::try_from(gold / row.price).map_or(maximum, |units| units.min(maximum))
 }

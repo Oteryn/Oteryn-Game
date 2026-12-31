@@ -59,7 +59,7 @@ fn funds(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> Tes
         status: CommandStatus::Accepted,
         payload: resources::encode_reply(&resources::ResourceBalances {
             carried_gold: 19,
-            bank_gold: 83,
+            bank_gold: 102,
             ..default()
         }),
     });
@@ -108,7 +108,7 @@ fn a_funds_reply_keeps_the_selected_offer_and_limits_the_quantity() -> TestResul
     edit(&mut app, "market.offer.quantity", "3")?;
     funds(&mut app, &mut commands, &outbox)?;
     app.update();
-    // The purse holds 102 gold: one piece of the three at 100 gold each is affordable.
+    // The bank holds 102 gold: one piece of the three at 100 gold each is affordable.
     assert_eq!(app.world().resource::<State>().offers[0], Some(row().offer));
     click(&mut app, "market.offer.accept")?;
     let request = command(&mut commands)?;
@@ -175,7 +175,7 @@ fn a_confirmed_trade_drops_the_old_gold_balance() -> TestResult {
     let (mut app, mut commands, outbox, root) = setup()?;
     open_book(&mut app, &mut commands, &outbox, root, vec![row()])?;
     funds(&mut app, &mut commands, &outbox)?;
-    assert_eq!(panel(&app)?.funds, Some((19, 83)));
+    assert_eq!(panel(&app)?.funds, Some((19, 102)));
     app.update();
     click(&mut app, "market.offer.select.0")?;
     click(&mut app, "market.offer.accept")?;
@@ -274,5 +274,52 @@ fn a_failed_hand_lookup_is_not_a_verdict_and_retries_on_the_next_filter_use() ->
     click(&mut app, "market.filter.two_handed")?;
     app.update();
     assert_eq!(feature(&mut commands)?.payload, lookup.payload);
+    Ok(())
+}
+
+#[test]
+fn an_offer_never_costs_more_than_the_bank_holds_with_its_fee() -> TestResult {
+    let (mut app, mut commands, outbox, root) = setup()?;
+    open_book(&mut app, &mut commands, &outbox, root, vec![])?;
+    funds(&mut app, &mut commands, &outbox)?;
+    app.update();
+    click(&mut app, "market.create.buy")?;
+    edit(&mut app, "market.create.amount", "1")?;
+    // 100 gold and the fee of 20 are more than the 102 in the bank; the carried 19 do not count.
+    edit(&mut app, "market.create.price", "100")?;
+    click(&mut app, "market.create.confirm")?;
+    assert!(commands.try_recv().is_err());
+    let hint = find(&mut app, "market.create.hint")?;
+    assert_eq!(
+        app.world().get::<Text>(hint).ok_or("hint")?.0,
+        "The gold in your bank does not cover this offer and its fee."
+    );
+    edit(&mut app, "market.create.price", "41")?;
+    edit(&mut app, "market.create.amount", "3")?;
+    click(&mut app, "market.create.confirm")?;
+    let request = command(&mut commands)?;
+    assert_eq!((request.action, request.amount, request.price), (5, 2, 41));
+    Ok(())
+}
+
+#[test]
+fn a_later_click_on_my_offers_is_not_undone_by_an_item_chosen_before() -> TestResult {
+    let (mut app, _, _, _) = setup()?;
+    app.world_mut().resource_mut::<State>().next = Some(42);
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .market_query(MarketQuery::Catalogue {
+            filter: Default::default(),
+            page: 0,
+        });
+    app.update();
+    click(&mut app, "market.tab.own")?;
+    let state = app.world().resource::<State>();
+    assert_eq!(state.next, None);
+    assert!(state.queued.is_some());
     Ok(())
 }

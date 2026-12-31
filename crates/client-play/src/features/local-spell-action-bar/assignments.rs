@@ -654,13 +654,8 @@ fn activate_action(
                     .and_then(|item| mailbox.containers.open(item.handle, None))
             };
             if let Some(intent) = intent {
-                if commands
-                    .send(crate::combat_input::PlayCommand::ContainerView(intent))
-                    .is_ok()
-                {
+                if mailbox.send_container_view(commands, intent) {
                     mailbox.containers.open = true;
-                } else {
-                    mailbox.containers.end();
                 }
             }
         }

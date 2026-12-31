@@ -18,8 +18,10 @@ impl Slot {
             return Some(destination);
         }
         let play = owner.play.as_ref()?;
+        // A container that came into the slot during the drag is not the one the player aims at.
+        let drawn = self.item.is_some_and(|drawn| drawn.handle == item.handle);
         // The main backpack has its own destination on the wire.
-        if play.link.main_backpack_handle() == Some(item.handle) {
+        if drawn && play.link.main_backpack_handle() == Some(item.handle) {
             return Some(ItemMoveDestination::MainBackpack);
         }
         let open = play.link.container_panel().views.is_some_and(|views| {
@@ -29,10 +31,10 @@ impl Slot {
                 .any(|view| view.container_handle == item.handle)
         });
         let container = open || play.view.scene().container_flag(item.appearance_id) == Some(true);
-        Some(if container {
-            ItemMoveDestination::Container(item.handle, None)
+        if container {
+            drawn.then_some(ItemMoveDestination::Container(item.handle, None))
         } else {
-            destination
-        })
+            Some(destination)
+        }
     }
 }

@@ -116,23 +116,42 @@ fn stock_unknown(state: &State, panel: &MarketPanel) -> bool {
     open_item(state, panel)
         .is_some_and(|definition| panel.details.depot_count(definition) == DepotCount::Unknown)
 }
-/// How many pieces the form can offer: the depot bounds a sale, the gold a purchase.
+/// What the server takes from the bank when the offer is made: the fee, and the price of a
+/// purchase.
+fn cost(sell: bool, gross: u64) -> u64 {
+    fee(gross).saturating_add(if sell { 0 } else { gross })
+}
+/// Whether the bank covers the offer; before the gold is counted the server decides.
+fn affordable(panel: &MarketPanel, request: &market::MarketRequest) -> bool {
+    let gross = request.price.saturating_mul(u64::from(request.amount));
+    state::bank(panel).is_none_or(|bank| cost(request.action == 6, gross) <= bank)
+}
+/// How many pieces the form can offer: the depot bounds a sale, the gold in the bank a purchase
+/// and the fee of both.
 fn creatable(state: &State, panel: &MarketPanel, price: u64) -> u32 {
     const MOST: u32 = 64_000;
     let Some(definition) = open_item(state, panel) else {
         return 0;
     };
-    if selling(state) {
-        return match panel.details.depot_count(definition) {
-            DepotCount::Known(units) => units.min(MOST),
-            DepotCount::Unknown => MOST,
-        };
+    let sell = selling(state);
+    let most = match panel.details.depot_count(definition) {
+        DepotCount::Known(units) if sell => units.min(MOST),
+        _ => MOST,
+    };
+    let Some(bank) = state::bank(panel).filter(|_| price > 0) else {
+        return most;
+    };
+    // The cost only grows with the amount, so the last covered amount is searched for.
+    let (mut covered, mut above) = (0, most.saturating_add(1));
+    while covered + 1 < above {
+        let middle = covered + (above - covered) / 2;
+        if cost(sell, price.saturating_mul(u64::from(middle))) <= bank {
+            covered = middle;
+        } else {
+            above = middle;
+        }
     }
-    state::gold(panel)
-        .and_then(|gold| gold.checked_div(price))
-        .map_or(MOST, |units| {
-            u32::try_from(units).map_or(MOST, |units| units.min(MOST))
-        })
+    covered
 }
 /// The amount for the chosen offer of a table, from the slider beside it.
 fn accepted(state: &State, panel: &MarketPanel, side: usize) -> Option<(market::MarketRow, u32)> {
@@ -155,7 +174,7 @@ fn enabled(state: &State, panel: &MarketPanel, operation: Operation, price: Opti
         }
         Operation::Create => price
             .and_then(|price| draft(state, panel, price))
-            .is_some_and(|request| stocked(panel, &request)),
+            .is_some_and(|request| stocked(panel, &request) && affordable(panel, &request)),
         Operation::Sell(_) => open_item(state, panel).is_some(),
     }
 }
@@ -255,7 +274,7 @@ fn finish(
         .parse()
         .ok()
         .and_then(|price| draft(&state, &panel, price))
-        .filter(|request| stocked(&panel, request));
+        .filter(|request| stocked(&panel, request) && affordable(&panel, request));
     if let Some(request) = request
         && play.link.market_create_bound(&panel, request)
     {
@@ -372,16 +391,29 @@ fn validate(
                 .is_some_and(|item| panel.details.depot_count(item) == DepotCount::Known(0))
     });
     let lacking = || oteryn_client_ui::tr!("You do not have that many of this item in your depot.");
+    let poor =
+        || oteryn_client_ui::tr!("The gold in your bank does not cover this offer and its fee.");
     let hint = drafted.and_then(|(panel, request)| {
         if stocked(panel, &request) {
-            None
+            (!affordable(panel, &request)).then(poor)
         } else if stock_unknown(&state, panel) {
             Some(super::widgets::term("Counting the items in your depot…"))
         } else {
             Some(lacking())
         }
     });
-    let hint = hint.or_else(|| none_owned.then(lacking));
+    // With too little gold the amount stays at zero, so there is no complete offer either.
+    let short = panel.as_ref().is_some_and(|panel| {
+        !none_owned
+            && open_item(&state, panel).is_some()
+            && price.is_some_and(|price| {
+                price > 0
+                    && state::bank(panel).is_some_and(|bank| cost(selling(&state), price) > bank)
+            })
+    });
+    let hint = hint
+        .or_else(|| none_owned.then(lacking))
+        .or_else(|| short.then(poor));
     for (kind, mut text) in &mut preview {
         let number = |value: Option<u64>| super::super::shared::grouped(value.unwrap_or(0));
         let next = match kind {

@@ -350,7 +350,6 @@ fn finish_loading(owner: NonSend<HostOwner>, mut picker: ResMut<Picker>) {
     } = page;
     if usize::from(offset) != transfer.entries.len()
         || transfer.total.is_some_and(|previous| previous != total)
-        || total > u16::from(source.capacity)
         || source.entries.len()
             != usize::from((total.saturating_sub(offset)).min(u16::from(page_size)))
         || source.entries.iter().any(|entry| {

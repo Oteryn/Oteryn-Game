@@ -154,12 +154,16 @@ pub(super) fn limit(
     (limit > 0).then_some(limit)
 }
 
-/// Whether the backpack holds a bag the player has not opened.
+/// Whether the backpack holds a bag the player has not opened or sees only one page of.
 pub(super) fn hides_stock(owner: &HostOwner, shop: &LiveShop) -> bool {
     use oteryn_client_ui::world_interaction::menu::Action;
     owner.play.as_ref().is_some_and(|play| {
         let scene = play.view.scene();
-        shop.has_closed_bag(|appearance| scene.smart_item_action(appearance) == Some(Action::Open))
+        let open = play.link.container_panel();
+        shop.has_closed_bag(
+            |appearance| scene.smart_item_action(appearance) == Some(Action::Open),
+            |view| open.has_all_contents(view),
+        )
     })
 }
 

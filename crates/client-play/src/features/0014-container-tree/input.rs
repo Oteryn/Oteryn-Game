@@ -268,15 +268,7 @@ impl PlayLink {
             let Some(intent) = request(&mut mailbox.containers) else {
                 return false;
             };
-            if !mailbox.send_in_order(&self.commands, PlayCommand::ContainerView(intent)) {
-                if self.commands.is_closed() {
-                    mailbox.containers.end();
-                } else {
-                    // Too many actions wait already.
-                    mailbox
-                        .containers
-                        .dropped(intent, tr!("Not sent. Try again."));
-                }
+            if !mailbox.send_container_view(&self.commands, intent) {
                 return false;
             }
             true
