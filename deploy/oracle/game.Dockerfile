@@ -9,12 +9,14 @@ RUN test "${#GAME_SOURCE_SHA}" -eq 40
 # <channel>.<route> of the release id (docs/contracts/RELEASE-VERSIONING-2026-12-23.md, section 2).
 ARG GAME_BUILD_CHANNEL=dev
 ARG GAME_BUILD_ROUTE=ci
+# Two jobs fit a small host. A builder with swap passes more.
+ARG GAME_BUILD_JOBS=2
 ENV OTERYN_BUILD_SHA=${GAME_SOURCE_SHA} \
     OTERYN_BUILD_CHANNEL=${GAME_BUILD_CHANNEL} \
     OTERYN_BUILD_ROUTE=${GAME_BUILD_ROUTE}
 WORKDIR /src
 COPY . .
-RUN cargo build --locked --release --jobs 2 -p oteryn-game-server --bins
+RUN cargo build --locked --release --jobs "$GAME_BUILD_JOBS" -p oteryn-game-server --bins
 
 FROM build AS world-bundle-build
 # Archive inputs have no Git metadata. Index only the compiler's documented
