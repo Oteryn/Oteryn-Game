@@ -190,6 +190,8 @@ impl PlayLink {
                 .set_feedback(tr!("Session unavailable").into(), std::time::Instant::now());
             return false;
         }
+        // The use comes after a walk that still waits here, so that walk is over.
+        mailbox.held_walks_replaced = true;
         mailbox.world_context.pending = true;
         mailbox.world_context.set_feedback(
             tr!("Use with: waiting for server").into(),

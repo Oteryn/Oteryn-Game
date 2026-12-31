@@ -263,17 +263,12 @@ impl PlayLink {
             &mut oteryn_client_ui::container_tree::ContainerPanel,
         ) -> Option<ContainerViewIntent>,
     ) -> bool {
-        let sent = {
-            let mut mailbox = lock(&self.mailbox);
-            let Some(intent) = request(&mut mailbox.containers) else {
-                return false;
-            };
-            if !mailbox.send_container_view(&self.commands, intent) {
-                return false;
-            }
-            true
+        let mut mailbox = lock(&self.mailbox);
+        let Some(intent) = request(&mut mailbox.containers) else {
+            return false;
         };
-        lock(&self.mailbox).containers.open = true;
+        let sent = mailbox.send_container_view(&self.commands, intent);
+        mailbox.containers.open |= sent;
         sent
     }
 }

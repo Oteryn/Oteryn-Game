@@ -216,6 +216,9 @@ impl PlayView {
         self.steps.long_walk = None;
         let own = self.own();
         if tile == own {
+            // "Stay here" also means the walk that still waits for its turn.
+            self.inputs
+                .retain(|input| !matches!(input, Input::TargetWalk(_)));
             return;
         }
         if own.x.abs_diff(tile.x) > REACH || own.y.abs_diff(tile.y) > REACH {

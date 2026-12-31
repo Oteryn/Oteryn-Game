@@ -593,11 +593,6 @@ mod tests {
         assert_eq!(put_on(Stage::NextNpc), (false, Some(Verdict::NotTested)));
         Ok(())
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     fn item(handle: u64) -> Result<ItemEntry, Box<dyn std::error::Error>> {
         Ok(ItemEntry {

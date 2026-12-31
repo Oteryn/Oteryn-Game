@@ -653,10 +653,10 @@ fn activate_action(
                     .next()
                     .and_then(|item| mailbox.containers.open(item.handle, None))
             };
-            if let Some(intent) = intent {
-                if mailbox.send_container_view(commands, intent) {
-                    mailbox.containers.open = true;
-                }
+            if let Some(intent) = intent
+                && mailbox.send_container_view(commands, intent)
+            {
+                mailbox.containers.open = true;
             }
         }
         BarAction::Special { action } => {
