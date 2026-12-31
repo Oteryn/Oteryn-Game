@@ -613,15 +613,16 @@ async fn ready(clients: &SeamClients<'_>, world: &BundleWorld, hunter: &mut Hunt
         let client = session.take().ok_or("session absent")?;
         *session = Some(arm_hunter(client, clients, SWEEP_CHARACTER).await?);
     }
-    let vitals = session
+    let (health, max_health, max_mana) = session
         .as_ref()
         .and_then(DevClientSession::actor_vitals)
+        .map(|vitals| (vitals.health, vitals.max_health, vitals.max_mana))
         .ok_or("hunter vitals absent")?;
-    if vitals.health.saturating_mul(2) < vitals.max_health {
+    if health.saturating_mul(2) < max_health {
         let mut client = session.take().ok_or("session absent")?;
         harness_support::seed_logout(&mut client).await?;
         drop(client);
-        refresh_hunter(clients, vitals.max_health, vitals.max_mana).await?;
+        refresh_hunter(clients, max_health, max_mana).await?;
         *session = Some(connect_character(clients, 0x80, SWEEP_CHARACTER).await?);
     }
     let client = session.as_mut().ok_or("session absent")?;
@@ -667,7 +668,7 @@ async fn dismiss(session: String, creature: oteryn_dev_client::EntityRef) -> Tes
         .map(|byte| format!("{byte:02x}"))
         .collect();
     let target = format!("{identity} {}", creature.generation);
-    request_fixture_control(session, "--dismiss", target).await
+    Ok(request_fixture_control(session, "--dismiss", target).await?)
 }
 
 /// Take every creature in view out of the world, so that none of them keeps the character in a
