@@ -12,8 +12,11 @@ use super::*;
 use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef, client_runtime::npc_shop};
 use oteryn_gameplay_content::content::{
     blessing_catalogue::BlessingCatalogue,
-    npc_catalogue::{quest_access, quest_shops, subtype_trades, travel as travel_catalogue},
+    npc_catalogue::{
+        quest_access, quest_shops, shop_hours, subtype_trades, travel as travel_catalogue,
+    },
 };
+use oteryn_gameplay_entities::rashid_schedule::server_save_weekday_and_hour;
 use oteryn_gameplay_npc::npc_talk::{NpcTalkBook, TalkNpc, talk as book_talk};
 use oteryn_protocol_oteryn::npc_service::{
     self as wire, NpcConversation, NpcConversationState, NpcIntentDisposition, NpcTradeSide,
@@ -80,6 +83,18 @@ fn shop_opener(census: &Census, npc: &Definition) -> &'static str {
             })
         });
     if authored { "trade" } else { "offers" }
+}
+
+/// Whether the server keeps the shop of `npc` closed at this moment.
+fn shop_closed(npc: &str) -> TestResult<bool> {
+    let Some(hours) = shop_hours::hours(npc)? else {
+        return Ok(false);
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis();
+    let (weekday, hour) = server_save_weekday_and_hour(now.try_into()?);
+    Ok(!hours.open(weekday, hour))
 }
 
 /// The lines of the talk entry for an NPC whose own definition authors no greeting.
@@ -473,6 +488,8 @@ enum Action<'a> {
     Offer(&'a Offer, usize),
     Route(&'a Service, &'a Route),
     Service(&'a Service),
+    /// Today is not a trading day: the NPC answers and opens no window.
+    ClosedShop,
 }
 
 fn actions<'a>(census: &'a Census, npc: &'a Definition) -> Vec<(String, Action<'a>)> {
@@ -674,7 +691,16 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
             .npcs
             .get(key)
             .ok_or("placement NPC definition missing")?;
-        let steps = actions(&census, npc);
+        let mut steps = actions(&census, npc);
+        if shop_closed(key)? {
+            let offers = steps.len();
+            steps.retain(|(_, action)| !matches!(action, Action::Offer(..)));
+            evidence(&format!(
+                "npc_sweep {key} shop is closed today by content/npcs/shop-hours.json: {} offers not traded",
+                offers - steps.len()
+            ));
+            steps.push(("closed_shop".into(), Action::ClosedShop));
+        }
         fixture.greeting = greeting(&book, key);
         fixture.unauthored = unauthored_greeting(&book, key, fixture.greeting);
         fixture.opener = shop_opener(&census, npc);
@@ -1191,6 +1217,18 @@ impl Fixture<'_> {
             self.enter(at, None, None, None, 100).await?;
         }
         match action {
+            Action::ClosedShop => {
+                let client = self.enter(at, None, None, None, 100).await?;
+                talk(client, actor, greeting).await?;
+                match shop_window(client, actor, opener).await {
+                    Ok(_) => Err("a shop that is closed today opened its window".into()),
+                    Err(error) if stale_exchange(error.as_ref()) => {
+                        // No window came: leave the world, as after every unanswered request.
+                        self.release().await
+                    }
+                    Err(error) => Err(error),
+                }
+            }
             Action::Missing(key) => Err(format!("missing or stale authored binding {key}").into()),
             Action::Greet(expected) => {
                 let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
@@ -1204,6 +1242,15 @@ impl Fixture<'_> {
                     *expected
                 };
                 self.focused = true;
+                if expected.is_empty() {
+                    // Neither the definition nor the talk book authors this greeting: a quest
+                    // callback speaks it. Its words belong to the quest rows.
+                    return if reply.lines.iter().any(|line| !line.trim().is_empty()) {
+                        Ok(())
+                    } else {
+                        Err("the NPC opened the conversation without a word".into())
+                    };
+                }
                 check_reply(&reply, expected, &player_name(clients).await?)
             }
             Action::Farewell(expected) => {
@@ -1324,6 +1371,7 @@ impl Action<'_> {
             Self::Keyword(_) => "dialogue",
             Self::Missing(_) => "missing_binding",
             Self::Offer(..) => "shop_offer",
+            Self::ClosedShop => "closed_shop",
             Self::Route(..) => "travel",
             Self::Service(_) => "service",
         }
