@@ -111,6 +111,38 @@ fn use_resolved_door(
     commit(resolved.placement_key, resolved.pos)
 }
 
+/// The words of a closed gated door that refuses a player (Crystal level_door.lua:30,
+/// quest_door.lua:22).
+pub const fn gate_refusal(requirement: crate::map::door::DoorEntryRequirement) -> &'static str {
+    match requirement {
+        crate::map::door::DoorEntryRequirement::Level(_) => "Only the worthy may pass.",
+        _ => "The door seems to be sealed against unwanted intruders.",
+    }
+}
+
+/// Crystal `SOUND_EFFECT_TYPE_ACTION_OPEN_DOOR` and `_CLOSE_DOOR` (creatures_definitions.hpp:1311).
+const fn door_sound(open: bool) -> u16 {
+    if open { 2674 } else { 2675 }
+}
+
+/// Plays the sound of a door that a USE opened or closed (key_door.lua:29-40).
+pub fn play_door_sound(
+    states: &mut ChannelSpellStates,
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    door: TilePos,
+    open: bool,
+) {
+    let at = MovementLocalPosition {
+        x: i32::from(door.x),
+        y: i32::from(door.y),
+        floor: -i16::from(door.floor),
+    };
+    states
+        .sounds
+        .record(runtime, actor, at, door_sound(open), 0);
+}
+
 /// Gated-door USE moves the authorized player onto the newly open doorway in
 /// the same owner turn. If the relocation or door CAS fails, neither commits.
 #[allow(
@@ -480,5 +512,29 @@ impl WorldActionGate {
             command,
         });
         true
+    }
+}
+
+#[cfg(test)]
+mod cue_tests {
+    use super::{door_sound, gate_refusal};
+    use crate::map::door::DoorEntryRequirement;
+
+    #[test]
+    fn a_gated_door_names_its_refusal_and_a_door_its_sound() {
+        assert_eq!(
+            gate_refusal(DoorEntryRequirement::Level(50)),
+            "Only the worthy may pass."
+        );
+        for sealed in [
+            DoorEntryRequirement::Storage(7),
+            DoorEntryRequirement::MissingAction,
+        ] {
+            assert_eq!(
+                gate_refusal(sealed),
+                "The door seems to be sealed against unwanted intruders."
+            );
+        }
+        assert_eq!((door_sound(true), door_sound(false)), (2674, 2675));
     }
 }

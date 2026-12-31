@@ -261,7 +261,7 @@ impl<H: TradeHost> TradeOwner<'_, '_, '_, '_, H> {
                     .await
                     .map(CommandOutcome::from)
                     .unwrap_or_else(CommandOutcome::from);
-                if code.code == ResultCode::TooFar {
+                if offer_refusal_text(&code, "").is_some() {
                     let mut book = self.host.trades().0.lock().ok()?;
                     let name = book
                         .live
@@ -269,9 +269,10 @@ impl<H: TradeHost> TradeOwner<'_, '_, '_, '_, H> {
                         .find(|live| entity(live.actor) == partner)?
                         .name
                         .clone();
+                    let text = offer_refusal_text(&code, &name)?;
                     let live = book.live.get_mut(&admitted.game_session_id)?;
                     live.revision = live.revision.checked_add(1)?;
-                    live.state.message = format!("{name} tells you to move closer.");
+                    live.state.message = text;
                 }
                 Some(code)
             }

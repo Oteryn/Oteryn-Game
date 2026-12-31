@@ -769,7 +769,9 @@ where
                 return ServeEnd::Disconnected.finish(session.admitted);
             }
             if !motd_was_sent {
-                root_authority.server_modal_login_notice(session.admitted);
+                root_authority
+                    .server_modal_login_notice(session.admitted)
+                    .await;
             }
         }
         // Seed capacity after the snapshot and any mandatory activity acknowledgement.
