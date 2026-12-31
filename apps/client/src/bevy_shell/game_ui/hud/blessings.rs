@@ -768,11 +768,12 @@ fn project(
         };
     }
     // Ownership has no pushed wire delta. Reuse the existing query, bounded to one
-    // refresh per five seconds through the shared Cyclopedia request queue.
+    // refresh per half a minute through the shared Cyclopedia request queue.
     if state
         .last_refresh
-        .is_none_or(|last| now.saturating_sub(last) >= Duration::from_secs(5))
+        .is_none_or(|last| now.saturating_sub(last) >= Duration::from_secs(30))
         && !character.blessings.pending
+        && play.link.quiet_read()
     {
         play.link.blessings_set_open(true);
         play.link.blessings_request();

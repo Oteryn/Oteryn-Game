@@ -142,12 +142,12 @@ fn task_tracker_survives_closed_board_and_refreshes_live_progress() -> TestResul
     assert!(commands.try_recv().is_err());
     app.world_mut()
         .resource_mut::<Time>()
-        .advance_by(std::time::Duration::from_secs(5));
+        .advance_by(std::time::Duration::from_secs(10));
     app.update();
     assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
     app.world_mut()
         .resource_mut::<Time>()
-        .advance_by(std::time::Duration::from_secs(5));
+        .advance_by(std::time::Duration::from_secs(10));
     app.update(); // pending query must not be duplicated
     assert!(commands.try_recv().is_err());
     app.world_mut().non_send_mut::<HostOwner>().play = None;
@@ -166,7 +166,7 @@ fn task_tracker_prey_uses_server_hunting_time_and_capability_gates() -> TestResu
     outbox.bevy_prey_initialize(true);
     app.world_mut()
         .resource_mut::<Time>()
-        .advance_by(Duration::from_secs(5));
+        .advance_by(Duration::from_secs(10));
     app.update();
     assert!(matches!(
         commands.try_recv()?,

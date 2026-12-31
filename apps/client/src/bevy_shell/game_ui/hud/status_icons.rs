@@ -5,6 +5,7 @@ use super::{
     HostOwner, Skins, source,
 };
 use crate::bevy_shell::hints::Hint;
+use crate::play::PlayLink;
 use bevy::{picking::hover::Hovered, prelude::*};
 use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key};
 use std::time::Duration;
@@ -134,9 +135,13 @@ pub(super) fn project_live_feedback(
 ) {
     let actor = owner.play.as_ref().map(|play| {
         let now = time.elapsed();
+        let live = play.link.actor_live_state();
+        let shown = live.follow_target().is_some() || live.shield_capacity().is_some();
+        let pause = Duration::from_secs(if shown { 3 } else { 12 });
         if refreshed.is_none_or(|(generation, last)| {
-            generation != owner.generation() || now.saturating_sub(last) >= Duration::from_secs(2)
-        }) && play.link.refresh_actor_live_state()
+            generation != owner.generation() || now.saturating_sub(last) >= pause
+        }) && play.link.quiet_read()
+            && play.link.refresh_actor_live_state()
         {
             *refreshed = Some((owner.generation(), now));
         }
@@ -164,12 +169,67 @@ pub(super) fn project_live_feedback(
     }
 }
 
+#[derive(Clone, Copy)]
+enum Read {
+    Conditions,
+    Rest,
+    Battle,
+    Mechanics,
+}
+
+/// The server pushes none of these states, and each read takes the one line to the server for a
+/// round trip. A new session reads all of them; later they take turns.
+#[derive(Default)]
+pub(super) struct Reads {
+    last: Option<(u64, Duration)>,
+    turn: usize,
+    vitals: Option<(u32, u32)>,
+    changed: bool,
+}
+
+impl Reads {
+    const ALL: [Read; 4] = [Read::Conditions, Read::Rest, Read::Battle, Read::Mechanics];
+    /// Between two reads; each state is so read every ten seconds.
+    const TURN: Duration = Duration::from_millis(2_500);
+    /// Lost health or spent mana may come with a new condition, and one that ran out has to go:
+    /// the conditions are then read this soon.
+    const CHANGED: Duration = Duration::from_secs(1);
+
+    fn due(&mut self, generation: u64, now: Duration, link: &PlayLink, ran_out: bool) -> Vec<Read> {
+        let vitals = link.actor_vitals().map(|own| (own.health, own.mana));
+        if let (Some(old), Some(new)) = (self.vitals, vitals) {
+            self.changed |= new.0 < old.0 || new.1 < old.1;
+        }
+        self.vitals = vitals;
+        let Some((_, last)) = self.last.filter(|(session, _)| *session == generation) else {
+            self.last = Some((generation, now));
+            return Self::ALL.to_vec();
+        };
+        let waited = now.saturating_sub(last);
+        let changed = (self.changed || ran_out) && waited >= Self::CHANGED;
+        if !changed && waited < Self::TURN || !link.quiet_read() {
+            return Vec::new();
+        }
+        self.last = Some((generation, now));
+        self.changed = false;
+        if changed {
+            return vec![Read::Conditions];
+        }
+        self.turn += 1;
+        Self::ALL
+            .get(self.turn % Self::ALL.len())
+            .copied()
+            .into_iter()
+            .collect()
+    }
+}
+
 pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     time: Res<Time<Real>>,
-    mut refreshed: Local<Option<(u64, Duration)>>,
+    mut reads: Local<Reads>,
     mut rows: Query<(Entity, &mut StatusRow, &mut Node, Has<HudConditions>)>,
 ) {
     let mut next = Vec::new();
@@ -179,18 +239,26 @@ pub(super) fn project(
         let battle = play.link.battle_instinct_status_panel();
         let mechanics = play.link.mechanics_status_panel();
         let now = time.elapsed();
-        if (conditions.selected || rest.selected || battle.selected || mechanics.selected)
-            && refreshed.is_none_or(|(generation, last)| {
-                generation != owner.generation()
-                    || now.saturating_sub(last) >= Duration::from_secs(2)
-            })
-        {
+        if conditions.selected || rest.selected || battle.selected || mechanics.selected {
             // Each existing request method owns capability selection and its pending guard.
-            play.link.condition_status_request();
-            play.link.rest_status_request();
-            play.link.battle_instinct_status_request();
-            play.link.mechanics_status_request();
-            *refreshed = Some((owner.generation(), now));
+            let link = &play.link;
+            let ran_out = conditions.last_query.is_some_and(|asked| {
+                conditions.snapshot.iter().any(|status| {
+                    status.conditions.iter().any(|condition| {
+                        u64::try_from(condition.remaining_ms).is_ok_and(|left| {
+                            left > 0 && asked.elapsed() >= Duration::from_millis(left)
+                        })
+                    })
+                })
+            });
+            for read in reads.due(owner.generation(), now, link, ran_out) {
+                match read {
+                    Read::Conditions => link.condition_status_request(),
+                    Read::Rest => link.rest_status_request(),
+                    Read::Battle => link.battle_instinct_status_request(),
+                    Read::Mechanics => link.mechanics_status_request(),
+                }
+            }
         }
         if conditions.selected
             && conditions.error.is_none()
@@ -319,7 +387,7 @@ pub(super) fn project(
             });
         }
     } else {
-        *refreshed = None;
+        *reads = Reads::default();
     }
     for (entity, mut shown, mut node, hud) in &mut rows {
         let visible: Vec<_> = next

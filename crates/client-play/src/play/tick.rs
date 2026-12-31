@@ -132,8 +132,10 @@ impl PlayView {
         self.project_death(link).map_err(|_| TickError::Render)?;
         self.vitals = link.actor_vitals();
         self.sync_resource_hud(link);
-        let party = link.party_skull_panel();
         let icon_now = std::time::Instant::now();
+        self.hold_quiet_reads(link, icon_now);
+        let party = link.party_skull_panel();
+        // The server pushes changed icons; this read only covers what a push leaves out.
         if (self.preferences().creature_bars
             || self.preferences().hud_marks_own
             || self.preferences().hud_marks_other
@@ -141,8 +143,9 @@ impl PlayView {
             && party.selected
             && !party.pending
             && self.party_icons_refresh.is_none_or(|last| {
-                icon_now.duration_since(last) >= std::time::Duration::from_secs(1)
+                icon_now.duration_since(last) >= std::time::Duration::from_secs(10)
             })
+            && link.quiet_read()
         {
             link.party_skull_request(oteryn_client_ui::party_skull::Intent::Query);
             self.party_icons_refresh = Some(icon_now);
@@ -150,11 +153,12 @@ impl PlayView {
         link.party_notice_refresh(icon_now);
         if self
             .party_summons_refresh
-            .is_none_or(|last| icon_now.duration_since(last) >= std::time::Duration::from_secs(2))
+            .is_none_or(|last| icon_now.duration_since(last) >= std::time::Duration::from_secs(5))
             && self
                 .entities
                 .iter()
                 .any(|actor| actor.kind == oteryn_session::EntityKind::Creature)
+            && link.quiet_read()
         {
             let refresh = {
                 let mailbox = super::mailbox::lock(&link.mailbox);
@@ -194,7 +198,8 @@ impl PlayView {
         if battle.selected
             && self
                 .battle_instinct_refresh
-                .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_secs(2))
+                .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_secs(10))
+            && link.quiet_read()
         {
             link.battle_instinct_status_request();
             self.battle_instinct_refresh = Some(now);

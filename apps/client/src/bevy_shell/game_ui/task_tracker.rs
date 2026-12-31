@@ -18,7 +18,9 @@ use std::{
 mod tests;
 /// The name of the saved visibility of the character.
 const REMEMBERED: &str = "task_tracker";
-const REFRESH: Duration = Duration::from_secs(5);
+const REFRESH: Duration = Duration::from_secs(10);
+/// The same while the tracker is hidden and only the prey tracker reads the answers.
+const HIDDEN_REFRESH: Duration = Duration::from_secs(30);
 #[derive(Component)]
 struct Tracker(u64);
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -220,8 +222,9 @@ fn project(
     };
     let board = play.link.task_board_panel();
     let prey = play.link.prey_panel();
-    if time.elapsed() >= state.next_refresh {
-        state.next_refresh = time.elapsed().saturating_add(REFRESH);
+    if time.elapsed() >= state.next_refresh && play.link.quiet_read() {
+        let refresh = if visible { REFRESH } else { HIDDEN_REFRESH };
+        state.next_refresh = time.elapsed().saturating_add(refresh);
         // Read-only queries use the existing capability and pending guards. Do not
         // interrupt selections or confirmation flows in either full editor.
         if !board.open {
