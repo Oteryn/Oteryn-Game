@@ -1,4 +1,11 @@
 {
+ "You have {} percent to go": "You have {} percent to go",
+ "You have {} percent": "You have {} percent",
+ "You have {} hours and {} minutes left": "You have {} hours and {} minutes left",
+ "You now gain 50% more experience": "You now gain 50% more experience",
+ "You do not gain 50% more experience because you have no Premium account": "You do not gain 50% more experience because you have no Premium account",
+ "You gain only half of the experience and no loot from monsters": "You gain only half of the experience and no loot from monsters",
+ "You gain no experience and no loot from monsters": "You gain no experience and no loot from monsters",
  "Connection lost. Trying to reconnect in {}s.": "Connection lost. Trying to reconnect in {}s.",
  "Connection lost. Reconnecting…": "Connection lost. Reconnecting…",
  "Account or character conflict (E1113). Check the selected account and character. If another session is open, log out or wait for it to end, then try again.": "Account or character conflict (E1113). Check the selected account and character. If another session is open, log out or wait for it to end, then try again.",

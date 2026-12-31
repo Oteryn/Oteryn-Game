@@ -1,4 +1,11 @@
 {
+ "You have {} percent to go": "Faltam {} por cento",
+ "You have {} percent": "Você tem {} por cento",
+ "You have {} hours and {} minutes left": "Restam {} horas e {} minutos",
+ "You now gain 50% more experience": "Você ganha agora 50% mais experiência",
+ "You do not gain 50% more experience because you have no Premium account": "Você não ganha 50% mais experiência porque não tem conta Premium",
+ "You gain only half of the experience and no loot from monsters": "Você ganha só metade da experiência e nenhum saque dos monstros",
+ "You gain no experience and no loot from monsters": "Você não ganha experiência nem saque dos monstros",
  "Connection lost. Trying to reconnect in {}s.": "Conexão perdida. Nova tentativa de conexão em {} s.",
  "Connection lost. Reconnecting…": "Conexão perdida. Reconectando…",
  "Account or character conflict (E1113). Check the selected account and character. If another session is open, log out or wait for it to end, then try again.": "Conflito de conta ou personagem (E1113). Confira a conta e o personagem selecionados. Se houver outra sessão aberta, encerre-a ou aguarde o fim dela e tente novamente.",

@@ -25,7 +25,7 @@ pub enum SkillsNumbers {
 /// Offence, defence and misc stats: OTClient shows all three from the start.
 pub(crate) const ALL_COMBAT_GROUPS: u8 = 0b111;
 #[cfg(bevy_shell)]
-const ALL_HEAD_BARS: u8 = 0b11;
+const ALL_HEAD_BARS: u8 = 0b111;
 
 /// A row with a bar under it.
 #[cfg(bevy_shell)]
@@ -33,6 +33,7 @@ const ALL_HEAD_BARS: u8 = 0b11;
 pub enum SkillsBar {
     Level,
     Stamina,
+    OfflineTraining,
     Skill(u8),
 }
 
@@ -43,7 +44,7 @@ pub struct SkillsLayout {
     pub numbers: SkillsNumbers,
     pub progress: bool,
     pub hidden_bars: u8,
-    /// Bits of the bars under the level (0) and stamina (1) rows.
+    /// Bits of the bars under the level (0), stamina (1) and offline training (2) rows.
     pub hidden_head_bars: u8,
     pub combat_groups: u8,
 }
@@ -67,6 +68,7 @@ impl SkillsLayout {
         match bar {
             SkillsBar::Level => (&mut self.hidden_head_bars, 1),
             SkillsBar::Stamina => (&mut self.hidden_head_bars, 2),
+            SkillsBar::OfflineTraining => (&mut self.hidden_head_bars, 4),
             SkillsBar::Skill(family) => (&mut self.hidden_bars, 1 << (family & 7)),
         }
     }
@@ -76,6 +78,7 @@ impl SkillsLayout {
             && match bar {
                 SkillsBar::Level => self.hidden_head_bars & 1 == 0,
                 SkillsBar::Stamina => self.hidden_head_bars & 2 == 0,
+                SkillsBar::OfflineTraining => self.hidden_head_bars & 4 == 0,
                 SkillsBar::Skill(family) => self.hidden_bars & (1 << (family & 7)) == 0,
             }
     }

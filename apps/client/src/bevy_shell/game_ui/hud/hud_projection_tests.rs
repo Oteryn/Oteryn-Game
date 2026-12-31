@@ -648,11 +648,19 @@ fn hud_resource_and_monk_options_hide_their_widgets() -> TestResult {
     let world = app.world_mut();
     assert!(
         world
-            .query::<&Text>()
+            .query_filtered::<&Text, Without<super::skills::ResourceValue>>()
             .iter(world)
             .all(|text| text.0 != "91" && text.0 != "47"),
         "hit point and mana values are hidden"
     );
+    // The option is for the bars: the skills keep their rows, as in Tibia.
+    let shown: Vec<_> = world
+        .query::<(&super::skills::ResourceRow, &Node)>()
+        .iter(world)
+        .filter(|(row, node)| matches!(row.0, 2 | 3) && node.display == Display::Flex)
+        .map(|(row, _)| row.0)
+        .collect();
+    assert_eq!(shown.len(), 2, "hit points and mana stay in Skills");
     let node = world
         .query_filtered::<&Node, With<MonkRow>>()
         .single(world)?;

@@ -688,3 +688,29 @@ fn a_widget_title_lies_where_the_original_draws_it() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn every_widget_has_a_lock_that_holds_it_in_place() -> TestResult {
+    let fixture = tempfile::tempdir()?;
+    let mut app = playing_app(fixture.path().join("lock.json"))?;
+    for widget in [
+        Widget::BattleList,
+        Widget::Skills,
+        Widget::Vip,
+        Widget::AnalyticsSelector,
+    ] {
+        let lock =
+            entity_with::<TitleButton>(&mut app, |button| *button == TitleButton::Lock(widget))?;
+        activate(&mut app, lock);
+        let locked = |app: &App| {
+            app.world()
+                .resource::<SidebarWidgets>()
+                .entry(widget)
+                .is_some_and(|entry| entry.locked)
+        };
+        assert!(locked(&app), "{widget:?}");
+        activate(&mut app, lock);
+        assert!(!locked(&app), "{widget:?}");
+    }
+    Ok(())
+}

@@ -290,6 +290,16 @@ impl PlayLink {
         let m = lock(&self.mailbox);
         stamina_rate(&m, own_stamina(&m))
     }
+    /// The offline training time left to the own character, in minutes.
+    pub fn offline_training_minutes(&self) -> Option<u16> {
+        let m = lock(&self.mailbox);
+        m.hud_resource.offline_training.or_else(|| {
+            m.cyclopedia_character
+                .general
+                .filter(|_| m.cyclopedia_character.target.is_none())
+                .map(|stats| stats.offline_training_minutes)
+        })
+    }
     /// A single mailbox observation for the nine supplementary skill rows.
     /// The XP rate is in hundredths of a percent, food in ms and stamina in minutes.
     pub fn skill_resource_values(&self) -> [Option<i64>; 9] {

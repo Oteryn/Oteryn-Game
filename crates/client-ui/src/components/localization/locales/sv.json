@@ -1,4 +1,11 @@
 {
+ "You have {} percent to go": "{} procent kvar",
+ "You have {} percent": "Du har {} procent",
+ "You have {} hours and {} minutes left": "Du har {} timmar och {} minuter kvar",
+ "You now gain 50% more experience": "Du får nu 50% mer erfarenhet",
+ "You do not gain 50% more experience because you have no Premium account": "Du får inte 50% mer erfarenhet eftersom du inte har Premium-konto",
+ "You gain only half of the experience and no loot from monsters": "Du får bara hälften av erfarenheten och inget byte från monster",
+ "You gain no experience and no loot from monsters": "Du får varken erfarenhet eller byte från monster",
  "Connection lost. Trying to reconnect in {}s.": "Anslutningen bröts. Nytt anslutningsförsök om {} s.",
  "Connection lost. Reconnecting…": "Anslutningen bröts. Återansluter…",
  "Account or character conflict (E1113). Check the selected account and character. If another session is open, log out or wait for it to end, then try again.": "Konflikt med konto eller figur (E1113). Kontrollera valt konto och vald figur. Om en annan session är öppen, logga ut från den eller vänta tills den avslutas och försök igen.",

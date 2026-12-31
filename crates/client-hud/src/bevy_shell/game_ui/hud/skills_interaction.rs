@@ -9,7 +9,7 @@ mod menu;
 
 #[derive(Component)]
 struct Tooltip;
-type SkillRows = Or<(With<Slot>, With<Header>)>;
+type SkillRows = Or<(With<Slot>, With<Header>, With<HeadRow>)>;
 #[derive(Default, Resource)]
 struct State {
     generation: Option<u64>,
@@ -98,6 +98,46 @@ fn polish() -> bool {
     use oteryn_client_ui::localization::{Language, current};
     current() == Language::Pl
 }
+/// `setSkillBase` of skills.lua: the trained level and what the bonuses add or take.
+fn bonus(trained: u16, current: Option<u32>) -> String {
+    match current.map(|current| i64::from(current) - i64::from(trained)) {
+        Some(change) if change != 0 => format!(" {trained} {change:+}"),
+        _ => String::new(),
+    }
+}
+/// `getStaminaTooltip` of skills.lua, with the rate our server gives.
+fn stamina_hint(minutes: u16, rate: Option<u32>) -> String {
+    let left = lfmt!(
+        "You have {} hours and {} minutes left",
+        minutes / 60,
+        minutes % 60
+    );
+    let effect = match (minutes, rate) {
+        (0, _) => tr!("You gain no experience and no loot from monsters"),
+        (1..=840, _) => tr!("You gain only half of the experience and no loot from monsters"),
+        (2341.., Some(150)) => tr!("You now gain 50% more experience"),
+        (2341.., Some(_)) => {
+            tr!("You do not gain 50% more experience because you have no Premium account")
+        }
+        _ => return left,
+    };
+    format!("{left}\n{effect}")
+}
+/// The tooltip of a row in the header, once its value is known.
+fn head_hint(link: &crate::play::PlayLink, bar: SkillsBar) -> Option<String> {
+    match bar {
+        SkillsBar::Stamina => link
+            .hud_stamina_minutes()
+            .map(|minutes| stamina_hint(minutes, link.own_stamina_rate())),
+        SkillsBar::OfflineTraining => link.offline_training_minutes().map(|minutes| {
+            lfmt!(
+                "You have {} percent",
+                100 * i64::from(minutes) / OFFLINE_FULL
+            )
+        }),
+        SkillsBar::Level | SkillsBar::Skill(_) => None,
+    }
+}
 fn setup(mut commands: Commands, skins: Res<Skins>) {
     commands
         .spawn((
@@ -119,15 +159,17 @@ fn hover(
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
     time: Res<Time<Real>>,
-    hovered: Query<(Entity, &Hovered), SkillRows>,
+    hovered: Query<(Entity, &Hovered, Has<Header>), SkillRows>,
     mut state: ResMut<State>,
 ) {
     let target = hovered
         .iter()
-        .find(|(entity, hover)| hover.get() && guard.allows(*entity));
+        .filter(|(entity, hover, _)| hover.get() && guard.allows(*entity))
+        // The stamina and offline training rows lie in the header and have their own tooltip.
+        .min_by_key(|(.., header)| *header);
     state.hover = target
         .filter(|_| !owner.modal_active() && owner.settings.preferences.tooltips_enabled)
-        .map(|(entity, _)| match state.hover {
+        .map(|(entity, ..)| match state.hover {
             Some((previous, since)) if previous == entity => (entity, since),
             _ => (entity, time.elapsed()),
         });
@@ -141,7 +183,7 @@ fn project(
     scale: Res<UiScale>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut state: ResMut<State>,
-    slots: Query<&Slot>,
+    (slots, heads): (Query<&Slot>, Query<&HeadRow>),
     headers: Query<&InheritedVisibility, With<Header>>,
     mut tooltips: Query<(&mut Node, &mut Text), With<Tooltip>>,
 ) {
@@ -234,7 +276,15 @@ fn project(
             skill_caption(oteryn_client_ui::skill_progress::SKILL_LABELS[usize::from(row.family)]);
         let progress = row.progress.map_or_else(
             || "Progress unavailable".into(),
-            |p| format!("{}.{:02}% complete", p / 100, p % 100),
+            |p| {
+                let left = f64::from(10_000 - p.min(10_000)) / 100.;
+                format!(
+                    "{}.{:02}% complete\n{}",
+                    p / 100,
+                    p % 100,
+                    lfmt!("You have {} percent to go", left)
+                )
+            },
         );
         let counts = row.counts.map_or_else(
             || "Training counts unavailable".into(),
@@ -249,7 +299,14 @@ fn project(
                 }
             },
         );
-        format!("{name}\n{progress}\n{counts}")
+        let bonus = bonus(row.trained, row.current.or(row.loyalty.map(u32::from)));
+        format!("{name}{bonus}\n{progress}\n{counts}")
+    } else if let Some(hint) = heads
+        .get(entity)
+        .ok()
+        .and_then(|head| head_hint(&play.link, head.0))
+    {
+        hint
     } else {
         format!(
             "{}\n{}\n{}",
@@ -341,6 +398,35 @@ fn project(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_stamina_tooltip_names_what_the_time_left_does() {
+        for (minutes, rate, effect) in [
+            (0, Some(0), Some("You gain no experience")),
+            (840, Some(50), Some("You gain only half")),
+            (841, Some(100), None),
+            (2340, Some(100), None),
+            (2341, Some(150), Some("You now gain 50%")),
+            (2341, Some(100), Some("You do not gain 50%")),
+            (2341, None, None),
+        ] {
+            let hint = stamina_hint(minutes, rate);
+            assert!(hint.starts_with(&format!(
+                "You have {} hours and {} minutes left",
+                minutes / 60,
+                minutes % 60
+            )));
+            let second = hint.lines().nth(1);
+            assert_eq!(second.is_some(), effect.is_some(), "{hint}");
+            assert!(effect.is_none_or(|text| second.is_some_and(|line| line.starts_with(text))));
+        }
+    }
+    #[test]
+    fn a_skill_tooltip_tells_the_level_and_its_bonus() {
+        assert_eq!(bonus(80, Some(85)), " 80 +5");
+        assert_eq!(bonus(80, Some(77)), " 80 -3");
+        assert_eq!(bonus(80, Some(80)), "");
+        assert_eq!(bonus(80, None), "");
+    }
     #[test]
     fn xp_estimates_reset_on_idle_loss_level_change_and_manual_reset() {
         let mut state = State::default();

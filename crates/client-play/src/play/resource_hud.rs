@@ -62,6 +62,7 @@ pub(super) struct MailboxState {
         oteryn_client_ui::cyclopedia_character::OwnStatisticsRefusal,
     )>,
     stamina: Option<u16>,
+    offline_training: Option<u16>,
     skills_speed: Option<u16>,
     level: Option<u32>,
     vocation: Option<u8>,
@@ -91,6 +92,7 @@ impl MailboxState {
                 .or(self.replay),
             joined_refusal: self.joined_refusal,
             stamina: self.stamina,
+            offline_training: self.offline_training,
             level: self.level,
             vocation: self.vocation,
             ..Self::default()
@@ -265,6 +267,7 @@ fn send_stamina(
     let request_id = statistics.begin_request();
     if commands.send(PlayCommand::HudStamina(request_id)).is_err() {
         mailbox.hud_resource.stamina = None;
+        mailbox.hud_resource.offline_training = None;
         mailbox.hud_resource.skills_speed = None;
         return false;
     }
@@ -350,6 +353,9 @@ impl Outbox {
                 .and_then(|(stats, vocation)| {
                     skills_stats::confirmed_speed(&result.payload, *stats, vocation.is_some())
                 });
+        mailbox.hud_resource.offline_training = decoded
+            .as_ref()
+            .map(|(stats, _)| stats.offline_training_minutes);
         mailbox.hud_resource.stamina = decoded.map(|(stats, _)| stats.stamina_minutes);
     }
 }

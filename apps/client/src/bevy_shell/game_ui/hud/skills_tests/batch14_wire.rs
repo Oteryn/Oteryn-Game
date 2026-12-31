@@ -22,6 +22,7 @@ const REST_STATUS: u32 = 493;
 const SPEED: usize = 6;
 const FOOD: usize = 7;
 const STAMINA: usize = 8;
+const OFFLINE_TRAINING: usize = 9;
 /// The families of the wire order used below.
 const MAGIC: usize = 0;
 const FIST: usize = 1;
@@ -227,6 +228,7 @@ fn statistics(stamina_minutes: u16, speed: u16) -> Result<Vec<u8>, String> {
     let mut payload = TabView::GeneralStats(GeneralStats {
         level: 42,
         stamina_minutes,
+        offline_training_minutes: 6 * 60 + 5,
         ..default()
     })
     .encode()
@@ -283,6 +285,7 @@ fn stamina_speed_and_food_answers_fill_their_rows() -> TestResult {
         let world = app.world_mut();
         assert_eq!(resource(world, SPEED), Some("234".into()));
         assert_eq!(stamina_bar(world).map(|bar| bar.0), Some(percent(100.)));
+        assert_eq!(resource(world, OFFLINE_TRAINING), Some("6:05".into()));
 
         show_stamina(&mut app, &answers, 125, "2:05").await?;
         // 125 of 2520 minutes.
@@ -299,7 +302,7 @@ fn stamina_speed_and_food_answers_fill_their_rows() -> TestResult {
     })
 }
 
-/// `onStaminaChange` of the reference: over 2400 minutes green, to 840 orange, then red, black
+/// `onStaminaChange` of the reference, with our bonus: over 2340 minutes green, to 840 orange, then red, black
 /// at zero.
 #[test]
 fn stamina_bar_colour_follows_the_reference_bands() -> TestResult {
@@ -311,8 +314,8 @@ fn stamina_bar_colour_follows_the_reference_bands() -> TestResult {
         let parts = full.to_srgba();
         assert!(parts.green > parts.red && parts.green > parts.blue);
         for (minutes, text, colour) in [
-            (2400, "40:00", Color::srgb_u8(255, 140, 0)),
-            (2401, "40:01", full),
+            (2340, "39:00", Color::srgb_u8(255, 140, 0)),
+            (2341, "39:01", full),
             (841, "14:01", Color::srgb_u8(255, 140, 0)),
             (840, "14:00", Color::srgb_u8(255, 0, 0)),
             (125, "2:05", Color::srgb_u8(255, 0, 0)),

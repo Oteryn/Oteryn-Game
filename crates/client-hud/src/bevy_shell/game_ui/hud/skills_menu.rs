@@ -2,8 +2,9 @@
 //! `showSkillsContextMenu` and `onSkillButtonClick`.
 use super::super::*;
 use super::State;
-use crate::bevy_shell::game_ui::hud_panes::context_menu;
+use crate::bevy_shell::game_ui::hud_panes::{SkillsHeader, context_menu};
 use crate::bevy_shell::gameplay_dialogs::popup::{self, context_caption};
+use crate::bevy_shell::ui::{Control, toolbar::open_toolbar};
 use crate::play::feature_0274_loyalty_skills::view::SkillsLayout;
 use bevy::picking::{events::PointerClick, pointer::PointerButton};
 use oteryn_client_ui::skill_progress::SKILL_LABELS;
@@ -20,7 +21,7 @@ enum Choice {
 }
 
 pub(super) fn install(app: &mut App) {
-    app.add_observer(click);
+    app.add_observer(click).add_observer(title_button);
 }
 
 fn items(layout: &SkillsLayout) -> Vec<(popup::Item, Option<Choice>)> {
@@ -37,7 +38,11 @@ fn items(layout: &SkillsLayout) -> Vec<(popup::Item, Option<Choice>)> {
     let mut check = |label: String, checked: bool, choice: Choice| {
         rows.push((popup::Item::check(label, checked), Some(choice)));
     };
-    for (label, bar) in [("Level", SkillsBar::Level), ("Stamina", SkillsBar::Stamina)] {
+    for (label, bar) in [
+        ("Level", SkillsBar::Level),
+        ("Stamina", SkillsBar::Stamina),
+        ("Offline Training", SkillsBar::OfflineTraining),
+    ] {
         check(
             skill_caption(label).to_owned(),
             layout.bar_shown(bar),
@@ -141,6 +146,41 @@ fn click(
         items(&preferences.skills_layout),
         choose,
     );
+}
+
+/// `setupUIButtons` of skills.lua: the title bar opens the Character page and the same menu.
+fn title_button(
+    event: On<Activate>,
+    buttons: Query<(&SkillsHeader, &ComputedNode, &UiGlobalTransform)>,
+    guard: ModalGuard,
+    skins: Res<Skins>,
+    scale: Option<Res<UiScale>>,
+    mut owner: NonSendMut<HostOwner>,
+    mut commands: Commands,
+) {
+    let Ok((button, node, place)) = buttons.get(event.entity) else {
+        return;
+    };
+    if !guard.allows(event.entity) || owner.input_locked() || owner.play.is_none() {
+        return;
+    }
+    match button {
+        SkillsHeader::Character => {
+            open_toolbar(&mut owner, Control::Shortcut("cyclopedia"));
+        }
+        SkillsHeader::Menu => {
+            context_menu::open_with(
+                &mut commands,
+                &skins,
+                (
+                    context_menu::below(node, place, scale.as_deref()),
+                    scale.as_deref(),
+                ),
+                items(&owner.settings.preferences.skills_layout),
+                choose,
+            );
+        }
+    }
 }
 
 fn change(owner: &mut HostOwner, edit: impl FnOnce(&mut SkillsLayout)) {
