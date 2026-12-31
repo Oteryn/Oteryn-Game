@@ -213,7 +213,12 @@ async fn refused(c: &mut DevClientSession, words: &str, text: &str) -> TestResul
     let at = c.world_spatial().actor_position;
     let before = vitals(c)?;
     let mut seen = Seen::start(c);
-    let reply = c.cast_spell(index, SpellTarget::None, false).await?;
+    use oteryn_dev_client::client_runtime::spell;
+    let mut feedback = spell::SpellFeedback::default();
+    let reply = spell::cast_selected(c.session_mut(), &mut feedback, index, false).await?;
+    if let Some(answer) = feedback.text() {
+        seen.answered(answer);
+    }
     seen.watch(c, SETTLE).await?;
     let cues = [Cue::Text(text.into()), Cue::EffectAt(at, 3)];
     let after = vitals(c)?;
@@ -375,7 +380,7 @@ async fn wrong_tile(
     dz: i16,
     text: &str,
 ) -> TestResult {
-    c.service_liveness(SETTLE).await?;
+    c.service_liveness(Duration::from_millis(2100)).await?;
     let at = c.world_spatial().actor_position;
     // Magic Wall (3180) blocks creatures, including the caster standing here.
     let mut target = SpellTargetPosition {
@@ -435,8 +440,11 @@ async fn wrong_tile(
     let reply = character_prep::use_payload_unless_busy(c, &payload).await?;
     seen.watch(c, SETTLE).await?;
     let after = full_row_c02::count(c, key)?;
-    let (body, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
+    let (body, detail) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
         .map_err(|e| format!("{id} expected use result, saw {e:?}"))?;
+    if let Some(detail) = detail {
+        seen.answered(detail.reference_message());
+    }
     let result = wire::decode_use_result(body)
         .map_err(|e| format!("{id} expected disposition, saw {e:?}"))?;
     // actions.cpp:291,601 rejects floor changes before playerRuneSpellCheck.
