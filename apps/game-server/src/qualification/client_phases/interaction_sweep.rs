@@ -234,6 +234,7 @@ struct Rows<'a> {
     key: String,
     steps: &'static [&'static str],
     next: usize,
+    cue_failures: usize,
     lap: Instant,
     tally: &'a mut Tally,
 }
@@ -253,6 +254,13 @@ impl Rows<'_> {
     }
 
     fn pass(&mut self, detail: &str) {
+        // A cue failure affects this verdict only. Keep exercising the reset
+        // and checking the independent state and inventory consequences.
+        if std::mem::take(&mut self.cue_failures) > 0 {
+            self.tally.fail += 1;
+            self.emit("FAIL", "missing-crystal-cues", detail);
+            return;
+        }
         self.tally.pass += 1;
         self.emit("PASS", "observed", detail);
     }
@@ -264,6 +272,11 @@ impl Rows<'_> {
             .map(|(cause, _)| cause)
             .filter(|cause| cause.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
             .unwrap_or(root);
+        let cause = if self.cue_failures > 0 {
+            "missing-crystal-cues"
+        } else {
+            cause
+        };
         let (count, cause, blocked) = if harness_gap(cause) {
             (
                 &mut self.tally.gap,
@@ -714,6 +727,7 @@ async fn read_report(
         category: 0,
     })
     .map_err(|error| format!("bestiary-request: {error:?}"))?;
+    let mut seen = seen::Seen::start(client);
     let reply = client
         .session_mut()
         .settled_reply(
@@ -730,6 +744,9 @@ async fn read_report(
     let [card] = page.cards.as_slice() else {
         return Err("bestiary-card-missing: expected one race".into());
     };
+    seen.answered(card.detail.to_string());
+    seen.note(&client.take_events());
+    evidence(&format!("interaction_report race={race} seen={seen:?}"));
     if card.race != race {
         return Err("bestiary-race-mismatch: wrong race in detail reply".into());
     }
@@ -794,7 +811,6 @@ async fn tool_use(
         use_with_position: None,
     })
     .map_err(|error| format!("tool-intent: {error:?}"))?;
-    tokio::time::sleep(USE_PACE).await;
     let reply = client.session_mut().world_context_use(&payload).await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("tool-command-refused: {:?}", reply.status).into());
@@ -803,7 +819,109 @@ async fn tool_use(
         .map_err(|error| format!("tool-result: {error:?}").into())
 }
 
+/// Match the actual placed object, not a number appearing somewhere in a quest description.
+pub(super) async fn observe(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    key: u64,
+    trigger: &str,
+    must_show: bool,
+    mut seen: seen::Seen,
+    failures: &mut usize,
+) -> TestResult {
+    use seen::Cue;
+    let (at, ordinal) = crate::map::view::placement_of(key).ok_or("invalid cue placement")?;
+    let tile = world.base().tile(at.x, at.y, at.floor);
+    // A position-only step activates the tile. There may be several stacked
+    // objects and no selected ordinal, unlike an explicit USE.
+    let whole_tile = trigger == "tile";
+    let trigger = if whole_tile { "step" } else { trigger };
+    let mut objects = Vec::new();
+    if let Some(tile) = tile {
+        let count = tile.depths().iter().filter(|&&depth| depth == 0).count();
+        for index in (0..=u8::MAX).take(count) {
+            if !whole_tile && index != ordinal {
+                continue;
+            }
+            let Some(candidate) = crate::map::view::placement_key(at, index) else {
+                break;
+            };
+            let item = tile.appearance(index);
+            objects.push((
+                world.facts().action_at(candidate),
+                tile.unique(index).map(|entry| entry.unique),
+                item,
+            ));
+        }
+    }
+    let position = format!("{},{},{}", at.x, at.y, at.floor);
+    let subject =
+        format!("{trigger} position={position} placement={key} (action,unique,item)={objects:?}");
+    let mut cues = Vec::new();
+    for row in include_str!("../../../../../tools/qualification/cue_audit/quest_cues.tsv")
+        .lines()
+        .skip(1)
+    {
+        let mut fields = row.splitn(5, '\t');
+        let (Some(event), Some(kind), Some(id), Some(channel), Some(value)) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) else {
+            return Err(format!("invalid quest cue {row:?}").into());
+        };
+        if event != trigger
+            || !match kind {
+                "pos" => position == id,
+                "aid" => {
+                    let id = id.parse::<u16>()?;
+                    objects.iter().any(|object| object.0 == Some(id))
+                }
+                "uid" => {
+                    let id = id.parse::<u16>()?;
+                    objects.iter().any(|object| object.1 == Some(id))
+                }
+                "item" => {
+                    let id = id.parse::<u16>()?;
+                    objects.iter().any(|object| object.2 == Some(id))
+                }
+                _ => return Err(format!("invalid quest selector {row:?}").into()),
+            }
+        {
+            continue;
+        }
+        cues.push(match channel {
+            "effect" => Cue::Effect(value.parse()?),
+            "advance" | "local:MonsterSay" => Cue::TextAs(channel.to_owned(), value.to_owned()),
+            "refusal" => Cue::Text(value.to_owned()),
+            _ => return Err(format!("invalid quest channel {row:?}").into()),
+        });
+    }
+    if cues.is_empty() {
+        seen.note(&client.take_events());
+        if must_show && seen.is_empty() {
+            seen.watch(client, Duration::from_millis(200)).await?;
+            if seen.is_empty() {
+                evidence(&format!("UNEXPLAINED_SILENCE {subject}"));
+            }
+        }
+    } else if let Err(error) = seen
+        .require(client, Duration::from_millis(500), &cues)
+        .await
+    {
+        *failures += 1;
+        evidence(&format!(
+            "quest_cue FAIL {subject} expected={cues:?} {error}"
+        ));
+    }
+    evidence(&format!("quest_cue {subject} seen={seen:?}"));
+    Ok(())
+}
+
 async fn use_map_action(
+    report: Option<(&mut usize, bool)>,
     client: &mut DevClientSession,
     world: &BundleWorld,
     placement: Placement,
@@ -811,6 +929,10 @@ async fn use_map_action(
     tool: Option<oteryn_protocol_oteryn::item_view::ItemHandle>,
     revision: u64,
 ) -> TestResult {
+    client.service_liveness(USE_PACE).await?;
+    let mut transit_failures = 0;
+    let (failures, repeat) = report.unwrap_or((&mut transit_failures, false));
+    let seen = seen::Seen::start(client);
     if let MapAction::Teleport(_) = action {
         let from = tile(client.world_spatial().actor_position)?;
         let direction = [
@@ -827,6 +949,10 @@ async fn use_map_action(
         })
         .ok_or("teleport-approach: no cardinal activation step")?;
         let outcome = client.step_retrying(direction).await?;
+        observe(client, world, placement.key, "step", true, seen, failures).await?;
+        if transit_failures != 0 {
+            return Err("transit-cue-missing".into());
+        }
         if outcome.disposition != StepDisposition::Moved {
             return Err(format!("map-step-refused: {:?}", outcome.disposition).into());
         }
@@ -840,6 +966,27 @@ async fn use_map_action(
         let reply = use_target(client, &target).await?;
         (reply.disposition, reply.gate_message_id)
     };
+    observe(
+        client,
+        world,
+        placement.key,
+        if repeat { "repeat" } else { "use" },
+        matches!(
+            action,
+            MapAction::Callback
+                | MapAction::CallbackTeleport { .. }
+                | MapAction::Lever {
+                    has_secondary_effects: true,
+                    ..
+                }
+        ),
+        seen,
+        failures,
+    )
+    .await?;
+    if transit_failures != 0 {
+        return Err("transit-cue-missing".into());
+    }
     if disposition != UseDisposition::Committed {
         return Err(
             format!("map-use-refused: {action:?} {disposition:?} gate={gate_message:?}").into(),
@@ -1009,7 +1156,7 @@ impl SweepRoutes<'_> {
                     walking.clear();
                     let revision = map_face(client, placement).map_or(0, |(_, revision)| revision);
                     let before = tile(client.world_spatial().actor_position)?;
-                    use_map_action(client, self.world, placement, action, None, revision)
+                    use_map_action(None, client, self.world, placement, action, None, revision)
                         .await
                         .map_err(|error| format!("route-transit-refused: {error}"))?;
                     let actual = movement_observation(client, before).await?;
@@ -1150,7 +1297,16 @@ async fn map_action(
     {
         return Err("map-target-not-visible: missing placement and revision".into());
     }
-    use_map_action(client, world, placement, action, tool, revision).await?;
+    use_map_action(
+        Some((&mut rows.cue_failures, false)),
+        client,
+        world,
+        placement,
+        action,
+        tool,
+        revision,
+    )
+    .await?;
     rows.pass("committed-map-action");
     match action {
         MapAction::Door => {
@@ -1162,7 +1318,16 @@ async fn map_action(
             rows.pass("same-door-revised-with-changed-appearance");
             // Doors can step the user through; reacquire the reachable pose before toggling.
             approach_action(client, routes, placement.at, action).await?;
-            use_map_action(client, world, placement, action, None, next).await?;
+            use_map_action(
+                Some((&mut rows.cue_failures, true)),
+                client,
+                world,
+                placement,
+                action,
+                None,
+                next,
+            )
+            .await?;
             wait_face(client, placement, |(face, latest)| {
                 face == appearance && latest > next
             })
@@ -1215,7 +1380,16 @@ async fn map_action(
             if has_secondary_effects {
                 if reversible {
                     approach(client, routes, placement.at).await?;
-                    use_map_action(client, world, placement, action, None, next).await?;
+                    use_map_action(
+                        Some((&mut rows.cue_failures, true)),
+                        client,
+                        world,
+                        placement,
+                        action,
+                        None,
+                        next,
+                    )
+                    .await?;
                     wait_face(client, placement, |(face, latest)| {
                         face == appearance && latest > next
                     })
@@ -1231,7 +1405,16 @@ async fn map_action(
                 );
             }
             approach(client, routes, placement.at).await?;
-            use_map_action(client, world, placement, action, None, next).await?;
+            use_map_action(
+                Some((&mut rows.cue_failures, true)),
+                client,
+                world,
+                placement,
+                action,
+                None,
+                next,
+            )
+            .await?;
             wait_face(client, placement, |(face, latest)| {
                 face == appearance && latest > next
             })
@@ -1255,7 +1438,16 @@ async fn map_action(
             rows.pass("exact-authored-movement-landing");
             approach_action(client, routes, placement.at, action).await?;
             let prior_position = tile(client.world_spatial().actor_position)?;
-            use_map_action(client, world, placement, action, tool, revision).await?;
+            use_map_action(
+                Some((&mut rows.cue_failures, true)),
+                client,
+                world,
+                placement,
+                action,
+                tool,
+                revision,
+            )
+            .await?;
             if movement_observation(client, prior_position).await? != expected {
                 return Err("movement-reset-mismatch: second activation changed landing".into());
             }
@@ -1410,6 +1602,7 @@ async fn request_document_text(
     let selection = look::ItemLookSelection { extended: true };
     let payload = look::encode_item_look_intent_for(look::ItemLookIntent { target }, selection)
         .map_err(|error| format!("look-encode: {error:?}"))?;
+    let mut seen = seen::Seen::start(client);
     let reply = client
         .session_mut()
         .settled_reply(
@@ -1426,6 +1619,9 @@ async fn request_document_text(
     let look::ItemLookResult::Text(text) = result else {
         return Err(format!("look-refused: {result:?}").into());
     };
+    seen.answered(text.clone());
+    seen.note(&client.take_events());
+    evidence(&format!("interaction_document seen={seen:?}"));
     Ok(text)
 }
 
@@ -1516,6 +1712,8 @@ async fn read_nested_document(
         let mut handle = root_handle;
         for (index, authored) in path.into_iter().rev() {
             // loop_move/map_sources.rs:91 projects the authored child slots in source order.
+            client.service_liveness(USE_PACE).await?;
+            let mut seen = seen::Seen::start(client);
             let opened = client
                 .session_mut()
                 .container_view(ContainerViewIntent::Open {
@@ -1523,6 +1721,10 @@ async fn read_nested_document(
                     replace_view: view_id,
                 })
                 .await?;
+            seen.note(&client.take_events());
+            evidence(&format!(
+                "nested_document placement={placement:?} seen={seen:?}"
+            ));
             if opened != Some(ContainerViewOutcome::Opened) {
                 return Err(format!("nested-document-open-refused: {opened:?}").into());
             }
@@ -1601,7 +1803,6 @@ async fn use_target(
     client: &mut DevClientSession,
     target: &WorldObjectTarget,
 ) -> TestResult<UseOutcome> {
-    tokio::time::sleep(USE_PACE).await;
     Ok(client
         .session_mut()
         .use_object(&target.placement, target.expected_revision)
@@ -1645,7 +1846,20 @@ async fn chest(
         .iter()
         .map(|item| item.handle)
         .collect();
-    let result = use_target(client, &target).await?.disposition;
+    client.service_liveness(USE_PACE).await?;
+    let seen = seen::Seen::start(client);
+    let result = use_target(client, &target).await?;
+    observe(
+        client,
+        routes.world,
+        placement.bundle_placement_key,
+        "use",
+        true,
+        seen,
+        &mut rows.cue_failures,
+    )
+    .await?;
+    let result = result.disposition;
     if result != UseDisposition::Committed {
         return Err(format!("use-refused: {result:?}").into());
     }
@@ -1683,7 +1897,20 @@ async fn chest(
         check_reward_container(client, items, placement, &before_handles).await?;
     }
     rows.pass("exact-authored-inventory-delta");
-    let result = use_target(client, &target).await?.disposition;
+    client.service_liveness(USE_PACE).await?;
+    let seen = seen::Seen::start(client);
+    let result = use_target(client, &target).await?;
+    observe(
+        client,
+        routes.world,
+        placement.bundle_placement_key,
+        "repeat",
+        true,
+        seen,
+        &mut rows.cue_failures,
+    )
+    .await?;
+    let result = result.disposition;
     if result != UseDisposition::NothingToUse || inventory(client)? != awarded {
         return Err(
             format!("once-claim-mismatch: repeat USE={result:?} or inventory changed").into(),
@@ -1719,6 +1946,8 @@ async fn check_reward_container(
         .ok_or("reward-container-missing: no new authored container handle")?
         .handle;
 
+    client.service_liveness(USE_PACE).await?;
+    let mut seen = seen::Seen::start(client);
     let opened = client
         .session_mut()
         .container_view(ContainerViewIntent::Open {
@@ -1726,6 +1955,11 @@ async fn check_reward_container(
             replace_view: None,
         })
         .await?;
+    seen.note(&client.take_events());
+    evidence(&format!(
+        "reward_container placement={} seen={seen:?}",
+        placement.bundle_placement_key
+    ));
     if opened != Some(ContainerViewOutcome::Opened) {
         return Err(format!("reward-container-refused: {opened:?}").into());
     }
@@ -1807,6 +2041,7 @@ fn shrine_position(
 async fn wall(client: &mut DevClientSession) -> TestResult<DailyRewardWall> {
     // The panel's send(Query) opens the shrine first. Query the raw wall so
     // the opening and reset assertions cannot be satisfied by the query.
+    let mut seen = seen::Seen::start(client);
     let reply = client
         .session_mut()
         .settled_reply(
@@ -1815,6 +2050,8 @@ async fn wall(client: &mut DevClientSession) -> TestResult<DailyRewardWall> {
             &[],
         )
         .await?;
+    seen.note(&client.take_events());
+    evidence(&format!("interaction_wall seen={seen:?}"));
     if reply.status != CommandStatus::Accepted {
         return Err(format!("shrine-wall-refused: {:?}", reply.status).into());
     }
@@ -1825,6 +2062,7 @@ async fn wall(client: &mut DevClientSession) -> TestResult<DailyRewardWall> {
 }
 
 async fn claim_daily(client: &mut DevClientSession, disposition: u8) -> TestResult {
+    let mut seen = seen::Seen::start(client);
     let reply = client
         .session_mut()
         .settled_reply(
@@ -1833,6 +2071,8 @@ async fn claim_daily(client: &mut DevClientSession, disposition: u8) -> TestResu
             &[],
         )
         .await?;
+    seen.note(&client.take_events());
+    evidence(&format!("interaction_claim seen={seen:?}"));
     if reply.status != CommandStatus::Accepted
         || !matches!(
             decode_reply(DailyRewardCommand::Claim, &reply.payload)?,
@@ -1862,10 +2102,14 @@ async fn shrine(
     if before.claim_enabled || before.claimed {
         return Err("shrine-precondition: expected unopened-unclaimed wall".into());
     }
+    client.service_liveness(USE_PACE).await?;
+    let mut seen = seen::Seen::start(client);
     let opened = client
         .session_mut()
         .use_object(content.entry_shrine.placement.as_bytes(), 0)
         .await?;
+    seen.note(&client.take_events());
+    evidence(&format!("interaction_shrine at={at:?} seen={seen:?}"));
     if opened.disposition != UseDisposition::Committed {
         return Err(format!("use-refused: {:?}", opened.disposition).into());
     }
@@ -1884,11 +2128,7 @@ async fn shrine(
 }
 
 async fn release(client: &mut DevClientSession) -> TestResult {
-    let (result, detail, attempts, busy) = fixture_logout_retrying_busy(client).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("logout-refused: {detail}, attempts={attempts}, busy={busy}").into());
-    }
-    Ok(())
+    harness_support::seed_logout(client).await
 }
 
 async fn session<'a>(
@@ -2027,6 +2267,11 @@ pub(super) async fn run(
         Err(std::env::VarError::NotPresent) => None,
         Err(error) => return Err(format!("invalid {BATCH_VARIABLE}: {error}").into()),
     };
+    character_prep::declare_seeded(
+        "interaction_sweep",
+        "position,tools",
+        "reach selected placements",
+    );
     let slices = slices(setting.as_deref())?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     verdict::Harness::global().progress("interaction-sweep-census");
@@ -2139,6 +2384,7 @@ pub(super) async fn run(
             key: row_token(key),
             steps: entry.steps(),
             next: 0,
+            cue_failures: 0,
             lap: Instant::now(),
             tally: tallies.entry(family).or_default(),
         };
@@ -2149,74 +2395,84 @@ pub(super) async fn run(
             Entry::Document(_) => 90,
             _ => 600,
         };
-        let result =
-            tokio::time::timeout(Duration::from_secs(deadline_seconds), async {
-                if let Entry::Look(viewpoint) = entry {
-                    stand_at(&mut client, clients, viewpoint.at).await?;
-                } else if !matches!(entry, Entry::Document(_)) {
-                    let beside = match entry {
-                        Entry::Interaction(placement, action) => {
-                            Some((placement.at, matches!(action, MapAction::Teleport(_))))
-                        }
-                        Entry::MapDocument(placement, _)
-                        | Entry::NestedMapDocument(Some(placement), _) => {
-                            Some((placement.at, false))
-                        }
-                        _ => None,
-                    };
-                    reposition(&mut client, clients, &mut home, &routes, beside).await?;
+        let result = tokio::time::timeout(Duration::from_secs(deadline_seconds), async {
+            if let Entry::Look(viewpoint) = entry {
+                stand_at(&mut client, clients, viewpoint.at).await?;
+            } else if !matches!(entry, Entry::Document(_)) {
+                let beside = match entry {
+                    Entry::Interaction(placement, action) => {
+                        Some((placement.at, matches!(action, MapAction::Teleport(_))))
+                    }
+                    Entry::MapDocument(placement, _)
+                    | Entry::NestedMapDocument(Some(placement), _) => Some((placement.at, false)),
+                    _ => None,
+                };
+                reposition(&mut client, clients, &mut home, &routes, beside).await?;
+            }
+            match entry {
+                Entry::Look(viewpoint) => {
+                    rows.pass("standing-at-the-viewpoint");
+                    let items = items
+                        .as_ref()
+                        .ok_or("missing look item index")?
+                        .as_ref()
+                        .map_err(|error| format!("item-index: {error}"))?;
+                    let mut seen = seen::Seen::start(session(&mut client, clients).await?);
+                    let looked = look_sweep::look_around(
+                        session(&mut client, clients).await?,
+                        world,
+                        items,
+                        viewpoint,
+                    )
+                    .await?;
+                    seen.note(&session(&mut client, clients).await?.take_events());
+                    evidence(&format!(
+                        "interaction_look at={:?} seen={seen:?}",
+                        viewpoint.at
+                    ));
+                    rows.pass(&looked);
+                    let mut seen = seen::Seen::start(session(&mut client, clients).await?);
+                    let browsed = look_sweep::browse_around(
+                        session(&mut client, clients).await?,
+                        world,
+                        items,
+                        viewpoint,
+                    )
+                    .await?;
+                    seen.note(&session(&mut client, clients).await?.take_events());
+                    evidence(&format!(
+                        "interaction_browse at={:?} seen={seen:?}",
+                        viewpoint.at
+                    ));
+                    rows.pass(&browsed);
+                    Ok(())
                 }
-                match entry {
-                    Entry::Look(viewpoint) => {
-                        rows.pass("standing-at-the-viewpoint");
-                        let items = items
-                            .as_ref()
-                            .ok_or("missing look item index")?
-                            .as_ref()
-                            .map_err(|error| format!("item-index: {error}"))?;
-                        let looked = look_sweep::look_around(
-                            session(&mut client, clients).await?,
-                            world,
-                            items,
-                            viewpoint,
-                        )
-                        .await?;
-                        rows.pass(&looked);
-                        let browsed = look_sweep::browse_around(
-                            session(&mut client, clients).await?,
-                            world,
-                            items,
-                            viewpoint,
-                        )
-                        .await?;
-                        rows.pass(&browsed);
-                        Ok(())
-                    }
-                    Entry::Document(document) => {
-                        let race = reports.get(key).copied().flatten().ok_or(
-                            "bestiary-race-unavailable: authored report has no canonical wire race",
-                        )?;
-                        rows.pass("authored-creature-profile-to-bestiary-race");
-                        read_report(
-                            session(&mut client, clients).await?,
-                            &mut rows,
-                            race,
-                            &document.content.join("\n"),
-                        )
-                        .await
-                    }
-                    Entry::MapDocument(placement, text) => {
-                        rows.pass("authored-bundle-placement-text");
-                        read_document(
-                            session(&mut client, clients).await?,
-                            &mut rows,
-                            &routes,
-                            *placement,
-                            text,
-                        )
-                        .await
-                    }
-                    Entry::NestedMapDocument(placement, text) => read_nested_document(
+                Entry::Document(document) => {
+                    let race = reports.get(key).copied().flatten().ok_or(
+                        "bestiary-race-unavailable: authored report has no canonical wire race",
+                    )?;
+                    rows.pass("authored-creature-profile-to-bestiary-race");
+                    read_report(
+                        session(&mut client, clients).await?,
+                        &mut rows,
+                        race,
+                        &document.content.join("\n"),
+                    )
+                    .await
+                }
+                Entry::MapDocument(placement, text) => {
+                    rows.pass("authored-bundle-placement-text");
+                    read_document(
+                        session(&mut client, clients).await?,
+                        &mut rows,
+                        &routes,
+                        *placement,
+                        text,
+                    )
+                    .await
+                }
+                Entry::NestedMapDocument(placement, text) => {
+                    read_nested_document(
                         session(&mut client, clients).await?,
                         &mut rows,
                         &routes,
@@ -2225,120 +2481,125 @@ pub(super) async fn run(
                         )?,
                         text,
                     )
-                    .await,
-                    Entry::Interaction(placement, action) => {
-                        rows.pass(&format!("authored-action-placement: {action:?}"));
-                        map_action(
-                            &mut client,
-                            clients,
-                            &mut rows,
-                            &routes,
-                            *placement,
-                            *action,
-                        )
-                        .await
-                    }
-                    Entry::Claim => {
-                        let items = items
-                            .as_ref()
-                            .ok_or("missing claim item index")?
-                            .as_ref()
-                            .map_err(|error| format!("item-index: {error}"))?;
-                        let bindings = bindings
-                            .as_ref()
-                            .ok_or("missing claim bindings")?
-                            .as_ref()
-                            .map_err(|error| format!("claim-index: {error}"))?;
-                        let placement = bound_claim(bindings, key)?;
-                        rows.pass("server-bound-authored-chest");
-                        chest(
-                            session(&mut client, clients).await?,
-                            &mut rows,
-                            &routes,
-                            items,
-                            placement,
-                        )
-                        .await
-                    }
-                    Entry::Shrine(content) => {
-                        let items = items
-                            .as_ref()
-                            .ok_or("missing shrine item index")?
-                            .as_ref()
-                            .map_err(|error| format!("item-index: {error}"))?;
-                        let candidate_ids = content
-                            .shrine_source_ids
-                            .iter()
-                            .map(|&id| provisioning::item_reference(items, id))
-                            .collect::<TestResult<Vec<_>>>()?;
-                        let connected = session(&mut client, clients).await?;
-                        let at = shrine_position(
-                            &routes,
-                            &candidate_ids,
-                            tile(connected.world_spatial().actor_position)?,
-                        )?;
-                        rows.pass("authored-shrine-source-item");
-                        shrine(connected, &mut rows, &routes, at, content).await?;
-                        release(connected).await?;
-                        client = None;
-                        if wall(session(&mut client, clients).await?)
-                            .await?
-                            .claim_enabled
-                        {
-                            return Err(
+                    .await
+                }
+                Entry::Interaction(placement, action) => {
+                    rows.pass(&format!("authored-action-placement: {action:?}"));
+                    map_action(
+                        &mut client,
+                        clients,
+                        &mut rows,
+                        &routes,
+                        *placement,
+                        *action,
+                    )
+                    .await
+                }
+                Entry::Claim => {
+                    let items = items
+                        .as_ref()
+                        .ok_or("missing claim item index")?
+                        .as_ref()
+                        .map_err(|error| format!("item-index: {error}"))?;
+                    let bindings = bindings
+                        .as_ref()
+                        .ok_or("missing claim bindings")?
+                        .as_ref()
+                        .map_err(|error| format!("claim-index: {error}"))?;
+                    let placement = bound_claim(bindings, key)?;
+                    rows.pass("server-bound-authored-chest");
+                    chest(
+                        session(&mut client, clients).await?,
+                        &mut rows,
+                        &routes,
+                        items,
+                        placement,
+                    )
+                    .await
+                }
+                Entry::Shrine(content) => {
+                    let items = items
+                        .as_ref()
+                        .ok_or("missing shrine item index")?
+                        .as_ref()
+                        .map_err(|error| format!("item-index: {error}"))?;
+                    let candidate_ids = content
+                        .shrine_source_ids
+                        .iter()
+                        .map(|&id| provisioning::item_reference(items, id))
+                        .collect::<TestResult<Vec<_>>>()?;
+                    let connected = session(&mut client, clients).await?;
+                    let at = shrine_position(
+                        &routes,
+                        &candidate_ids,
+                        tile(connected.world_spatial().actor_position)?,
+                    )?;
+                    rows.pass("authored-shrine-source-item");
+                    shrine(connected, &mut rows, &routes, at, content).await?;
+                    release(connected).await?;
+                    client = None;
+                    if wall(session(&mut client, clients).await?)
+                        .await?
+                        .claim_enabled
+                    {
+                        return Err(
                             "shrine-reset-mismatch: claim remains enabled after fresh admission"
                                 .into(),
                         );
-                        }
-                        rows.pass("shrine-open-state-reset-on-admission");
-                        let connected = session(&mut client, clients).await?;
-                        approach(connected, &routes, at).await?;
-                        let before = wall(connected).await?;
-                        let opened = connected
-                            .session_mut()
-                            .use_object(content.entry_shrine.placement.as_bytes(), 0)
-                            .await?;
-                        if opened.disposition != UseDisposition::Committed {
-                            return Err(
-                                format!("shrine-reopen-refused: {:?}", opened.disposition).into()
-                            );
-                        }
-                        claim_daily(connected, 1).await?;
-                        let claimed = wall(connected).await?;
-                        if !claimed.claimed
-                            || claimed.claim_enabled
-                            || claimed.streak != before.streak.saturating_add(1).min(100_000)
-                        {
-                            return Err(format!(
-                                "shrine-claim-effect-mismatch: {before:?} -> {claimed:?}"
-                            )
-                            .into());
-                        }
-                        let custody = inventory(connected)?;
-                        rows.pass("daily-claim-committed-once");
-                        claim_daily(connected, 2).await?;
-                        if wall(connected).await? != claimed || inventory(connected)? != custody {
-                            return Err(
-                                "shrine-replay-mismatch: duplicate changed the wall or inventory"
-                                    .into(),
-                            );
-                        }
-                        rows.pass("duplicate-daily-claim-did-not-mutate-state");
-                        release(connected).await?;
-                        client = None;
-                        let connected = session(&mut client, clients).await?;
-                        if wall(connected).await? != claimed || inventory(connected)? != custody {
-                            return Err(
+                    }
+                    rows.pass("shrine-open-state-reset-on-admission");
+                    let connected = session(&mut client, clients).await?;
+                    approach(connected, &routes, at).await?;
+                    let before = wall(connected).await?;
+                    connected.service_liveness(USE_PACE).await?;
+                    let mut seen = seen::Seen::start(connected);
+                    let opened = connected
+                        .session_mut()
+                        .use_object(content.entry_shrine.placement.as_bytes(), 0)
+                        .await?;
+                    seen.note(&connected.take_events());
+                    evidence(&format!("interaction_shrine at={at:?} seen={seen:?}"));
+                    if opened.disposition != UseDisposition::Committed {
+                        return Err(
+                            format!("shrine-reopen-refused: {:?}", opened.disposition).into()
+                        );
+                    }
+                    claim_daily(connected, 1).await?;
+                    let claimed = wall(connected).await?;
+                    if !claimed.claimed
+                        || claimed.claim_enabled
+                        || claimed.streak != before.streak.saturating_add(1).min(100_000)
+                    {
+                        return Err(format!(
+                            "shrine-claim-effect-mismatch: {before:?} -> {claimed:?}"
+                        )
+                        .into());
+                    }
+                    let custody = inventory(connected)?;
+                    rows.pass("daily-claim-committed-once");
+                    claim_daily(connected, 2).await?;
+                    if wall(connected).await? != claimed || inventory(connected)? != custody {
+                        return Err(
+                            "shrine-replay-mismatch: duplicate changed the wall or inventory"
+                                .into(),
+                        );
+                    }
+                    rows.pass("duplicate-daily-claim-did-not-mutate-state");
+                    release(connected).await?;
+                    client = None;
+                    let connected = session(&mut client, clients).await?;
+                    if wall(connected).await? != claimed || inventory(connected)? != custody {
+                        return Err(
                             "shrine-durability-mismatch: daily claim lost after fresh admission"
                                 .into(),
                         );
-                        }
-                        rows.pass("daily-claim-persisted-across-admissions");
-                        Ok(())
                     }
+                    rows.pass("daily-claim-persisted-across-admissions");
+                    Ok(())
                 }
-            })
-            .await;
+            }
+        })
+        .await;
         match result {
             Ok(Ok(())) => {}
             Ok(Err(error)) => rows.fail(&error.to_string()),

@@ -1,0 +1,176 @@
+trigger	selector	id	kind	expected
+repeat	aid	20002	refusal	It is empty.
+repeat	aid	23111	effect	11
+repeat	aid	4669	local:MonsterSay	You've picked up here.
+repeat	aid	55023	advance	You already got your reward.
+repeat	aid	5523	advance	You already took the magnifier.
+repeat	pos	31974,32907,8	advance	The pile of bones is empty.
+repeat	pos	31996,31981,13	advance	It is empty.
+repeat	pos	32017,31981,14	advance	It is empty.
+repeat	pos	32031,32914,8	advance	The pile of bones is empty.
+repeat	pos	32054,31936,13	advance	It is empty.
+repeat	pos	32736,32282,8	advance	It is empty.
+repeat	pos	32944,32309,8	advance	It is empty.
+repeat	pos	32955,32282,10	advance	It is empty.
+repeat	pos	32970,32314,9	advance	It is empty.
+repeat	pos	32980,32308,9	advance	It is empty.
+repeat	pos	32983,32289,10	advance	It is empty.
+repeat	pos	33578,32527,14	advance	It is empty.
+repeat	pos	33663,32192,7	advance	It is empty.
+repeat	pos	33671,32203,7	advance	It is empty.
+repeat	pos	33683,32125,6	advance	It is empty.
+repeat	pos	33693,32185,8	advance	It is empty.
+repeat	pos	33703,32185,5	advance	It is empty.
+repeat	pos	33711,32108,4	advance	It is empty.
+repeat	uid	14052	advance	The pile of bones is empty.
+repeat	uid	20001	advance	This is empty!
+repeat	uid	24850	advance	The chest is empty.
+repeat	uid	3118	advance	The dead human is empty.
+repeat	uid	3164	advance	The chest is empty.
+repeat	uid	3200	advance	The wardrobe is empty.
+repeat	uid	57234	advance	It is empty.
+repeat	uid	57504	advance	Empty.
+repeat	uid	57518	advance	Empty.
+repeat	uid	57525	advance	Sorry
+repeat	uid	57526	advance	Sorry
+repeat	uid	57527	advance	Sorry
+repeat	uid	57743	advance	Empty.
+repeat	uid	57744	advance	Empty.
+step	aid	23102	effect	11
+step	aid	24545	effect	11
+step	aid	24872	effect	11
+step	aid	25001	advance	A strange ritual has taken place here. Report about it to the Gloot Brothers.
+step	aid	25024	advance	You found some more feathers on the grass near the wheat. Now you should have enough for an entire cloak.
+step	aid	25024	effect	3
+step	aid	25025	advance	You found some beautiful swan feathers in the dustbin.
+step	aid	25025	effect	3
+step	aid	25026	advance	You found some beautiful swan feathers entangled in the cactus stings.
+step	aid	25026	effect	3
+step	aid	25027	advance	You found some beautiful swan feathers beneath the dragon skull.
+step	aid	25027	effect	3
+step	aid	25028	advance	You found some more feaathers under the dead tree. Now you should have enough for an entire cloak.
+step	aid	25028	effect	3
+step	aid	25030	effect	49
+step	aid	25030	local:MonsterSay	You have gained a charge!
+step	aid	25031	effect	48
+step	aid	25031	local:MonsterSay	You are showered by strange energy!
+step	aid	34301	effect	11
+step	aid	34323	effect	11
+step	aid	35002	effect	11
+step	aid	4001	local:MonsterSay	You hear a rumbling from far away.
+step	aid	50000	effect	11
+step	aid	50087	effect	11
+step	aid	50091	advance	You have found the entrance to the hidden city of Beregar and may now use the ore wagon.
+step	aid	53800	effect	11
+step	aid	53801	effect	11
+step	aid	53802	effect	11
+step	aid	5540	advance	Due to the strength of an orc you are able to pass this rift.
+step	aid	5560	advance	You have found a lovely oasis with green fauna and juicy fruit. You didn't expect that.
+step	aid	57231	advance	Your escort has end.
+step	aid	57241	advance	You started an escort, get everyone to safety!
+step	aid	57242	advance	Your escort has end.
+step	aid	57746	effect	11
+step	aid	57747	effect	11
+step	aid	9029	effect	11
+step	aid	9032	effect	11
+step	uid	1061	local:MonsterSay	You discovered the necromantic altar and should report about it.
+step	uid	2243	effect	11
+step	uid	24889	effect	11
+step	uid	3163	local:MonsterSay	The temple has been corrupted and is lost. Zalamon should be informed about this as soon as possible.
+step	uid	35010	effect	11
+step	uid	35011	effect	11
+step	uid	35012	effect	11
+step	uid	35013	effect	11
+step	uid	35014	effect	11
+step	uid	35015	effect	11
+step	uid	35017	effect	11
+step	uid	35018	effect	11
+step	uid	35019	effect	11
+step	uid	40083	effect	11
+step	uid	40084	effect	11
+step	uid	40085	effect	11
+step	uid	40086	effect	11
+step	uid	40087	effect	11
+step	uid	40088	effect	11
+step	uid	40089	effect	11
+step	uid	40090	effect	11
+step	uid	40091	effect	11
+step	uid	50135	effect	11
+step	uid	50137	effect	11
+step	uid	50138	effect	11
+step	uid	50147	effect	11
+step	uid	9000	effect	11
+step	uid	9030	effect	11
+use	aid	12105	advance	You have found a tear of daraman.
+use	aid	20002	advance	You have found notes of a poacher.
+use	aid	23111	advance	The door opens.
+use	aid	40002	advance	You take some blood out of the hollow crystal. Hopefully it is actually a medusa's blood.
+use	aid	40002	effect	14
+use	aid	41714	local:MonsterSay	You slip through the door.
+use	aid	4636	advance	<BOOOOOOOONGGGGGG> A slow throbbing, like blood pulsing, runs through the floor.
+use	aid	4662	advance	Somebody left a card. It says: Looking for the scroll? Come find me. Take the stairs next to the students. Dorm.
+use	aid	4669	local:MonsterSay	You have found a crumpled paper.
+use	aid	4935	advance	The telescope provides a perfect view over the endless ocean - no land in sight
+use	aid	50806	advance	You have discovered a deceased warrior's skeleton. It seems he tried to hunt the dragons around here - and failed.
+use	aid	54386	advance	You have found a bone flute.
+use	aid	54386	effect	73
+use	aid	55023	advance	You have found a beach backpack.
+use	aid	5523	advance	Perfect! You took a wonderful loupe from this crate.
+use	aid	8815	local:MonsterSay	You feel very refreshed and relaxed.
+use	item	34015	effect	12
+use	pos	31974,32907,8	advance	You have found a sheet of paper.
+use	pos	31996,31981,13	advance	You have found a recipe for magical paint.
+use	pos	32017,31981,14	advance	You have found a minotaur skull.
+use	pos	32031,32914,8	advance	You have found a small crystal bell.
+use	pos	32054,31936,13	advance	You have found a troll skull.
+use	pos	32736,32282,8	advance	You have found a strange empty bucket.
+use	pos	32944,32309,8	advance	You have found a parchment of interest.
+use	pos	32955,32282,10	advance	You have found a ritual sword.
+use	pos	32970,32314,9	advance	You have found a ritual stone tablet.
+use	pos	32980,32308,9	advance	You have found a exultant ritual figurine.
+use	pos	32983,32289,10	advance	You have found a ritual figurine.
+use	pos	33578,32527,14	advance	You have found a acid resistant fishing rod.
+use	pos	33599,32533,14	advance	The inside of this barrel's lid has a word written onto it: 'O'kteth'.
+use	pos	33613,32515,15	advance	The chants in this book often contain the word 'K'muuh'.
+use	pos	33613,32515,15	effect	25
+use	pos	33616,32520,15	advance	The chants in this book often contain the word 'O'kteth.'.
+use	pos	33616,32520,15	effect	25
+use	pos	33618,32518,14	advance	This statue has a word written on her hand: 'N'ogalu'.
+use	pos	33621,32520,15	advance	The chants in this book often contain the word 'N'ogalu'.
+use	pos	33621,32520,15	effect	25
+use	pos	33624,32515,15	advance	All chants have been sung in the right order, you are deemed worthy. You are transported away...
+use	pos	33624,32515,15	effect	11
+use	pos	33624,32515,15	effect	25
+use	pos	33638,32507,14	advance	This end of the bed has a stack of notes hidden under it. There is only one word on all of them: 'T'sough'.
+use	pos	33663,32192,7	advance	You have found a colourful mushroom.
+use	pos	33671,32203,7	advance	You have found a anatomy book.
+use	pos	33683,32125,6	advance	You have found a orc skull.
+use	pos	33693,32185,8	advance	You have found a elven parchment.
+use	pos	33703,32185,5	advance	You have found a rosebush.
+use	pos	33711,32108,4	advance	You have found a elven parchment.
+use	uid	1052	local:MonsterSay	A ray of sunlight comes down from the heaven and hits the crystal. Wow. That probably means Fasuon is supporting.
+use	uid	14029	advance	You have found a family brooch.
+use	uid	14030	advance	You have found a parchment.
+use	uid	14031	advance	You have found a strange powder.
+use	uid	14032	advance	You have found a elven poetry book.
+use	uid	14033	advance	You have found a memory stone.
+use	uid	14034	advance	You have found a spectral dress.
+use	uid	14035	advance	You have found a torn log book.
+use	uid	14052	advance	You have found a blood goblet.
+use	uid	14091	advance	You have found a bag.
+use	uid	20001	advance	Quandon has been murdered! You should report to Sholley about it!.
+use	uid	24850	advance	You opened the Maxxen's chest.
+use	uid	3118	advance	You found Waldo's posthorn.
+use	uid	3164	advance	You have found a flask of poison.
+use	uid	3200	advance	You have found some clothes in wardrobe
+use	uid	40027	advance	You harvested some of the herb's flower buds. Bring them Morris for a reward.
+use	uid	40041	advance	You have found a funeral urn.
+use	uid	4663	advance	You have found an incantation fragment.
+use	uid	57234	advance	You have found gnomish pesticides.
+use	uid	57504	advance	You find nothing in the Ambassador's house. If he's in fact a traitor he got rid of any evidence that could incriminate him.
+use	uid	57518	advance	You have found a bark peeler.
+use	uid	57525	advance	You discover an owl resting in a tree. Thats special, because you have never seen an owl in all of Kilmaresh.
+use	uid	57526	advance	The arrow is still sticking in the tree. Fresh blood keeps trickling from the spot where the arrow hit the trunk.
+use	uid	57527	advance	You find a golden symbol at the bottom of the blood-filled basin.
+use	uid	57743	advance	You have found notes and coordinates.
+use	uid	57744	advance	Teleport.
