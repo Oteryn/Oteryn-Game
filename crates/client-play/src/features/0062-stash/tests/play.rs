@@ -18,6 +18,10 @@ struct Peer {
     logout_gate: oteryn_session::LogoutGate,
     prices: bool,
     amount_limit: bool,
+    /// The server refuses the stash requests.
+    refuse: bool,
+    /// The answers are repeated ones.
+    replayed: bool,
     reverse_pages: bool,
     emptied_last: bool,
     grow: bool,
@@ -42,7 +46,9 @@ impl Stepper for Peer {
     ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
         if command.capability != stash::CAPABILITY_STASH_V1 {
             let reply = self.feature(command).await?;
-            return crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply);
+            return crate::play::tests::tests_audit::fixture_feature_exchange(
+                command, progress, reply,
+            );
         }
         use crate::play::tests::tests_audit::wire_admission;
         use oteryn_session::test_support::wire;
@@ -177,7 +183,11 @@ impl Stepper for Peer {
         Ok(oteryn_session::GatedCommandResult {
             command_id: 1,
             server_sequence: 1,
-            status: CommandStatus::Accepted,
+            status: if self.replayed {
+                CommandStatus::DuplicateReplay
+            } else {
+                CommandStatus::Accepted
+            },
             payload,
         })
     }
@@ -203,8 +213,11 @@ impl Stepper for Peer {
                 command_id: 1,
                 server_sequence: 1,
                 status: CommandStatus::Accepted,
-                payload: encode_quick_loot_result(&QuickLootResult { items: Vec::new(), committed_corpse_count: None })
-                    .map_err(|_| SessionError::SessionUnusable)?,
+                payload: encode_quick_loot_result(&QuickLootResult {
+                    items: Vec::new(),
+                    committed_corpse_count: None,
+                })
+                .map_err(|_| SessionError::SessionUnusable)?,
             },
         )
     }
@@ -309,7 +322,11 @@ impl Stepper for Peer {
         }
         let wire = stash::encode_stash_reply(&reply).map_err(|_| SessionError::SessionUnusable)?;
         Ok(StashResponse {
-            status: CommandStatus::Accepted,
+            status: if self.refuse {
+                CommandStatus::Rejected
+            } else {
+                CommandStatus::Accepted
+            },
             reply: stash::decode_stash_reply(&wire).map_err(|_| SessionError::SessionUnusable)?,
         })
     }
@@ -596,8 +613,17 @@ fn stash_stow_and_withdraw_amount_limits_show_distinct_guidance() -> Result<(), 
                 link.open_stash();
                 ready(&link).await?;
                 for (intent, expected) in [
-                    (Intent::Stow(source.handle), "The requested amount exceeds the stash limit."),
-                    (Intent::Withdraw { row: 0, amount: 2_100 }, "You can only withdraw up to 20 stacks at a time from the stash."),
+                    (
+                        Intent::Stow(source.handle),
+                        "The requested amount exceeds the stash limit.",
+                    ),
+                    (
+                        Intent::Withdraw {
+                            row: 0,
+                            amount: 2_100,
+                        },
+                        "You can only withdraw up to 20 stacks at a time from the stash.",
+                    ),
                 ] {
                     link.stash_request(intent);
                     ready(&link).await?;

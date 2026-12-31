@@ -296,7 +296,7 @@ pub(super) struct Mailbox {
     pub(super) quest_legacy_lookup: Option<LegacyQuestLookup>,
     pub(super) quest_shutdown: bool,
     pub(super) stash: oteryn_client_ui::stash::StashPanel,
-    pub(super) stash_previous_order: Option<(bool, Option<u32>)>,
+    pub(super) stash_previous_order: Option<super::feature_0062_stash::protocol::StashOrder>,
     pub(super) stash_receipt_feedback: Option<String>,
     #[cfg(any(test, feature = "test-support"))]
     pub(super) stash_fixture_response: Option<oteryn_client_runtime::stash::StashResponse>,

@@ -35,7 +35,7 @@ pub(in crate::play) struct StashExchange {
     high: Option<u32>,
     probes: u8,
     committed: Option<StashResponse>,
-    previous_order: Option<(bool, Option<u32>)>,
+    previous_order: Option<StashOrder>,
     following: bool,
 }
 
@@ -43,7 +43,7 @@ impl StashExchange {
     pub(in crate::play) fn begin(
         mailbox: &Mailbox,
         command: StashCommand,
-        previous_order: Option<(bool, Option<u32>)>,
+        previous_order: Option<StashOrder>,
     ) -> Option<ExchangeRequest> {
         let (intent, filter) = stash::decode_stash_query(&command.payload).ok()?;
         let reverse = mailbox.stash.reverse;
@@ -166,6 +166,7 @@ impl ExchangeProjection for StashExchange {
                 return self.finish(mailbox, receipt);
             }
             mailbox.stash.container_stowed = None;
+            mailbox.restore_stash_order();
             mailbox.stash.feedback = Some("Stash request refused. Try again.".into());
             return ExchangeReduction::Applied;
         };
@@ -200,12 +201,7 @@ impl ExchangeProjection for StashExchange {
             ExchangeOutcome::Rearmed(_) | ExchangeOutcome::Transferred(_) => return,
             ExchangeOutcome::Released(reason) => {
                 mailbox.stash.container_stowed = None;
-                if let Some((reverse, last)) = mailbox.stash_previous_order.take() {
-                    mailbox.stash.reverse = reverse;
-                    mailbox.stash.last_server_page = last;
-                    mailbox.stash.preferences_edit =
-                        crate::play::feature_0017_attack::view::next_edit();
-                }
+                mailbox.restore_stash_order();
                 let feedback = match reason {
                     Release::QueueClosed => Some(tr!("The session has ended")),
                     Release::Unavailable => Some(tr!("Unavailable in this session")),
@@ -357,7 +353,8 @@ impl StashExchange {
             && response.reply.outcome == StashOutcome::AmountLimit
             && self.intent.action.stow_handle().is_some()
         {
-            mailbox.stash.feedback = Some(tr!("The requested amount exceeds the stash limit.").into());
+            mailbox.stash.feedback =
+                Some(tr!("The requested amount exceeds the stash limit.").into());
         }
         if response.reply.outcome == StashOutcome::Committed {
             Self::remember_receipt(mailbox);
@@ -366,9 +363,14 @@ impl StashExchange {
     }
 
     fn remember_receipt(mailbox: &mut Mailbox) {
-        mailbox.stash_receipt_feedback.clone_from(&mailbox.stash.feedback);
+        mailbox
+            .stash_receipt_feedback
+            .clone_from(&mailbox.stash.feedback);
         if let Some(feedback) = &mailbox.stash_receipt_feedback {
-            mailbox.connection.notices.confirm(ExchangeSlot::Stash, feedback);
+            mailbox
+                .connection
+                .notices
+                .confirm(ExchangeSlot::Stash, feedback);
         }
     }
 

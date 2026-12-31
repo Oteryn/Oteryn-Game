@@ -112,6 +112,14 @@ impl Outbox {
     }
 }
 
+/// A repeated answer to the same command is an answer as well.
+fn answered(status: CommandStatus) -> bool {
+    matches!(
+        status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    )
+}
+
 async fn prices(
     session: &mut impl Stepper,
     browse: &StashCommand,
@@ -135,7 +143,7 @@ async fn prices(
         .map_err(|_| SessionError::SessionUnusable)?,
     };
     let reply = session.feature(&inspect).await?;
-    if reply.status != CommandStatus::Accepted {
+    if !answered(reply.status) {
         return Ok("Refresh the stash and select the item again".into());
     }
     let Ok(definition) = stash::decode_stash_row_result(&reply.payload) else {
@@ -155,7 +163,7 @@ async fn prices(
                     .map_err(|_| SessionError::SessionUnusable)?,
             })
             .await?;
-        if reply.status == CommandStatus::Accepted
+        if answered(reply.status)
             && let Ok(quotes) = npc::decode_npc_prices(&reply.payload)
             && let [(id, price)] = quotes.as_slice()
             && *id == definition
@@ -176,7 +184,7 @@ async fn prices(
                 .map_err(|_| SessionError::SessionUnusable)?,
             })
             .await?;
-        if reply.status == CommandStatus::Accepted
+        if answered(reply.status)
             && let Ok(details) = market_details::decode_reply(&reply.payload)
         {
             match details {
