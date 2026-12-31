@@ -1,4 +1,5 @@
 use super::super::{ArtFallback, install, local_icons::clip, spawn};
+use super::own_symbols::GREY;
 use super::*;
 use crate::bevy_shell::local_art::tests::{TestResult, write};
 use bevy::ui::Pressed;
@@ -20,7 +21,9 @@ fn arts() -> Vec<Art> {
         arts.extend(parts.iter().map(|(art, ..)| *art));
     }
     arts.extend(SYMBOLS.iter().map(|(_, art)| *art));
+    arts.extend(CENTRED.iter().map(|(.., art)| *art));
     arts.extend([GREY[0], GREY[1], SKULL_STRIP, SHIELD_STRIP]);
+    arts.extend([SKILL_STRIP, GROUP_STRIP]);
     arts.extend([TIME, FLOORS]);
     arts
 }
@@ -51,6 +54,25 @@ fn a_full_folder_fills_every_icon_and_strip() -> TestResult {
     }
     for (key, _) in WHOLE.iter().chain(SYMBOLS) {
         assert!(icons.get(key).is_some(), "{key}");
+    }
+    for (key, _) in SKILLS.iter().chain(GROUPS) {
+        assert!(icons.get(key).is_some(), "{key}");
+    }
+    for skill in oteryn_client_ui::skill_progress::SKILL_LABELS {
+        assert!(SKILLS.iter().any(|(key, _)| *key == skill), "{skill}");
+    }
+    // No drawing of our own is left on the toolbar or among the fixed slots.
+    use crate::bevy_shell::ui::toolbar::grid;
+    for (label, ..) in grid::entries() {
+        let key = grid::key(label);
+        assert!(icons.get(&key).is_some(), "{key}");
+    }
+    for (key, _) in super::super::SLOTS {
+        // The centre button gives way to the floor picture of the same folder.
+        assert!(
+            *key == "minimap-centre" || icons.get(key).is_some(),
+            "{key}"
+        );
     }
     for (shield, count) in [(false, 6), (true, 11)] {
         assert!(mark(Some(&icons), shield, 0).is_none());

@@ -39,6 +39,10 @@ impl PlayView {
     }
 
     pub fn take_sound_cues(&mut self) -> Vec<super::state::SoundCue> {
-        std::mem::take(&mut self.sounds)
+        let mut cues = std::mem::take(&mut self.sounds);
+        for cue in &mut cues {
+            cue.place = cue.place.heard_from(self.own);
+        }
+        cues
     }
 }

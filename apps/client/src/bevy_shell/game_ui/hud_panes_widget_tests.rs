@@ -83,7 +83,6 @@ fn one_fixed_right_sidebar_holds_the_panel_then_the_default_widgets() -> TestRes
             "control-kill-tracker",
             "control-lens-help",
             "control-logout",
-            "control-manage",
             "control-manage-shortcuts",
             "control-options",
             "control-party",

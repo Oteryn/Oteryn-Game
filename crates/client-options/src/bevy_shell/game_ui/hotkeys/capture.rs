@@ -28,7 +28,7 @@ fn chord(key: KeyCode, held: &ButtonInput<KeyCode>) -> Option<String> {
             text.push_str(name);
         }
     }
-    let key = format!("{key:?}").to_ascii_uppercase();
+    let key = crate::bevy_shell::input::side_buttons::key_name(key);
     text.push_str(
         key.strip_prefix("KEY")
             .or_else(|| key.strip_prefix("DIGIT"))

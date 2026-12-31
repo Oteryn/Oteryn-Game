@@ -1,5 +1,6 @@
 //! Reuse the production winit normalizer; world pointers use the current physical viewport.
 pub mod hits;
+pub mod side_buttons;
 use super::{game_ui::modal::ModalGuard, owner::HostOwner, primary_button::TakesEnter};
 use bevy::prelude::*;
 use oteryn_input_actions::NormalizedInputEvent;

@@ -1,4 +1,4 @@
-use super::state::{MAX_PENDING_SOUNDS, SoundCue};
+use super::state::{MAX_PENDING_SOUNDS, SoundCue, SoundPlace};
 use crate::play::Pushed;
 use oteryn_session::{AppliedDelta, PresentationEvent, PresentationEventKind};
 
@@ -18,7 +18,7 @@ pub(in crate::play) fn presentation(
             cue_id,
             source,
             secondary_cue_id,
-            ..
+            position,
         } = event.kind
         {
             for id in [cue_id, secondary_cue_id] {
@@ -27,6 +27,12 @@ pub(in crate::play) fn presentation(
                         id,
                         source,
                         ambient: false,
+                        // His own sounds stay in the middle while he walks.
+                        place: if source == oteryn_session::PresentationSource::Own {
+                            SoundPlace::Here
+                        } else {
+                            SoundPlace::At(position)
+                        },
                     });
                 }
             }
@@ -38,6 +44,7 @@ pub(in crate::play) fn presentation(
                     id: cue_id,
                     source: oteryn_session::PresentationSource::Global,
                     ambient: true,
+                    place: SoundPlace::Here,
                 }],
             );
         }

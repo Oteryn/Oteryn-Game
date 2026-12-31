@@ -333,7 +333,7 @@ pub(super) fn spawn_rows(commands: &mut Commands, panel: Entity, skins: &Skins) 
 }
 
 /// The buttons of every window but the multi-action one, which acts on each press.
-pub(super) fn buttons() -> [(Edit, &'static str, &'static [EditorKind]); 13] {
+pub fn buttons() -> [(Edit, &'static str, &'static [EditorKind]); 13] {
     use EditorKind::{Action, Hotkey, Object, Passive, Spell, Text};
     [
         (

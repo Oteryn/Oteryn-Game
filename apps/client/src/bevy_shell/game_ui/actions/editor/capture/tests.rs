@@ -8,6 +8,10 @@ fn modifier_alone_and_simultaneous_keys_never_pick_a_binding() {
     assert_eq!(chord(&keys).as_deref(), Some("CTRL+3"));
     keys.press(KeyCode::KeyA);
     assert!(chord(&keys).is_none());
+    let mut buttons = ButtonInput::default();
+    buttons.press(KeyCode::ShiftLeft);
+    buttons.press(KeyCode::F35);
+    assert_eq!(chord(&buttons).as_deref(), Some("SHIFT+MOUSE5"));
     for key in ["ARROWLEFT", "KEYPAD7", "NUMPAD3", "ALT+F4", "ENTER"] {
         assert!(reserved(key));
     }

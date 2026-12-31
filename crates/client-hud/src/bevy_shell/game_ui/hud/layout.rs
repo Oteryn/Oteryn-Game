@@ -406,7 +406,7 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
         .entity(secure)
         .entry::<Node>()
         .and_modify(|mut node| node.height = px(21.));
-    let icon = super::super::art::fixed(commands, &skins.font, "combat-secure", Vec2::splat(12.));
+    let icon = super::super::art::fixed(commands, &skins.font, "combat-secure", Vec2::splat(14.));
     commands.entity(secure).add_child(icon);
     let pvp = grid(commands, 2);
     commands

@@ -19,9 +19,13 @@ pub(crate) use oteryn_client_kit::bevy_shell::game_ui::art::own_icons::*;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::game_ui::art::own_icons::{
-    BOOST, BUTTONS, FLOORS, GREY, PURSE, Pair, Part, SHEETS, SHIELD_STRIP, SIDEBAR, SKULL_STRIP,
-    SMALL_BUTTONS, STATES, SYMBOLS, TIME, WHOLE, fill, mark, slot,
+    BOOST, BUTTONS, CENTRED, FLOORS, GROUP_STRIP, GROUPS, PURSE, Pair, Part, SHEETS, SHIELD_STRIP,
+    SIDEBAR, SKILL_STRIP, SKILLS, SKULL_STRIP, SMALL_BUTTONS, STATES, TIME, WHOLE, fill, mark,
+    slot,
 };
+#[allow(unused_imports)]
+#[cfg(test)]
+use own_symbols::SYMBOLS;
 
 #[cfg(test)]
 mod tests;

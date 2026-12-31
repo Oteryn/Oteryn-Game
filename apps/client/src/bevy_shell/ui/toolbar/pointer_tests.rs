@@ -22,7 +22,9 @@ mod batch36_right_click;
 mod beside_windows;
 
 /// The fixed column's buttons, always beside the configurable grid.
-const FIXED: [&str; 4] = ["Store", "Options", "Logout", "Manage"];
+const FIXED: [&str; 3] = ["Store", "Options", "Logout"];
+/// The grid's button of the window of the button row.
+const MANAGE: &str = "tibia.manage_shortcuts";
 
 fn find(app: &mut App, wanted: &str) -> Option<Entity> {
     let world = app.world_mut();
@@ -86,7 +88,7 @@ fn store_click_opens_the_store_window() -> TestResult {
 fn options_and_manage_clicks_open_their_windows() -> TestResult {
     scenario(|| {
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
-        client.click("Manage", |app| find(app, "Manage"))?;
+        client.click("Manage", |app| find(app, MANAGE))?;
         assert!(client.app.world().resource::<Manager>().open);
 
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;

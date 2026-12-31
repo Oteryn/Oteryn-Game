@@ -62,7 +62,7 @@ fn a_hidden_and_a_moved_button_and_the_defaults_stay_after_a_restart() -> TestRe
         let mut client = started(&path)?;
         assert_eq!(row(&mut client)?, DEFAULT);
 
-        client.click("Manage", |app| find(app, "Manage"))?;
+        client.click("Manage", |app| find(app, MANAGE))?;
         client.click_scrolled("the box of the VIP button", |app| {
             beside(app, "[x] VIP", "[x] VIP")
         })?;
@@ -84,7 +84,7 @@ fn a_hidden_and_a_moved_button_and_the_defaults_stay_after_a_restart() -> TestRe
 
         let mut client = started(&path)?;
         assert_eq!(row(&mut client)?, expected, "after the restart");
-        client.click("Manage", |app| find(app, "Manage"))?;
+        client.click("Manage", |app| find(app, MANAGE))?;
         client.click("Restore defaults", |app| {
             button_captioned(app, "Restore defaults")
         })?;
@@ -94,6 +94,21 @@ fn a_hidden_and_a_moved_button_and_the_defaults_stay_after_a_restart() -> TestRe
 
         let mut client = started(&path)?;
         assert_eq!(row(&mut client)?, DEFAULT, "the defaults after the restart");
+        Ok(())
+    })
+}
+
+#[test]
+fn the_window_stays_in_reach_without_its_button_in_the_grid() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |owner, _| {
+            let rest = DEFAULT.iter().filter(|id| **id != MANAGE);
+            owner.settings.preferences.toolbar_order =
+                Some(rest.map(|id| (*id).to_owned()).collect());
+            Ok(())
+        })?;
+        client.click("Manage", |app| find(app, "Manage"))?;
+        assert!(client.app.world().resource::<Manager>().open);
         Ok(())
     })
 }

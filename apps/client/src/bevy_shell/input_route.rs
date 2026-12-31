@@ -115,7 +115,7 @@ pub(in crate::bevy_shell) fn route(
             Ok(events) => events,
             Err(_) => input.adapter.notify_device_lost(),
         };
-        for event in events {
+        for event in events.into_iter().map(super::input::side_buttons::as_key) {
             #[cfg(feature = "live-ui")]
             if ui.editor.is_some() && live_editor_key(&event) {
                 continue;

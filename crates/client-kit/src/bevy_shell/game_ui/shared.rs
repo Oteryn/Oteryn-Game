@@ -151,7 +151,7 @@ pub fn chord(held: &ButtonInput<KeyCode>) -> Option<String> {
             out.push_str(name);
         }
     }
-    let raw = format!("{key:?}").to_ascii_uppercase();
+    let raw = crate::bevy_shell::input::side_buttons::key_name(*key);
     out.push_str(
         raw.strip_prefix("KEY")
             .or_else(|| raw.strip_prefix("DIGIT"))
