@@ -323,6 +323,39 @@ fn opened_local_chat_channels_restore_after_restart() -> Result<(), Box<dyn std:
 }
 
 #[test]
+fn a_saved_room_the_character_may_not_enter_is_asked_for_once()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::{ChatIntent, ChatRoom};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.chat_initialize(true);
+    let mut settings = crate::play::SettingsState::new(None);
+    settings.preferences.console.public_rooms = ChatRoom::ALL.map(|room| room == ChatRoom::Help);
+    settings.sync_chat_context(&link);
+    let open = ChatIntent::OpenRoom(ChatRoom::Help);
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::ChatPublic(intent) if intent == open
+    ));
+    outbox.chat_public_result(
+        &open,
+        &oteryn_session::ChatOutcome {
+            command_id: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            disposition: oteryn_session::ChatDisposition::NotAllowed,
+            wait_seconds: 0,
+            result_server_sequence: 1,
+        },
+    );
+    // No retry wait here: only the refusal keeps the saved room from being asked for again.
+    let mut again = crate::play::SettingsState::new(None);
+    again.preferences.console.public_rooms = settings.preferences.console.public_rooms;
+    again.sync_chat_context(&link);
+    assert!(commands.try_recv().is_err());
+    assert!(again.preferences.console.public_rooms.contains(&true));
+    Ok(())
+}
+
+#[test]
 fn saved_channels_request_public_membership_and_restore_conversations()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_client_ui::chat::ChannelTab;

@@ -17,11 +17,15 @@ impl Outbox {
                 .metadata
                 .observe(&lines, receipt_time());
             mailbox.chat.console.judge_arrivals(&own);
-            mailbox.chat.received = mailbox.chat.received.wrapping_add(mailbox.chat.pending_lines);
+            mailbox.chat.received = mailbox
+                .chat
+                .received
+                .wrapping_add(mailbox.chat.pending_lines);
             mailbox.chat.pending_lines = 0;
             mailbox.chat.lines = lines.clone();
             mailbox.chat.console.sync_rooms(rooms);
             mailbox.chat.discard_ended_draft();
+            let lines = mailbox.chat.console.metadata.accepted(lines);
             oteryn_client_ui::chat_public_channels::replace_state(
                 &mut mailbox.chat_public,
                 rooms,
@@ -39,11 +43,15 @@ impl Outbox {
             .metadata
             .observe(&lines, receipt_time());
         mailbox.chat.console.judge_arrivals(&own);
-        mailbox.chat.received = mailbox.chat.received.wrapping_add(mailbox.chat.pending_lines);
+        mailbox.chat.received = mailbox
+            .chat
+            .received
+            .wrapping_add(mailbox.chat.pending_lines);
         mailbox.chat.pending_lines = 0;
         mailbox.chat.lines = lines.clone();
         mailbox.chat.console.sync_rooms(rooms);
         mailbox.chat.discard_ended_draft();
+        let lines = mailbox.chat.console.metadata.accepted(lines);
         oteryn_client_ui::chat_public_channels::replace_state(
             &mut mailbox.chat_public,
             rooms,
@@ -66,8 +74,13 @@ impl Outbox {
             oteryn_session::ChatIntent::OpenRoom(_) | oteryn_session::ChatIntent::CloseRoom(_)
         );
         if refused && management {
-            mailbox.chat.console.focus = None;
+            mailbox.chat.console.forget_awaited();
             mailbox.chat.feedback = mailbox.chat_public.feedback.clone();
+        }
+        if outcome.disposition == oteryn_session::ChatDisposition::NotAllowed
+            && let oteryn_session::ChatIntent::OpenRoom(room) = intent
+        {
+            mailbox.chat.console.barred_rooms.insert(*room);
         }
         if mailbox.chat.pending && matches!(intent, oteryn_session::ChatIntent::Room { .. }) {
             oteryn_client_ui::chat::apply_result(&mut mailbox.chat, outcome);

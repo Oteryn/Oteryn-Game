@@ -11,9 +11,17 @@ impl PlayLink {
     /// Opens the private-channel window of the shared frontend and refreshes its list.
     pub fn chat_private_open(&self) {
         let mut mailbox = lock(&self.mailbox);
-        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::ChatPrivate, &self.commands, |mailbox, commands| {
-            super::input::enqueue(mailbox, commands, oteryn_client_ui::chat_private_channel::Intent::List);
-        });
+        mailbox.open_panel_read(
+            crate::play::activity_scope::PanelRead::ChatPrivate,
+            &self.commands,
+            |mailbox, commands| {
+                super::input::enqueue(
+                    mailbox,
+                    commands,
+                    oteryn_client_ui::chat_private_channel::Intent::List,
+                );
+            },
+        );
     }
 }
 
@@ -60,7 +68,19 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
         submit: |mailbox, commands, action, values| {
             use crate::play::feature_0115_mail::view::form::field;
             let intent = match action {
-                0 => Intent::Create,
+                0 => match mailbox
+                    .chat_private
+                    .list
+                    .as_ref()
+                    .and_then(|list| list.own_channel)
+                {
+                    Some(own) => {
+                        mailbox.chat_private.channel = Some(own);
+                        super::input::enqueue(mailbox, commands, Intent::Join);
+                        return;
+                    }
+                    None => Intent::Create,
+                },
                 1 => Intent::List,
                 2 => Intent::Join,
                 3 => Intent::Leave,
@@ -72,7 +92,10 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             let channel = field(&values, 0).parse::<u16>().ok().filter(|channel| {
                 mailbox.chat_private.list.as_ref().is_some_and(|list| {
                     list.own_channel == Some(*channel)
-                        || list.invited.iter().any(|invite| invite.channel_id == *channel)
+                        || list
+                            .invited
+                            .iter()
+                            .any(|invite| invite.channel_id == *channel)
                 })
             });
             match channel {

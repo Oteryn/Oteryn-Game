@@ -59,13 +59,26 @@ impl Outbox {
         {
             mailbox.chat_private.text.clear();
         }
-        oteryn_client_ui::chat_private_channel::apply_result(&mut mailbox.chat_private, outcome);
+        // A line sent from the console leaves the operation of the channel window waiting.
+        let answers_window = !matches!(command, PrivateChannelIntent::Say { .. })
+            || mailbox
+                .chat_private
+                .pending_intent
+                .is_none_or(|waiting| waiting == Intent::Send);
+        if answers_window {
+            oteryn_client_ui::chat_private_channel::apply_result(
+                &mut mailbox.chat_private,
+                outcome,
+            );
+        }
         oteryn_client_ui::chat::private_result(&mut mailbox.chat, pending, channel, outcome);
         if matches!(
             command,
             PrivateChannelIntent::Join { .. }
                 | PrivateChannelIntent::Create
                 | PrivateChannelIntent::Leave { .. }
+                | PrivateChannelIntent::Invite { .. }
+                | PrivateChannelIntent::Exclude { .. }
         ) && let Some(feedback) = &mailbox.chat_private.feedback
         {
             mailbox.chat.feedback = Some(feedback.clone());

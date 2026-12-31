@@ -407,7 +407,10 @@ impl Mailbox {
         destination.market.open = self.market.open;
         // The shell opened the console for this admission and will not open it again.
         destination.chat.open = self.chat.open;
-        destination.chat.follow_handoff(&self.chat);
+        destination.chat.follow_handoff(
+            &self.chat,
+            self.dialogue.open && self.dialogue.target.is_some(),
+        );
         if self.scope_session.is_none() {
             // An entry made for training opened its window before the first scope arrived.
             destination.properties.training.open = self.properties.training.open;

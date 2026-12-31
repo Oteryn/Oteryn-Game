@@ -112,6 +112,13 @@ pub struct Console {
     /// The selected channel tab; `None` while a fixed tab is selected.
     pub current: Option<ChannelTab>,
     pub focus: Option<PendingFocus>,
+    /// Counts the tabs the player chose. A channel the server confirms after another choice
+    /// opens its tab, but the draft stays with the tab the player is on.
+    choices: u64,
+    /// The choice at which the awaited channel was asked for.
+    asked_at: Option<u64>,
+    /// Rooms the server does not let this character into; a saved room is not asked for again.
+    pub barred_rooms: oteryn_client_runtime::chat_public_channels::ChatRoomSet,
     /// Counts the drafts lost with a selected channel that the server ended. An editor holding
     /// text from an older count clears it, and that text is not sent.
     pub drafts: u64,
@@ -168,6 +175,9 @@ impl Default for Console {
             channels: Vec::new(),
             current: None,
             focus: None,
+            choices: 0,
+            asked_at: None,
+            barred_rooms: Default::default(),
             drafts: 0,
             draft_ended: false,
             npc_lines: Vec::new(),
@@ -255,6 +265,7 @@ impl Console {
         }
     }
     pub fn select(&mut self, tab: ConsoleTab) {
+        self.choices = self.choices.wrapping_add(1);
         self.tab_filters[self.tab as usize] = self.show_messages;
         self.tab = tab;
         self.current = None;
@@ -312,6 +323,31 @@ impl Console {
             self.unread_local = true;
         }
     }
+    /// The player asked for a channel that opens once the server confirms it.
+    pub(super) fn await_channel(&mut self) {
+        self.asked_at = Some(self.choices);
+    }
+    /// The channel asked for last opens beside the selected tab: nobody chose it now.
+    pub fn await_in_background(&mut self) {
+        self.asked_at = Some(self.choices.wrapping_sub(1));
+    }
+    pub fn forget_awaited(&mut self) {
+        self.focus = None;
+        self.asked_at = None;
+    }
+    /// Opens the tab of a confirmed channel, and selects it unless the player chose another
+    /// tab since it was asked for.
+    pub(super) fn channel_confirmed(&mut self, channel: ChannelTab) {
+        if self
+            .asked_at
+            .take()
+            .is_none_or(|asked| asked == self.choices)
+        {
+            self.open_channel(channel);
+        } else if !self.channels.contains(&channel) {
+            self.channels.push(channel);
+        }
+    }
     fn select_channel(&mut self, channel: ChannelTab) {
         self.unread_channels.retain(|tab| *tab != channel);
         if let ChannelTab::Conversation(name) = &channel {
@@ -322,6 +358,7 @@ impl Console {
     }
     /// Open a channel tab (once) and select it.
     pub fn open_channel(&mut self, channel: ChannelTab) {
+        self.choices = self.choices.wrapping_add(1);
         if let Some(existing) = self.channels.iter().find(|tab| match (tab, &channel) {
             (ChannelTab::Conversation(open), ChannelTab::Conversation(name)) => {
                 open.eq_ignore_ascii_case(name)
@@ -407,6 +444,7 @@ impl Console {
         }
     }
     pub fn select_index(&mut self, index: usize) -> bool {
+        self.choices = self.choices.wrapping_add(1);
         if let Some(tab) = FIXED_TABS.get(index) {
             self.select(*tab);
         } else if let Some(channel) = self
@@ -452,7 +490,7 @@ impl Console {
             }
             if rooms.contains(room) && self.focus == Some(PendingFocus::Tab(tab.clone())) {
                 self.focus = None;
-                self.select_channel(tab);
+                self.channel_confirmed(tab);
             }
         }
     }
@@ -480,7 +518,7 @@ impl Console {
             && let Some(id) = list.and_then(|list| list.own_channel)
         {
             self.focus = None;
-            self.open_channel(ChannelTab::Private(id));
+            self.channel_confirmed(ChannelTab::Private(id));
         }
     }
     /// The kept NPC lines and how many lines arrived so far, repeated ones included.
@@ -570,12 +608,16 @@ impl ChatPanel {
     }
     /// A scope handoff starts a new console on Local Chat. The counts go on from the old one, so
     /// nothing waits for an answer to a line the handoff dropped. A draft typed for the selected
-    /// channel is lost with it; text typed on a receive-only tab was for Local Chat and stays.
-    pub fn follow_handoff(&mut self, old: &Self) {
+    /// channel is lost with it, as is one for the NPC the player talked to; other text typed on a
+    /// receive-only tab was for Local Chat and stays.
+    pub fn follow_handoff(&mut self, old: &Self, talking_to_npc: bool) {
         self.scope = old.scope.wrapping_add(1);
         self.console.drafts = old.console.drafts;
         // The player's choice holds for the lines that arrive before the preferences are applied.
         self.console.filters = old.console.filters;
+        self.console
+            .communication
+            .clone_from(&old.console.communication);
         if old.draft_discarded() {
             self.feedback.clone_from(&old.feedback);
         }
@@ -583,7 +625,7 @@ impl ChatPanel {
             .console
             .current
             .as_ref()
-            .filter(|tab| !tab.receive_only())
+            .filter(|tab| !tab.receive_only() || talking_to_npc && **tab == ChannelTab::Npc)
         {
             self.console.current = Some(channel.clone());
             self.console.end_channel(channel);
