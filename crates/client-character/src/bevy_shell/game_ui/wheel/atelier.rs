@@ -26,10 +26,11 @@ const CELL: Vec2 = Vec2::new(162., 113.);
 /// The room of a full-width button in a box at the side, and of one beside a scroll bar.
 const WIDE: f32 = 132.;
 const NARROW: f32 = 120.;
+/// The gems of one quality at hand, their price, and what keeps the player from revealing one.
+type Kind = (Option<u64>, Option<u64>, bool, Vec<String>);
 #[derive(PartialEq)]
 struct Unrevealed {
-    /// The gems at hand, their price, and what keeps the player from revealing one.
-    kinds: Vec<(Option<u64>, Option<u64>, bool, Vec<String>)>,
+    kinds: Vec<Kind>,
     ready: bool,
     /// Whether the last answer of the server found the player outside a temple.
     outside: bool,
