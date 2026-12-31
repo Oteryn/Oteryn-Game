@@ -158,6 +158,10 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         if let Some(next) = next
             && let Some(state) = states.get_mut(&runtime, actor, session)
         {
+            // The level is told before the island advice.
+            let messages = &self.states.server_messages;
+            messages.announce_levels(session, state.trained_levels());
+            messages.announce_levels(session, next.trained_levels());
             *state = next;
         }
         if let Some(advice) = advice {

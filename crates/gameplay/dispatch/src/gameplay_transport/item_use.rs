@@ -637,6 +637,14 @@ mod action_bar_cooldown_tests {
         use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::cues;
         let now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(1);
         let (mut runtime, actor, session) = player::runtime_with_player(86);
+        let at = crate::foundation::MovementLocalPosition {
+            x: 1,
+            y: 1,
+            floor: 7,
+        };
+        runtime
+            .initialize_movement_test_position(actor, at)
+            .map_err(|error| format!("{error:?}"))?;
         let mut states = ChannelSpellStates::default();
         states
             .initialize(&runtime, actor, session, player::FACTS, (0, 0), now)

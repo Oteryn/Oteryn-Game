@@ -78,6 +78,7 @@ impl NativeSummonOwner {
         policy: &mut dyn SummonLocationPolicy,
         now: u64,
     ) {
+        self.born.clear();
         let Ok(catalog) = NativeSummonCatalog::for_actor(runtime, native, actor) else {
             return;
         };
@@ -86,10 +87,18 @@ impl NativeSummonOwner {
         };
         let _ = runtime.retire_current_native_summons(stamp);
         for proposal in &report.summon_proposals {
-            let _ = self.execute_registered(
+            if let Ok(receipt) = self.execute_registered(
                 runtime, stamp, &catalog, proposal, policy, native, table, now,
-            );
+            ) && receipt.newly_created
+            {
+                self.born.push(receipt);
+            }
         }
         table.sweep_dead(runtime);
+    }
+
+    /// Takes the children the last consumed report brought, each once.
+    pub fn take_born(&mut self) -> Vec<SummonReceipt> {
+        std::mem::take(&mut self.born)
     }
 }
