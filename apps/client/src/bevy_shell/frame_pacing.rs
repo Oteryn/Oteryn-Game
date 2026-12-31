@@ -84,10 +84,7 @@ pub(super) fn pace(
     let now = Instant::now();
     pacer.begin_redraw(now, settings);
     pacer.presented(now);
-    let latency = owner
-        .play
-        .as_ref()
-        .and_then(|play| play.link.performance_command_latency());
+    let latency = owner.play.as_ref().and_then(|play| play.link.ping());
     let label = pacer.indicator(now, settings, latency);
     for (mut text, mut node, cursor) in &mut indicators {
         let display = if label.is_some() {

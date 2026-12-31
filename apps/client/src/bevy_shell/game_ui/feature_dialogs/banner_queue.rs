@@ -120,6 +120,7 @@ fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Que
             if !titles.pending
                 && queue.next_title_refresh.is_none_or(|next| now >= next)
                 && !play.view.gameplay_input_blocked(&play.link)
+                && play.link.quiet_read()
             {
                 if loaded {
                     play.link.refresh_own_character_titles();

@@ -78,6 +78,18 @@ pub(crate) struct TcpHistory {
     pub last: Option<(Instant, Tcp)>,
     pub differences: VecDeque<u32>,
 }
+impl Stats {
+    /// The measured round trip of the live connection.
+    pub(crate) fn round_trip(&self) -> Option<(Instant, Duration)> {
+        let tcp = self
+            .tcp
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        tcp.last
+            .filter(|_| self.active.load(Relaxed))
+            .map(|(at, tcp)| (at, Duration::from_micros(u64::from(tcp.rtt_us))))
+    }
+}
 impl TcpHistory {
     fn push(&mut self, now: Instant, tcp: Tcp) {
         if let Some((_, previous)) = self.last {
@@ -269,5 +281,32 @@ mod tests {
         }
         assert_eq!(h.differences.len(), 10);
         assert!(h.differences.iter().all(|d| *d == 1000));
+    }
+    #[test]
+    fn the_round_trip_is_the_last_one_of_the_live_connection() {
+        let stats = Stats {
+            id: 1,
+            start: Instant::now(),
+            active: AtomicBool::new(true),
+            rx: Direction::default(),
+            tx: Direction::default(),
+            tcp: Mutex::default(),
+        };
+        assert!(stats.round_trip().is_none());
+        for rtt_us in [90_000, 45_000] {
+            let tcp = Tcp {
+                rtt_us,
+                ..Default::default()
+            };
+            stats
+                .tcp
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(Instant::now(), tcp);
+        }
+        let ping = stats.round_trip().map(|(_, time)| time);
+        assert_eq!(ping, Some(Duration::from_millis(45)));
+        stats.active.store(false, Relaxed);
+        assert!(stats.round_trip().is_none());
     }
 }
