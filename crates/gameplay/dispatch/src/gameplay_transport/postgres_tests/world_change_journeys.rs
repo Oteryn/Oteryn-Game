@@ -1201,7 +1201,7 @@ async fn jars(
     for _ in 0..2 {
         assert_eq!(
             jar_use(o, p, binding.jars[0]).await?,
-            UseDisposition::RequirementNotMet
+            UseDisposition::PremiumRequired
         );
         assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
     }

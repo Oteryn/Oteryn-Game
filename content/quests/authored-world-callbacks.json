@@ -6337,7 +6337,11 @@
       "lever": null,
       "reversible": false,
       "passages": [],
-      "teleport": null,
+      "teleport": {
+        "x": 33524,
+        "y": 31464,
+        "floor": -14
+      },
       "offerings": [],
       "return_on_failure": true,
       "failure_message": null,
