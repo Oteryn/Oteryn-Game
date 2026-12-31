@@ -431,6 +431,27 @@ impl Mailbox {
         destination.discovery.inspection.catalogue_open = self.discovery.inspection.catalogue_open;
         destination.market.open = self.market.open;
         destination.market.scope = self.market.scope.wrapping_add(1);
+        // The shell saves these as the player's choices: a reset would be saved as an edit.
+        destination.quest.tracker_open = self.quest.tracker_open;
+        destination.quest.tracker.auto_add = self.quest.tracker.auto_add;
+        destination.quest.tracker.auto_remove = self.quest.tracker.auto_remove;
+        destination.imbue.tracker_hidden = self.imbue.tracker_hidden;
+        // The two creature trackers stay open and read their lists again.
+        let trackers = &mut destination.cyclopedia_tracker;
+        trackers.bestiary_widget_open = self.cyclopedia_tracker.bestiary_widget_open;
+        trackers.bosstiary_widget_open = self.cyclopedia_tracker.bosstiary_widget_open;
+        trackers.queued = [
+            trackers.bestiary_widget_open,
+            trackers.bosstiary_widget_open,
+        ]
+        .map(|open| {
+            open.then(|| {
+                (
+                    oteryn_client_ui::cyclopedia_tracker::Intent::Read,
+                    String::new(),
+                )
+            })
+        });
         // The shell opened the console for this admission and will not open it again.
         destination.chat.open = self.chat.open;
         destination.chat.follow_handoff(

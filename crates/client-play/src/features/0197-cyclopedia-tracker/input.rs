@@ -32,8 +32,10 @@ impl PlayLink {
     /// Sends the request a tracker queued behind the other tracker's, once that one answered.
     pub fn cyclopedia_tracker_flush(&self) {
         let mut mailbox = lock(&self.mailbox);
+        // What an activity change left waiting goes once the destination is ready for it.
+        let entering = mailbox.scope_pending || mailbox.scope_initialize;
         let panel = &mut mailbox.cyclopedia_tracker;
-        if panel.pending {
+        if panel.pending || entering || !panel.selected {
             return;
         }
         // The window that did not ask last goes first, so neither waits forever.
