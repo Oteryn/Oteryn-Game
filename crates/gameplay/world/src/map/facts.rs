@@ -213,7 +213,8 @@ struct PlacedDoorEntry {
 #[derive(Debug, Default)]
 pub struct BundleFacts {
     daily_variant_passages: BTreeSet<(u16, u16, i8)>,
-    palette: Vec<PaletteFacts>,
+    // The large facts that boot settles are shared by every Channel and copy of this map.
+    palette: Arc<Vec<PaletteFacts>>,
     /// Movement targets may be unplaced; these are resolved by the same served Item index.
     movement_definitions: BTreeMap<u16, EntryFacts>,
     /// Blocking facts retained from the same native owner as unplaced states.
@@ -222,13 +223,13 @@ pub struct BundleFacts {
     /// `(compact id, palette index)` ascending by id, for the ids only one palette entry has.
     ids: Vec<(u32, u32)>,
     /// `(placement key, placement)` ascending by key.
-    placements: Vec<(u64, Placement)>,
+    placements: Arc<Vec<(u64, Placement)>>,
     depot_towns: BTreeSet<u16>,
-    map_source_items: BTreeMap<u64, CapturedMapItem>,
-    map_source_children: BTreeMap<u64, Vec<u64>>,
+    map_source_items: Arc<BTreeMap<u64, CapturedMapItem>>,
+    map_source_children: Arc<BTreeMap<u64, Vec<u64>>>,
     unsupported_source_containers: BTreeSet<u64>,
     /// Ascending `(tile, source House id)`, retained from the bundle's tile fact.
-    houses: Vec<(TilePos, u32)>,
+    houses: Arc<Vec<(TilePos, u32)>>,
     house_doors: Vec<(TilePos, u32, u8, Option<u64>)>,
     doors: DoorBook,
     door_entry: BTreeMap<TilePos, Vec<PlacedDoorEntry>>,
@@ -250,8 +251,9 @@ impl BundleFacts {
     ) {
         self.daily_variant_passages.extend(positions);
     }
-    #[cfg(any(test, feature = "test-support"))]
-    pub(super) fn fresh_for_test(&self) -> Self {
+    /// The same settled facts for another Channel, with doors and every other changing fact as
+    /// they were when the bundle was booted.
+    pub(super) fn for_channel(&self) -> Self {
         Self {
             palette: self.palette.clone(),
             movement_definitions: self.movement_definitions.clone(),
@@ -266,9 +268,21 @@ impl BundleFacts {
             houses: self.houses.clone(),
             daily_variant_passages: self.daily_variant_passages.clone(),
             house_doors: self.house_doors.clone(),
-            doors: self.doors.fresh_for_test(),
-            ..Self::default()
+            doors: self.doors.for_channel(),
+            door_entry: self.door_entry.clone(),
+            rotations: Mutex::default(),
+            callbacks: Arc::default(),
+            monster_steps: Mutex::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn shares_settled_facts(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.palette, &other.palette)
+            && Arc::ptr_eq(&self.placements, &other.placements)
+            && Arc::ptr_eq(&self.map_source_items, &other.map_source_items)
+            && Arc::ptr_eq(&self.map_source_children, &other.map_source_children)
+            && Arc::ptr_eq(&self.houses, &other.houses)
     }
 
     /// A qualified Source owner may use the same bounded volatile-item model
@@ -360,32 +374,39 @@ impl BundleFacts {
             movement_solidities: self.movement_solidities.clone(),
             movement_blocks: self.movement_blocks.clone(),
             ids: self.ids.clone(),
-            placements,
+            placements: Arc::new(placements),
             depot_towns: self.depot_towns.clone(),
-            map_source_items: self
-                .map_source_items
-                .iter()
-                .filter(|(key, _)| view::placement_of(**key).is_some_and(|(pos, _)| inside(pos)))
-                .map(|(key, node)| (*key, node.clone()))
-                .collect(),
-            map_source_children: self
-                .map_source_children
-                .iter()
-                .filter(|(key, _)| view::placement_of(**key).is_some_and(|(pos, _)| inside(pos)))
-                .map(|(key, children)| (*key, children.clone()))
-                .collect(),
+            map_source_items: Arc::new(
+                self.map_source_items
+                    .iter()
+                    .filter(|(key, _)| {
+                        view::placement_of(**key).is_some_and(|(pos, _)| inside(pos))
+                    })
+                    .map(|(key, node)| (*key, node.clone()))
+                    .collect(),
+            ),
+            map_source_children: Arc::new(
+                self.map_source_children
+                    .iter()
+                    .filter(|(key, _)| {
+                        view::placement_of(**key).is_some_and(|(pos, _)| inside(pos))
+                    })
+                    .map(|(key, children)| (*key, children.clone()))
+                    .collect(),
+            ),
             unsupported_source_containers: self
                 .unsupported_source_containers
                 .iter()
                 .filter(|key| view::placement_of(**key).is_some_and(|(pos, _)| inside(pos)))
                 .copied()
                 .collect(),
-            houses: self
-                .houses
-                .iter()
-                .filter(|(pos, _)| inside(*pos))
-                .copied()
-                .collect(),
+            houses: Arc::new(
+                self.houses
+                    .iter()
+                    .filter(|(pos, _)| inside(*pos))
+                    .copied()
+                    .collect(),
+            ),
             daily_variant_passages: self.daily_variant_passages.clone(),
             house_doors: self
                 .house_doors
@@ -422,19 +443,21 @@ impl BundleFacts {
             movement_solidities: self.movement_solidities.clone(),
             movement_blocks: self.movement_blocks.clone(),
             ids: self.ids.clone(),
-            placements: self
-                .placements
-                .iter()
-                .filter(|(key, _)| view::placement_of(*key).is_some_and(|(pos, _)| inside(pos)))
-                .cloned()
-                .collect(),
+            placements: Arc::new(
+                self.placements
+                    .iter()
+                    .filter(|(key, _)| view::placement_of(*key).is_some_and(|(pos, _)| inside(pos)))
+                    .cloned()
+                    .collect(),
+            ),
             depot_towns: self.depot_towns.clone(),
-            houses: self
-                .houses
-                .iter()
-                .filter(|(pos, _)| inside(*pos))
-                .copied()
-                .collect(),
+            houses: Arc::new(
+                self.houses
+                    .iter()
+                    .filter(|(pos, _)| inside(*pos))
+                    .copied()
+                    .collect(),
+            ),
             daily_variant_passages: self.daily_variant_passages.clone(),
             house_doors: self
                 .house_doors

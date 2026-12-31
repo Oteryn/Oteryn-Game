@@ -47,7 +47,7 @@ impl StaffRenameRoute {
         raid: Option<super::raid::Context<'a, 'a, 'a>>,
         spawn: Option<super::spawn::Context<'a>>,
         messages: Option<super::messages::Context<'a>>,
-        saves: crate::gameplay_transport::gameplay_drain::ChannelSaves,
+        saves: Vec<crate::gameplay_transport::gameplay_drain::ChannelSaves>,
     ) -> Scope<'a> {
         Scope {
             spawn,

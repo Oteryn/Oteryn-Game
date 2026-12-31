@@ -1732,3 +1732,38 @@ async fn consume_at_admission(h: &Harness, channel: u8, sequence: u8) -> Result<
     .bind(uuid(WORLD)).bind(uuid(channel)).bind(i64::from(sequence))
     .execute(&h.pool).await.map(|_| ())
 }
+
+/// A World transfer names no Channel, and with two of them nothing may choose one for it.
+#[test]
+fn admin_placement_world_refuses_a_destination_with_two_channels() -> TestResult {
+    run_world_case("placement_two_channels", async |h| {
+        const SECOND: u8 = DESTINATION + 2;
+        let (draft, _) = setup(h, false).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        // One Channel in the destination World: the preview knows where the Character goes.
+        let command = approve(h, &draft, complete(deliver(h, &draft).await?)?).await?;
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,$1::uuid,$2::uuid,1)")
+            .bind(uuid(OTHER_WORLD))
+            .bind(uuid(SECOND))
+            .execute(&h.pool)
+            .await?;
+        assert!(matches!(
+            h.writer
+                .submit(&AssignmentRequest {
+                    operation_key: OperationKey::from_bytes([SECOND; 32]),
+                    actor: ControlActor::new("oteryn_test_admin").map_err(fixture::debug)?,
+                    command: AssignmentCommand::Assign {
+                        scope: scope(OTHER_WORLD, SECOND)?,
+                        target: h.node.fact()
+                    },
+                })
+                .await
+                .map_err(fixture::debug)?,
+            AssignmentOutcome::Committed(_)
+        ));
+        assert_refused(deliver(h, &command).await?, E::AdmTargetUnavailable);
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        Ok(())
+    })
+}
