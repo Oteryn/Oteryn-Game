@@ -18,9 +18,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let registry = self.states.quest_callbacks.shared_trials.lock().ok()?;
         let run = registry.groups.get(group)?.run.as_ref()?;
-        (run.trial.auto_exit_ms.is_some()
-            && run.exit_ready(player, expected.position(), self.owner_now().get()))
-        .then_some(callback.selector.position)?
+        run.auto_exit_ready(player, expected.position(), self.owner_now().get())
+            .then_some(callback.selector.position)?
     }
 
     pub(crate) async fn transfer_winners(&self, permit: &SpellLanePermit) {
@@ -51,7 +50,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     let Ok(expected) = runtime.read_actor_position(player.0) else {
                         continue;
                     };
-                    if run.exit_ready(player, expected.position(), now)
+                    if run.auto_exit_ready(player, expected.position(), now)
                         && runtime.bound_attacker_lease(player.0, player.1).is_ok()
                     {
                         ready.push((group.clone(), player, expected));

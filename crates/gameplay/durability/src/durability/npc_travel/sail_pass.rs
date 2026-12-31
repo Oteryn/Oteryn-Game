@@ -17,7 +17,9 @@ pub(super) async fn carried(
             FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) carried
             JOIN game_item_instances item ON item.item_instance_id=carried.item
             WHERE carried.kind IN ('container','nested') AND item.lifecycle=1
-              AND item.definition_family='Item' AND item.definition_production_key=$3)",
+              AND item.definition_family='Item' AND item.definition_production_key=$3
+              AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states t
+                              WHERE t.item_instance_id=item.item_instance_id))",
     )
     .bind(fence.character_id.as_bytes().as_slice())
     .bind(fence.runtime_scope.world_id().as_bytes().as_slice())

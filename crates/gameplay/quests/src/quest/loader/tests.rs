@@ -1563,3 +1563,28 @@ fn authored_world_tracks_retain_canonical_witness_without_replacing_donor_storag
     }
     Ok(())
 }
+
+/// A character who surveyed Edron before the tile puzzle existed has no row for it.
+#[test]
+fn a_grimvale_save_without_the_puzzle_row_solves_it_and_passes_cormaya() -> Result<(), String> {
+    let state = load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+    let catalogue = state.catalogue();
+    let track = |name: &str| format!("oteryn:quest-progress/questpc7/grimvale/{name}");
+    let mut stored =
+        std::collections::BTreeMap::from([(track("programme"), 4), (track("sites"), 1)]);
+    for key in [
+        "oteryn:quest-callback/questpc7-grimvale-ruins/0/pull",
+        "oteryn:quest-callback/questpc7-grimvale-ruins/0/confirm",
+        "oteryn:quest-callback/questpc7-grimvale-survey-cormaya",
+    ] {
+        let transition = catalogue.transition(key).ok_or(key)?;
+        for change in catalogue
+            .evaluate(transition, &stored, 0)
+            .map_err(|error| format!("{key}: {error:?}"))?
+        {
+            stored.insert(change.track, change.after);
+        }
+    }
+    assert_eq!(stored.get(&track("programme")), Some(&5));
+    Ok(())
+}

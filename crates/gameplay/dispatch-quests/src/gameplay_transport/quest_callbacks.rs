@@ -1775,7 +1775,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     let Some(ground_actors) = &pending.ground_actors else {
                         return false;
                     };
-                    ground_actors.release(&mut *self.runtime.lock().await);
+                    {
+                        let mut runtime = self.runtime.lock().await;
+                        ground_actors.release(&mut runtime);
+                        if receipt.is_none() {
+                            // The admission never committed, so nobody owns the defender.
+                            crate::gameplay_transport::quest_callbacks::encounter::visit::release_refused(
+                                &self.states.quest_callbacks,
+                                &mut runtime,
+                                callback,
+                            );
+                        }
+                    }
                     match receipt {
                         Some(receipt) => Ok(QuestTransitionOutcome::AlreadyCommitted(receipt)),
                         None => Ok(QuestTransitionOutcome::Refused(
@@ -3411,6 +3422,15 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 None,
             ));
             let result = execution.await;
+            if result != UseDisposition::Committed
+                && let Some((runtime, _)) = guards.as_mut()
+            {
+                crate::gameplay_transport::quest_callbacks::encounter::visit::release_refused(
+                    &self.states.quest_callbacks,
+                    runtime,
+                    callback,
+                );
+            }
             drop(guards);
             drop(slot);
             if result == UseDisposition::Rejected {

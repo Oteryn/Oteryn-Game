@@ -8,9 +8,15 @@ pub(super) fn ground_key(key: String) -> String {
         .unwrap_or(key)
 }
 
-pub(super) fn fragile(key: &str) -> bool {
+/// The transaction decides whether a move breaks one of these, so no move of it is shown first.
+pub(super) fn fragile(definition: &TypedDefinitionRef) -> bool {
+    let key = definition.production_key.as_str();
     key == crate::durability::quest_world_callback::QUEST_ITEMS.fragile_single_issue
         || deployable(key).is_some()
+        || oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
+            key,
+            &definition.revision_ref,
+        )
 }
 
 pub(super) async fn breaks(

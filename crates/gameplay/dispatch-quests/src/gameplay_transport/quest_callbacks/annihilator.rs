@@ -114,13 +114,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         initiator: (ExactActorRef, GameSessionId),
     ) -> Result<StationAdmission, UseDisposition> {
         let admission = {
-            let runtime = self.runtime.lock().await;
+            let (runtime, states) =
+                oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states(
+                    &self.runtime,
+                    &self.states.spell_states,
+                )
+                .await;
             let encounter = callback
                 .effects
                 .encounter
                 .as_ref()
                 .ok_or(UseDisposition::Rejected)?;
-            let states = self.states.spell_states.lock().await;
             StationAdmission::capture_checked(&runtime, callback, |occupant| {
                 let Some((actor, session)) = occupant else {
                     self.states

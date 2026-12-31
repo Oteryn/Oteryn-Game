@@ -125,7 +125,7 @@ impl NpcRuleCatalog {
                         count: count @ 1..=100,
                         subtype,
                         optional,
-                    } if !optional || (bigfoot_daily && *count == 1 && subtype.is_none()) => {
+                    } if !optional || (*count == 1 && subtype.is_none()) => {
                         keys.insert(NpcItemKey {
                             item: item.clone(),
                             subtype: *subtype,
@@ -224,11 +224,8 @@ impl NpcRuleCatalog {
                 {
                     return Err(NpcRuleError::MissingNativeResolution("payment".into()));
                 }
-                if let Some(plan) = &mut plan
-                    && plan.quest == BIGFOOT
-                    && bigfoot_daily_contact(input.npc)
-                {
-                    // The evaluator omits absent tools. Each remaining removal must
+                if let Some(plan) = &mut plan {
+                    // The evaluator omits an absent optional item. Each remaining removal must
                     // consume the same quantity from the locked snapshot at commit.
                     for effect in &mut plan.effects {
                         if let NpcRuleEffect::TakeItem { optional, .. } = effect {

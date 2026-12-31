@@ -1,5 +1,6 @@
 //! Read the current scoped Ground root entries, never nested items or stack units.
 use crate::content::{LogicalCell, npc_catalogue::walk_terrain::has_height};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::loop_move::LoopGroundOverlay;
 use crate::map::{
     floor::CellBlocker,
@@ -13,6 +14,15 @@ pub(super) struct WithHeight<'a> {
 }
 
 impl CellBlocker for WithHeight<'_> {
+    fn permits_party_walkthrough(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        mover: (ExactActorRef, GameSessionId),
+        occupant: (ExactActorRef, GameSessionId),
+    ) -> bool {
+        self.inner
+            .permits_party_walkthrough(runtime, mover, occupant)
+    }
     fn ground_height(&self, pos: TilePos) -> usize {
         let Some(ground) = self.ground.as_ref() else {
             return 0;

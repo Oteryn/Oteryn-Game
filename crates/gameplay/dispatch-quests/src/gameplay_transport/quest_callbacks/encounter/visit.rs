@@ -2,6 +2,7 @@
 //! actor. The durable transition rechecks carried custody under the same lease.
 use super::*;
 use oteryn_gameplay_content::content::visit_spawn;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::PendingCallbacks;
 
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     pub(crate) async fn carries_visit_item(
@@ -47,4 +48,28 @@ pub(crate) fn admit(
         && runtime
             .admit_visit_defender(local(monster.position))
             .is_ok()
+}
+
+/// The gate admits the defender before the durable step reads level, Premium and
+/// progress. A refusal there must not leave a defender behind in an unclaimed room.
+/// An interrupted commit still reserves its defender until recovery.
+pub(crate) fn release_refused(
+    callbacks: &PendingCallbacks,
+    runtime: &mut ChannelRuntimeV1,
+    callback: &Callback,
+) {
+    let Some([monster]) = (callback.key == visit_spawn::ENTRY)
+        .then_some(callback.effects.encounter.as_ref())
+        .flatten()
+        .map(|room| room.monsters.as_slice())
+    else {
+        return;
+    };
+    if !callbacks.native_visit_occupied(runtime)
+        && let Some(defender) =
+            runtime.creature_spawn_actor(&monster.creature, local(monster.position))
+        && !runtime.actor_spell_reserved(defender)
+    {
+        let _ = runtime.dismiss_visit_defender(defender);
+    }
 }

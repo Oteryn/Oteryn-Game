@@ -112,16 +112,19 @@ impl Run {
         at.floor == center.floor && at.x.abs_diff(center.x) <= 13 && at.y.abs_diff(center.y) <= 13
     }
 
-    pub fn exit_ready(&self, player: Player, at: MovementLocalPosition, now: u64) -> bool {
-        self.victory
-            && now < self.due
-            && self.participants.contains(&player)
-            && self.trial.auto_exit_ms.is_none_or(|delay| {
-                self.contains(at)
-                    && now
-                        >= self
-                            .due
-                            .saturating_sub(u64::from(self.trial.victory_ms - delay) * 1_000)
+    /// A winner may leave through the exit at any time of the victory window.
+    pub fn exit_ready(&self, player: Player, now: u64) -> bool {
+        self.victory && now < self.due && self.participants.contains(&player)
+    }
+
+    /// The timed exit moves the winners who still stand in the final room.
+    pub fn auto_exit_ready(&self, player: Player, at: MovementLocalPosition, now: u64) -> bool {
+        self.exit_ready(player, now)
+            && self.contains(at)
+            && self.trial.auto_exit_ms.is_some_and(|delay| {
+                now >= self
+                    .due
+                    .saturating_sub(u64::from(self.trial.victory_ms - delay) * 1_000)
             })
     }
 

@@ -437,17 +437,16 @@ def test_package_tree_contract():
         )
     ], "only the exact source-qualified reference extensions are admitted"
     # Replaying an extension with a changed semantic fact must refuse, not normalize it.
-    tampered = copy.deepcopy(reference)
-    tampered["records"].extend(copy.deepcopy(expected_items[len(legacy_items) :]))
     # The Market ware owner completes 43860 after its reference stage. Restore the exact
-    # reference row, so that the tampered row below is the only changed fact.
+    # reference row, so that each tampered row below is the only changed fact.
     import boss_conditional_item_reference as conditional
 
-    completed = next(
-        row for row in tampered["records"] if row["identity"]["key"] == conditional.KEY
-    )
-    completed.clear()
-    completed.update(conditional.definition())
+    reference_stage = [
+        conditional.definition() if row["identity"]["key"] == conditional.KEY else row
+        for row in expected_items[len(legacy_items) :]
+    ]
+    tampered = copy.deepcopy(reference)
+    tampered["records"].extend(copy.deepcopy(reference_stage))
     next(
         row
         for row in tampered["records"]
@@ -462,7 +461,7 @@ def test_package_tree_contract():
     # Official Cradle references retain UNKNOWN semantics and reject changed custody.
     for item in (40016, 40598, 40601, 40603):
         tampered = copy.deepcopy(reference)
-        tampered["records"].extend(copy.deepcopy(expected_items[len(legacy_items) :]))
+        tampered["records"].extend(copy.deepcopy(reference_stage))
         next(
             row
             for row in tampered["records"]
@@ -478,7 +477,7 @@ def test_package_tree_contract():
         else:
             raise AssertionError("changed Cradle reference accepted")
     tampered = copy.deepcopy(reference)
-    tampered["records"].extend(copy.deepcopy(expected_items[len(legacy_items) :]))
+    tampered["records"].extend(copy.deepcopy(reference_stage))
     next(
         row
         for row in tampered["records"]
@@ -494,7 +493,7 @@ def test_package_tree_contract():
     else:
         raise AssertionError("changed Crystal door reference accepted")
     tampered = copy.deepcopy(reference)
-    tampered["records"].extend(copy.deepcopy(expected_items[len(legacy_items) :]))
+    tampered["records"].extend(copy.deepcopy(reference_stage))
     next(
         row
         for row in tampered["records"]
@@ -615,7 +614,7 @@ def test_package_tree_contract():
         "index": "content/dialogues/definitions/index.json",
     }
     assert manifest["families"]["Service.Trade"] == {
-        "records": 345,  # 342 plus Coco, Jimbin and his beer variant.
+        "records": 346,  # 342 plus Coco, Jimbin, his beer variant and day-shift Wes.
         "index": "content/services/trade/index.json",
     }
     assert manifest["families"]["Service.Travel"] == {

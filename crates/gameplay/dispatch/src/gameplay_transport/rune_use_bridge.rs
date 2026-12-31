@@ -384,6 +384,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => None,
             };
         }
+        // Animate Dead finds the corpse in the store. A fresh one may lie in memory alone.
+        if let SpellTarget::Position(at) = &rune.intent.target
+            && self.spells.indexed(rune.intent.spell).is_some_and(
+                oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::native_companion_item_cast::applicable,
+            )
+        {
+            let (x, y) = (at.x.to_be_bytes(), at.y.to_be_bytes());
+            let cell = [&x[..], &y[..], &at.floor.to_be_bytes()].concat();
+            self.states.corpses_on_are_stored(&cell).await;
+        }
         // Like a spoken cast, the rune waits for a busy holder before its access is decided.
         let access_budget = super::AdmissionRetryBudget::for_command(self.root);
         let access = self

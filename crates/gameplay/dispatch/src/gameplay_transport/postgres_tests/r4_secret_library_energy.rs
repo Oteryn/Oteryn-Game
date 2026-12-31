@@ -145,6 +145,11 @@ fn museum_mining_and_charged_rod_postgres() -> TestResult {
                 1
             );
             assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_spell_item_temporal_schedules WHERE duration_millis=60000").fetch_one(&j.h.pool).await?,1);
+            let crystal: String = sqlx::query_scalar("SELECT definition_production_key FROM game_spell_item_temporal_schedules WHERE duration_millis=60000").fetch_one(&j.h.pool).await?;
+            let mut command = 7440;
+            super::questpc8_trader::drop_item(&j.owner, &j.admitted, j.h, &mut command, &crystal)
+                .await?;
+            assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_ground_locations g JOIN game_spell_item_temporal_schedules USING(item_instance_id)").fetch_one(&j.h.pool).await?,1,"a timed crystal can be put down");
             let chest = callback("secret-library/museum-rod")?
                 .selector
                 .native

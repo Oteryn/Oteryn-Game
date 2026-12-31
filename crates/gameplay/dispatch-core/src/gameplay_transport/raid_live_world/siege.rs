@@ -1,7 +1,7 @@
 //! A breached gate admits the native inbound teleport until the World resets.
 //! The independent outbound teleport is always available.
 use crate::content::LogicalCell;
-use crate::foundation::ScopeOwnershipGeneration;
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, ScopeOwnershipGeneration};
 use crate::map::door::DoorEntryRequirement;
 use crate::map::floor::CellBlocker;
 
@@ -35,6 +35,24 @@ pub struct Barrier<'a> {
     pub open: bool,
 }
 impl CellBlocker for Barrier<'_> {
+    fn ground_height(&self, position: crate::map::overlay::TilePos) -> usize {
+        self.inner.ground_height(position)
+    }
+    fn permits_party_walkthrough(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        mover: (ExactActorRef, GameSessionId),
+        occupant: (ExactActorRef, GameSessionId),
+    ) -> bool {
+        self.inner
+            .permits_party_walkthrough(runtime, mover, occupant)
+    }
+    fn permits_house_door(&self, cell: LogicalCell) -> bool {
+        self.inner.permits_house_door(cell)
+    }
+    fn releases_static_blocker(&self, cell: LogicalCell) -> bool {
+        self.inner.releases_static_blocker(cell)
+    }
     fn blocks(&self, cell: LogicalCell) -> bool {
         self.inner.blocks(cell)
             || (!self.open

@@ -85,6 +85,13 @@ impl CompleteReconnectCompletionSourceV1 for Completion {
     }
 }
 
+/// A final refusal of a resume, named in the operator log by the check that made it: the
+/// client only sees the connection close.
+fn refused_at(line: u32) -> AdmissionRefusal {
+    super::operator_event(&format!("event=resume_refused at=resume.rs:{line}"));
+    AdmissionRefusal::Rejected
+}
+
 /// Deterministic, non-zero attempt identity of one candidate transport.
 fn attempt_ref(attempt: &ResumeAttempt<'_>) -> Option<ReconnectAttemptRef> {
     let bytes = attempt.transport.to_bytes();
@@ -160,7 +167,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )?;
                 }
                 if session.session_state() != GameSessionState::Reconnectable {
-                    return Err(Rejected);
+                    return Err(refused_at(line!()));
                 }
                 if let Some(durable_deadline) = session
                     .current_original_grace_deadline()
@@ -186,7 +193,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         let (Some(actor), Some(controller)) = (lost.runtime_actor, lost.controller) else {
-            return Err(Rejected);
+            return Err(refused_at(line!()));
         };
         let game_key = fast_proof.map(|proof| Arc::clone(&proof.key));
         if game_key.is_some()
@@ -194,14 +201,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(invalid_game_proof());
         }
-        let token = std::str::from_utf8(attempt.recovery_material).map_err(|_| Rejected)?;
+        let token =
+            std::str::from_utf8(attempt.recovery_material).map_err(|_| refused_at(line!()))?;
         let key_id = if game_key.is_some() {
             None
         } else {
-            Some(fresh_grant_signing_key_id(token).ok_or(Rejected)?)
+            Some(fresh_grant_signing_key_id(token).ok_or_else(|| refused_at(line!()))?)
         };
-        let account =
-            crate::domain::AccountId::from_bytes(controller.account_id).map_err(|_| Rejected)?;
+        let account = crate::domain::AccountId::from_bytes(controller.account_id)
+            .map_err(|_| refused_at(line!()))?;
         let store = FreshAdmissionStore::from_root(self.root.clone())
             .with_house_lifecycle_owner(self.holder);
         let session_id = lost.game_session_id;
@@ -215,7 +223,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await?;
         let character_id =
             crate::domain::CharacterId::from_bytes(*session.commit().character_id().as_bytes())
-                .map_err(|_| Rejected)?;
+                .map_err(|_| refused_at(line!()))?;
         if retry
             .retry_unavailable(async || {
                 self.root
@@ -225,7 +233,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await?
         {
-            return Err(Rejected);
+            return Err(refused_at(line!()));
         }
         if fast_proof.is_some() {
             check_fast_session(
@@ -234,11 +242,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 initial_now,
             )?;
         }
-        let epoch = session.current_control_loss_epoch().ok_or(Rejected)?;
+        let epoch = session
+            .current_control_loss_epoch()
+            .ok_or_else(|| refused_at(line!()))?;
         if session.session_state() != GameSessionState::Reconnectable {
-            return Err(Rejected);
+            return Err(refused_at(line!()));
         }
-        let fence = super::item_fence_of(session).ok_or(Rejected)?;
+        let fence = super::item_fence_of(session).ok_or_else(|| refused_at(line!()))?;
         if fence.connection_generation.get() != lost.continuity.connection_generation
             || retry
                 .retry_unavailable(async || {
@@ -255,7 +265,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .await?
         {
-            return Err(Rejected);
+            return Err(refused_at(line!()));
         }
         let account_id = canonical_uuid(&controller.account_id);
         let attempt_ref = attempt_ref(&attempt).ok_or(Unavailable)?;
@@ -311,7 +321,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(resume_read_refusal)
             })
             .await?
-            .ok_or(Rejected)?;
+            .ok_or_else(|| refused_at(line!()))?;
         let scope = session.current_runtime_scope();
         let character = session.commit().character_id();
         let keys = [
@@ -330,7 +340,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await?
             .into_iter()
             .collect::<Option<Vec<_>>>()
-            .ok_or(Rejected)?;
+            .ok_or_else(|| refused_at(line!()))?;
         use super::session_ingress::{ItemMutationReceipt, UseReceipt};
         let pending_house_move = matches!(
             scope,
@@ -354,7 +364,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map_err(resume_read_refusal)
             })
             .await?
-            .ok_or(Rejected)?;
+            .ok_or_else(|| refused_at(line!()))?;
         let AdmissionAuthorityGuardKeyV1::Runtime(policy_scope) = &runtime_publication.key else {
             return Err(Unavailable);
         };
@@ -382,18 +392,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let subject = key_id
             .map(|key_id| RecoveryEvidenceSubject::new(account_id.clone(), key_id))
             .transpose()
-            .map_err(|_| Rejected)?;
+            .map_err(|_| refused_at(line!()))?;
         let verify = || async {
             self.root
                 .verify_registered_recovery(
                     self.holder,
-                    subject.as_ref().ok_or(Rejected)?,
+                    subject.as_ref().ok_or_else(|| refused_at(line!()))?,
                     token,
                     &recovery,
                 )
                 .await
                 .map_err(resume_read_refusal)?
-                .map_err(|_| Rejected)
+                .map_err(|_| refused_at(line!()))
         };
         let verified: Option<VerifiedRecoveryDurabilityFactsV2> = if subject.is_some() {
             Some(retry.retry_unavailable(async || verify().await).await?)
@@ -536,7 +546,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let proof_deadline = match (&verified, &fast_authority) {
             (Some(verified), None) => verified.accepted_deadline(),
             (None, Some((fast, _, _))) => fast.accepted_deadline,
-            _ => return Err(Rejected),
+            _ => return Err(refused_at(line!())),
         };
         // PREPARE is decided at a durable time sampled after verification, as COMMIT does with
         // `final_now`: the verifier stamps `verified_at` from its own later clock sample and
@@ -582,7 +592,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // claim against the predecessor's sequence before recovery synthesizes an
         // unsent retained result and raises the continuity sequence.
         if attempt.last_applied_server_sequence > lost.continuity.server_sequence {
-            return Err(Rejected);
+            return Err(refused_at(line!()));
         }
         // Recover under authenticated replacement authority and the original loss epoch.
         let recovered_npc = tokio::time::timeout(std::time::Duration::from_secs(10), async {
@@ -629,7 +639,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .states
             .command_ingress
             .committed_receipt_for_resume(&lost)
-            .ok_or(Rejected)?
+            .ok_or_else(|| refused_at(line!()))?
         {
             let proof = retry
                 .retry_durability("resume_command_receipt", || {
@@ -637,15 +647,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .await
                 .map_err(resume_read_refusal)?
-                .ok_or(Rejected)?;
+                .ok_or_else(|| refused_at(line!()))?;
             let (rejected, payload) =
                 committed_reply_payload(lost.continuity.selected_capabilities, &proof.reply)
-                    .ok_or(Rejected)?;
+                    .ok_or_else(|| refused_at(line!()))?;
             let proof = Arc::new(proof);
             self.states
                 .command_ingress
                 .complete_committed_receipt(&lost, Arc::clone(&proof), rejected, &payload)
-                .ok_or(Rejected)?;
+                .ok_or_else(|| refused_at(line!()))?;
             Some(proof)
         } else {
             None
@@ -655,9 +665,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.states
             .command_ingress
             .recover_trade_continuity(&mut lost)
-            .ok_or(Rejected)?;
+            .ok_or_else(|| refused_at(line!()))?;
         if !self.states.command_ingress.resumable(&lost) {
-            return Err(Rejected);
+            return Err(refused_at(line!()));
         }
         // Activities also use Instance scopes. Only a native House resident
         // resumes through the named-House custody and ACL owner.
@@ -675,29 +685,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(resume_read_refusal)?
         {
-            return Err(Rejected);
+            return Err(refused_at(line!()));
         }
         let (facts, source_revision) = {
             let runtime = self.runtime.lock().await;
             let facts = if house_resume {
                 let house = runtime
                     .house_actor_state(actor, session_id)
-                    .map_err(|_| Rejected)?;
+                    .map_err(|_| refused_at(line!()))?;
                 if house.scope != scope
                     || house.generation != session.current_scope_generation()
                     || house.lease != session.current_character_lease()
                 {
-                    return Err(Rejected);
+                    return Err(refused_at(line!()));
                 }
                 runtime.house_player_control_facts(actor, session_id)
             } else {
                 runtime.player_control_facts(actor, session_id)
             }
-            .map_err(|_| Rejected)?;
+            .map_err(|_| refused_at(line!()))?;
             (facts, runtime.binding().source_revision())
         };
         if facts.control_loss.map(|mark| mark.epoch) != Some(epoch.get()) {
-            return Err(Rejected);
+            return Err(refused_at(line!()));
         }
         let now = sample_time().await?;
         check_time(now)?;
@@ -713,7 +723,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             session.commit().world_id(),
             scope,
         )
-        .map_err(|_| Rejected)?;
+        .map_err(|_| refused_at(line!()))?;
         let predecessor = session.current_connection_generation();
         let successor = predecessor.get().checked_add(1).ok_or(Unavailable)?;
         let candidate = ReconnectCandidateBindingV1::new(
@@ -729,7 +739,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .min(proof_deadline)
                 .min(loss.observation.original_grace_deadline),
         )
-        .map_err(|_| Rejected)?;
+        .map_err(|_| refused_at(line!()))?;
         let mut domains = vec![
             StateDomainRevisionV1::new(
                 STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
@@ -848,7 +858,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }));
                 (credential, CompleteReconnectProofV1::Fast)
             }
-            _ => return Err(Rejected),
+            _ => return Err(refused_at(line!())),
         };
         let fast_attempt = successor_proof.is_some();
         let missing_capability = if fast_attempt {
@@ -904,8 +914,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             proof,
             now,
         )
-        .map_err(|_| Rejected)?;
-        let mut flow = CompleteReconnectFlowV1::begin(authorization, None).map_err(|_| Rejected)?;
+        .map_err(|_| refused_at(line!()))?;
+        let mut flow =
+            CompleteReconnectFlowV1::begin(authorization, None).map_err(|_| refused_at(line!()))?;
         // ADMIT0/D1084: only the authenticated and safely classified owner path may
         // reveal a missing requirement. This precedes both PREPARE and the legacy
         // capability-mismatch release: ADMIT0 refusal preserves all current claims.
@@ -917,7 +928,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             *policy_generation,
             &recovery.world_policy_revision,
         ) {
-            return Err(Rejected);
+            return Err(refused_at(line!()));
         }
         let capabilities = self
             .required_capabilities
@@ -935,7 +946,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 *policy_generation,
                 &recovery.world_policy_revision,
             )
-            .map_err(|_| Rejected)?;
+            .map_err(|_| refused_at(line!()))?;
         if capabilities
             .selected()
             .ids()
@@ -958,10 +969,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .resumable_with(attempt.supported_capabilities)
         {
             if now >= grace_deadline {
-                return Err(Rejected);
+                return Err(refused_at(line!()));
             }
             if fast_attempt {
-                return Err(Rejected);
+                return Err(refused_at(line!()));
             }
             *wrote = true;
             if join_recovery::retain_join(
@@ -971,14 +982,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     activity_store: None,
                 },
             ) {
-                return Err(Rejected);
+                return Err(refused_at(line!()));
             }
             let release = self.release_capability_mismatch(lost, epoch).await;
             return Err(capability_mismatch_refusal(release));
         }
         let prepare = Arc::new(
             flow.take_request(CompleteReconnectRequestKindV1::Prepare)
-                .map_err(|_| Rejected)?,
+                .map_err(|_| refused_at(line!()))?,
         );
         // The resumed session as the candidate connection would serve it.
         let mut resumed = lost;
@@ -998,7 +1009,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 item_fence: Some(
                     crate::durability::item_transfer::CurrentCharacterItemFence {
                         connection_generation: ConnectionGeneration::new(successor)
-                            .map_err(|_| Rejected)?,
+                            .map_err(|_| refused_at(line!()))?,
                         ..fence
                     },
                 ),
@@ -1035,7 +1046,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !recovery_retained {
                     let _ = store.abort_complete_reconnect(&identity).await;
                 }
-                return Err(refused.err().unwrap_or(Rejected));
+                return Err(refused.err().unwrap_or_else(|| refused_at(line!())));
             }
         };
         drop(prepare_permit);
@@ -1071,7 +1082,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     retry.deadline,
                 )
                 .ok_or_else(fast_reconnect_exchange::prepared_expired)?;
-                let input = input.as_deref_mut().ok_or(Rejected)?;
+                let input = input.as_deref_mut().ok_or_else(|| refused_at(line!()))?;
                 drop(input.take());
                 tokio::select! {
                     biased;
@@ -1178,7 +1189,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     item_fence: Some(
                         crate::durability::item_transfer::CurrentCharacterItemFence {
                             connection_generation: ConnectionGeneration::new(successor)
-                                .map_err(|_| Rejected)?,
+                                .map_err(|_| refused_at(line!()))?,
                             ..fence
                         },
                     ),
@@ -1206,7 +1217,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !recovery_retained {
                     let _ = store.abort_complete_reconnect(&identity).await;
                 }
-                return Err(refused.err().unwrap_or(Rejected));
+                return Err(refused.err().unwrap_or_else(|| refused_at(line!())));
             }
         }
         // The durable session is ACTIVE on the candidate connection: the still-present actor
@@ -1229,7 +1240,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(true) => {}
                 Ok(false) => {
                     if recovery_retained {
-                        return Err(Rejected);
+                        return Err(refused_at(line!()));
                     }
                     let released = self.release_abandoned_session(resumed).await;
                     return Err(capability_mismatch_refusal(released));

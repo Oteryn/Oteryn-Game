@@ -788,6 +788,126 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             "oteryn:quest/rotten-blood",
             hash(b"2a5c53d84c53febfbbc7f2754fe4720efde1da59e0d7440638684c2edf90c46b"),
         ),
+        (
+            "oteryn:quest.a_father_s_burden_quest",
+            hash(b"02042978d05117e226ef2ed82a1c2b4ac28d720447454fb43ca8d9bbb266b79f"),
+        ),
+        (
+            "oteryn:quest.an_interest_in_botany_quest",
+            hash(b"5abb1827e5f0db56f1cd0fdbc213e2f20e38c0aea1838ed02fd7b697f648d444"),
+        ),
+        (
+            "oteryn:quest.authored.annual_autumn_vintage",
+            hash(b"cc8a785c0fbc88e0f0bfce2d7d67f4fc8d257fa2d0910508da0b6a0c9681c188"),
+        ),
+        (
+            "oteryn:quest.authored.cartography_101_quest",
+            hash(b"5f676e0e28f2e4b84feefe737d2ebfbca6d12e69dc9d237b3bc13f51d0452d50"),
+        ),
+        (
+            "oteryn:quest.authored.last_creep_standing",
+            hash(b"bb6808f0f185b4629445f9585bc1a7c4eae4f985fa2895d6c525bf8fd66be501"),
+        ),
+        (
+            "oteryn:quest.authored.the_repenters_quest",
+            hash(b"49b93f2a38b0b77be87c5ce953c2be79e86d20b3da9577608168a90c98ebfe47"),
+        ),
+        (
+            "oteryn:quest.authored.top_of_the_city_quest",
+            hash(b"a4da233b0e352c82a661f2db82fa199190a69f4a8e2496a5b99c2a434b1fea2e"),
+        ),
+        (
+            "oteryn:quest.brotherhood_outfits_quest",
+            hash(b"3844abbf94074a43145607e18a685e85fd4c552fa326311ab6f78ac2bb9f086d"),
+        ),
+        (
+            "oteryn:quest.cults_of_tibia_quest",
+            hash(b"e773592982197498fc6a71751f588b78bc42989a56bf7ec10b796d9e06557ee4"),
+        ),
+        (
+            "oteryn:quest.dark_trails_quest",
+            hash(b"ec2c2806a7f172cdf53daa09cdf9203bce58eac0678299f48d28e91b01ed8c92"),
+        ),
+        (
+            "oteryn:quest.ferumbras_ascension_quest",
+            hash(b"d92f8200210f8743cb4eeee739bd310c8de98d876e6dd1ef1e6a3781444a1efe"),
+        ),
+        (
+            "oteryn:quest.forgotten_knowledge_quest",
+            hash(b"6669ae7be5fe5b8df60514111cbfa6367a29ac0657e372969758cc680ed44155"),
+        ),
+        (
+            "oteryn:quest.formogar_mine_hoist",
+            hash(b"1984f31f4bbb7faee88fd75e05f6df5b1be7c488dc3a398f94b0493e2353239b"),
+        ),
+        (
+            "oteryn:quest.grave_danger_quest",
+            hash(b"98a1818fa19021fe419258742b7e9f9c1159cd6db66f2002137d376b5a5b2a73"),
+        ),
+        (
+            "oteryn:quest.grimvale_quest",
+            hash(b"5b67e1b7a4b723c319c59abb3046f490b37a726cbbb215b42a4a83f1e4eb3156"),
+        ),
+        (
+            "oteryn:quest.hero_of_rathleton_quest",
+            hash(b"c3cb2301c79d853059618e316afca5d72baf7ead76090cd1fb0c1e25b4c70c61"),
+        ),
+        (
+            "oteryn:quest.oramond_quest",
+            hash(b"2e7fbebb38db6a12fc550cc320a407effd7d627981afb706432d29835f8f0cef"),
+        ),
+        (
+            "oteryn:quest.outfit_and_addon_quests",
+            hash(b"60d3e5715863b2cc4dd04a4d8c8c5615731035a8a6c3571ef52e6a9c566fc056"),
+        ),
+        (
+            "oteryn:quest.pilgrimage_of_ashes",
+            hash(b"291b68368f09cb1aead04b4c8601d298d311a968547765b03c201368d7c7ac8a"),
+        ),
+        (
+            "oteryn:quest.secret_service_quest",
+            hash(b"4339ee5c4ef6175e10d6c0fe46e47446a0f72504144d3c7b5f525b4bd733c62d"),
+        ),
+        (
+            "oteryn:quest.the_ape_city_quest",
+            hash(b"4d1d5bb3d0989fe9153203bffc76404de7379400e1cc3f8911d71f60c42ac81d"),
+        ),
+        (
+            "oteryn:quest.the_djinn_war_efreet_faction",
+            hash(b"8b560321e0ac0bf1ef933ca94244f399dc93a218901d94e78c5982c09f5b70c7"),
+        ),
+        (
+            "oteryn:quest.the_explorer_society_quest",
+            hash(b"a12a396dca790cefb08d7149000d3c3884b66d57be40e1084d90f8353d1f87ee"),
+        ),
+        (
+            "oteryn:quest.the_hidden_city_of_beregar_quest",
+            hash(b"8e0f10649a320d1ad1f04eacb9986e36bb6f578a3a1e33894592e115d3398f23"),
+        ),
+        (
+            "oteryn:quest.the_new_frontier_quest",
+            hash(b"adcad37fd53ec8864e585a2acdf52696afddc6279811a2265acdfc61a252f4c3"),
+        ),
+        (
+            "oteryn:quest.the_new_frontier_quest",
+            hash(b"d9c20f7bce0911a5c6b30de3e31bc82835d0a4a440dafe527adefec0d4cea305"),
+        ),
+        (
+            "oteryn:quest.the_secret_library_quest",
+            hash(b"4cbb9b7786737063ba7e48ac112e1f5d95018a5e4c62bd6e79cba950c12618a0"),
+        ),
+        (
+            "oteryn:quest.the_thieves_guild_quest",
+            hash(b"a7cbc534be779852db64543ee29fbc35a4f79db01fd8d3fa0daaf3c4997e3c64"),
+        ),
+        (
+            "oteryn:quest.the_travelling_trader_quest",
+            hash(b"aa199f9f7043fe8c600d4e9ead7498ac3159db04a192faa1ae45faa293f8332f"),
+        ),
+        (
+            "oteryn:quest.what_a_foolish_quest",
+            hash(b"43b9b8b731d801659f6d61d0af3cd43f90b5cac20cdb94bc109f23e3713d7140"),
+        ),
     ] {
         assert_ne!(catalogue.definition_hash(quest), Some(staging), "{quest}");
         assert!(
@@ -795,5 +915,45 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             "{quest}"
         );
     }
+    Ok(())
+}
+
+/// A pin regeneration starts from an older file, so it can lose pins published since.
+/// The loaded catalogue decides: a digest that only stands in the pin file admits no save.
+#[test]
+fn every_released_definition_hash_still_admits_its_saves() -> Result<(), String> {
+    let state =
+        loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+    let catalogue = state.catalogue();
+    let released = include_str!("../../tests/fixtures/released_definition_hashes.txt");
+    let mut checked = 0;
+    let mut stranded = Vec::new();
+    for line in released.lines().filter(|line| !line.starts_with('#')) {
+        let (quest, prefix) = line.split_once(' ').ok_or(line)?;
+        let admitted = catalogue
+            .definition_hash(quest)
+            .into_iter()
+            .chain(catalogue.npc_legacy.get(quest).map(|(hash, _)| *hash))
+            .chain(
+                catalogue
+                    .predecessors
+                    .get(quest)
+                    .into_iter()
+                    .flatten()
+                    .map(|entry| entry.hash),
+            )
+            .any(|hash| {
+                hash.iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>()
+                    .starts_with(prefix)
+            });
+        if !admitted {
+            stranded.push(line);
+        }
+        checked += 1;
+    }
+    assert!(stranded.is_empty(), "{stranded:#?}");
+    assert!(checked > 400, "{checked}");
     Ok(())
 }
