@@ -91,7 +91,10 @@ class Client:
     def show(self, entity):
         found = self.call("world.get_components", {
             "entity": entity, "components": [self.types[name] for name in SHOWN]})
-        return {path.rsplit("::", 1)[-1]: data for path, data in found["components"].items()}
+        data = {path.rsplit("::", 1)[-1]: data for path, data in found["components"].items()}
+        if "ComputedNode" in data:
+            data["ComputedNode"] = {"size": data["ComputedNode"]["size"]}
+        return data
 
     def set(self, entity, name, text):
         component, paths = field(name)
