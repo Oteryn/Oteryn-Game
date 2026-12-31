@@ -251,7 +251,7 @@ fn boss_cooldown_controls_filter_sort_and_open_the_selected_boss() -> TestResult
         status: oteryn_session::CommandStatus::Accepted,
         payload: wire::encode_cooldown_list(
             100,
-            &[("a:a", 90_030_000), ("b:b", 3_630_000), ("c:c", 100)].map(|(key, at)| {
+            &[("a:a", 90_030_000), ("b:boar", 3_630_000), ("c:c", 100)].map(|(key, at)| {
                 wire::BossCooldownEntry {
                     boss_key: key.into(),
                     available_at_unix_ms: at,
@@ -267,23 +267,23 @@ fn boss_cooldown_controls_filter_sort_and_open_the_selected_boss() -> TestResult
     app.update();
     choose_from_menu(&mut app, "sort by name")?;
     app.update();
-    assert_eq!(names(&mut app), ["A", "B", "C"]);
+    assert_eq!(names(&mut app), ["A", "Boar", "C"]);
     let times = bosses(&mut app).into_iter().map(|(_, time)| time);
     assert_eq!(times.collect::<Vec<_>>(), ["1d 01h 00min", "01h 00min", "No Cooldown"]);
     choose_from_menu(&mut app, "sort by cooldown")?;
     app.update();
-    assert_eq!(names(&mut app), ["B", "A", "C"], "a boss without a cooldown stands last");
+    assert_eq!(names(&mut app), ["Boar", "A", "C"], "a boss without a cooldown stands last");
     tracker_item(&mut app, "B:")?;
     for _ in 0..2 {
         app.update();
     }
-    assert_eq!(names(&mut app), ["B"], "the list follows the typed text");
+    assert_eq!(names(&mut app), ["Boar"], "the list follows the typed text");
     tracker_item(&mut app, "B")?;
     for _ in 0..2 {
         app.update();
     }
     assert_eq!(names(&mut app).len(), 3, "one letter filters nothing");
-    click_caption(&mut app, "B")?;
+    click_caption(&mut app, "Boar")?;
     let owner = app.world().non_send::<HostOwner>();
     assert!(owner.settings.preferences.panel_visible("bosstiary"));
     assert_eq!(
@@ -295,7 +295,7 @@ fn boss_cooldown_controls_filter_sort_and_open_the_selected_boss() -> TestResult
             .boss_encounter_panel()
             .tracker_target
             .as_deref(),
-        Some("b:b")
+        Some("b:boar")
     );
     Ok(())
 }
