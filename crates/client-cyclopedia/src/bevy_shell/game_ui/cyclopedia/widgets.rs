@@ -501,7 +501,9 @@ fn page_rows(
             true
         }
         Tab::Items => holdings::rows(draw, rows, panel, scene),
-        Tab::Familiars | Tab::Character(CharacterTab::Appearances) => looks(draw, rows, tab, panel),
+        Tab::Familiars | Tab::Character(CharacterTab::Appearances) => {
+            looks(draw, rows, tab, panel, scene.facts.dye)
+        }
         Tab::Character(CharacterTab::Achievements) | Tab::Badges | Tab::Titles => {
             let lines = if tab == Tab::Character(CharacterTab::Achievements) {
                 achievements::lines(panel, scene.achievement_sort)
@@ -517,7 +519,14 @@ fn page_rows(
 }
 
 /// The appearances as cards of a picture and a name, three beside each other.
-fn looks(draw: &mut Draw, rows: Entity, tab: Tab, panel: &CyclopediaCharacterPanel) -> bool {
+fn looks(
+    draw: &mut Draw,
+    rows: Entity,
+    tab: Tab,
+    panel: &CyclopediaCharacterPanel,
+    dye: Option<artwork::Dye>,
+) -> bool {
+    use oteryn_client_runtime::cyclopedia_character::gallery::Kind;
     let entries = rows::gallery_entries(tab, panel);
     let grid = draw.node(
         rows,
@@ -547,7 +556,8 @@ fn looks(draw: &mut Draw, rows: Entity, tab: Tab, panel: &CyclopediaCharacterPan
             .entity(card)
             .try_insert(source::frame(draw.skins.inset.clone(), [1.; 4]));
         draw.commands.spawn((
-            artwork::Portrait(entry.look_type),
+            // The character's own colours; mounts and familiars have none.
+            artwork::Portrait(entry.look_type, dye.filter(|_| entry.kind == Kind::Outfit)),
             Node {
                 width: px(64.),
                 height: px(64.),

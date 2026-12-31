@@ -30,6 +30,8 @@ pub(super) struct Facts {
     pub level: Option<u32>,
     vocation: Option<u8>,
     look: Option<u32>,
+    /// The colours of the own outfit.
+    pub dye: Option<super::artwork::Dye>,
     skills: Option<SkillDisplay>,
     /// The values of the Skills window: XP rate, boost, hit points, mana, soul, capacity,
     /// speed, food and stamina.
@@ -54,6 +56,7 @@ impl Facts {
                 level: general.map(|stats| stats.level),
                 vocation: panel.vocation_id,
                 look: None,
+                dye: None,
                 skills: None,
                 values: [None; 9],
                 stamina_rate: None,
@@ -73,6 +76,20 @@ impl Facts {
                 catalogue.outfits.iter().find(|row| row.key == *outfit)
             })
             .map(|outfit| outfit.look_type);
+        let dye = appearance
+            .confirmed
+            .as_ref()
+            .zip(appearance.catalogue.as_ref())
+            .and_then(|(worn, catalogue)| {
+                let colour = |part: u16| catalogue.palette.get(usize::from(part)).copied();
+                let [head, primary, secondary, detail] = worn.selection.colours;
+                Some([
+                    colour(head)?,
+                    colour(primary)?,
+                    colour(secondary)?,
+                    colour(detail)?,
+                ])
+            });
         let mut worn = Vec::new();
         if let Some(inventory) = link.inventory_panel().inventory {
             let picture = |appearance: u16, count: u32| {
@@ -98,6 +115,7 @@ impl Facts {
                 .or(general.map(|stats| stats.level)),
             vocation: panel.vocation_id.or(link.own_hud_vocation().0),
             look,
+            dye,
             values: link.skill_resource_values(),
             stamina_rate: link.own_stamina_rate(),
             boosts: boosts(link),

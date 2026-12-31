@@ -806,6 +806,8 @@ mod opening_cases;
 
 #[path = "achievement_sort_cases.rs"]
 mod achievement_sort_cases;
+#[path = "dye_cases.rs"]
+mod dye_cases;
 #[path = "fight_row_cases.rs"]
 mod fight_row_cases;
 #[path = "purchase_cases.rs"]
