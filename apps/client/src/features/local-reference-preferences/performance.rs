@@ -175,6 +175,7 @@ impl crate::play::PlayLink {
     /// The answer to a command also holds the work of the server, so it stands in only when the
     /// round trip is unknown. A step never counts: the server keeps its answer until the step
     /// is due.
+    #[cfg(bevy_shell)]
     pub(crate) fn ping(&self) -> Option<(Instant, Duration)> {
         self.performance_command_latency().map(|answer| {
             crate::traffic::monitor::latest()

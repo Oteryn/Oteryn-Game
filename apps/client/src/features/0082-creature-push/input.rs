@@ -3,7 +3,7 @@ use crate::play::{PlayLink, PlayView, mailbox::lock};
 use oteryn_client_runtime::server_mechanic::ServerMechanicCommand;
 use oteryn_input_actions::{ButtonState, Modifiers, MouseButton, NormalizedInputEvent};
 use oteryn_renderer::{BatchError, TileCoord};
-use oteryn_session::{ActorPosition, EntityKind, EntityRef, creature_push::CreaturePushIntent};
+use oteryn_session::{ActorPosition, EntityKind, creature_push::CreaturePushIntent};
 
 impl PlayView {
     pub fn world_pointer_input(
@@ -172,14 +172,14 @@ impl PlayView {
 impl PlayView {
     /// The creature under the last pressed button.
     #[cfg(bevy_shell)]
-    pub(crate) fn pressed_creature(&mut self) -> Option<EntityRef> {
+    pub(crate) fn pressed_creature(&mut self) -> Option<oteryn_session::EntityRef> {
         self.creature_drag.pressed.take()
     }
 
     /// Where the creature stands now. The player and the creature can have walked on before the
     /// button goes up.
     #[cfg(bevy_shell)]
-    pub(crate) fn creature_tile(&self, target: EntityRef) -> Option<TileCoord> {
+    pub(crate) fn creature_tile(&self, target: oteryn_session::EntityRef) -> Option<TileCoord> {
         self.context_creature_position(target)
             .map(|position| TileCoord::new(position.x, position.y))
     }
@@ -190,7 +190,7 @@ impl PlayView {
     #[cfg(bevy_shell)]
     pub(crate) fn click_pressed_creature(
         &self,
-        target: EntityRef,
+        target: oteryn_session::EntityRef,
         tile: TileCoord,
         link: &PlayLink,
     ) -> bool {
