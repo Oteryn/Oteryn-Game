@@ -68,6 +68,11 @@ fn every_reason_against_a_reveal_or_an_upgrade_is_told() -> TestResult {
         fragments: 5,
     }];
     atelier.gems = (0..225).map(|id| loose_gem(id, vec![9])).collect();
+    atelier.grades = vec![atelier::GradeView {
+        kind: 0,
+        mod_id: 9,
+        grade: 0,
+    }];
     let (mut app, _commands, _) = fixture(p)?;
     open_tab(&mut app, GEMS);
     let told = hint(&mut app, Kind::Reveal(0))?;
@@ -80,7 +85,7 @@ fn every_reason_against_a_reveal_or_an_upgrade_is_told() -> TestResult {
     ] {
         assert!(told.contains(reason), "{reason} is not in {told}");
     }
-    // The only mod of the gems is chosen at once.
+    // The only mod the server lists is chosen at once.
     open_tab(&mut app, WORKSHOP);
     assert_eq!(
         hint(&mut app, Kind::Enhance((0, 9), 1))?,

@@ -43,16 +43,9 @@ fn classed(category: &str) -> bool {
         .any(|part| name.contains(part))
 }
 
-/// The colour of a value (`getColorForValue`); an item below 50 gold has no mark.
+/// The colour of a value; an item below 50 gold has no mark.
 fn worth_mark(value: u64) -> Option<Color> {
-    Some(match value {
-        1_000_000.. => Color::srgb_u8(255, 255, 0),
-        100_000.. => Color::srgb_u8(205, 90, 255),
-        10_000.. => Color::srgb_u8(159, 157, 253),
-        1_000.. => Color::srgb_u8(0, 235, 0),
-        50.. => Color::srgb_u8(170, 170, 170),
-        _ => return None,
-    })
+    (value >= 50).then(|| crate::bevy_shell::text_messages::loot::colour(value))
 }
 
 #[cfg(test)]
