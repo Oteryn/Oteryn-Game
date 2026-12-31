@@ -396,7 +396,15 @@ impl Mailbox {
             self.properties.raid_schedule.announcements;
         destination.discovery.inspection.catalogue_open = self.discovery.inspection.catalogue_open;
         destination.market.open = self.market.open;
+        // The shell opened the console for this admission and will not open it again.
+        destination.chat.open = self.chat.open;
         destination.chat.follow_handoff(&self.chat);
+        if self.scope_session.is_none() {
+            // An entry made for training opened its window before the first scope arrived.
+            destination.properties.training.open = self.properties.training.open;
+            destination.properties.training.batch_summary =
+                std::mem::take(&mut self.properties.training.batch_summary);
+        }
         self.carry_exchanges_to(&mut destination);
         *self = destination;
         #[cfg(bevy_shell)]

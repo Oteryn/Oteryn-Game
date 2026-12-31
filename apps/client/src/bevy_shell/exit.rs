@@ -19,7 +19,7 @@ mod template;
 mod tests;
 mod widgets;
 
-/// How long Force Exit waits for the server to end the session before the client closes.
+/// How long an exit from the game waits for the server to end the session before the client closes.
 const LOGOUT_WAIT: Duration = Duration::from_millis(500);
 
 #[derive(Resource, Default)]
@@ -27,7 +27,7 @@ struct State {
     next: u64,
     pending: Option<u64>,
     closing: bool,
-    /// Force Exit asked the server for the logout and closes the client then at the latest.
+    /// The exit asked the server for the logout and closes the client then at the latest.
     leaving: Option<Instant>,
     rendered: Option<u64>,
     panel: Option<Entity>,
@@ -70,7 +70,7 @@ fn close_requests(
         if !owner.settings.preferences.miscellaneous.confirm_exit
             || owner.phase == super::owner::Phase::Closed
         {
-            finish(&mut state, &mut owner, &mut exit);
+            log_out_and_finish(&mut state, &mut owner, &mut exit);
         } else if state.pending.is_none()
             && let Some(id) = state.next.checked_add(1)
         {
@@ -105,6 +105,9 @@ fn respond(
     if !reply.confirm {
         return;
     }
+    log_out_and_finish(state, owner, exit);
+}
+fn log_out_and_finish(state: &mut State, owner: &mut HostOwner, exit: &mut MessageWriter<AppExit>) {
     if owner.phase == super::owner::Phase::Playing
         && let Some(play) = &owner.play
     {

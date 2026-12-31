@@ -545,6 +545,8 @@ pub(super) struct ExchangeRegistry {
     handoff_committed: bool,
     gift_registered: bool,
     registration_closed: bool,
+    /// A scope handoff dropped the queued logout, which the destination still owes the player.
+    logout_carried: bool,
     #[cfg(bevy_shell)]
     logout_generation: u64,
     #[cfg(bevy_shell)]
@@ -696,6 +698,11 @@ impl PlayLink {
 impl Mailbox {
     pub(in crate::play) fn logout_pending(&self) -> bool {
         self.exchanges.gate.fence().is_closed()
+    }
+
+    /// The logout that a scope handoff overtook, to be sent now on the destination.
+    pub(in crate::play) fn receive_carried_logout(&mut self) -> Option<PlayCommand> {
+        ExchangeRegistry::resume_logout(self).then_some(PlayCommand::Logout)
     }
 
     pub(in crate::play) fn receive_logout(

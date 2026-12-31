@@ -40,6 +40,7 @@ impl ExchangeRegistry {
             return;
         }
         if !mailbox.scope_pending && !mailbox.logout_pending() {
+            mailbox.exchanges.logout_carried = false;
             Self::activate(mailbox);
             if mailbox.terminal_claimed() {
                 return;
@@ -64,6 +65,15 @@ impl ExchangeRegistry {
                 mailbox.exchanges.training_logout_batch = batch;
             }
         }
+    }
+
+    /// Closes the fence again for a logout that a handoff overtook.
+    pub(super) fn resume_logout(mailbox: &mut Mailbox) -> bool {
+        if !std::mem::take(&mut mailbox.exchanges.logout_carried) || mailbox.terminal_claimed() {
+            return false;
+        }
+        Self::activate(mailbox);
+        !mailbox.terminal_claimed()
     }
 
     pub(super) fn activate(mailbox: &mut Mailbox) {
@@ -471,6 +481,8 @@ impl ExchangeRegistry {
         }
         mailbox.exchanges.destination = destination;
         mailbox.exchanges.handoff_committed = true;
+        // The source queue is dropped below with its Logout. The player still wants it.
+        mailbox.exchanges.logout_carried |= mailbox.logout_pending();
         crate::play::activity_scope::discard_scope_commands(mailbox);
         let owned = mailbox.exchanges.owned_slots();
         Self::retire(mailbox, Retirement::Handoff);
@@ -479,7 +491,9 @@ impl ExchangeRegistry {
         // Legacy cleanup still uses the pending projection to retire old window requests.
         mailbox.cancel_activity_requests_with_owned(&owned);
         #[cfg(bevy_shell)]
-        mailbox.exchanges.training_logout_batch.clear();
+        if !mailbox.exchanges.logout_carried {
+            mailbox.exchanges.training_logout_batch.clear();
+        }
         if !mailbox.terminal_claimed() {
             mailbox.exchanges.resume_fence();
         }
