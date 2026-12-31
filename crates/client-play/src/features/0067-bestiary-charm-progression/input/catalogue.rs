@@ -279,7 +279,8 @@ pub(in crate::play) fn apply(
     }
     let stage = discovery_stage(panel, card.race);
     let mut card = card.clone();
-    let rows = if stage < 3 {
+    // The window shows common loot from the first stage on and hides what is still unknown.
+    let rows = if stage < 1 {
         Vec::new()
     } else if drops_requested {
         let Some(rows) = drop_rows(&card.detail, references) else {
@@ -291,7 +292,7 @@ pub(in crate::play) fn apply(
         text_rows(&card.detail)
     };
     panel.catalogue.names.insert(card.race, card.name.clone());
-    panel.catalogue.next_loot = page.next.filter(|_| stage == 3);
+    panel.catalogue.next_loot = page.next.filter(|_| stage >= 1);
     if request.after > 0 {
         // A later part repeats the values of the first one and adds only loot.
         panel.catalogue.drops.extend(rows);
@@ -304,8 +305,8 @@ pub(in crate::play) fn apply(
             .and_then(|listed| listed.echo_warden_completed);
     }
     if stage < 3 {
-        // The legacy detail text has no per-drop discovery tags. Keep loot locked
-        // until completion, and retain only fields unlocked by confirmed progress.
+        // The text keeps loot locked until completion, and retains only fields unlocked by
+        // confirmed progress.
         card.detail = card
             .detail
             .lines()

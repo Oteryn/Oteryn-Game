@@ -282,8 +282,8 @@ fn creature_details_follow_confirmed_discovery_stages() -> Result<(), Box<dyn st
             assert_eq!(detail.contains("Resistance fire: 20/1%"), stage >= 2);
             assert_eq!(detail.contains("Twig:"), stage == 3);
         }
-        assert_eq!(panel.catalogue.next_loot.is_some(), stage == 3);
-        assert_eq!(panel.catalogue.drops.len(), usize::from(stage == 3));
+        assert_eq!(panel.catalogue.next_loot.is_some(), stage >= 1);
+        assert_eq!(panel.catalogue.drops.len(), usize::from(stage >= 1));
     }
     Ok(())
 }

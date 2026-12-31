@@ -158,7 +158,8 @@ impl Book {
                 creature(10, "Salamander"),
             ],
             detail: "Health: 20\r\nLoot (base content chances, before session modifiers):\r\n\
-                     Gold coin: 1-2, 300000 ppm\r\n",
+                     Gold coin: 1-2, 300000 ppm\r\nFrog leg: 1-1, 60000 ppm\r\n\
+                     Frog charm: 1-1, 9000 ppm\r\n",
             parts: 0,
             progress: Vec::new(),
         };
@@ -375,7 +376,7 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     fixture.app.update();
     book.parts = 1;
     let sent = fixture.go(&Act::Find, &book)?;
-    assert_eq!(pages(&sent), [(9, 0)], "loot stays locked");
+    assert_eq!(pages(&sent), [(9, 0), (9, 1)]);
     let app = &mut fixture.app;
     for text in ["Frog", "Health:", "20", "12", "Track Kills"] {
         assert!(line(app, text), "no {text} in {}", labels(app));
@@ -384,7 +385,11 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     for text in [" 12 / 10 ", " 12 / 20 ", " 12 / 30 ", "Physical: ?"] {
         assert!(hint.contains(text), "no {text} in {hint}");
     }
-    assert!(!hint.contains("Gold coin"));
+    // The first stage tells the common loot alone.
+    assert_eq!(hint.matches("Gold coin (1-2)").count(), 2, "{hint}");
+    for hidden in ["Frog leg", "Frog charm"] {
+        assert!(!hint.contains(hidden), "{hidden} shows too early: {hint}");
+    }
 
     let checkbox = batch24_stage::track_box(app).ok_or("Track Kills")?;
     let world = app.world_mut();
@@ -411,6 +416,15 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     fixture.go(&Act::Back, &book)?;
     assert!(enabled(&mut fixture.app, &Act::Category("Amphibic".into())));
 
+    // The second stage adds the uncommon loot.
+    book.killed(20)?;
+    fixture.reopen(&book)?;
+    fixture.go(&Act::Category("Amphibic".into()), &book)?;
+    fixture.go(&Act::Creature(9), &book)?;
+    let hint = hints(&mut fixture.app);
+    assert!(hint.contains("Frog leg (1)"), "{hint}");
+    assert!(!hint.contains("Frog charm"), "{hint}");
+
     // A finished creature shows its loot, all of its parts, and cannot be tracked.
     book.killed(30)?;
     fixture.reopen(&book)?;
@@ -419,6 +433,7 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     assert_eq!(pages(&sent), [(9, 0), (9, 1)]);
     let app = &mut fixture.app;
     assert_eq!(hints(app).matches("Gold coin (1-2)").count(), 2);
+    assert!(hints(app).contains("Frog charm (1)"));
     let track = batch24_stage::track_box(app).ok_or("Track Kills")?;
     assert!(app.world().get::<InteractionDisabled>(track).is_some());
 

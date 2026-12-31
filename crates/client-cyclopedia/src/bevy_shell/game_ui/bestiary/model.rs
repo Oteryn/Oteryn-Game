@@ -63,8 +63,8 @@ pub struct Detail {
     pub resistances: Option<[i64; 7]>,
     /// Each line with the text that explains it on hover.
     pub traits: Vec<(String, Option<String>)>,
-    /// Common to very rare; `None` while undiscovered.
-    pub loot: Option<[Vec<LootItem>; 5]>,
+    /// Common to very rare; a group is `None` while undiscovered.
+    pub loot: [Option<Vec<LootItem>>; 5],
     pub tracking: Option<Tracking>,
 }
 
@@ -327,7 +327,7 @@ pub fn detail(
             })
         }),
         traits,
-        loot: (card.is_some() && stage == 3).then(|| loot(panel)),
+        loot: loot(panel, card.map_or(0, |_| discovered(stage))),
         tracking,
     }
 }
@@ -363,7 +363,15 @@ fn rarity(chance: u32) -> usize {
     }
 }
 
-fn loot(panel: &Panel) -> [Vec<LootItem>; 5] {
+/// How many groups of loot a stage tells: the common one, then the uncommon one, then all.
+fn discovered(stage: u8) -> usize {
+    match stage {
+        0..=2 => stage.into(),
+        _ => 5,
+    }
+}
+
+fn loot(panel: &Panel, discovered: usize) -> [Option<Vec<LootItem>>; 5] {
     let mut groups: [Vec<LootItem>; 5] = Default::default();
     // The group of each container; a row without its own chance joins that of its container.
     let mut parents: Vec<usize> = Vec::new();
@@ -386,7 +394,11 @@ fn loot(panel: &Panel) -> [Vec<LootItem>; 5] {
             });
         }
     }
-    groups
+    let mut index = 0;
+    groups.map(|group| {
+        index += 1;
+        (index <= discovered).then_some(group)
+    })
 }
 
 fn charm_card(panel: &Panel, id: u32) -> Option<&Card> {
