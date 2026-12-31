@@ -316,6 +316,34 @@ fn each_hotkey_preset_keeps_its_own_keys() -> TestResult {
     })
 }
 
+/// `Keybind.newPreset` starts with the default keys, and the name is taken without its spaces
+/// (`okPresetWindow` in `client_options/keybins.lua`).
+#[test]
+fn a_new_preset_starts_with_the_default_keys() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        open_keys(&mut client)?;
+        give_key(&mut client, ("store", STORE), "F6")?;
+        for (index, name) in [
+            "one", "two", "three", "four", "five", "six", "seven", "eight",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            name_preset(&mut client, &format!("{name} "))?;
+            // The first one is new, the others are its copies.
+            let button = if index == 0 { "new" } else { "add" };
+            client.option_click(&format!("hotkeys.set.{button}"))?;
+            let id = format!("hotkeys.set.{name}");
+            client.option_reach("the preset", |app| named(app, &id))?;
+        }
+        client.close_options()?;
+        assert_eq!(preset(&client), "eight");
+        assert_eq!(opened(&mut client, STORE_CHORD)?, ONLY_STORE);
+        Ok(())
+    })
+}
+
 /// `Keybind.resetKeybindsToDefault(presetName)` touches the shown preset only.
 #[test]
 fn reset_keeps_the_keys_of_the_other_presets() -> TestResult {

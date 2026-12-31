@@ -38,6 +38,9 @@ impl Default for HotkeyProfiles {
     }
 }
 
+/// OTClient has no limit; this one bounds the file.
+const MAX_PRESETS: usize = 64;
+
 fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 32
@@ -47,7 +50,7 @@ fn valid_name(name: &str) -> bool {
 
 impl HotkeyProfiles {
     pub(super) fn valid_shape(&self) -> bool {
-        (1..=8).contains(&self.presets.len())
+        (1..=MAX_PRESETS).contains(&self.presets.len())
             && self.presets.contains_key(&self.selected)
             && self.presets.keys().enumerate().all(|(i, name)| {
                 valid_name(name)
@@ -137,9 +140,24 @@ impl ReferencePreferences {
         Ok(())
     }
 
+    /// A new preset with the default keys, `Keybind.newPreset` of OTClient.
+    pub fn new_hotkey_profile(&mut self, name: &str) -> Result<(), PreferenceError> {
+        let mut candidate = self.clone();
+        candidate.add_hotkey_profile(name)?;
+        candidate
+            .hotkey_contexts
+            .presets
+            .insert(name.to_owned(), HotkeyPreset::default());
+        candidate.load_hotkeys()?;
+        candidate.validate_bindings()?;
+        *self = candidate;
+        Ok(())
+    }
+
+    /// A copy of the selected preset.
     pub fn add_hotkey_profile(&mut self, name: &str) -> Result<(), PreferenceError> {
         if !valid_name(name)
-            || self.hotkey_contexts.presets.len() >= 8
+            || self.hotkey_contexts.presets.len() >= MAX_PRESETS
             || self
                 .hotkey_contexts
                 .presets
