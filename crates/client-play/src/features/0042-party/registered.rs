@@ -11,7 +11,9 @@ use oteryn_client_runtime::{
     party_skull,
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
-use oteryn_client_ui::party::{Intent, apply_operation, prepare, unavailable_roster};
+use oteryn_client_ui::party::{
+    Intent, apply_operation, available_roster, prepare, unavailable_roster,
+};
 use oteryn_client_ui::party_membership_notices::take_refresh;
 use std::time::Instant;
 use tokio::sync::mpsc::UnboundedSender;
@@ -169,10 +171,17 @@ impl PartyExchange {
         current: bool,
     ) -> ExchangeReduction {
         let mut detached = oteryn_client_ui::party::PartyPanel::default();
-        let panel = if current { &mut mailbox.party } else { &mut detached };
+        let panel = if current {
+            &mut mailbox.party
+        } else {
+            &mut detached
+        };
         let confirmed = apply_operation(panel, command, &response);
         if confirmed && let Some(feedback) = panel.feedback {
-            mailbox.connection.notices.confirm(ExchangeSlot::Party, feedback);
+            mailbox
+                .connection
+                .notices
+                .confirm(ExchangeSlot::Party, feedback);
         }
         if current && follow_up {
             ExchangeReduction::Continue(
@@ -317,16 +326,22 @@ impl ExchangeProjection for PartyExchange {
                 let refused = !accepted || !applied;
                 if let Some(held) = held {
                     if refused {
-                        mailbox.party.refresh_feedback =
-                            mailbox.party.feedback.map(str::to_owned);
+                        mailbox.party.refresh_feedback = mailbox.party.feedback.map(str::to_owned);
                     }
                     mailbox.party.feedback = held;
+                    if !refused {
+                        available_roster(&mut mailbox.party);
+                    }
                 }
                 reduction
             }
-            (Self::Operation(command), ExchangeReply::Chat(outcome)) => {
-                Self::apply_operation(mailbox, command, shared_response(&outcome, None), true, current)
-            }
+            (Self::Operation(command), ExchangeReply::Chat(outcome)) => Self::apply_operation(
+                mailbox,
+                command,
+                shared_response(&outcome, None),
+                true,
+                current,
+            ),
             (Self::Operation(command), ExchangeReply::Feature(reply)) => {
                 let follow_up = accepted(reply.status);
                 Self::apply_operation(
@@ -346,7 +361,16 @@ impl ExchangeProjection for PartyExchange {
                     .then(|| party::decode_party_result(&reply.payload).ok())
                     .flatten();
                 if let Some(roster) = roster {
+                    let shown = roster.disposition == party::PartyDisposition::Ok;
+                    let answer = mailbox.party.feedback;
                     mailbox.apply_party_reconciliation(roster);
+                    if !shown {
+                        // The roster query failed; the answer to the action itself stays.
+                        mailbox.party.feedback = answer;
+                        if *confirmed {
+                            unavailable_roster(&mut mailbox.party);
+                        }
+                    }
                 } else if *confirmed {
                     unavailable_roster(&mut mailbox.party);
                 }

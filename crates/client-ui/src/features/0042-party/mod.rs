@@ -14,7 +14,7 @@ mod view;
 pub use input::{Action, PartyInput, open_key};
 pub use oteryn_client_runtime::party::{EntityRef, PartyCommand, PartyResponse, party};
 pub use protocol::{
-    apply_operation, apply_result, apply_roster_state, prepare, push_feedback,
+    apply_operation, apply_result, apply_roster_state, available_roster, prepare, push_feedback,
     replace_outgoing_invitations, request, unavailable_roster,
 };
 pub use state::{Intent, ListAction, ListSort, PartyPanel};
