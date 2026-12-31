@@ -2,12 +2,18 @@
 //!
 //! Direct3D sometimes rejects the new size while the window changes. The old surface is lost
 //! then, but the device and everything loaded on it are fine, so a new surface is enough.
+//!
+//! It rejects it whenever anything still holds the last picture of the window, and the cameras
+//! do: Bevy lets go of it only when the window changes its size, not when Windows itself calls
+//! the surface outdated. So the cameras let go of it before every frame.
 use bevy::{
+    camera::NormalizedRenderTarget,
     prelude::*,
     render::{
-        RenderApp,
+        Render, RenderApp, RenderSystems,
+        camera::ExtractedCamera,
         error_handler::{ErrorType, RenderError, RenderErrorHandler, RenderErrorPolicy},
-        view::{ExtractedWindow, SurfaceData},
+        view::{ExtractedWindow, SurfaceData, ViewTarget, create_surfaces},
     },
 };
 use std::time::{Duration, Instant};
@@ -23,9 +29,32 @@ struct Attempts {
 }
 
 pub(super) fn install(app: &mut App) {
-    if app.get_sub_app(RenderApp).is_some() {
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render.add_systems(
+            Render,
+            let_go
+                .in_set(RenderSystems::PrepareViews)
+                .before(create_surfaces),
+        );
         app.insert_resource(RenderErrorHandler(handle));
     }
+}
+
+/// `prepare_view_targets` gives every drawing camera its target again in the same frame.
+fn let_go(
+    cameras: Query<(Entity, Option<&ExtractedCamera>), With<ViewTarget>>,
+    mut commands: Commands,
+) {
+    for (entity, camera) in &cameras {
+        if may_hold_a_window(camera) {
+            commands.entity(entity).try_remove::<ViewTarget>();
+        }
+    }
+}
+
+/// A camera that was switched off has no `ExtractedCamera`, but keeps its last target.
+fn may_hold_a_window(camera: Option<&ExtractedCamera>) -> bool {
+    camera.is_none_or(|camera| matches!(camera.target, Some(NormalizedRenderTarget::Window(_))))
 }
 
 fn handle(error: &RenderError, main: &mut World, render: &mut World) -> RenderErrorPolicy {
@@ -42,6 +71,12 @@ fn handle(error: &RenderError, main: &mut World, render: &mut World) -> RenderEr
     }
     for entity in lost {
         render.entity_mut(entity).remove::<SurfaceData>();
+    }
+    // Whatever still holds the old picture keeps Windows from giving the window a new one.
+    let mut targets = render.query_filtered::<Entity, With<ViewTarget>>();
+    let targets: Vec<_> = targets.iter(render).collect();
+    for entity in targets {
+        render.entity_mut(entity).remove::<ViewTarget>();
     }
     RenderErrorPolicy::Ignore
 }
@@ -66,6 +101,7 @@ fn may_retry(main: &mut World, now: Instant) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::{ecs::schedule::ScheduleLabel, window::WindowRef};
 
     fn refused(text: &str) -> RenderError {
         RenderError {
@@ -112,5 +148,36 @@ mod tests {
             RenderErrorPolicy::StopRendering
         ));
         assert!(closes(&main));
+    }
+
+    fn camera(target: NormalizedRenderTarget) -> ExtractedCamera {
+        ExtractedCamera {
+            target: Some(target),
+            physical_viewport_size: None,
+            physical_target_size: None,
+            viewport: None,
+            schedule: Render.intern(),
+            order: 0,
+            output_mode: default(),
+            msaa_writeback: default(),
+            clear_color: default(),
+            sorted_camera_index_for_target: 0,
+            exposure: 1.,
+            hdr: false,
+        }
+    }
+
+    #[test]
+    fn every_camera_that_can_hold_the_window_lets_go_of_it() {
+        // Switched off, for example the camera of the login screen during the game.
+        assert!(may_hold_a_window(None));
+        let window = WindowRef::Primary.normalize(Some(Entity::PLACEHOLDER));
+        assert!(window.is_some_and(|window| may_hold_a_window(Some(&camera(
+            NormalizedRenderTarget::Window(window)
+        )))));
+        // The map draws into its own picture, which the window does not wait for.
+        assert!(!may_hold_a_window(Some(&camera(
+            NormalizedRenderTarget::Image(Handle::<Image>::default().into())
+        ))));
     }
 }

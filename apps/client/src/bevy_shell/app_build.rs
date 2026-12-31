@@ -82,7 +82,14 @@ pub(super) fn build_app(
     )
     .add_systems(
         PostUpdate,
-        (game_ui::viewport::project, selection::reveal_selection)
+        (
+            (
+                game_ui::viewport::project,
+                game_ui::viewport::project_backdrop,
+            )
+                .chain(),
+            selection::reveal_selection,
+        )
             .after(bevy::ui::UiSystems::PostLayout),
     )
     .add_systems(PostUpdate, audit::write.after(bevy::ui::UiSystems::Layout))

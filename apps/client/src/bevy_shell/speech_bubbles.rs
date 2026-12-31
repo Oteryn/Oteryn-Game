@@ -9,6 +9,7 @@ use bevy::{
     window::PrimaryWindow,
 };
 use logic::{Mode, Speech, Texts};
+use oteryn_client_domain::world::CELL_PX;
 use oteryn_client_ui_bevy as source;
 use oteryn_renderer::TileCoord;
 
@@ -147,6 +148,7 @@ pub(super) fn project(
                         source::font(skins.font.clone(), false),
                         unmeasured(colour),
                         TextBounds::new_horizontal(logic::WRAP_WIDTH_PX),
+                        TextLayout::justify(Justify::Center),
                         Anchor::TOP_LEFT,
                         RenderLayers::layer(1),
                         Transform::from_xyz(0., 0., 900.),
@@ -163,7 +165,7 @@ pub(super) fn project(
             label.0 = composed;
         }
         // The size is the previous frame's layout; the text stays transparent until it exists.
-        let measured = info.size;
+        let measured = info.size / scale;
         let shown = if measured.x > 0. {
             colour
         } else {
@@ -176,8 +178,11 @@ pub(super) fn project(
             ((dx + cx) / scale, (dy + cy) / scale),
             (measured.x, measured.y),
             (scene_size.x / scale, scene_size.y / scale),
+            view.tile_px() as f32 / CELL_PX as f32 / scale,
         );
-        transform.translation.x = left + (offset.x - size.x / 2.) / scale;
+        // The lines stand in the middle of the wrapping width, not of the longest line.
+        let inset = (logic::WRAP_WIDTH_PX - measured.x) / 2.;
+        transform.translation.x = left - inset + (offset.x - size.x / 2.) / scale;
         transform.translation.y = (size.y / 2. - offset.y) / scale - top;
     }
     for entity in state

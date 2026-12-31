@@ -34,7 +34,7 @@ fn received_speech_is_shown_over_its_tile_and_expires() -> TestResult {
         app.world().get::<TextColor>(entity).map(|paint| paint.0),
         Some(Color::srgb_u8(240, 240, 0))
     );
-    let (tile, scene) = {
+    let (tile, scene, zoom) = {
         let host = app
             .world()
             .non_send::<super::super::super::owner::HostOwner>();
@@ -43,6 +43,7 @@ fn received_speech_is_shown_over_its_tile_and_expires() -> TestResult {
         (
             Vec2::from(view.tile_to_screen(oteryn_renderer::TileCoord::new(12, 2))),
             Vec2::new(width as f32, height as f32),
+            view.tile_px() as f32 / 32.,
         )
     };
     let (screen, scale) = {
@@ -65,12 +66,19 @@ fn received_speech_is_shown_over_its_tile_and_expires() -> TestResult {
     // world camera looks at the window's centre, with y up.
     let corner = Vec2::new(at.x * scale + screen.x / 2., screen.y / 2. - at.y * scale)
         - ((screen - scene) / 2.).floor();
-    let middle = corner.x + size.x * scale / 2.;
+    let middle = corner.x + WRAP_WIDTH_PX * scale / 2.;
     let bottom = corner.y + size.y * scale;
     assert!(
-        (middle - (tile.x + 20. * scale)).abs() < 0.01
-            && (bottom - (tile.y + 5. * scale)).abs() < 0.01,
+        (middle - (tile.x + 8. * zoom)).abs() < 0.01
+            && (bottom - (tile.y - 10. * zoom - 9. * scale)).abs() < 0.01,
         "the text ends at {middle}, {bottom} over the tile at {tile:?}"
+    );
+
+    assert_eq!(
+        app.world()
+            .get::<TextLayout>(entity)
+            .map(|text| text.justify),
+        Some(Justify::Center)
     );
 
     // A short line is shown for three seconds.
