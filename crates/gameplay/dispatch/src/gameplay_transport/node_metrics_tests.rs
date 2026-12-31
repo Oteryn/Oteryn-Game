@@ -144,3 +144,26 @@ fn x8n_measure_counts_the_frames_of_the_socket_tasks() {
     }
     assert_eq!(load.sockets.take(), Traffic::default(), "a new window");
 }
+
+#[test]
+fn the_last_tick_is_kept_for_each_channel() {
+    let channel = |last| {
+        ChannelId::decode(&[
+            1, 144, 10, 76, 59, 42, 124, 1, 141, 17, 154, 50, 27, 124, 9, last,
+        ])
+    };
+    let (first, second) = (channel(1).expect("id"), channel(2).expect("id"));
+    assert_eq!(last_channel_tick_time(first), None);
+    record_channel_tick(first, Duration::from_millis(4));
+    assert_eq!(last_channel_tick_time(second), None);
+    record_channel_tick(second, Duration::from_millis(9));
+    record_channel_tick(first, Duration::from_millis(5));
+    assert_eq!(
+        last_channel_tick_time(first),
+        Some(Duration::from_millis(5))
+    );
+    assert_eq!(
+        last_channel_tick_time(second),
+        Some(Duration::from_millis(9))
+    );
+}
