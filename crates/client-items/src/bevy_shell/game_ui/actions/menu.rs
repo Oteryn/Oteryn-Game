@@ -224,8 +224,12 @@ fn menu_action(
         MenuChoice::AssignAction => editor.open_action(entry.slot, generation),
         MenuChoice::EditHotkey => editor.open_hotkey(entry.slot, generation),
         MenuChoice::AssignMulti => {
-            let saved = owner.settings.preferences.bar_actions.0.get(&entry.slot);
-            editor.open_multi(entry.slot, generation, saved);
+            let saved = play
+                .link
+                .slot_snapshot(entry.slot)
+                .and_then(|snapshot| snapshot.action)
+                .or_else(|| editor::catalog::bound_spell(&owner, entry.slot));
+            editor.open_multi(entry.slot, generation, saved.as_ref());
         }
     }
 }

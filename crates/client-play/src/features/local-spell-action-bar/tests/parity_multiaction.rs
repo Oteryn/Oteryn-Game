@@ -550,3 +550,81 @@ fn a_refused_cast_tells_the_player_why() -> Result<(), Box<dyn std::error::Error
     }
     Ok(())
 }
+
+fn group_cooldowns(outbox: &Outbox, groups: &[(u32, u64)]) {
+    use oteryn_session::{ActorCooldown, ActorCooldownKind, ActorCooldowns};
+    outbox.push(vec![SessionEvent::ActorCooldowns(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: oteryn_session::ActorCooldownUpdate {
+            value: ActorCooldowns {
+                server_now_ms: 100,
+                rtt_ms: None,
+                entries: groups
+                    .iter()
+                    .map(|&(id, expires_at_ms)| ActorCooldown {
+                        kind: ActorCooldownKind::Group,
+                        id,
+                        expires_at_ms,
+                    })
+                    .collect(),
+            },
+            received_at: std::time::Instant::now(),
+            snapshot: true,
+        },
+    })]);
+}
+
+#[test]
+fn a_multiaction_says_its_text_while_its_spell_cools_down() -> Result<(), Box<dyn std::error::Error>>
+{
+    on_rune_scenario_stack(|| {
+        use crate::play::{BarAction, SpellAim};
+        let (link, mut commands, outbox, _) = rune_fixture(false)?;
+        outbox.chat_initialize(true);
+        while commands.try_recv().is_ok() {}
+        assert!(link.assign_bar_action(
+            0,
+            BarAction::Multi {
+                actions: vec![
+                    BarAction::Spell {
+                        name: "Spell".into(),
+                        words: "spell".into(),
+                        aim: SpellAim::Target,
+                    },
+                    BarAction::Text {
+                        text: "Hello travellers".into(),
+                        send_automatically: true,
+                    },
+                ],
+            },
+        ));
+        group_cooldowns(&outbox, &[(1, 60_100)]);
+        link.cast_spell_slot(std::num::NonZeroU32::MIN);
+        assert!(matches!(
+            commands.try_recv()?,
+            PlayCommand::ChatPublic(oteryn_client_runtime::chat::ChatIntent::Say { text, .. })
+                if text == "Hello travellers"
+        ));
+        assert!(commands.try_recv().is_err());
+        Ok(())
+    })
+}
+
+#[test]
+fn a_fully_cooling_multiaction_tries_the_action_that_is_ready_first()
+-> Result<(), Box<dyn std::error::Error>> {
+    on_rune_scenario_stack(|| {
+        let (link, mut commands, outbox, _) = rune_fixture(false)?;
+        // Spell 72 is ready 30 seconds before the rune.
+        group_cooldowns(&outbox, &[(1, 60_100), (2, 90_100)]);
+        link.cast_spell_slot(std::num::NonZeroU32::MIN);
+        assert!(matches!(
+            commands.try_recv()?,
+            PlayCommand::Combat(CombatCommand::Cast(index)) if index.get() == 72
+        ));
+        assert!(commands.try_recv().is_err());
+        Ok(())
+    })
+}

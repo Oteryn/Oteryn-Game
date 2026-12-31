@@ -1840,5 +1840,7 @@
   "Svargrond Arena": "Arena de Svargrond",
   "Tibiadrome": "Tibiadrome",
   "{} items": "{} objetos",
-  "Press Write to save the text before posting": "Pulsa Escribir para guardar el texto antes de enviarlo"
+  "Press Write to save the text before posting": "Pulsa Escribir para guardar el texto antes de enviarlo",
+ "Send text": "Enviar texto",
+ "Insert text into chat": "Insertar texto en el chat"
 }

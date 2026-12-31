@@ -144,6 +144,7 @@ fn run(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, request: 
     let cursor = std::mem::replace(&mut mailbox.bar_actions.cursor, request.cursor);
     super::assignments::activate_without_item_read(mailbox, commands, request.slot);
     mailbox.bar_actions.cursor = cursor;
+    super::assignments::open_for_paste(mailbox);
 }
 impl PlayLink {
     pub(in crate::play) fn bar_item_read_pending(&self) -> bool {

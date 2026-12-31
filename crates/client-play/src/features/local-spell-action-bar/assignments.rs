@@ -12,7 +12,7 @@ use crate::play::{
     mailbox::{Mailbox, lock},
 };
 use multiaction::activate_multi;
-pub(in crate::play) use multiaction::bar_cast_current;
+pub(in crate::play) use multiaction::{bar_cast_current, open_for_paste};
 use oteryn_session::spell_catalog::SpellCatalogEntry;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, num::NonZeroU32, time::Instant};
@@ -210,14 +210,7 @@ fn valid_leaf(action: &BarAction) -> bool {
 fn valid_action(action: &BarAction) -> bool {
     match action {
         BarAction::Multi { actions } => {
-            (1..=3).contains(&actions.len())
-                && actions.iter().all(|action| {
-                    valid_leaf(action)
-                        && !matches!(
-                            action,
-                            BarAction::Text { .. } | BarAction::ParameterSpell { .. }
-                        )
-                })
+            (1..=3).contains(&actions.len()) && actions.iter().all(valid_leaf)
         }
         BarAction::ToggleContainer { .. }
         | BarAction::Special { .. }

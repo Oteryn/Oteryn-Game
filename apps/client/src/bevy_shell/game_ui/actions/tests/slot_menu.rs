@@ -120,3 +120,37 @@ fn a_cleared_multi_action_window_goes_on_collecting_a_multi_action() -> TestResu
         Ok(())
     })
 }
+
+#[test]
+fn a_filled_button_keeps_its_spell_as_the_first_of_a_new_multi_action() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |owner, outbox| {
+            let link = show_bar(owner)?;
+            spells(outbox)?;
+            assert!(link.assign_spell_slot(1, Some(71)));
+            Ok(())
+        })?;
+        client.player_right_click("slot 2", |app| slot(app, 1).ok())?;
+        client.click("Assign Multi-Action", |app| {
+            button_captioned(app, "Assign Multi-Action")
+        })?;
+        client.option_press("Haste", |app| button_captioned(app, "Haste"))?;
+        client.option_press("Multiaction", |app| button_captioned(app, "Multiaction"))?;
+        client.wait("the closed window", |app| {
+            !app.world().resource::<editor::EditorState>().active()
+        })?;
+        let saved = client.link()?.slot_snapshot(1).and_then(|slot| slot.action);
+        let Some(BarAction::Multi { actions }) = saved else {
+            return Err("the slot holds no multi-action".into());
+        };
+        let names: Vec<_> = actions
+            .iter()
+            .map(|action| match action {
+                BarAction::Spell { name, .. } => name.as_str(),
+                _ => "another action",
+            })
+            .collect();
+        assert_eq!(names, ["Light Healing", "Haste"]);
+        Ok(())
+    })
+}

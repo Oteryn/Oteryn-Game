@@ -20,7 +20,7 @@ pub(super) fn multi_message(actions: &[BarAction]) -> String {
         .collect::<Vec<_>>()
         .join("   ");
     format!(
-        "Multiaction {slots}\nChoose up to three spells or objects, then press Multiaction to save. \
+        "Multiaction {slots}\nChoose up to three spells, objects or texts, then press Multiaction to save. \
          The first action off cooldown will execute."
     )
 }
@@ -42,7 +42,7 @@ fn action_label(action: &BarAction) -> String {
     }
 }
 
-/// Adds one spell or object to the draft, at most three.
+/// Adds one spell, object or text to the draft, at most three.
 pub(super) fn add_to_multi(draft: &mut Vec<BarAction>, action: BarAction) -> String {
     if draft.len() >= 3 {
         return tr!("A multiaction holds at most three actions.").into();
@@ -139,7 +139,7 @@ pub fn aim(action: Edit) -> Option<crate::play::SpellAim> {
     })
 }
 
-/// Applies one editor button; a multiaction draft collects objects instead of assigning them.
+/// Applies one editor button; a multiaction draft collects spells, objects and texts instead of assigning them.
 pub fn apply(
     owner: &mut HostOwner,
     slot: usize,
@@ -236,13 +236,20 @@ pub fn apply(
             link.clear_bar_action(slot);
             link.assign_spell_slot(slot, None)
         }
-        Edit::Text | Edit::InsertText => link.assign_bar_action(
-            slot,
-            BarAction::Text {
+        Edit::Text | Edit::InsertText => {
+            let text = BarAction::Text {
                 text: values[2].clone(),
                 send_automatically: matches!(action, Edit::Text),
-            },
-        ),
+            };
+            if let Some(actions) = draft {
+                return if values[2].trim().is_empty() {
+                    REFUSED.into()
+                } else {
+                    add_to_multi(actions, text)
+                };
+            }
+            link.assign_bar_action(slot, text)
+        }
         Edit::ToggleContainer => {
             let Some(BarAction::Use { definition, .. }) = object_action(Edit::Use, values) else {
                 return REFUSED.into();

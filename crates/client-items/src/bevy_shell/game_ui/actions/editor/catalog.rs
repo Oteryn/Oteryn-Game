@@ -92,6 +92,20 @@ fn saved_spell(owner: &HostOwner, entries: &[SpellCatalogEntry], slot: usize) ->
     }
 }
 
+/// The learned spell of a slot without a saved action, as an action of its own.
+pub(in crate::bevy_shell::game_ui::actions) fn bound_spell(
+    owner: &HostOwner,
+    slot: usize,
+) -> Option<BarAction> {
+    let panel = owner.play.as_ref()?.link.spell_catalog_panel();
+    let spell = saved_spell(owner, panel.catalog.entries(), slot)?;
+    Some(BarAction::Spell {
+        name: spell.name,
+        words: spell.words,
+        aim: spell.aim,
+    })
+}
+
 /// Saves the picked spell with the typed parameter.
 pub fn assign(owner: &HostOwner, state: &EditorState, slot: usize, values: &[String]) -> String {
     let (Some(play), Some(spell)) = (&owner.play, &state.spell) else {
@@ -520,10 +534,6 @@ pub fn choose(
             },
         }
     } else {
-        if state.multi.is_some() {
-            state.message = "Assign the parameter spell to its own action button.".into();
-            return;
-        }
         let Some(spell) =
             crate::play::PlayLink::parameter_spell_assignment(&choice.words, &parameter)
         else {
