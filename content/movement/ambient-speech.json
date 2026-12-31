@@ -1,0 +1,14 @@
+[
+  {
+    "sources": [
+      "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1627-1656",
+      "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_clock_tile.lua:1-25"
+    ],
+    "floor": -13,
+    "columns": [[32933, 32270, 32281], [32934, 32270, 32282]],
+    "appearance": 2576,
+    "radius": 3,
+    "talk_type": 36,
+    "lines": ["YOU ARE DREAMING!", "WAKE UP!", "TIC TAC", "TAC", "TIC"]
+  }
+]

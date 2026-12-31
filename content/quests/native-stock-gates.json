@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "shops": [
+    {
+      "npc": "oteryn:npc.boozer",
+      "service": "oteryn:service.trade.boozer",
+      "native_stock": true,
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i8774",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 3000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+              "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/the_good_guard",
+              "initial": -1,
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "quest": "oteryn:quest.tibia_tales",
+              "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/ultimate_booze_quest",
+              "initial": -1,
+              "minimum": 3,
+              "maximum": 3
+            }
+          ],
+          "single_purchase": true
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/boozer.lua:62-91"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.harog",
+      "service": "oteryn:service.trade.harog",
+      "native_stock": true,
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i9016",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 50,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+              "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/justice_for_all",
+              "initial": -1,
+              "minimum": 6,
+              "maximum": 6
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i9115",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 500,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+              "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/royal_rescue",
+              "initial": -1,
+              "minimum": 1,
+              "maximum": 7
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/harog.lua:26-28"
+      ]
+    }
+  ]
+}

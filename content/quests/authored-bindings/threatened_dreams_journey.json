@@ -312,6 +312,48 @@
           "maximum": 2
         },
         {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 6
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_behemoth",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_carrion_worm",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_orc",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_shark",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_vampire",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_werewolf",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tired_tree",
           "initial": 0,
           "minimum": 0,
@@ -322,6 +364,18 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 2
+        },
+        {
+          "key": "oteryn:quest-progress/threatened-dreams/cloak-pending",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/threatened-dreams/cloak-started",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9223372036854775807
         },
         {
           "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission05/swan_feather_cloak",
@@ -407,8 +461,16 @@
                   "set": 2
                 }
               ],
-              "take": [],
-              "give": null,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i25235",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i25239",
+                "count": 1
+              },
               "outfit": null,
               "achievement": null,
               "reply": [
@@ -426,12 +488,6 @@
                 "gold": 5000,
                 "include_bank": false
               },
-              "present": [
-                {
-                  "item": "oteryn:item.tibia.i25235",
-                  "count": 1
-                }
-              ],
               "failure_reply": [
                 "You need 5000 gold and the book with ancient legends."
               ]
@@ -721,7 +777,7 @@
               ],
               "offerings": [],
               "item_on_target": {
-                "item": "oteryn:item.tibia.i25235",
+                "item": "oteryn:item.tibia.i25239",
                 "count": 1,
                 "selected_instance": true
               },
@@ -774,7 +830,7 @@
               ],
               "offerings": [],
               "item_on_target": {
-                "item": "oteryn:item.tibia.i25235",
+                "item": "oteryn:item.tibia.i25239",
                 "count": 1,
                 "selected_instance": true
               },
@@ -1484,6 +1540,61 @@
           }
         },
         {
+          "key": "fairy-barrier-1",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-barrier-1",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33576,
+                    "y": 32185,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy01",
+                  "minimum": -1,
+                  "maximum": -1,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/actions/other/destroy.lua:1-251",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33576,32185,8",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i860",
+                "alternatives": "remaining_destruction_weapons",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
+              }
+            }
+          }
+        },
+        {
           "key": "fairy-release-1",
           "completes": false,
           "trigger": {
@@ -1516,7 +1627,7 @@
                 },
                 {
                   "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy01",
-                  "minimum": -1,
+                  "minimum": 0,
                   "maximum": 0,
                   "set": 1
                 },
@@ -1538,7 +1649,7 @@
               ],
               "effects": {
                 "transform": 25797,
-                "reset_after_ms": 30000,
+                "reset_after_ms": 60000,
                 "magic": {
                   "position": {
                     "x": 33576,
@@ -1547,6 +1658,61 @@
                   },
                   "effect": 15
                 }
+              }
+            }
+          }
+        },
+        {
+          "key": "fairy-barrier-2",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-barrier-2",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33621,
+                    "y": 32214,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy02",
+                  "minimum": -1,
+                  "maximum": -1,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/actions/other/destroy.lua:1-251",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33621,32214,8",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i860",
+                "alternatives": "remaining_destruction_weapons",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
               }
             }
           }
@@ -1584,7 +1750,7 @@
                 },
                 {
                   "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy02",
-                  "minimum": -1,
+                  "minimum": 0,
                   "maximum": 0,
                   "set": 1
                 },
@@ -1606,7 +1772,7 @@
               ],
               "effects": {
                 "transform": 25797,
-                "reset_after_ms": 30000,
+                "reset_after_ms": 60000,
                 "magic": {
                   "position": {
                     "x": 33621,
@@ -1615,6 +1781,61 @@
                   },
                   "effect": 15
                 }
+              }
+            }
+          }
+        },
+        {
+          "key": "fairy-barrier-3",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-barrier-3",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33559,
+                    "y": 32203,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy03",
+                  "minimum": -1,
+                  "maximum": -1,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/actions/other/destroy.lua:1-251",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33559,32203,9",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i860",
+                "alternatives": "remaining_destruction_weapons",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
               }
             }
           }
@@ -1652,7 +1873,7 @@
                 },
                 {
                   "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy03",
-                  "minimum": -1,
+                  "minimum": 0,
                   "maximum": 0,
                   "set": 1
                 },
@@ -1674,7 +1895,7 @@
               ],
               "effects": {
                 "transform": 25797,
-                "reset_after_ms": 30000,
+                "reset_after_ms": 60000,
                 "magic": {
                   "position": {
                     "x": 33559,
@@ -1683,6 +1904,61 @@
                   },
                   "effect": 15
                 }
+              }
+            }
+          }
+        },
+        {
+          "key": "fairy-barrier-4",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-barrier-4",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33505,
+                    "y": 32286,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy04",
+                  "minimum": -1,
+                  "maximum": -1,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/actions/other/destroy.lua:1-251",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33505,32286,8",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i860",
+                "alternatives": "remaining_destruction_weapons",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
               }
             }
           }
@@ -1720,7 +1996,7 @@
                 },
                 {
                   "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy04",
-                  "minimum": -1,
+                  "minimum": 0,
                   "maximum": 0,
                   "set": 1
                 },
@@ -1742,7 +2018,7 @@
               ],
               "effects": {
                 "transform": 25797,
-                "reset_after_ms": 30000,
+                "reset_after_ms": 60000,
                 "magic": {
                   "position": {
                     "x": 33505,
@@ -1751,6 +2027,61 @@
                   },
                   "effect": 15
                 }
+              }
+            }
+          }
+        },
+        {
+          "key": "fairy-barrier-5",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-barrier-5",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33440,
+                    "y": 32217,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy05",
+                  "minimum": -1,
+                  "maximum": -1,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/actions/other/destroy.lua:1-251",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33440,32217,8",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i860",
+                "alternatives": "remaining_destruction_weapons",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
               }
             }
           }
@@ -1788,7 +2119,7 @@
                 },
                 {
                   "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy05",
-                  "minimum": -1,
+                  "minimum": 0,
                   "maximum": 0,
                   "set": 1
                 },
@@ -1810,7 +2141,7 @@
               ],
               "effects": {
                 "transform": 25797,
-                "reset_after_ms": 30000,
+                "reset_after_ms": 60000,
                 "magic": {
                   "position": {
                     "x": 33440,
@@ -2247,14 +2578,15 @@
           }
         },
         {
-          "key": "taegen-notes",
+          "key": "aurita-notes",
           "completes": false,
           "trigger": {
             "kind": "npc_dialogue",
             "callback": {
-              "key": "oteryn:quest-reward/threatened-dreams/taegen-notes",
+              "key": "oteryn:quest-reward/threatened-dreams/aurita-notes",
+              "eligible_only": true,
               "quest": "oteryn:quest.threatened_dreams_quest",
-              "npc": "oteryn:npc.taegen",
+              "npc": "oteryn:npc.aurita",
               "keywords": [
                 "mission"
               ],
@@ -2284,11 +2616,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "We are so happy. Now Aurita can take a walk on the beach. But I still can't visit her secret underwater grotto. To achieve this, we need something else: a very rare plant called raven herb. ...",
-                "If eaten it allows an air breathing creature to breathe underwater for a while. Please find this plant for me. But know that you'll only find it at night. It resembles a common fern but its leaves are of a lighter green."
+                "The spell works! I already took a walk on the beach last night in the moonlight. Please talk to Taegen now, he may have another request."
               ],
               "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/taegen.lua:121-129",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/aurita.lua:68-74",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#An_Unlikely_Couple"
               ],
               "msg_contains": true
@@ -5619,7 +5950,7 @@
                 "fang"
               ],
               "topic": 0,
-              "next_topic": 2,
+              "next_topic": 0,
               "storage": [
                 {
                   "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
@@ -5634,8 +5965,7 @@
               "achievement": null,
               "reply": [
                 "As I'm the tooth fairy it should not surprise you to hear that I have a small collection. Yes, a tooth collection, of course. But I'm still lacking some special specimens. ...",
-                "I would give you a little reward if you bring me all of the following: an orc tooth, a shark tooth, a vampire tooth, a behemoth fang, a carrion worm fang or a werewolf fangs.",
-                "Did you brought all the teeth for my collection?"
+                "I would give you a little reward if you bring me one of the following - or all of them: an orc tooth, a shark tooth, a vampire tooth, a behemoth fang, a carrion worm fang or a werewolf fangs."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:107-118",
@@ -5663,56 +5993,43 @@
           "trigger": {
             "kind": "npc_dialogue",
             "callback": {
-              "key": "oteryn:quest-reward/threatened-dreams/tooth-collection-report",
+              "key": "oteryn:quest-reward/threatened-dreams/tooth-orc",
               "quest": "oteryn:quest.threatened_dreams_quest",
               "npc": "oteryn:npc.tooth_fairy",
               "keywords": [
-                "yes"
+                "orc"
               ],
-              "topic": 2,
+              "topic": 0,
               "next_topic": 0,
               "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_orc",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                },
                 {
                   "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
                   "minimum": 1,
                   "maximum": 1,
-                  "set": 2
+                  "set": 1,
+                  "preserve": true
                 }
               ],
               "take": [
                 {
                   "item": "oteryn:item.tibia.i10196",
                   "count": 1
-                },
-                {
-                  "item": "oteryn:item.tibia.i22649",
-                  "count": 1
-                },
-                {
-                  "item": "oteryn:item.tibia.i9685",
-                  "count": 1
-                },
-                {
-                  "item": "oteryn:item.tibia.i5893",
-                  "count": 1
-                },
-                {
-                  "item": "oteryn:item.tibia.i10275",
-                  "count": 1
-                },
-                {
-                  "item": "oteryn:item.tibia.i22052",
-                  "count": 1
                 }
               ],
               "give": {
                 "item": "oteryn:item.tibia.i3026",
-                "count": 6
+                "count": 1
               },
               "outfit": null,
-              "achievement": "oteryn:achievement/toothfairy_assistant",
+              "achievement": null,
               "reply": [
-                "Oh, I see! You really found all the teeth for me! Thank you, human being! Please take this in return."
+                "Oh, I see! You really found an orc tooth for me! Thank you, human being! Please take this in return."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
@@ -5725,13 +6042,732 @@
                   "maximum": 2
                 }
               ],
-              "msg_contains": true,
-              "failure_reply": [
-                "You don't have all of the teeth I need for my collection."
-              ],
-              "failure_topic": 0,
-              "clear_topic_on_refusal": true
-            }
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 0,
+                    "maximum": 4
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 1
+                  }
+                }
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-orc-last",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "orc"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_orc",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i10196",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": "oteryn:achievement/toothfairy_assistant",
+                "reply": [
+                  "Oh, I see! You really found an orc tooth for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 5,
+                      "maximum": 5
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-shark",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "shark"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_shark",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i22649",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Oh, I see! You really found shark teeth for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-shark-last",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "shark"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_shark",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i22649",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": "oteryn:achievement/toothfairy_assistant",
+                "reply": [
+                  "Oh, I see! You really found shark teeth for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 5,
+                      "maximum": 5
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-vampire",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "vampire"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_vampire",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i9685",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Oh, I see! You really found vampire teeth for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-vampire-last",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "vampire"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_vampire",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i9685",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": "oteryn:achievement/toothfairy_assistant",
+                "reply": [
+                  "Oh, I see! You really found vampire teeth for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 5,
+                      "maximum": 5
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-behemoth",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "behemoth"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_behemoth",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i5893",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Oh, I see! You really found a behemoth fang for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-behemoth-last",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "behemoth"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_behemoth",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i5893",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": "oteryn:achievement/toothfairy_assistant",
+                "reply": [
+                  "Oh, I see! You really found a behemoth fang for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 5,
+                      "maximum": 5
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-carrion-worm",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "carrion worm"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_carrion_worm",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i10275",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Oh, I see! You really found a carrion worm fang for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-carrion-worm-last",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "carrion worm"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_carrion_worm",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i10275",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": "oteryn:achievement/toothfairy_assistant",
+                "reply": [
+                  "Oh, I see! You really found a carrion worm fang for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 5,
+                      "maximum": 5
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-werewolf",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "werewolf"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_werewolf",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i22052",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Oh, I see! You really found werewolf fangs for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/threatened-dreams/tooth-werewolf-last",
+                "quest": "oteryn:quest.threatened_dreams_quest",
+                "npc": "oteryn:npc.tooth_fairy",
+                "keywords": [
+                  "werewolf"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_werewolf",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i22052",
+                    "count": 1
+                  }
+                ],
+                "give": {
+                  "item": "oteryn:item.tibia.i3026",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": "oteryn:achievement/toothfairy_assistant",
+                "reply": [
+                  "Oh, I see! You really found werewolf fangs for me! Thank you, human being! Please take this in return."
+                ],
+                "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                  "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                    "minimum": 2,
+                    "maximum": 2
+                  }
+                ],
+                "state_ops": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_received",
+                    "from": {
+                      "kind": "between",
+                      "minimum": 5,
+                      "maximum": 5
+                    },
+                    "effect": {
+                      "kind": "add",
+                      "value": 1
+                    }
+                  }
+                ]
+              }
+            ]
           }
         },
         {
@@ -6483,23 +7519,23 @@
           }
         },
         {
-          "key": "swan-pond-33458-32291",
+          "key": "swan-pond-33460-32293",
           "completes": false,
           "trigger": {
-            "kind": "map_use",
+            "kind": "step_in",
             "callback": {
-              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33458-32291",
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33460-32293",
               "quest": "oteryn:quest.threatened_dreams_quest",
-              "trigger": "use",
+              "trigger": "step_in",
               "selector": {
                 "native": {
                   "position": {
-                    "x": 33458,
-                    "y": 32291,
+                    "x": 33460,
+                    "y": 32293,
                     "floor": -7
                   },
-                  "ordinal": 2,
-                  "appearance": 25445
+                  "ordinal": 0,
+                  "appearance": 4515
                 }
               },
               "reversible": false,
@@ -6507,10 +7543,10 @@
               "passages": [],
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
                   "preserve": true
                 }
               ],
@@ -6531,7 +7567,7 @@
               "success_message": "You pluck 5 swan feathers.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33458,32291,7",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33460,32293,7",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
               ],
               "effects": {
@@ -6542,8 +7578,8 @@
                 "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown01",
                 "magic": {
                   "position": {
-                    "x": 33458,
-                    "y": 32291,
+                    "x": 33460,
+                    "y": 32293,
                     "floor": -7
                   },
                   "effect": 3
@@ -6553,23 +7589,23 @@
           }
         },
         {
-          "key": "swan-pond-33495-32315",
+          "key": "swan-pond-33494-32318",
           "completes": false,
           "trigger": {
-            "kind": "map_use",
+            "kind": "step_in",
             "callback": {
-              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33495-32315",
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33494-32318",
               "quest": "oteryn:quest.threatened_dreams_quest",
-              "trigger": "use",
+              "trigger": "step_in",
               "selector": {
                 "native": {
                   "position": {
-                    "x": 33495,
-                    "y": 32315,
+                    "x": 33494,
+                    "y": 32318,
                     "floor": -7
                   },
-                  "ordinal": 1,
-                  "appearance": 25445
+                  "ordinal": 0,
+                  "appearance": 25275
                 }
               },
               "reversible": false,
@@ -6577,10 +7613,10 @@
               "passages": [],
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
                   "preserve": true
                 }
               ],
@@ -6601,7 +7637,7 @@
               "success_message": "You pluck 5 swan feathers.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33495,32315,7",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33494,32318,7",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
               ],
               "effects": {
@@ -6612,8 +7648,8 @@
                 "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown02",
                 "magic": {
                   "position": {
-                    "x": 33495,
-                    "y": 32315,
+                    "x": 33494,
+                    "y": 32318,
                     "floor": -7
                   },
                   "effect": 3
@@ -6623,23 +7659,23 @@
           }
         },
         {
-          "key": "swan-pond-33470-32249",
+          "key": "swan-pond-33471-32249",
           "completes": false,
           "trigger": {
-            "kind": "map_use",
+            "kind": "step_in",
             "callback": {
-              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33470-32249",
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33471-32249",
               "quest": "oteryn:quest.threatened_dreams_quest",
-              "trigger": "use",
+              "trigger": "step_in",
               "selector": {
                 "native": {
                   "position": {
-                    "x": 33470,
+                    "x": 33471,
                     "y": 32249,
                     "floor": -7
                   },
-                  "ordinal": 1,
-                  "appearance": 25445
+                  "ordinal": 0,
+                  "appearance": 10113
                 }
               },
               "reversible": false,
@@ -6647,10 +7683,10 @@
               "passages": [],
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
                   "preserve": true
                 }
               ],
@@ -6671,7 +7707,7 @@
               "success_message": "You pluck 5 swan feathers.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33470,32249,7",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33471,32249,7",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
               ],
               "effects": {
@@ -6682,7 +7718,7 @@
                 "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown03",
                 "magic": {
                   "position": {
-                    "x": 33470,
+                    "x": 33471,
                     "y": 32249,
                     "floor": -7
                   },
@@ -6693,23 +7729,23 @@
           }
         },
         {
-          "key": "swan-pond-33464-32228",
+          "key": "swan-pond-33465-32228",
           "completes": false,
           "trigger": {
-            "kind": "map_use",
+            "kind": "step_in",
             "callback": {
-              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33464-32228",
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33465-32228",
               "quest": "oteryn:quest.threatened_dreams_quest",
-              "trigger": "use",
+              "trigger": "step_in",
               "selector": {
                 "native": {
                   "position": {
-                    "x": 33464,
+                    "x": 33465,
                     "y": 32228,
                     "floor": -7
                   },
-                  "ordinal": 1,
-                  "appearance": 25445
+                  "ordinal": 0,
+                  "appearance": 10113
                 }
               },
               "reversible": false,
@@ -6717,10 +7753,10 @@
               "passages": [],
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
                   "preserve": true
                 }
               ],
@@ -6741,7 +7777,7 @@
               "success_message": "You pluck 5 swan feathers.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33464,32228,7",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33465,32228,7",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
               ],
               "effects": {
@@ -6752,7 +7788,7 @@
                 "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown04",
                 "magic": {
                   "position": {
-                    "x": 33464,
+                    "x": 33465,
                     "y": 32228,
                     "floor": -7
                   },
@@ -6763,23 +7799,23 @@
           }
         },
         {
-          "key": "swan-pond-33531-32254",
+          "key": "swan-pond-33524-32254",
           "completes": false,
           "trigger": {
-            "kind": "map_use",
+            "kind": "step_in",
             "callback": {
-              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33531-32254",
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33524-32254",
               "quest": "oteryn:quest.threatened_dreams_quest",
-              "trigger": "use",
+              "trigger": "step_in",
               "selector": {
                 "native": {
                   "position": {
-                    "x": 33531,
+                    "x": 33524,
                     "y": 32254,
                     "floor": -7
                   },
-                  "ordinal": 1,
-                  "appearance": 25445
+                  "ordinal": 0,
+                  "appearance": 25269
                 }
               },
               "reversible": false,
@@ -6787,10 +7823,10 @@
               "passages": [],
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
                   "preserve": true
                 }
               ],
@@ -6811,7 +7847,7 @@
               "success_message": "You pluck 5 swan feathers.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33531,32254,7",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33524,32254,7",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
               ],
               "effects": {
@@ -6822,147 +7858,7 @@
                 "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
                 "magic": {
                   "position": {
-                    "x": 33531,
-                    "y": 32254,
-                    "floor": -7
-                  },
-                  "effect": 3
-                }
-              }
-            }
-          }
-        },
-        {
-          "key": "swan-pond-33533-32253",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33533-32253",
-              "quest": "oteryn:quest.threatened_dreams_quest",
-              "trigger": "use",
-              "selector": {
-                "native": {
-                  "position": {
-                    "x": 33533,
-                    "y": 32253,
-                    "floor": -7
-                  },
-                  "ordinal": 1,
-                  "appearance": 25445
-                }
-              },
-              "reversible": false,
-              "requires_world_admission": true,
-              "passages": [],
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
-                  "preserve": true
-                }
-              ],
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
-                  "from": {
-                    "kind": "elapsed_at_least",
-                    "seconds": 72000
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "offerings": [],
-              "return_on_failure": false,
-              "success_message": "You pluck 5 swan feathers.",
-              "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33533,32253,7",
-                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
-              ],
-              "effects": {
-                "item_reward": {
-                  "item": "oteryn:item.tibia.i26181",
-                  "count": 5
-                },
-                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
-                "magic": {
-                  "position": {
-                    "x": 33533,
-                    "y": 32253,
-                    "floor": -7
-                  },
-                  "effect": 3
-                }
-              }
-            }
-          }
-        },
-        {
-          "key": "swan-pond-33549-32254",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33549-32254",
-              "quest": "oteryn:quest.threatened_dreams_quest",
-              "trigger": "use",
-              "selector": {
-                "native": {
-                  "position": {
-                    "x": 33549,
-                    "y": 32254,
-                    "floor": -7
-                  },
-                  "ordinal": 1,
-                  "appearance": 25445
-                }
-              },
-              "reversible": false,
-              "requires_world_admission": true,
-              "passages": [],
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
-                  "preserve": true
-                }
-              ],
-              "state_ops": [
-                {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
-                  "from": {
-                    "kind": "elapsed_at_least",
-                    "seconds": 72000
-                  },
-                  "effect": {
-                    "kind": "set_now"
-                  }
-                }
-              ],
-              "offerings": [],
-              "return_on_failure": false,
-              "success_message": "You pluck 5 swan feathers.",
-              "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33549,32254,7",
-                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
-              ],
-              "effects": {
-                "item_reward": {
-                  "item": "oteryn:item.tibia.i26181",
-                  "count": 5
-                },
-                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
-                "magic": {
-                  "position": {
-                    "x": 33549,
+                    "x": 33524,
                     "y": 32254,
                     "floor": -7
                   },
@@ -6973,23 +7869,23 @@
           }
         },
         {
-          "key": "swan-pond-33545-32246",
+          "key": "swan-pond-33523-32255",
           "completes": false,
           "trigger": {
-            "kind": "map_use",
+            "kind": "step_in",
             "callback": {
-              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33545-32246",
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33523-32255",
               "quest": "oteryn:quest.threatened_dreams_quest",
-              "trigger": "use",
+              "trigger": "step_in",
               "selector": {
                 "native": {
                   "position": {
-                    "x": 33545,
-                    "y": 32246,
+                    "x": 33523,
+                    "y": 32255,
                     "floor": -7
                   },
-                  "ordinal": 1,
-                  "appearance": 25445
+                  "ordinal": 0,
+                  "appearance": 25269
                 }
               },
               "reversible": false,
@@ -6997,10 +7893,10 @@
               "passages": [],
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
                   "preserve": true
                 }
               ],
@@ -7021,7 +7917,7 @@
               "success_message": "You pluck 5 swan feathers.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33545,32246,7",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33523,32255,7",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
               ],
               "effects": {
@@ -7032,8 +7928,8 @@
                 "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
                 "magic": {
                   "position": {
-                    "x": 33545,
-                    "y": 32246,
+                    "x": 33523,
+                    "y": 32255,
                     "floor": -7
                   },
                   "effect": 3
@@ -7043,23 +7939,23 @@
           }
         },
         {
-          "key": "swan-pond-33541-32236",
+          "key": "swan-pond-33524-32256",
           "completes": false,
           "trigger": {
-            "kind": "map_use",
+            "kind": "step_in",
             "callback": {
-              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33541-32236",
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33524-32256",
               "quest": "oteryn:quest.threatened_dreams_quest",
-              "trigger": "use",
+              "trigger": "step_in",
               "selector": {
                 "native": {
                   "position": {
-                    "x": 33541,
-                    "y": 32236,
+                    "x": 33524,
+                    "y": 32256,
                     "floor": -7
                   },
-                  "ordinal": 1,
-                  "appearance": 25445
+                  "ordinal": 0,
+                  "appearance": 25269
                 }
               },
               "reversible": false,
@@ -7067,10 +7963,10 @@
               "passages": [],
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
                   "preserve": true
                 }
               ],
@@ -7091,7 +7987,7 @@
               "success_message": "You pluck 5 swan feathers.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33541,32236,7",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33524,32256,7",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
               ],
               "effects": {
@@ -7102,8 +7998,8 @@
                 "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
                 "magic": {
                   "position": {
-                    "x": 33541,
-                    "y": 32236,
+                    "x": 33524,
+                    "y": 32256,
                     "floor": -7
                   },
                   "effect": 3
@@ -7113,23 +8009,23 @@
           }
         },
         {
-          "key": "swan-pond-33547-32222",
+          "key": "swan-pond-33547-32221",
           "completes": false,
           "trigger": {
-            "kind": "map_use",
+            "kind": "step_in",
             "callback": {
-              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33547-32222",
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33547-32221",
               "quest": "oteryn:quest.threatened_dreams_quest",
-              "trigger": "use",
+              "trigger": "step_in",
               "selector": {
                 "native": {
                   "position": {
                     "x": 33547,
-                    "y": 32222,
+                    "y": 32221,
                     "floor": -7
                   },
-                  "ordinal": 1,
-                  "appearance": 25445
+                  "ordinal": 0,
+                  "appearance": 10113
                 }
               },
               "reversible": false,
@@ -7137,10 +8033,10 @@
               "passages": [],
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
                   "preserve": true
                 }
               ],
@@ -7161,7 +8057,7 @@
               "success_message": "You pluck 5 swan feathers.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33547,32222,7",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33547,32221,7",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
               ],
               "effects": {
@@ -7173,7 +8069,7 @@
                 "magic": {
                   "position": {
                     "x": 33547,
-                    "y": 32222,
+                    "y": 32221,
                     "floor": -7
                   },
                   "effect": 3
@@ -7183,23 +8079,23 @@
           }
         },
         {
-          "key": "swan-pond-33500-32191",
+          "key": "swan-pond-33500-32193",
           "completes": false,
           "trigger": {
-            "kind": "map_use",
+            "kind": "step_in",
             "callback": {
-              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33500-32191",
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33500-32193",
               "quest": "oteryn:quest.threatened_dreams_quest",
-              "trigger": "use",
+              "trigger": "step_in",
               "selector": {
                 "native": {
                   "position": {
                     "x": 33500,
-                    "y": 32191,
+                    "y": 32193,
                     "floor": -7
                   },
-                  "ordinal": 1,
-                  "appearance": 25445
+                  "ordinal": 0,
+                  "appearance": 25269
                 }
               },
               "reversible": false,
@@ -7207,10 +8103,10 @@
               "passages": [],
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
                   "preserve": true
                 }
               ],
@@ -7231,7 +8127,7 @@
               "success_message": "You pluck 5 swan feathers.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33500,32191,7",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33500,32193,7",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
               ],
               "effects": {
@@ -7243,7 +8139,7 @@
                 "magic": {
                   "position": {
                     "x": 33500,
-                    "y": 32191,
+                    "y": 32193,
                     "floor": -7
                   },
                   "effect": 3
@@ -7253,23 +8149,23 @@
           }
         },
         {
-          "key": "swan-pond-33591-32196",
+          "key": "swan-pond-33590-32198",
           "completes": false,
           "trigger": {
-            "kind": "map_use",
+            "kind": "step_in",
             "callback": {
-              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33591-32196",
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33590-32198",
               "quest": "oteryn:quest.threatened_dreams_quest",
-              "trigger": "use",
+              "trigger": "step_in",
               "selector": {
                 "native": {
                   "position": {
-                    "x": 33591,
-                    "y": 32196,
+                    "x": 33590,
+                    "y": 32198,
                     "floor": -7
                   },
-                  "ordinal": 1,
-                  "appearance": 25445
+                  "ordinal": 0,
+                  "appearance": 10113
                 }
               },
               "reversible": false,
@@ -7277,10 +8173,10 @@
               "passages": [],
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
                   "preserve": true
                 }
               ],
@@ -7301,7 +8197,7 @@
               "success_message": "You pluck 5 swan feathers.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33591,32196,7",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33590,32198,7",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
               ],
               "effects": {
@@ -7312,8 +8208,8 @@
                 "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown08",
                 "magic": {
                   "position": {
-                    "x": 33591,
-                    "y": 32196,
+                    "x": 33590,
+                    "y": 32198,
                     "floor": -7
                   },
                   "effect": 3
@@ -7339,10 +8235,10 @@
               "next_topic": 1,
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
                   "preserve": true
                 },
                 {
@@ -7383,84 +8279,31 @@
               "next_topic": 0,
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
                   "preserve": true
                 },
                 {
                   "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission05/swan_feather_cloak",
                   "minimum": 1,
-                  "maximum": 1,
-                  "set": 2
-                }
-              ],
-              "give": {
-                "item": "oteryn:item.tibia.i25779",
-                "count": 1
-              },
-              "outfit": null,
-              "achievement": null,
-              "reply": [
-                "Very good. I will craft the cloak for you. ... Here, take the cloak I crafted for you. Thanks again for helping us, mortal being."
-              ],
-              "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/valindara.lua:85-94",
-                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
-              ],
-              "msg_contains": true,
-              "take": [
-                {
-                  "item": "oteryn:item.tibia.i26181",
-                  "count": 100
-                }
-              ],
-              "failure_reply": [
-                "You don't have enough swan feathers."
-              ],
-              "failure_topic": 0
-            }
-          }
-        },
-        {
-          "key": "swan-cloak-repeat-hand-in",
-          "completes": false,
-          "trigger": {
-            "kind": "npc_dialogue",
-            "callback": {
-              "key": "oteryn:quest-reward/threatened-dreams/swan-cloak-repeat-hand-in",
-              "quest": "oteryn:quest.threatened_dreams_quest",
-              "npc": "oteryn:npc.valindara",
-              "keywords": [
-                "yes"
-              ],
-              "topic": 1,
-              "next_topic": 0,
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-                  "minimum": 4,
-                  "maximum": 4,
-                  "set": 4,
+                  "maximum": 2,
+                  "set": 1,
                   "preserve": true
                 },
                 {
-                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission05/swan_feather_cloak",
-                  "minimum": 2,
-                  "maximum": 2,
-                  "set": 2,
-                  "preserve": true
+                  "track": "oteryn:quest-progress/threatened-dreams/cloak-pending",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
                 }
               ],
-              "give": {
-                "item": "oteryn:item.tibia.i25779",
-                "count": 1
-              },
+              "give": null,
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Very good. I will craft the cloak for you. ... Here, take the cloak I crafted for you. Thanks again for helping us, mortal being."
+                "Very good. I will craft the cloak for you. This will take some time, so return tomorrow please."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/valindara.lua:85-94",
@@ -7477,7 +8320,84 @@
                 "You don't have enough swan feathers."
               ],
               "failure_topic": 0,
-              "repeatable": true
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/threatened-dreams/cloak-started",
+                  "from": {
+                    "kind": "any"
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "swan-cloak-delivery",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/swan-cloak-delivery",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.valindara",
+              "keywords": [
+                "cloak",
+                "swan"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission05/swan_feather_cloak",
+                  "minimum": 1,
+                  "maximum": 2,
+                  "set": 2
+                },
+                {
+                  "track": "oteryn:quest-progress/threatened-dreams/cloak-pending",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 0
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i25779",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You're returning just in time. Here, take the cloak I crafted for you. Thanks again for helping us, mortal being."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/valindara.lua:74-84",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "msg_contains": true,
+              "take": [],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/threatened-dreams/cloak-started",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "per_occurrence_mint": true
             }
           }
         }

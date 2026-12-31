@@ -212,7 +212,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let node = node.clone();
-        self.issue_due_step_pass().await?.run(move |holder, deadline| Box::pin(async move {
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let active_world = effects::world_current(&mut tx, firing_id).await?;
             if !effects::current(&mut tx, &node, firing_id, channel, generation).await? {
@@ -310,7 +310,7 @@ impl DurabilityRoot {
             .validate()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.issue_due_step_pass().await?.run_with_context(&mut clock, move |holder, deadline, clock| Box::pin(async move {
+        self.try_issue_semantic_pass()?.run_with_context(&mut clock, move |holder, deadline, clock| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let world_current = effects::world_current(&mut tx, firing_id).await?;
             if !effects::current(&mut tx, &node, firing_id, channel, generation).await? {
@@ -394,6 +394,9 @@ impl DurabilityRoot {
                             });
                         }
                     }
+                    super::world_event::rounds::select_wave(
+                        &mut tx, firing.try_get("raid_key")?, firing_id, fired_at_ms, &mut creatures,
+                    ).await?;
                     CommittedRaidAction::Wave {
                         wave: *wave,
                         inserted: u32::try_from(creatures.len()).map_err(|_| DurabilityError::InvalidStoredState)?,
@@ -427,8 +430,7 @@ impl DurabilityRoot {
         now_ms: i64,
     ) -> Result<RaidWrite, DurabilityError> {
         let node = node.clone();
-        self.issue_due_step_pass()
-            .await?
+        self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -453,7 +455,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let node = node.clone();
-        self.issue_due_step_pass().await?.run(move |holder, deadline| Box::pin(async move {
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             if !effects::world_current(&mut tx, identity.firing_id).await?
                 || !effects::current(&mut tx, &node, identity.firing_id, identity.channel, identity.generation).await? {
@@ -511,7 +513,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let node = node.clone();
-        self.issue_due_step_pass().await?.run(move |holder, deadline| Box::pin(async move {
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             if !effects::world_current(&mut tx, identity.firing_id).await?
                 || !effects::current(&mut tx, &node, identity.firing_id, identity.channel, identity.generation).await? {
@@ -576,6 +578,44 @@ impl DurabilityRoot {
         channel: ChannelId,
     ) -> Result<Vec<([u8; 16], ProductionKey)>, DurabilityError> {
         Ok(self.page_raid_firings(channel, None).await?.firings)
+    }
+
+    /// The earliest settled firing of `key` that `channel` joined since the active World
+    /// reset. A restarted owner restores the World state such a firing left behind.
+    pub async fn settled_raid_firing(
+        &self,
+        channel: ChannelId,
+        key: &str,
+    ) -> Result<Option<([u8; 16], i64)>, DurabilityError> {
+        let deadline = tokio::time::Instant::now() + super::db::DB_PASS_DEADLINE;
+        let pool = self.retained_receipt_publisher_pool()?;
+        let mut reader = tokio::time::timeout_at(deadline, pool.acquire())
+            .await
+            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+        let read = tokio::time::timeout_at(deadline, async {
+            let mut tx = begin_semantic_transaction(&mut reader, deadline).await?;
+            let row = sqlx::query("SELECT uuid_send(f.firing_id),f.fired_at_ms FROM game_world_raid_targets t JOIN game_world_raid_firings f USING(firing_id) JOIN game_runtime_scope_assignments a ON a.world_id=f.world_id AND a.channel_id=t.channel_id AND a.scope_kind=1 AND a.state=1 JOIN game_world_reset_active active ON active.world_id=f.world_id AND active.reset_epoch=f.reset_epoch WHERE t.channel_id=encode($1,'hex')::uuid AND f.raid_key=$2 AND f.state=2 ORDER BY f.fired_at_ms,f.firing_id LIMIT 1")
+                .bind(channel.as_bytes().as_slice())
+                .bind(key)
+                .fetch_optional(&mut *tx)
+                .await?;
+            let settled = row
+                .map(|row| {
+                    let id: Vec<u8> = row.try_get(0)?;
+                    let id = id
+                        .try_into()
+                        .map_err(|_| DurabilityError::InvalidStoredState)?;
+                    Ok::<_, DurabilityError>((id, row.try_get(1)?))
+                })
+                .transpose()?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(settled)
+        })
+        .await;
+        read.unwrap_or_else(|_| {
+            reader.close_on_drop();
+            Err(DurabilityError::RootPassDeadlineExceeded)
+        })
     }
 
     /// Terminal persistent runs remain visible until their actual actor deaths

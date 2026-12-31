@@ -11,6 +11,8 @@ use crate::content::{
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+#[path = "ferry_network.rs"]
+pub mod ferry_network;
 #[path = "travel_return.rs"]
 mod return_policy;
 pub use return_policy::TravelReturnRequirement;
@@ -71,17 +73,7 @@ impl TravelRoute {
     }
 
     /// Format the authored destination keyword for dialogue, including multiword place names.
-    /// A route asked for by a word that names no place ("town") has its place in the content.
     pub fn display_name(&self) -> String {
-        let place = TRAVEL_PASSES.as_ref().ok().and_then(|data| {
-            data.places
-                .iter()
-                .find(|(service, route, _)| *service == self.service && *route == self.route.key)
-                .map(|(_, _, place)| place.clone())
-        });
-        if let Some(place) = place {
-            return place;
-        }
         self.keyword
             .split([' ', '_'])
             .filter(|word| !word.is_empty())
@@ -171,6 +163,7 @@ fn corrections() -> &'static [Correction] {
         if let Ok(routes) = serde_json::from_str::<Vec<Correction>>(NIMMERSATT_PASSAGE) {
             historical.extend(routes);
         }
+        return_policy::share_ports(&mut historical);
         historical
     })
 }
@@ -221,6 +214,15 @@ pub fn is_carpet_route(key: &str) -> bool {
 }
 
 pub fn resolve(
+    model: &NpcServiceModel,
+    npc_key: &str,
+    services: &[ProjectV2DefinitionRef],
+) -> Vec<TravelRoute> {
+    ferry_network::passages(model, npc_key)
+        .unwrap_or_else(|| direct_routes(model, npc_key, services))
+}
+
+fn direct_routes(
     model: &NpcServiceModel,
     npc_key: &str,
     services: &[ProjectV2DefinitionRef],
@@ -355,8 +357,6 @@ mod tests;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TravelPasses {
-    /// The service, the route and the place it goes to.
-    places: Vec<(String, String, String)>,
     sail: Vec<(String, String)>,
     tour: Vec<(String, String, i64, i64)>,
 }
@@ -372,11 +372,6 @@ static TRAVEL_PASSES: std::sync::LazyLock<Result<TravelPasses, serde_json::Error
 fn travel_passes_loads() -> Result<(), &'static serde_json::Error> {
     let data = TRAVEL_PASSES.as_ref()?;
     assert!(!data.sail.is_empty());
-    // Every named place belongs to a route that exists.
-    for (service, route, _) in &data.places {
-        let key = format!("{service}/{route}");
-        assert!(corrections().iter().any(|row| row.key == key), "{key}");
-    }
     assert!(data.tour.iter().all(|(_, _, before, after)| before < after));
     Ok(())
 }

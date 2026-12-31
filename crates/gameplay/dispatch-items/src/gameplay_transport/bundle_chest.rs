@@ -301,6 +301,14 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     {
                         return chest_refusal(command, "TooFar", UseDisposition::TooFar);
                     }
+                    use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::base_field::BaseField;
+                    let Some((pos, _)) = crate::map::view::placement_of(bound.bundle_placement_key)
+                    else {
+                        return chest_refusal(command, "Placement", UseDisposition::Rejected);
+                    };
+                    if !matches!(BaseField::visible(map, native, pos), Ok(None)) {
+                        return chest_refusal(command, "Covered", UseDisposition::NothingToUse);
+                    }
                     if !self
                         .states
                         .world_gate
@@ -342,6 +350,15 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     production_key: claim.key.as_str().into(),
                     revision_ref: claim.revision.as_str().into(),
                 };
+                let messages = oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::chest_feedback::messages(claim.key.as_str());
+                let refusal = |error| {
+                    if matches!(error, RewardClaimMintError::Refused(RewardClaimRefusal::AlreadyClaimed))
+                        && let Some(lines) = messages
+                    {
+                        self.states.chat.push_quest_feedback(command.game_session_id, &lines.empty);
+                    }
+                    logged_mint_refusal(command, error)
+                };
                 let bag = match self
                     .root
                     .reward_claim_backpack_for_use(
@@ -355,7 +372,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     .await
                 {
                     Ok(bag) => bag,
-                    Err(error) => return logged_mint_refusal(command, error),
+                    Err(error) => return refusal(error),
                 };
                 let (Ok(item), Ok(backpack)) = (
                     generation_item_facts(native, &item_ref(&reward.item)),
@@ -506,6 +523,11 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     Ok((mint, notice)) => {
                         self.complete_consumable(command, UseDisposition::Committed);
                         self.host.after_reward(command).await;
+                        if matches!(mint, RewardClaimMintOutcome::Committed(_))
+                            && let Some(text) = messages.and_then(|lines| lines.found.as_deref())
+                        {
+                            self.states.chat.push_quest_feedback(command.game_session_id, text);
+                        }
                         UseOutcome {
                             earned: oteryn_gameplay_dispatch_core::gameplay_transport::earned_notice(
                                 self.achievements,
@@ -518,7 +540,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     }
                     Err(error) => {
                         let unresolved = self.reward_use_unresolved(&error);
-                        let outcome = logged_mint_refusal(command, error);
+                        let outcome = refusal(error);
                         if !unresolved {
                             self.complete_consumable(command, outcome.disposition);
                         }

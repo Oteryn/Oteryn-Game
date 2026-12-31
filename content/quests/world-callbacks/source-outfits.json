@@ -148,6 +148,7 @@
       "return_on_failure": false,
       "failure_message": "You just collected a fragile griffinclaw. At least wait for the rest of the plant to recover a bit before gathering more.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Druid_Outfits_Quest/Spoiler",
         "https://tibia.fandom.com/wiki/Blooming_Griffinclaw",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/druid_outfits_quest/globalevents_druid_outfits_blooming_griffinclaw.lua:1-40:sha256:dfbb19aaa00c71ea6b8bdebbfcdc23e617464af4f061ebf3d9da729f0bcb5b11",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:19-31:sha256:937824de4ec311cf13633cedaee60bfdaaa0472b4baea8e84875c09afe39108b",
@@ -174,11 +175,12 @@
         "startup_transform": {
           "dormant": 5687,
           "active": 5658,
-          "interval_ms": 3600000,
-          "one_in": 7,
+          "server_save": true,
+          "interval_ms": 86400000,
+          "one_in": 30,
           "active_intervals": [
-            2,
-            6
+            1,
+            1
           ],
           "effect": 14
         }

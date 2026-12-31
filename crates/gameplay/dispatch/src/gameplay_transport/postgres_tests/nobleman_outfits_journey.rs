@@ -326,6 +326,29 @@ async fn play(h: &Harness) -> TestResult {
         )
         .await?;
         assert_eq!(disposition, NpcIntentDisposition::Ok, "{suffix}");
+        if suffix.ends_with("-start") {
+            assert!(
+                journey
+                    .owner
+                    .states
+                    .chat
+                    .engaged(journey.admitted.game_session_id)
+                    .is_none(),
+                "ordering must dismiss the customer"
+            );
+            let id = journey.admitted.continuity.next_command_id;
+            assert_eq!(
+                super::qengine_rewards_fixtures::talk(
+                    journey.owner,
+                    journey.admitted,
+                    npc,
+                    id,
+                    "yes"
+                )
+                .await?,
+                NpcIntentDisposition::NoConversation
+            );
+        }
         journey.expect(tracks, grants, balance).await?;
     }
 

@@ -80,6 +80,7 @@ async fn play(h: &Harness) -> TestResult {
     let fare = route["price"].as_i64().ok_or("fare")?;
     let sites = [
         trials::BARREL,
+        trials::TAVERN,
         trials::BEAR,
         trials::AT,
         dock,

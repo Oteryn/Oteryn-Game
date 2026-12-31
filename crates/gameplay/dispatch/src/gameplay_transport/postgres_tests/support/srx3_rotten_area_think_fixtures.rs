@@ -238,6 +238,9 @@ async fn assert_global_charge_interval(
     };
     // Rotten Blood Quest/Spoiler, curid 102953, oldid 1107075, Rotten Charges.
     assert_eq!(second - first, 20);
+    let credit: i16 = sqlx::query_scalar("SELECT balance FROM game_character_rotten_charges WHERE character_id=encode($1,'hex')::uuid AND creature=$2")
+        .bind(character.as_slice()).bind("oteryn:creature.murcion").fetch_one(&h.pool).await?;
+    assert_eq!(credit, 2);
     let runtime = owner.runtime.lock().await;
     assert_eq!(
         runtime
@@ -248,5 +251,32 @@ async fn assert_global_charge_interval(
             .find(|icon| icon.0 == "rotten-area"),
         Some(("rotten-area", 0, 17, 2))
     );
+    Ok(())
+}
+
+// Historical balances are prerequisites of the native boss fixture, like the
+// imported access flag. Production charge grants use the station and think cases.
+pub(super) async fn import_balances(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    creature: &str,
+) -> TestResult {
+    use oteryn_gameplay_quests::quest::rotten_blood::RottenBloodBoss;
+    for boss in RottenBloodBoss::CHILDREN {
+        sqlx::query("INSERT INTO game_character_rotten_charges(character_id,creature,balance,credit_revision)
+                     VALUES(encode($1,'hex')::uuid,$2,100,1)")
+            .bind(super::fixture::id(41).as_slice()).bind(boss.creature_key()).execute(&mut **tx).await?;
+    }
+    assert!(RottenBloodBoss::from_creature_key(creature).is_some());
+    Ok(())
+}
+
+pub(super) async fn assert_spent(h: &Harness, creature: &str) -> TestResult {
+    use oteryn_gameplay_quests::quest::rotten_blood::RottenBloodBoss;
+    for boss in RottenBloodBoss::CHILDREN {
+        let left: Option<i16>=sqlx::query_scalar(
+            "SELECT balance FROM game_character_rotten_charges WHERE character_id=encode($1,'hex')::uuid AND creature=$2",
+        ).bind(super::fixture::id(41).as_slice()).bind(boss.creature_key()).fetch_optional(&h.pool).await?;
+        assert_eq!(left, (creature != boss.creature_key()).then_some(100));
+    }
     Ok(())
 }

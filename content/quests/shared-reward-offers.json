@@ -5731,7 +5731,29 @@
         "task"
       ],
       "topic": 0,
+      "any_topic": true,
+      "next_topic": 0,
+      "requires_premium": false,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/the_ape_city/questline",
+          "minimum": 16,
+          "maximum": 18
+        }
+      ],
+      "reply": [
+        "Sorry, but our tasks are only for premium warriors."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gregor",
+      "keywords": [
+        "task"
+      ],
+      "topic": 0,
       "next_topic": 1,
+      "requires_premium": true,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_8/knight_outfits/addon_helmet",

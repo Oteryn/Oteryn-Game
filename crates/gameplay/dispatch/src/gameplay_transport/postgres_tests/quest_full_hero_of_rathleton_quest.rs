@@ -1,6 +1,6 @@
 //! Slice. The Pipe, shared chamber and personal investigation use separate maps
 //! and fresh characters. Only the personal route reaches a chest in this test.
-use super::classic_quests_fixtures::{install, talk};
+use super::classic_quests_fixtures::{install_with_offsets, talk};
 use super::fixture::{Harness, debug, id};
 use super::quest_world_callbacks_fixtures as world;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
@@ -55,7 +55,18 @@ async fn opening(
     player: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    let [pipe] = install(owner, player, [PIPE]).await?;
+    let [pipe, second, third, fourth] = install_with_offsets(
+        owner,
+        player,
+        [
+            PIPE,
+            "oteryn:npc.strange_pipe_1",
+            "oteryn:npc.strange_pipe_2",
+            "oteryn:npc.strange_pipe_3",
+        ],
+        Some([(0, 1), (1, 0), (0, -1), (-1, 0)]),
+    )
+    .await?;
     let callbacks = world_callbacks::load().map_err(debug)?;
     let access = callbacks
         .iter()
@@ -77,13 +88,29 @@ async fn opening(
         .await?;
         Ok::<std::collections::BTreeMap<_, _>, sqlx::Error>(tracks.into_iter().collect())
     };
+    use super::full_world_support::journey_quest_line;
+    use oteryn_gameplay_quests::quest::{
+        loader::load_embedded_quest_state, log::loader::load_embedded_quest_log,
+    };
+    let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
+    let journal = load_embedded_quest_log(&lowered)?.content;
+    owner.quest_log_content = Some(
+        crate::gameplay_transport::quest_log::QuestLogLines::new(journal)
+            .ok_or("journal bounds")?,
+    );
+    assert!(
+        journey_quest_line(owner, player, &access.quest)
+            .await?
+            .1
+            .is_none()
+    );
     let before = state().await?;
     assert!(
         unique_eligible([access], &before, None).is_none(),
         "door before greeting"
     );
     for (i, (word, hint)) in [
-        ("hi", "Greetings"),
+        ("hi", "Greeting, adventurers."),
         ("importance", "madman"),
         ("madman", "laboratory"),
         ("laboratory", "years"),
@@ -109,5 +136,32 @@ async fn opening(
             "Pipe opens the quest door without the alternate investigation"
         );
     }
+    let (_, line) = journey_quest_line(owner, player, &access.quest).await?;
+    let line = line.ok_or("Pipe must start the journal")?;
+    assert!(!line.completed);
+    assert_eq!(line.missions[0].text, "A voice in the darkness");
+    talk(owner, player, pipe, 11, "bye").await?;
+    for (i, (npc, hint)) in [
+        (second, "Defeating that beast"),
+        (third, "impressed by your progress"),
+        (fourth, "Maxxen's lair"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let command = 20 + u64::try_from(i)? * 10;
+        let greeting = talk(owner, player, npc, command, "hi").await?;
+        assert!(
+            greeting.iter().any(|line| line.contains(hint)),
+            "{greeting:?}"
+        );
+        talk(owner, player, npc, command + 1, "bye").await?;
+        assert_eq!(talk(owner, player, npc, command, "hi").await?, greeting);
+        talk(owner, player, npc, command + 2, "bye").await?;
+    }
+    assert_eq!(
+        journey_quest_line(owner, player, &access.quest).await?.1,
+        Some(line)
+    );
     Ok(())
 }

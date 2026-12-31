@@ -2,7 +2,6 @@
 
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
-use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -270,31 +269,4 @@ pub struct RestingTick {
     pub premium: bool,
     pub stamina: u16,
     pub soul_interval: u16,
-}
-
-/// Crystal data/libs/systems/daily_reward.lua `RegenStamina` and `RegenSoul`.
-pub fn resting_notices(stamina: bool, soul: bool) -> impl Iterator<Item = ServerMessage> {
-    [
-        (stamina, "One minute of stamina has been refilled."),
-        (soul, "One soul point has been restored."),
-    ]
-    .into_iter()
-    .filter(|(gained, _)| *gained)
-    .map(|(_, text)| ServerMessage::StatusText(text.into()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_resting_gain_tells_the_player_what_it_restored() {
-        let status = |text: &str| ServerMessage::StatusText(text.into());
-        assert_eq!(resting_notices(false, false).count(), 0);
-        assert!(resting_notices(true, true).eq([
-            status("One minute of stamina has been refilled."),
-            status("One soul point has been restored."),
-        ]));
-        assert!(resting_notices(false, true).eq([status("One soul point has been restored.")]));
-    }
 }

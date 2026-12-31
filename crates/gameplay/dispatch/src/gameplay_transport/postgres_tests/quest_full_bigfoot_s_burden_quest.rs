@@ -417,12 +417,26 @@ async fn journey(h: &Harness) -> TestResult {
     step(&mut owner, &mut admitted, wire_id, direction).await?;
     let message = &ear.storage[1].track;
     assert_eq!(track(h, message).await?, Some(2));
+    // Leaving the platform forfeits the delayed credits. Start a fresh exam.
+    arrive(&owner, &admitted, from).await?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(28))
+        .ok_or("ear clock")?;
+    owner.burn_fuses().await;
+    assert_eq!(track(h, message).await?, Some(2));
+    assert_eq!(track(h, line).await?, Some(10));
+    let wire_id = admitted.continuity.next_command_id;
+    step(&mut owner, &mut admitted, wire_id, direction).await?;
     // movements_task_ear.lua advances once every four seconds while stationary.
     for index in 2..=8 {
         owner.clock_origin = owner
             .clock_origin
             .checked_sub(std::time::Duration::from_secs(4))
             .ok_or("ear clock")?;
+        owner.burn_fuses().await;
+        assert_eq!(track(h, message).await?, Some(index + 1));
+        // Replaying the same timer pass cannot pay this or the next credit.
         owner.burn_fuses().await;
         assert_eq!(track(h, message).await?, Some(index + 1));
     }
@@ -498,7 +512,12 @@ async fn journey(h: &Harness) -> TestResult {
         "/bigfoot-burden/endurance-finish",
     ] {
         let portal = callback(name)?;
-        let pos = portal.selector.position.ok_or("endurance tile")?;
+        let pos = portal
+            .selector
+            .native
+            .as_ref()
+            .ok_or("endurance tile")?
+            .position;
         let (from, direction) = approach(&owner, pos)?;
         arrive(&owner, &admitted, from).await?;
         let wire_id = admitted.continuity.next_command_id;

@@ -658,7 +658,6 @@ async fn live<A: FreshAdmissionAuthority>(
         cooldowns,
         input_after_refresh: false,
         next_periodic_refresh: 0,
-        deferred_views: 0,
         activity_ack: None,
         ordinary_activity_session,
         cast_chat_revision: u64::from(cast_chat_active),

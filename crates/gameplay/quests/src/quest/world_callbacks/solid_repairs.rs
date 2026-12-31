@@ -9,6 +9,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
     {
         return true;
     }
+    if super::elemental_gate::solid_transforms(callback) {
+        return true;
+    }
     callback.actor_kind == ActorKind::Player
         && callback.trigger == Trigger::Use
         && callback.selector.native.is_some()

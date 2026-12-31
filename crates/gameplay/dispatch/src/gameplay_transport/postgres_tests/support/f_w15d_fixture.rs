@@ -414,15 +414,22 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
         assert_eq!(after.tracks().get(&claim.track), Some(&1));
         assert_eq!(after.tracks().get(&rank.track), Some(&4));
         let map = owner.bundle_map().ok_or("bundle map")?;
-        let scrolls = map
-            .facts
-            .movement_item_entries()
-            .iter()
-            .filter(|(position, entry)| {
-                (position.x, position.y, position.floor) == (32781, 32226, -14)
-                    && entry.facts.appearance_id == 7845
-            })
-            .count();
+        assert!(
+            !map.facts
+                .movement_item_entries()
+                .iter()
+                .any(|(_, entry)| entry.facts.appearance_id == 769)
+        );
+        let scrolls = super::m07_dreamer_levers_fixtures::documents(
+            &h,
+            oteryn_gameplay_quests::quest::world_callbacks::Position {
+                x: 32781,
+                y: 32226,
+                floor: -14,
+            },
+            769,
+        )
+        .await?;
         assert_eq!(scrolls, 1);
 
         drop(owner);

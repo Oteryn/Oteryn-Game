@@ -458,6 +458,7 @@ pub(super) async fn write<C: ItemLoopContent>(
         match cosmetics::prepare_on_ground(tx, fence, request, &source.definition, native, premium)
             .await?
         {
+            Preparation::OutfitRequired(id) => return Ok(ConsumeTransformResult::outfit_required(id)),
             Preparation::Refused(disposition) => {
                 return Ok(ConsumeTransformResult::refused(disposition));
             }

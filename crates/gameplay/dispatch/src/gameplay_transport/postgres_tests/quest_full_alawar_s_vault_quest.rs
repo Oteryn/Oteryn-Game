@@ -202,6 +202,9 @@ async fn journey(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     add(&mut expected, 2970, 4503, 1);
     assert_eq!(carried(w).await?, expected);
     assert_eq!(w.track(track).await?, Some(2));
+    resume_previous_save(w, &approach.quest).await?;
+    assert_eq!(w.use_object(at(cache)?, 2).await?, Rejected);
+    assert_eq!(carried(w).await?, expected);
 
     // Crystal item.lua:617 and door_key.lua:163-166 locate the native locks.
     let folda = lock(4503)?;
@@ -325,5 +328,52 @@ async fn journey(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     assert!(w.is_at(castle).await?);
     assert!(completed(w).await?);
     assert_eq!(carried(w).await?, expected);
+    Ok(())
+}
+
+async fn resume_previous_save(w: &Walk<'_, '_, '_, '_>, quest: &str) -> TestResult {
+    let pins: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/published-pins/r4_published.json"
+    ))?;
+    let previous = pins["rows"]
+        .as_array()
+        .ok_or("published pins")?
+        .iter()
+        .find(|row| row["kind"] == "gameplay" && row["quest"] == quest)
+        .and_then(|row| row["previous"][0].as_str())
+        .ok_or("previous vault definition")?;
+    // Represent the same unfinished Folda cache save under the published predecessor.
+    // Leave earned progress, receipt identities, inventory and session generation intact.
+    let mut save = w.h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *save)
+        .await?;
+    for statement in [
+        "UPDATE game_character_quest_states SET definition_hash=decode($1,'hex')
+         WHERE character_id=encode($2,'hex')::uuid AND quest_key=$3",
+        "UPDATE game_character_quest_receipts SET definition_hash=decode($1,'hex')
+         WHERE character_id=encode($2,'hex')::uuid AND quest_key=$3",
+    ] {
+        let changed = sqlx::query(statement)
+            .bind(previous)
+            .bind(id(41).as_slice())
+            .bind(quest)
+            .execute(&mut *save)
+            .await?;
+        assert!(changed.rows_affected() > 0);
+    }
+    save.commit().await?;
+    let saved: String = sqlx::query_scalar(
+        "SELECT encode(definition_hash, 'hex') FROM game_character_quest_states
+         WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
+    )
+    .bind(id(41).as_slice())
+    .bind(quest)
+    .fetch_one(&w.h.pool)
+    .await?;
+    assert_eq!(saved, previous);
+    w.owner
+        .refresh_quest_session(w.admitted.game_session_id, false)
+        .await;
     Ok(())
 }

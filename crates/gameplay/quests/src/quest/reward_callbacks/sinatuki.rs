@@ -46,6 +46,7 @@ fn cost(item: &str, count: u16) -> ItemAmount {
 
 fn carried(item: &str, minimum: u16, maximum: u32) -> InventoryRequirement {
     InventoryRequirement {
+        equipped_head: false,
         item: item.into(),
         minimum: minimum.into(),
         maximum,

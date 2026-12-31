@@ -1,0 +1,7 @@
+[
+  {
+    "transition": "oteryn:quest-npc/the_white_raven_monastery_quest/costello/diary-complete",
+    "item": "oteryn:item.tibia.i3212",
+    "source": "oteryn:quest-callback/white-raven-monks-diary"
+  }
+]

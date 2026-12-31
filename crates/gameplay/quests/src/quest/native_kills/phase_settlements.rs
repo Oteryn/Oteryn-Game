@@ -19,7 +19,7 @@ pub(super) fn gate_bounds(counter: &Counter) -> Option<(i64, i64)> {
 
 pub(super) fn effects(counter: &Counter) -> Option<Vec<QuestEffect>> {
     let (minimum, maximum) = gate_bounds(counter)?;
-    Some(vec![QuestEffect {
+    let mut effects = vec![QuestEffect {
         track: counter.track.into(),
         from: if minimum == maximum {
             QuestComparison::Eq(minimum)
@@ -27,7 +27,11 @@ pub(super) fn effects(counter: &Counter) -> Option<Vec<QuestEffect>> {
             QuestComparison::Between(minimum, maximum)
         },
         effect: QuestEffectKind::Set(counter.maximum),
-    }])
+    }];
+    if let Some(repeat) = super::repeat::for_transition(counter.transition) {
+        effects.extend(repeat.effects());
+    }
+    Some(effects)
 }
 
 #[cfg(test)]

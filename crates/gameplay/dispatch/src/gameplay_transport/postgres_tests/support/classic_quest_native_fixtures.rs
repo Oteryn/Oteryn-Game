@@ -112,7 +112,7 @@ fn start(route: &str) -> TestResult<Position> {
         "noble-armor-journey" => p(32449, 32039, 8),
         "orc-fortress-journey" => p(32981, 31761, 9),
         "panpipe-journey" => p(PANPIPE_ENTRANCE.x, PANPIPE_ENTRANCE.y - 1, 7),
-        "vampire-shield-journey" => p(33115, 31674, 13),
+        "vampire-shield-journey" => p(33163, 31638, 7),
         "waterfall-pool" => WATERFALL_UPPER_POOL,
         "portals" => p(32670, 31653, 10),
         "key-door-recovery" | "key-door-rollback" | "key-door-rollback-grace" => {
@@ -321,7 +321,14 @@ pub(super) fn world(
             (32624, 32112),
             (PANPIPE_CHEST.x, PANPIPE_CHEST.y),
         ],
-        "vampire-shield-journey" => &[(33114, 31674), (VAMPIRE_GATE.x, VAMPIRE_GATE.y)],
+        "vampire-shield-journey" => &[
+            (start.x, start.y),
+            (33136, 31593),
+            (33169, 31588),
+            (33144, 31589),
+            (33114, 31674),
+            (VAMPIRE_GATE.x, VAMPIRE_GATE.y),
+        ],
         "waterfall-pool" => &[(WATERFALL_UPPER_POOL.x, WATERFALL_UPPER_POOL.y)],
         _ => &[],
     };
@@ -1348,7 +1355,7 @@ async fn crystal_wand(
     walk_to(owner, admitted, CRYSTAL_WAND_PARCHMENT, 1).await?;
     assert_eq!(
         use_object(owner, admitted, CRYSTAL_WAND_PARCHMENT, 1).await?,
-        UseDisposition::Committed
+        UseDisposition::Rejected
     );
     let parchment: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts
@@ -1356,7 +1363,7 @@ async fn crystal_wand(
     )
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(parchment, 1);
+    assert_eq!(parchment, 0);
     assert!(!completed(owner, admitted, QUEST).await?);
     for (x, finishes) in [(32479, false), (32481, true)] {
         let chest = p(x, 31611, 15);
@@ -1364,7 +1371,15 @@ async fn crystal_wand(
         reward(owner, admitted, chest, 1).await?;
         assert_eq!(completed(owner, admitted, QUEST).await?, finishes);
     }
-    assert_minted(h, &["oteryn:item.tibia.i11609", "oteryn:item.tibia.i3068"]).await
+    let children: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key, i.quantity FROM game_item_nested_entries e
+         JOIN game_item_instances i USING(item_instance_id)
+         JOIN game_reward_claim_mint_receipts r ON r.item_instance_id=e.parent_item_instance_id
+         WHERE r.claim_production_key='oteryn:reward-claim.kv.crystalwand2'
+         ORDER BY e.placement_ordinal LIMIT 3",
+    ).fetch_all(&h.pool).await?;
+    assert_eq!(children, [("oteryn:item.tibia.i11609".into(), 1), ("oteryn:item.tibia.i2835".into(), 1)]);
+    assert_minted(h, &["oteryn:item.tibia.i2853", "oteryn:item.tibia.i3068"]).await
 }
 
 async fn quest_tracks(h: &Harness, quest: &str) -> TestResult<Vec<(String, i64)>> {
@@ -1937,12 +1952,21 @@ async fn vampire_shield(
     h: &Harness,
 ) -> TestResult {
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
-    for (spawn, command) in [(p(33114, 31674, 13), 641), (p(33196, 31671, 14), 642)] {
-        approach(owner, admitted, spawn).await?;
+    for (spawn, command) in [
+        (p(33138, 31600, 12), 640),
+        (p(33114, 31674, 13), 641),
+        (p(33196, 31671, 14), 642),
+    ] {
+        let before = admitted.continuity.next_command_id;
+        walk_to(owner, admitted, spawn, 1).await?;
+        assert!(
+            admitted.continuity.next_command_id > before,
+            "walk to {spawn:?}"
+        );
         clear_guardian(owner, admitted, spawn, "oteryn:creature.hero", command).await?;
     }
 
-    relocate(owner, admitted, p(33190, 31683, 14)).await?;
+    walk_to(owner, admitted, p(33190, 31683, 14), 0).await?;
     let bag = p(33188, 31682, 14);
     walk_to(owner, admitted, bag, 1).await?;
     reward(owner, admitted, bag, 1).await?;
@@ -2796,6 +2820,12 @@ async fn q4_access(
                     .await
                     .premium_current()
             );
+            super::nightmare_teddy_hunt::qualify(
+                owner,
+                admitted,
+                "oteryn:reward-claim.kv.nightmare_teddy_quest",
+            )
+            .await?;
             // The teddy is above the border on this tile, at source ordinal two.
             (p(33444, 32605, 11), 2, "kv.nightmare_teddy_quest", 21982)
         }

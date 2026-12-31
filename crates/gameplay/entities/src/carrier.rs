@@ -149,6 +149,7 @@ mod native_encounter;
 mod native_encounter_waves;
 
 mod native_summon;
+mod native_summon_split;
 
 #[cfg(test)]
 #[allow(
@@ -1245,6 +1246,7 @@ pub struct ScopeRuntimeV1 {
     raid_spawns: raid_spawn::RaidSpawnLedger,
     world_event_leech_until_ms: i64,
     world_loot_exclusion: Option<(&'static str, &'static str)>,
+    seasonal_events: Vec<String>,
     seasonal_respawn_multiplier: u8,
     seasonal_regeneration_multiplier: u8,
     world_change_cycles: Option<(u64, std::collections::BTreeMap<String, u64>)>,
@@ -1268,8 +1270,6 @@ pub struct ScopeRuntimeV1 {
     /// SPAWN-CEILINGS-1: the owner window of the last gone scan and its remaining step budget,
     /// so the scan runs once per Channel window, not once per drive.
     spawn_drive_window: Option<SpawnDriveWindow>,
-    /// The respawn warning flashes still to be shown, by (due micros, x, y, floor).
-    spawn_flashes: BTreeSet<(u64, i32, i32, i16)>,
     house_owners: std::collections::BTreeMap<String, house_custody::HouseScopeOwner>,
     forced_player_steps: Vec<std::sync::Weak<forced_player_step::ForcedPlayerStep>>,
     /// Test only: the spawn records the respawn drives read (gone-scan points and deadline
@@ -1281,6 +1281,14 @@ pub struct ScopeRuntimeV1 {
 pub type ChannelRuntimeV1 = ScopeRuntimeV1;
 
 impl ChannelRuntimeV1 {
+    pub fn install_seasonal_events(&mut self, events: &[String]) {
+        self.seasonal_events = events.to_vec();
+    }
+
+    pub fn seasonal_event_active(&self, event: &str) -> bool {
+        self.seasonal_events.iter().any(|key| key == event)
+    }
+
     /// Install the reset occurrence's projection before actors or spawns are realized.
     pub fn install_seasonal_rewards(
         &mut self,
@@ -1419,6 +1427,7 @@ impl ChannelRuntimeV1 {
             protected_boss: None,
             raid_spawns: raid_spawn::RaidSpawnLedger::default(),
             world_loot_exclusion: None,
+            seasonal_events: Vec::new(),
             seasonal_respawn_multiplier: 1,
             seasonal_regeneration_multiplier: 1,
             world_change_cycles: None,
@@ -1437,7 +1446,6 @@ impl ChannelRuntimeV1 {
             },
             spawn_activation: None,
             spawn_drive_window: None,
-            spawn_flashes: BTreeSet::new(),
             house_owners: std::collections::BTreeMap::new(),
             forced_player_steps: Vec::new(),
             #[cfg(any(test, feature = "test-support"))]
@@ -1807,10 +1815,7 @@ impl ChannelRuntimeV1 {
                 );
             }
             match outcome {
-                RespawnOutcome::Warned { .. } => {
-                    self.queue_spawn_flashes(point, cell, now_micros);
-                    report.warnings.push(cell);
-                }
+                RespawnOutcome::Warned { .. } => report.warnings.push(cell),
                 RespawnOutcome::Immediate => {}
                 RespawnOutcome::Blocked { .. } => report.blocked += 1,
                 RespawnOutcome::Retrying { .. } => report.retried += 1,

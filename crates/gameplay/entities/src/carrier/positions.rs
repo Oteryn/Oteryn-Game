@@ -125,26 +125,6 @@ impl CurrentOwnerMovementPosition<'_> {
         let index = self
             .carrier
             .validate_ref(self.continuity, expected.0.actor_ref)?;
-        if let Slot::NpcOccupied {
-            position,
-            hireling: None,
-            ..
-        } = &mut self.carrier.slots[index]
-        {
-            // `validate_ref` proved the exact occupied generation.
-            if *position != expected.0.version {
-                return Err(CarrierError::PositionSnapshotMismatch);
-            }
-            position.revision = position
-                .revision
-                .checked_add(1)
-                .ok_or(CarrierError::PositionRevisionExhausted)?;
-            position.facing = Some(facing);
-            return Ok(MovementPositionSnapshot(PositionSnapshot {
-                actor_ref: expected.0.actor_ref,
-                version: *position,
-            }));
-        }
         let mut committed = self.carrier.compare_commit_position(
             self.continuity,
             expected.0,

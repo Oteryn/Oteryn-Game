@@ -12,7 +12,10 @@ pub struct Rule {
     pub restore_text: String,
     pub use_effect: u16,
     pub speech_type: u8,
+    /// Native item appearance, or a creature look when the costume is timed.
     pub appearance: u16,
+    #[serde(default)]
+    pub costume_duration_ms: Option<std::num::NonZeroU32>,
     pub track: String,
     pub required: i64,
     #[serde(default)]
@@ -34,7 +37,7 @@ pub(super) fn valid(rules: &[Rule]) -> bool {
                 && rule.use_text.len() <= 512
                 && (rule.restore.is_none() || !rule.restore_text.is_empty())
                 && rule.restore_text.len() <= 512
-                && rule.use_effect != 0
+                && (rule.use_effect != 0 || rule.costume_duration_ms.is_some())
                 && rule.speech_type != 0
                 && rule.appearance != 0
                 && rule

@@ -56,10 +56,30 @@ pub enum SurveyRole {
 #[serde(deny_unknown_fields)]
 pub struct SurveyTool {
     pub role: SurveyRole,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_item: Option<String>,
     pub item: String,
     pub target_track: String,
     pub areas: Vec<SurveyArea>,
     pub radius: u8,
+}
+
+/// Ground activation keeps the issued instance and its mint provenance.
+pub fn deployable(item: &str) -> Option<&'static SurveyTool> {
+    static TOOLS: std::sync::OnceLock<std::collections::BTreeMap<&str, &SurveyTool>> =
+        std::sync::OnceLock::new();
+    TOOLS
+        .get_or_init(|| {
+            super::embedded_callbacks()
+                .into_iter()
+                .flatten()
+                .filter_map(|callback| callback.effects.survey.as_ref())
+                .filter(|tool| tool.role == SurveyRole::Probe && tool.active_item.is_some())
+                .map(|tool| (tool.item.as_str(), tool))
+                .collect()
+        })
+        .get(item)
+        .copied()
 }
 
 pub const MAX_TARGET: i64 = 1_i64 << 36;
@@ -101,6 +121,10 @@ impl SurveyTool {
 pub(super) fn valid(callback: &Callback, tool: &SurveyTool) -> bool {
     let mut remaining = (*callback.effects).clone();
     remaining.survey = None;
+    if tool.role == SurveyRole::Probe && remaining.item_reward_per_use {
+        remaining.item_reward = None;
+        remaining.item_reward_per_use = false;
+    }
     callback.actor_kind == ActorKind::Player
         && callback.trigger == Trigger::Use
         && callback.requires_world_admission
@@ -122,6 +146,12 @@ pub(super) fn valid(callback: &Callback, tool: &SurveyTool) -> bool {
         && callback.operation_count() == 0
         && remaining.is_empty()
         && super::super::valid_quest_key(&tool.item)
+        && tool.active_item.as_ref().is_none_or(|active| {
+            tool.role == SurveyRole::Probe
+                && active != &tool.item
+                && active.starts_with("oteryn:item.")
+                && super::super::valid_quest_key(active)
+        })
         && (1..=32).contains(&tool.radius)
         && (1..=4).contains(&tool.areas.len())
         && tool.areas.iter().all(|area| area.valid())
@@ -243,6 +273,45 @@ mod tests {
             .ok_or("votes")?;
         assert_eq!(tracks.get(&votes.key), Some(&1));
         assert_eq!(tracks.get(&mission.track), Some(&-1));
+        Ok(())
+    }
+
+    #[test]
+    fn survey_report_returns_only_available_items_once() -> Result<(), String> {
+        use std::collections::BTreeMap;
+        let reports = crate::quest::reward_callbacks::load()?
+            .into_iter()
+            .filter(|row| {
+                row.key
+                    .starts_with("oteryn:quest-reward/dark-trails-doubleday-probe-report")
+            })
+            .collect::<Vec<_>>();
+        for detector in 0..=2 {
+            for printout in 0..=2 {
+                let bag = BTreeMap::from([
+                    ("oteryn:item.tibia.i21192".to_owned(), detector),
+                    ("oteryn:item.tibia.i21301".to_owned(), printout),
+                ]);
+                let mut eligible = reports
+                    .iter()
+                    .filter(|row| row.inventory.iter().all(|guard| guard.holds(&bag)));
+                let report = eligible.next().ok_or("lost equipment blocked a report")?;
+                assert!(eligible.next().is_none());
+                assert_eq!(
+                    report.take.len(),
+                    bag.values().filter(|&&count| count > 0).count()
+                );
+                for item in &report.take {
+                    assert!(bag[&item.item] > 0);
+                    assert_eq!(item.count, 1);
+                }
+                let required = &report.participants[0].storage[0];
+                assert_eq!(
+                    (required.minimum, required.maximum, required.set),
+                    (2, 2, 3)
+                );
+            }
+        }
         Ok(())
     }
 

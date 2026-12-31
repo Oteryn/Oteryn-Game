@@ -117,19 +117,6 @@ impl MonsterThinkReader for NativeMonsterThinkRead<'_, '_, '_> {
         }
         Some(catalog.facts(runtime, occurrence, reachable.then_some(target)))
     }
-
-    async fn clear_shot(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        from: MovementLocalPosition,
-        to: MovementLocalPosition,
-    ) -> Option<bool> {
-        self.map.read_sight(runtime, from, to).await;
-        self.map
-            .view()
-            .matches(runtime)
-            .then(|| self.map.view().sight(from, to))
-    }
 }
 impl SummonLocationPolicy for NativeMonsterThinkRead<'_, '_, '_> {
     fn current_target_reachable(

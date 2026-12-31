@@ -127,6 +127,7 @@
               "failure_topic": 0,
               "weighted_exchange": {
                 "world_change": "bored",
+                "inactive_outcome": 0,
                 "outcomes": [
                   {
                     "weight": 70,

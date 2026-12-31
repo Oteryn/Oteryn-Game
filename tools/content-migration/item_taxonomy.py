@@ -36,9 +36,10 @@ CLIENT_DIGEST = "2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e
 CLIENT_PATH = f"content/assets/files/appearances-{CLIENT_DIGEST}.dat"
 FALLBACK_PATH = "imports/tibiawiki/facts/items-family-fallback.json"
 BULK_FALLBACK_PATH = "imports/tibiawiki/facts/items-family-fallback-bulk-20261001.json"
-# Accepted M49 Terrain route supersedes the older bulk navigation observation.
+# Accepted M49 (7748) and Rotten Blood pool (32689) Terrain routes supersede the older
+# bulk observations.
 # Keep the retained snapshot intact and reject every other unexpected owner overlap.
-BULK_WORLD_OWNER_EXCLUSIONS = {"oteryn:item.tibia.i7748"}
+BULK_WORLD_OWNER_EXCLUSIONS = {"oteryn:item.tibia.i7748", "oteryn:item.tibia.i32689"}
 # Only semantic clothing slots are admitted; hand slots do not identify a family.
 MARKET_PROFILES = {
     1: "equipment_armor",

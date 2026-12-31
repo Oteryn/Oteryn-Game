@@ -70,8 +70,7 @@ impl NpcWalkState {
             .borrow_movement_position()
             .read(actor)
             .map_err(|_| WalkError::NotCurrentNpc)?;
-        // A turn towards a customer is not a move away from the placement.
-        if snapshot.last_translation_revision() != 0 {
+        if snapshot.revision() != 1 {
             if !scheduled_anchor || key != oteryn_gameplay_entities::rashid_schedule::RASHID_NPC_KEY
             {
                 return Err(WalkError::InitialPlacementUnavailable);

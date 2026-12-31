@@ -1,0 +1,6 @@
+{
+  "callback": "oteryn:quest-callback/mages-tower-entry",
+  "quest": "oteryn:quest.the_new_frontier_quest",
+  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission02_1",
+  "minimum": 4
+}

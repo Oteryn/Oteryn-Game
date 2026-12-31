@@ -27,6 +27,11 @@ impl Callback {
                             && tail.as_bytes()[0].is_ascii_digit()
                             && tail.as_bytes()[0] <= (b'0' + LAST_INDEX)
                     })
+                || (self.selector.native.is_some()
+                    && self.item_on_target.is_none()
+                    && self.effects.item_reward_cycle.as_deref().is_some_and(|track| {
+                        self.clock_reward_epoch(track) && self.has_repeating_clock()
+                    }))
                 || self.is_tattered_feather_step()
                 || self.is_foolish_pie_confiscation()
                 || super::super::callback_permits::step_reward(self))

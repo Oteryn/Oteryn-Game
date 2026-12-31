@@ -7,9 +7,6 @@ use oteryn_protocol_oteryn::{read_varint, skip_field};
 use std::{fmt::Write, io};
 use tokio_rustls::rustls;
 
-/// A paced step that wakes this much after its turn is seen as a stop.
-const SLOW_STEP_WAKE: std::time::Duration = std::time::Duration::from_millis(250);
-
 fn frame_read_error_event(frames: &FrameReader, error: &io::Error) -> String {
     let (bytes_read, body) = frames.partial_frame();
     let tls = error
@@ -221,10 +218,6 @@ where
             // behind it.
             Next::StepDue(wake) => match session.buffered.take() {
                 Some(step) => {
-                    let late = step.due.elapsed();
-                    if step.paced && late >= SLOW_STEP_WAKE {
-                        operator_event(&format!("event=step_due_late ms={}", late.as_millis()));
-                    }
                     let timing = wake.command_timing(
                         step.received_at,
                         step.deadline,

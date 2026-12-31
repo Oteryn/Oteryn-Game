@@ -8,7 +8,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpell
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::resting_area::{
-    RESTING_TIER, RestingAreaSessions, RestingTick, resting_notices, soul_interval,
+    RESTING_TIER, RestingAreaSessions, RestingTick, soul_interval,
 };
 
 pub fn current_vitals_owner(

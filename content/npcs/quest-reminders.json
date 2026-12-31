@@ -1,0 +1,54 @@
+{
+  "oteryn:npc.iriana": [
+    {
+      "tracks": {
+        "oteryn:quest-progress/authored/top-of-the-city/stage": 0
+      },
+      "line": "Are you here to help me? That masked guy has stolen my complete daily earnings! Ask me for a quest if you are willing to help me."
+    },
+    {
+      "tracks": {
+        "oteryn:quest-progress/authored/top-of-the-city/stage": 1,
+        "oteryn:quest-progress/authored/top-of-the-city/pursuit": 0
+      },
+      "line": "I've seen you writing down what needs to be done. Take a look at your notes instead of bothering me.",
+      "keyword": "quest"
+    },
+    {
+      "tracks": {
+        "oteryn:quest-progress/authored/top-of-the-city/stage": 4
+      },
+      "line": "Hello there. Wanna buy some fishing equipment? Just ask me for a trade."
+    }
+  ],
+  "oteryn:npc.jimmy": [
+    {
+      "tracks": {
+        "oteryn:quest-progress/authored/top-of-the-city/stage": 1,
+        "oteryn:quest-progress/authored/top-of-the-city/pursuit": 10,
+        "oteryn:quest-progress/authored/top-of-the-city/assassins": 3
+      },
+      "line": "Not bad, not bad....why did you follow me?"
+    },
+    {
+      "tracks": {
+        "oteryn:quest-progress/authored/top-of-the-city/stage": 3
+      },
+      "line": "Hello my friend. What's up?"
+    },
+    {
+      "tracks": {
+        "oteryn:quest-progress/authored/top-of-the-city/stage": 2
+      },
+      "line": "Watch your back, |PLAYERNAME|.",
+      "keyword": "yes"
+    },
+    {
+      "tracks": {
+        "oteryn:quest-progress/authored/top-of-the-city/stage": 4
+      },
+      "line": "Watch your back, |PLAYERNAME|.",
+      "keyword": "yes"
+    }
+  ]
+}

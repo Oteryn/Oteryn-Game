@@ -61,7 +61,7 @@ fn braindeath_quest_full_journey() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "braindeath_journey", false, false).await?;
-        let result = play(&h).await;
+        let result = play(&h, false).await;
         h.cleanup().await?;
         result?;
         eprintln!("POSTGRES_CASE_COMPLETED braindeath_quest_full_journey");
@@ -69,7 +69,20 @@ fn braindeath_quest_full_journey() -> TestResult {
     })
 }
 
-async fn play(h: &Harness) -> TestResult {
+#[test]
+fn coffin_requires_free_capacity_above_its_contents() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        let h = Harness::create_with_admission_seed(admin, "coffin_capacity", false, false).await?;
+        let result = play(&h, true).await;
+        h.cleanup().await?;
+        result
+    })
+}
+
+async fn play(h: &Harness, check_threshold: bool) -> TestResult {
     let request = super::prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -267,6 +280,20 @@ async fn play(h: &Harness) -> TestResult {
     assert_progress(&owner, &admitted, h, (Some(1), Some(0)), false).await?;
     assert_journal(&owner, &mut admitted, journal_index, [false, false]).await?;
     assert_rewards(h, &[]).await?;
+    if check_threshold {
+        load_to_threshold(&owner, &admitted, h, entry).await?;
+        for _ in 0..2 {
+            assert_eq!(
+                use_coffin(&mut owner, &mut admitted, key).await?,
+                UseDisposition::Rejected
+            );
+            assert_progress(&owner, &admitted, h, (Some(1), Some(0)), false).await?;
+            let claims: i64 = sqlx::query_scalar("SELECT count(*) FROM game_reward_claim_mint_reservations WHERE claim_production_key=$1")
+                .bind(CLAIM).fetch_one(&h.pool).await?;
+            assert_eq!(claims, 0);
+        }
+        return Ok(());
+    }
     // Before the kill the coffin is only the chest, which does not touch the quest.
     assert_eq!(
         use_coffin(&mut owner, &mut admitted, key).await?,
@@ -603,5 +630,75 @@ async fn assert_rewards(h: &Harness, expected: &[(&str, &str, i64)]) -> TestResu
     } else {
         assert_eq!(claims, [("RewardClaim".into(), CLAIM.into(), true)]);
     }
+    Ok(())
+}
+
+async fn load_to_threshold(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    position: oteryn_gameplay_quests::quest::world_callbacks::Position,
+) -> TestResult {
+    use crate::gameplay_transport::item_ref_admission::generation_item_facts;
+    use oteryn_gameplay_quests::quest::world_callbacks::Offering;
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native")?;
+    let weight = |key: &str| -> TestResult<u64> {
+        let facts = generation_item_facts(
+            native,
+            &crate::durability::item_mint::TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: key.into(),
+                revision_ref: "definition-r1".into(),
+            },
+        )
+        .map_err(debug)?;
+        Ok(u64::from(facts.weight.ok_or("weight")?))
+    };
+    let fence = admitted.item_fence.ok_or("equipment fence")?;
+    let (level, vocation): (i64, String) = sqlx::query_as("SELECT level,coalesce(vocation,'none') FROM game_character_progression_state LEFT JOIN game_character_build_state USING(character_id) WHERE character_id=encode($1,'hex')::uuid").bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
+    let capacity = oteryn_gameplay_items::item_capacity::project_global_capacity_centi_oz(
+        u32::try_from(level)?,
+        &vocation,
+    )
+    .map_err(debug)?;
+    let mut reward = 0;
+    for (_, item, quantity) in BAG {
+        reward += weight(item)? * u64::try_from(quantity)?;
+    }
+    let mut budget = capacity - weight("oteryn:item.tibia.i2854")? - reward;
+    let mut occurrence = 8000;
+    for (item, limit) in [
+        ("oteryn:item.tibia.i3357", 1),
+        ("oteryn:item.tibia.i3352", 1),
+        ("oteryn:item.tibia.i3035", 100),
+        ("oteryn:item.tibia.i3031", 100),
+    ] {
+        let unit = weight(item)?;
+        assert!(unit > 0);
+        while budget >= unit {
+            let count = (budget / unit).min(limit);
+            super::quest_world_callbacks_fixtures::input_item(
+                owner,
+                fence,
+                &Offering {
+                    position,
+                    item: item.into(),
+                    count: u16::try_from(count)?,
+                },
+                occurrence,
+                true,
+            )
+            .await?;
+            budget -= unit * count;
+            occurrence += 1;
+        }
+    }
+    assert!(
+        reward + budget < 8200,
+        "bag fits below Crystal's 82 oz floor"
+    );
     Ok(())
 }

@@ -219,8 +219,8 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::BossRoom(fight) => {
-                let at = runtime.borrow_combat_death().projected_death(actor)?.1;
-                Ok(fight.projected_death(actor, at, now_us))
+                let (death, at) = runtime.borrow_combat_death().projected_death(actor)?;
+                Ok(fight.record_death(actor, at, now_us, death))
             }
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cradle(fight) => fight.projected_death(runtime, actor),
@@ -570,11 +570,15 @@ impl Registry {
         death: crate::foundation::CreatureDeathOccurrenceKey,
     ) -> Option<String> {
         self.active.lock().ok()?.iter().find_map(|phase| {
-            let Fight::RoomDeaths(fight) = &phase.fight else {
-                return None;
+            if let Fight::SecretLibrary(fight) = &phase.fight {
+                return fight.victory_source(runtime, death).map(str::to_owned);
+            }
+            let (victory, source) = match &phase.fight {
+                Fight::RoomDeaths(fight) => (fight.victory(), &fight.source),
+                Fight::BossRoom(fight) => (fight.victory, &fight.source),
+                _ => return None,
             };
-            (fight.is_current(runtime) && fight.victory() == Some(death))
-                .then(|| fight.source.clone())
+            (victory == Some(death) && phase.fight.is_current(runtime)).then(|| source.clone())
         })
     }
 
@@ -701,8 +705,9 @@ impl Registry {
         })
     }
 
-    pub fn unleash_library_desk(
+    pub fn use_library_desk(
         &self,
+        applying: bool,
         runtime: &ChannelRuntimeV1,
         player: ExactActorRef,
         session: GameSessionId,
@@ -713,7 +718,7 @@ impl Registry {
                 let Fight::SecretLibrary(fight) = &mut phase.fight else {
                     return false;
                 };
-                fight.unleash_desk(runtime, player, session, position)
+                fight.use_desk(runtime, player, session, position, applying)
             })
         })
     }

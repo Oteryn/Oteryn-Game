@@ -20,6 +20,8 @@ pub struct Hatch {
     pub lifetime_ms: u32,
     pub appearance: u16,
     pub creature: String,
+    #[serde(default)]
+    pub experience_bonus_percent: u8,
     pub npc: String,
     pub npc_at: Position,
     pub reward_item: String,

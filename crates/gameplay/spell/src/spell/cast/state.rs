@@ -82,15 +82,15 @@ impl PlayerSpellState {
         let (max_health, max_mana) = self
             .wheel_maxima(health_bonus, mana_bonus)
             .ok_or(SpellCastDisposition::Rejected)?;
-        let changed = (self.facts.max_health, self.facts.max_mana) != (max_health, max_mana);
+        let changed = (self.unlimited_health(), self.facts.max_mana) != (max_health, max_mana);
         if changed {
             let revision = self
                 .revision
                 .checked_add(1)
                 .ok_or(SpellCastDisposition::Rejected)?;
-            self.facts.max_health = max_health;
+            self.facts.max_health = self.project_health(max_health);
             self.facts.max_mana = max_mana;
-            self.health = self.health.min(max_health);
+            self.health = self.health.min(self.facts.max_health);
             self.mana = self.mana.min(max_mana);
             self.revision = revision;
         }
@@ -685,7 +685,7 @@ impl PlayerSpellState {
         let clear_wheel_windows =
             wheel_disabled && (self.wheel_sanctuary.is_some() || self.wheel_focus_until.is_some());
         let clamp_wheel_vitals = wheel_disabled
-            && (self.facts.max_health != self.base_max_health
+            && (self.unlimited_health() != self.base_max_health
                 || self.facts.max_mana != self.base_max_mana);
         let changed = self.premium_current != current
             || self.stored_promotion != promoted
@@ -710,9 +710,9 @@ impl PlayerSpellState {
             self.wheel_focus_until = None;
         }
         if clamp_wheel_vitals {
-            self.facts.max_health = self.base_max_health;
+            self.facts.max_health = self.project_health(self.base_max_health);
             self.facts.max_mana = self.base_max_mana;
-            self.health = self.health.min(self.base_max_health);
+            self.health = self.health.min(self.facts.max_health);
             self.mana = self.mana.min(self.base_max_mana);
         }
         self.revision = revision;

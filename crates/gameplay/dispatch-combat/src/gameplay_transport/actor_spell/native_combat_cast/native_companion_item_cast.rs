@@ -622,6 +622,7 @@ pub async fn prepare_direct(
         .stage_spell_batch(&batch)
         .map_err(|error| refused("spell_batch", SpellCastDisposition::Rejected)(&error))?;
     Ok(PreparedNativeCombatCast {
+        field_removal: None,
         shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
@@ -906,6 +907,7 @@ pub async fn prepare(
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
     Ok(PreparedNativeCombatCast {
+        field_removal: None,
         shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),

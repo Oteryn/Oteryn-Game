@@ -8,7 +8,6 @@ use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use crate::foundation::MovementLocalPosition;
-use crate::map::facts::CreatureRace;
 use crate::movement::interest::VisibilityPosition;
 use crate::movement::interest::VisibilitySettings;
 use crate::movement::interest::tibia_floor;
@@ -66,16 +65,6 @@ pub fn wire_position(p: MovementLocalPosition) -> Option<ActorPosition> {
     })
 }
 
-/// `CONST_ME_TELEPORT`.
-const TELEPORT_EFFECT: u16 = 11;
-/// `CONST_ME_MAGIC_BLUE`.
-const SUMMONER_EFFECT: u16 = 13;
-/// `SoundEffect_t::MONSTER_SPELL_SUMMON`.
-const SUMMON_SOUND: u16 = 2060;
-/// Every observer of a tile stands within this many columns and rows of it: the view reaches 9
-/// and moves one tile for each of the 7 floors it can look down.
-const TILE_WITNESS_REACH: u16 = 16;
-
 /// Bounded production fan-out journal. Connections keep independent cursors.
 #[derive(Debug, Default)]
 pub struct SoundPublisher {
@@ -92,8 +81,6 @@ pub struct SoundEntry {
     pub position: MovementLocalPosition,
     pub kind: JournalCue,
     creature: bool,
-    /// An effect of the tile itself: `actor` only witnessed it.
-    tile: bool,
     private: bool,
     house_scope: Option<(crate::foundation::RuntimeScopeRefV1, u64)>,
 }
@@ -149,7 +136,6 @@ impl SoundPublisher {
             position,
             kind: JournalCue::Sound { cue, secondary },
             creature: runtime.companion_snapshot_including_dead(actor).is_ok(),
-            tile: false,
             private: false,
             house_scope: None,
         });
@@ -172,56 +158,6 @@ impl SoundPublisher {
         {
             entry.kind = JournalCue::ItemEffect(cue);
             entry.private = private;
-        }
-    }
-    /// A monster summoned a child (Crystal monster.cpp:1412-1414): the blue flash at the
-    /// summoner, the teleport flash and the summon sound at the child.
-    pub fn record_summon(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        summoner: ExactActorRef,
-        child: MovementLocalPosition,
-    ) {
-        if let Ok(at) = runtime.read_actor_position(summoner) {
-            self.record_item_effect(runtime, summoner, at.position(), SUMMONER_EFFECT, false);
-        }
-        self.record_item_effect(runtime, summoner, child, TELEPORT_EFFECT, false);
-        self.record(runtime, summoner, child, SUMMON_SOUND, 0);
-    }
-    /// The teleport flashes that warn of a respawn (Crystal spawn_monster.cpp
-    /// `scheduleSpawn`), taken from the spawn owner once they are due.
-    pub fn record_spawn_flashes(&mut self, runtime: &mut ChannelRuntimeV1, now_micros: u64) {
-        for position in runtime.take_due_spawn_flashes(now_micros) {
-            self.record_tile_effect(runtime, position, TELEPORT_EFFECT);
-        }
-    }
-    /// An effect no actor caused. Only the players who see the tile get it, and a tile nobody
-    /// sees takes no room in the journal.
-    fn record_tile_effect(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        position: MovementLocalPosition,
-        cue: u16,
-    ) {
-        let Ok(target) = view(position) else {
-            return;
-        };
-        let Ok(players) = runtime.positioned_players_near(position, TILE_WITNESS_REACH, false)
-        else {
-            return;
-        };
-        let Some((witness, _, _)) = players.into_iter().find(|(_, at, _)| {
-            view(at.position())
-                .is_ok_and(|observer| VisibilitySettings::REFERENCE.can_see(observer, target))
-        }) else {
-            return;
-        };
-        let before = self.revision;
-        self.record_item_effect(runtime, witness, position, cue, false);
-        if self.revision != before
-            && let Some(entry) = self.sounds.back_mut()
-        {
-            entry.tile = true;
         }
     }
     /// Crystal 201189f `data-global/scripts/actions/other/fish_tank.lua:3-5` emits at
@@ -287,7 +223,6 @@ impl SoundPublisher {
                     emission: u32::from(committed.emission_ordinal) + 1,
                 },
                 creature: runtime.companion_snapshot_including_dead(actor).is_ok(),
-                tile: false,
                 private: false,
                 house_scope: None,
             });
@@ -377,9 +312,7 @@ impl SoundPublisher {
             if !VisibilitySettings::REFERENCE.can_see(observer, target) {
                 continue;
             }
-            let source = if sound.tile {
-                PresentationSource::Others
-            } else if sound.actor == actor {
+            let source = if sound.actor == actor {
                 PresentationSource::Own
             } else if sound.creature {
                 PresentationSource::Creatures
@@ -440,11 +373,9 @@ impl SoundPublisher {
                                 spell: spell.get(),
                             }
                         }
-                        Cue::Damage {
-                            value,
-                            element,
-                            race,
-                        } if position.floor == observer_position.floor => {
+                        Cue::Damage { value, element }
+                            if position.floor == observer_position.floor =>
+                        {
                             PresentationEventKind::ValueText {
                                 kind: if actor == sound.actor {
                                     PresentationValueKind::DamageDealt
@@ -458,7 +389,7 @@ impl SoundPublisher {
                                 attacker: Some(super::analyser::entity_ref(sound.actor)),
                                 primary: PresentationValue {
                                     value: value.get(),
-                                    color: damage_color(element, race),
+                                    color: damage_color(element),
                                 },
                                 secondary: None,
                                 perfect_shot: false,
@@ -490,20 +421,11 @@ impl SoundPublisher {
 
 // Tibia Fandom archive, Damage § Damage Colors, revision 2026-04-29.
 // The protocol uses the existing palette names for ice, earth and drowning.
-// Physical damage takes the colour of the target's race (SPELL-PRESENT-0 §5).
-pub fn damage_color(element: DamageElement, race: CreatureRace) -> PresentationColor {
+pub fn damage_color(element: DamageElement) -> PresentationColor {
     match element {
-        DamageElement::Physical => match race {
-            CreatureRace::Blood => PresentationColor::Red,
-            CreatureRace::Venom => PresentationColor::LightGreen,
-            CreatureRace::Undead | CreatureRace::Ink | CreatureRace::Chocolate => {
-                PresentationColor::LightGrey
-            }
-            CreatureRace::Fire => PresentationColor::Orange,
-            CreatureRace::Energy => PresentationColor::Purple,
-            CreatureRace::Candy => PresentationColor::DarkRed,
-        },
-        DamageElement::LifeDrain | DamageElement::Untyped => PresentationColor::Red,
+        DamageElement::Physical | DamageElement::LifeDrain | DamageElement::Untyped => {
+            PresentationColor::Red
+        }
         DamageElement::Energy => PresentationColor::Purple,
         DamageElement::Fire => PresentationColor::Orange,
         DamageElement::Earth => PresentationColor::LightGreen,
@@ -512,117 +434,5 @@ pub fn damage_color(element: DamageElement, race: CreatureRace) -> PresentationC
         DamageElement::Death => PresentationColor::DarkRed,
         DamageElement::ManaDrain => PresentationColor::Blue,
         DamageElement::Drowning => PresentationColor::LightBlue,
-    }
-}
-
-#[cfg(test)]
-mod tile_effect_tests {
-    use super::*;
-    use crate::gameplay_transport::actor_spell::test_runtime::runtime_with_player;
-
-    fn at(x: i32, y: i32) -> MovementLocalPosition {
-        MovementLocalPosition { x, y, floor: -7 }
-    }
-
-    fn kinds(
-        publisher: &SoundPublisher,
-        runtime: &ChannelRuntimeV1,
-        (actor, session): (ExactActorRef, GameSessionId),
-        after: u64,
-    ) -> Vec<PresentationEventKind> {
-        publisher
-            .observe(runtime, actor, session, after, true)
-            .expect("observed")
-            .1
-            .into_iter()
-            .map(|event| event.kind)
-            .collect()
-    }
-
-    #[test]
-    fn a_tile_effect_reaches_who_sees_the_tile_and_is_nobodys_own() {
-        let (mut runtime, actor, session) = runtime_with_player(1);
-        runtime
-            .initialize_pinned_test_position(actor, at(100, 100))
-            .expect("placed");
-        let mut publisher = SoundPublisher::default();
-        publisher.record_tile_effect(&runtime, at(150, 100), TELEPORT_EFFECT);
-        assert_eq!(publisher.revision, 0, "nobody sees this tile");
-        publisher.record_tile_effect(&runtime, at(103, 100), TELEPORT_EFFECT);
-        assert!(matches!(
-            kinds(&publisher, &runtime, (actor, session), 0)[..],
-            [PresentationEventKind::MagicEffect {
-                position: ActorPosition {
-                    x: 103,
-                    y: 100,
-                    floor: 7
-                },
-                effect_id: 11,
-                source: PresentationSource::Others,
-            }]
-        ));
-    }
-
-    #[test]
-    fn a_summon_flashes_blue_at_the_summoner_and_teleport_with_a_sound_at_the_child() {
-        let (mut runtime, actor, session) = runtime_with_player(1);
-        runtime
-            .initialize_pinned_test_position(actor, at(100, 100))
-            .expect("placed");
-        let mut publisher = SoundPublisher::default();
-        publisher.record_summon(&runtime, actor, at(101, 100));
-        assert!(matches!(
-            kinds(&publisher, &runtime, (actor, session), 0)[..],
-            [
-                PresentationEventKind::MagicEffect {
-                    position: ActorPosition { x: 100, .. },
-                    effect_id: 13,
-                    ..
-                },
-                PresentationEventKind::MagicEffect {
-                    position: ActorPosition { x: 101, .. },
-                    effect_id: 11,
-                    ..
-                },
-                PresentationEventKind::Sound {
-                    position: ActorPosition { x: 101, .. },
-                    cue_id: 2060,
-                    ..
-                },
-            ]
-        ));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[derive(serde::Deserialize)]
-    struct HitTable {
-        physical_by_race: Vec<Row>,
-    }
-
-    #[derive(serde::Deserialize)]
-    struct Row {
-        race: CreatureRace,
-        color: String,
-    }
-
-    #[test]
-    fn physical_damage_takes_the_colour_of_the_target_race() -> Result<(), serde_json::Error> {
-        let table: HitTable = serde_json::from_str(include_str!(
-            "../../../../../content/presentations/bindings/hit-table.json"
-        ))?;
-        assert_eq!(table.physical_by_race.len(), 8);
-        for Row { race, color } in table.physical_by_race {
-            let shown = format!("{:?}", damage_color(DamageElement::Physical, race));
-            assert_eq!(shown.to_lowercase(), color.replace('_', ""), "{race:?}");
-            assert_eq!(
-                damage_color(DamageElement::Fire, race),
-                PresentationColor::Orange
-            );
-        }
-        Ok(())
     }
 }

@@ -12,6 +12,27 @@ pub(super) fn powerful(family: u8, copy: &QuestStateCopy) -> bool {
     }) || copy.tracks().get(rule.track).copied().unwrap_or(0) > 0
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BranchCompletion {
+    quest: &'static str,
+    track: &'static str,
+    programme: &'static str,
+    minimum: i64,
+}
+
+/// Finishing the last branch earns its own families. A completed independent
+/// programme still counts, including for saves predating the branch tracks.
+pub(super) fn programme_completed(quest: &str, copy: &QuestStateCopy) -> bool {
+    let branch = &KNOWLEDGE.branch_completion;
+    copy.states()
+        .get(quest)
+        .is_some_and(|state| state.completed)
+        && (quest != branch.quest
+            || copy.tracks().get(branch.track).copied().unwrap_or(0) == 0
+            || copy.tracks().get(branch.programme).copied().unwrap_or(0) >= branch.minimum)
+}
+
 pub(super) fn shrine_track() -> &'static str {
     KNOWLEDGE.shrine_track
 }
@@ -37,6 +58,7 @@ static BY_FAMILY: std::sync::LazyLock<[Option<&Unlock>; 256]> = std::sync::LazyL
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct KnowledgeContent {
+    branch_completion: BranchCompletion,
     shrine_track: &'static str,
     rules: Vec<Unlock>,
 }

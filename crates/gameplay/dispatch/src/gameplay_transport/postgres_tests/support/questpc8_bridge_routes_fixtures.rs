@@ -72,6 +72,7 @@ pub(super) fn torch_world() -> TestResult<crate::map::boot::BundleWorld> {
 }
 
 pub(super) async fn exercise_torch(
+    variant: &str,
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
@@ -194,8 +195,38 @@ pub(super) async fn exercise_torch(
             .map_err(debug)?,
         )
         .map_err(debug)?;
-    super::grizzly_npc_fixtures::questpc8_campaign::hunt(owner, admitted, "oteryn:creature.rat", 1, command)
-        .await?;
+    super::grizzly_npc_fixtures::questpc8_campaign::hunt(
+        owner,
+        admitted,
+        "oteryn:creature.rat",
+        1,
+        command,
+    )
+    .await?;
+    if matches!(variant, "full" | "occupied") {
+        fill_backpack(owner, admitted, h, variant == "occupied").await?;
+    }
+    if variant == "occupied" {
+        for _ in 0..2 {
+            assert_eq!(
+                claim(owner, admitted, &mut command, cache, 1).await?,
+                UseDisposition::Rejected
+            );
+            assert_eq!(
+                belt_item(h).await?.as_deref(),
+                Some("oteryn:item.tibia.i25975")
+            );
+            assert_eq!(torch_mints(h).await?, 0);
+            owner
+                .states
+                .quest_sessions
+                .lock()
+                .map_err(debug)?
+                .remove(&admitted.game_session_id);
+            owner.admit_quest_session(admitted).await;
+        }
+        return Ok(());
+    }
     assert_eq!(
         claim(owner, admitted, &mut command, cache, 1).await?,
         UseDisposition::Committed
@@ -217,5 +248,75 @@ pub(super) async fn exercise_torch(
         claim(owner, admitted, &mut command, cache, 1).await?,
         UseDisposition::Rejected
     );
+    assert_eq!(torch_mints(h).await?, 1);
+    assert_eq!(
+        belt_item(h).await?.as_deref(),
+        (!variant.is_empty()).then_some("oteryn:item.tibia.i2920")
+    );
+    Ok(())
+}
+
+async fn torch_mints(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar("SELECT count(*) FROM game_reward_claim_mint_receipts WHERE claim_production_key='oteryn:quest-callback/authored-torch-cache'").fetch_one(&h.pool).await?)
+}
+
+async fn belt_item(h: &Harness) -> TestResult<Option<String>> {
+    Ok(sqlx::query_scalar("SELECT i.definition_production_key FROM game_character_equipment_slots e JOIN game_item_instances i USING(item_instance_id) WHERE e.character_id=encode($1,'hex')::uuid AND e.slot=10")
+        .bind(id(41).as_slice()).fetch_optional(&h.pool).await?)
+}
+
+async fn fill_backpack(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    occupied: bool,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::input_item;
+    use crate::gameplay_transport::{
+        connection::UseCommand,
+        item_move::{EquipmentMove, EquipmentMoveResult},
+        item_view::ItemKey,
+    };
+    use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "fence")?
+        .ok_or("fence")?
+        .item_fence();
+    let mut input = Offering {
+        position: Position {
+            x: 32097,
+            y: 32188,
+            floor: -8,
+        },
+        item: "oteryn:item.tibia.i25975".into(),
+        count: 1,
+    };
+    if occupied {
+        input_item(owner, fence, &input, 3500, true).await?;
+        let mirror: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1")
+            .bind(&input.item).fetch_one(&h.pool).await?;
+        let result = crate::gameplay_transport::equipment_move::move_equipment(
+            owner,
+            admitted.runtime_actor.ok_or("actor")?,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: 3501,
+                item_fence: Some(fence),
+            },
+            EquipmentMove::Equip {
+                item: ItemKey::Instance(mirror.try_into().map_err(|_| "mirror")?),
+                to: EquipmentSlot::Ammo,
+            },
+        )
+        .await;
+        assert!(matches!(result, EquipmentMoveResult::Committed));
+    }
+    input.item = "oteryn:item.tibia.i20357".into();
+    for nonce in 3600..3620 {
+        input_item(owner, fence, &input, nonce, true).await?;
+    }
     Ok(())
 }

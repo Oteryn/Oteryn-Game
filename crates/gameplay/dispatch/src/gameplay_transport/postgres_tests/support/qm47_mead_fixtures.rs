@@ -170,7 +170,7 @@ pub(super) async fn exercise(
         .ok_or("streak receipt")?;
     let draw = receipt.changes.iter().find(|c| c.track == mead::DRAW).ok_or("draw")?.after;
     assert!((1..=5).contains(&draw));
-    assert_eq!((streak.before, streak.after), (-1, 0));
+    assert_eq!((streak.before, streak.after), (-1, i64::from(draw > 1)));
     assert_eq!(
         receipt
             .changes
@@ -226,7 +226,7 @@ pub(super) async fn exercise(
             3,
             "You already passed the test, no need to torture yourself anymore.",
         ),
-        ([2, 2, 4, 21], 7200, 1, "Ask Sven for another round."),
+        ([2, 2, 4, 20], 7200, 1, "Ask Sven for another round."),
     ] {
         drop(slot);
         seed_sven_state(h, owner, admitted, values).await?;
@@ -296,7 +296,7 @@ pub(super) async fn exercise(
                     .iter()
                     .find(|c| c.track == mead::TRACKS[3])
                     .map(|c| c.after),
-                Some(21)
+                Some(20)
             );
         }
         let replay = slot

@@ -137,14 +137,25 @@
                 "floor": -11
               }
             }
-          ]
-        }
+          ],
+          "active_item": "oteryn:item.tibia.i21210"
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21301",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
       },
       "offerings": [],
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/probing/actions_mono_detector_strange_probing_device.lua:77"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/probing/actions_mono_detector_strange_probing_device.lua:77",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Probing",
+        "https://tibia.fandom.com/wiki/Active_Probing_Device",
+        "https://tibia.fandom.com/wiki/Crude_Primitive_Printout"
       ]
     }
   ]

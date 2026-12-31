@@ -125,6 +125,13 @@
           "maximum": 9,
           "set": 9,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/sword-retry",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "reply": [
@@ -144,6 +151,13 @@
           "minimum": 9,
           "maximum": 9,
           "set": 9,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/sword-retry",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
           "preserve": true
         }
       ],
@@ -165,6 +179,13 @@
           "maximum": 9,
           "set": 9,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/sword-retry",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "reply": [
@@ -185,6 +206,13 @@
           "maximum": 9,
           "set": 9,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/sword-retry",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "reply": [
@@ -204,6 +232,13 @@
           "minimum": 9,
           "maximum": 9,
           "set": 9,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/sword-retry",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
           "preserve": true
         }
       ],

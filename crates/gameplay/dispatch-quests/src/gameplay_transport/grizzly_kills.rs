@@ -193,7 +193,7 @@ pub fn freeze_at(
                     death_source = NativeDeathSource::PositionedParty {
                         source: Arc::clone(&native_source),
                         position: (at.x, at.y, at.floor),
-                        hunt_at: hunt_at.filter(|_| spike.is_some()),
+                        hunt_at: hunt_at.filter(|_| hunt),
                         spawn_cohort: None,
                         reset_spawn: None,
                     };
@@ -285,6 +285,7 @@ pub fn freeze_at(
         sequence_terminal: false,
         source_party_at_death: None,
         spike_feedback: OnceLock::new(),
+        highest_experience: OnceLock::new(),
         source_party: OnceLock::new(),
         native_goals: None,
     }
@@ -668,8 +669,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                                 .filter(|objective| objective.active(&tracks))
                                 .map(|objective| objective.key.clone())
                                 .collect(),
-                            source_objectives: oteryn_gameplay_quests::quest::source_deaths::active(
-                                &tracks,
+                            source_objectives: oteryn_gameplay_quests::quest::source_deaths::active_with_storage(
+                                &tracks, copy.tracks(),
                             ),
                         },
                         hit_snapshot,

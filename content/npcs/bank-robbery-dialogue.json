@@ -1,0 +1,26 @@
+{
+  "ab_dendriel": {
+    "clue": "HELP! We have been robbed! A whole bunch of no-good dwarves stormed the bank and took all of our gold. I fear they hauled it into the Kazordoon mines. I can't serve you until we have gold again.",
+    "recognition": "I'm sorry, but we still can't... wait. What's that big bag over your shoulder? Have you caught the bank robbers?",
+    "paid": "Thank you! Maybe you humans aren't all too bad. Here's a little something for your effort. We can open the bank again!",
+    "reopened": "Those dwarven scumbags have been caught and the gold from the bank robbery was returned. I can fulfil your bank business as usual."
+  },
+  "carlin": {
+    "clue": "*Sob*... I'm still in shock. A man just came up to the counter and he... he... forced me to fork over all of the gold. I'm really sorry, but I can't serve you right now. ... The queen has been informed, but it won't be until tomorrow that she will compensate the losses. Maybe you can help find the robber? He ran off into the direction of the ghostlands.",
+    "recognition": "*Sob*... *sniff*... Ohhhh!! All that shiny glittering gold! Have you caught the bank robbers?",
+    "paid": "Thank you so much! I feel much safer now knowing those robbers have been caught. Here's a little something for your effort. We can open the bank again!",
+    "reopened": "I can't believe it - the bank robber has actually been caught and the gold been returned. I'm so relieved. How may I serve you?"
+  },
+  "thais": {
+    "clue": "HELP! We have been robbed! I can't give you any gold until the robber has been brought to justice or we have received a compensation from the king. I think the robbers ran towards the Ancient Temple.",
+    "recognition": "I'm sorry, but we have been robb- hey, what's that bag? Have you hunted down the bank robbers?",
+    "paid": "Hey, awesome. Good job. Here's some gold for all your work. Thanks to you we can open the bank again.",
+    "reopened": "The filthy bank robber has been brought to justice and almost all gold has been returned. We are back in business!"
+  },
+  "venore": {
+    "clue": "Those Shadowthorn elves have gone too far this time! A whole crowd of them stormed the bank, and even though I fought them back the best I could, I was outnumbered by dozens. ... I fear the gold is gone, kid. The merchants here will help us pay the debts, but not before tomorrow. Unless someone finds and kills those elves I can't do anything for you.",
+    "recognition": "Those Shadowthorn elves have - wait a minute. Is that the missing gold?",
+    "paid": "Thank you! Maybe you humans aren't all too bad. Here's a little something for your effort. We can open the bank again!",
+    "reopened": "Ha, those lousy elves got what they deserved. All the robbed money has been returned to the bank. What can I do for you?"
+  }
+}

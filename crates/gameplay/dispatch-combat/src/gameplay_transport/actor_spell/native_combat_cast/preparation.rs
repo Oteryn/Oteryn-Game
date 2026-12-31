@@ -1498,6 +1498,7 @@ pub async fn prepare_from_owners(
         draw,
     )?;
     Ok(PreparedNativeCombatCast {
+        field_removal: None,
         shield_slam_debuff: equipment_plan.as_ref().and_then(|plan| {
             plan.components
                 .iter()

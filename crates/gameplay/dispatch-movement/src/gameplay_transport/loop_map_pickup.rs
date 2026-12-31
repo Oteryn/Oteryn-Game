@@ -141,9 +141,13 @@ pub async fn move_map_item(
             },
         );
     }
-    let seal_text = (placement_key == oteryn_gameplay_items::map_pickup::PARCHMENT_SEAL_PLACEMENT)
-        .then(|| at.map.facts.base_text(placement_key))
-        .flatten();
+    let seal = placement_key == oteryn_gameplay_items::map_pickup::PARCHMENT_SEAL_PLACEMENT;
+    let source_text = oteryn_gameplay_items::map_pickup::written_item(
+        placement_key,
+        &mint.item.definition.production_key,
+    )
+    .then(|| at.map.facts.base_text(placement_key))
+    .flatten();
     // Redispatch classifies the durable MINT before any fallible preflight or Ground read.
     // Once committed, this command must resume that write rather than be terminalized as a
     // precommit rejection because a later read happens to fail.
@@ -317,7 +321,7 @@ pub async fn move_map_item(
         _ => None,
     };
     if let LoopTarget::Ground(entry) = request.target
-        && seal_text.is_none()
+        && source_text.is_none()
         && basin_target.is_none()
     {
         let proof = ground_teleport::GroundDropProof {
@@ -430,13 +434,13 @@ pub async fn move_map_item(
             .await
             .checkout_outcome()
     } else {
-        let commit = admission.root.commit_map_item_mint_with_seal_text(
+        let commit = admission.root.commit_map_item_mint_with_source_text(
             permit,
             admission.character,
             admission.holder,
             fence,
             &mut candidate,
-            seal_text,
+            source_text,
         );
         #[cfg(not(any(test, feature = "test-support")))]
         let result = commit.await;
@@ -667,10 +671,7 @@ pub async fn move_map_item(
         .lock()
         .await
         .forget_weapon(actor, command.game_session_id);
-    if seal_text.is_some()
-        && matches!(result, Ok(Ok(_)))
-        && !parchment::publish(admission, fence).await
-    {
+    if seal && matches!(result, Ok(Ok(_))) && !parchment::publish(admission, fence).await {
         return LoopMoveResult::Unknown;
     }
     match result {
@@ -762,6 +763,7 @@ pub fn prepare_map_item_mint(
         };
         let Some(EntryFacts {
             definition: MapDefinition::Item(reference),
+            bound,
             ..
         }) = map.facts.base_entry(pos, ordinal, id)
         else {
@@ -790,6 +792,19 @@ pub fn prepare_map_item_mint(
             });
             match entry {
                 Ok(entry) => (reference, entry.quantity, None, false),
+                // Assembly removed the binding only after checking the complete
+                // source attributes. Ordinary pickup still refuses text.
+                Err(pickup::Ineligible::Text)
+                    if !bound
+                        && door_origin.is_none()
+                        && !matches!(destination, LoopDestination::Ground(_))
+                        && oteryn_gameplay_items::map_pickup::written_item(
+                            placement_key,
+                            &definition.production_key,
+                        ) =>
+                {
+                    (reference, 1, None, false)
+                }
                 Err(_) => {
                     if door_origin.is_some() {
                         return Err(stale);

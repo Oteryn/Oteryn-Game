@@ -1,0 +1,24 @@
+{
+  "sources": [
+    "https://tibia.fandom.com/wiki/The_Voting_Results",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42463-42464"
+  ],
+  "items": ["oteryn:item.tibia.i21331", "oteryn:item.tibia.i21332"],
+  "messages": {
+    "shortcut": {
+      "minotaur": "The citizens of Rathleton voted for the shortcut back from the minotaurs.",
+      "fungi": "The citizens of Rathleton voted for the shortcut back from the fungi.",
+      "catacombs": "The citizens of Rathleton voted for the shortcut back from the catacombs."
+    },
+    "dungeon": {
+      "golem": "The citizens of Rathleton voted for the golems in the dungeon.",
+      "minotaur": "The citizens of Rathleton voted for the minotaurs in the dungeon.",
+      "wrath": "The citizens of Rathleton voted for the wrath of evil in the dungeon."
+    },
+    "boss": {
+      "bullwark": "The citizens of Rathleton voted for Bullwark.",
+      "lisa": "The citizens of Rathleton voted for Lisa.",
+      "glooth fairy": "The citizens of Rathleton voted for Glooth Fairy."
+    }
+  }
+}

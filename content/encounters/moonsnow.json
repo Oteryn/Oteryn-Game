@@ -1,5 +1,6 @@
 {
   "source": "Eastern Citadel, moonsnow.rs:6-17, escape corridor and fiddle area",
+  "portal": 35500,
   "flock_cells": [
     [33927, 32761],
     [33931, 32761],

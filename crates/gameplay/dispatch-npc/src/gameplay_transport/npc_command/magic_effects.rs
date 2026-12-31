@@ -57,6 +57,14 @@ pub(super) fn publish<H: NpcHost>(
     if states.is_dead(actor) {
         return;
     }
+    states.apply_quest_damage(
+        runtime,
+        actor,
+        command.game_session_id,
+        command.command_id,
+        cues,
+        admission.host.owner_now().get(),
+    );
     for cue in cues {
         let Some(effect) = cue.effect_id() else {
             continue;

@@ -16,6 +16,8 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::cosmetic_item_use::{
     CARRIED, CarriedItemUse, QuestItemCommand, TOOLS, ToolBindings,
 };
 
+mod outfit_feedback;
+
 impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
     #[allow(clippy::result_unit_err)]
     pub async fn use_cosmetic_item_impl(
@@ -391,6 +393,11 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 request.command.game_session_id(),
                 &effects,
             );
+        }
+        if original_pending && let Some(text) = outfit_feedback::refusal(&receipt) {
+            self.states
+                .chat
+                .push_quest_feedback(request.command.game_session_id(), text);
         }
         // Already-owned outcomes suppress success speech, but retain the donor's
         // feedback. Only the original pending turn may deliver it, including an

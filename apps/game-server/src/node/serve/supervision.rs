@@ -315,7 +315,12 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                         ),
                     ),
                 ),
-                super::super::raid_scheduler::run(raids, config.admin.as_ref(), &loops_stop),
+                super::super::raid_scheduler::run(
+                    raids,
+                    config.admin.as_ref(),
+                    drain.messages(),
+                    &loops_stop,
+                ),
             ),
             account_characters_loop(
                 root,

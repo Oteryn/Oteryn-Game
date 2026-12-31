@@ -648,54 +648,6 @@ fn a_visible_rat_is_held_and_a_new_target_starts_its_own_lineage_at_ordinal_zero
 }
 
 #[test]
-fn an_npc_in_view_is_refused_as_not_a_creature_and_keeps_the_held_target() {
-    use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
-    let mut owner = owner_with_capacity(OPEN_PLAYER, OPEN_RAT, 4);
-    let rat = owner.rat;
-    assert_eq!(owner.target(T0, Some(rat), 1), AttackIntentDisposition::Ok);
-    let placement = |x: i32| NpcPlacement {
-        floor: i8::try_from(OPEN_PLAYER.floor).unwrap(),
-        y: u16::try_from(OPEN_PLAYER.y).unwrap(),
-        x: u16::try_from(x).unwrap(),
-        direction: MovementFacing::South,
-    };
-    let table = NpcPlacementTable {
-        npcs: vec![NpcPlacements {
-            key: "oteryn:npc.alice".into(),
-            placements: vec![placement(OPEN_PLAYER.x + 1), placement(OPEN_PLAYER.x + 40)],
-        }],
-    };
-    owner.runtime.place_npcs(&table, |_| true, true).unwrap();
-    let npc_at = |owner: &Owner, x: i32| {
-        let npcs = owner.runtime.visible_entities().npcs;
-        let npc = npcs.iter().find(|npc| {
-            let at = owner
-                .runtime
-                .read_movement_actor_position(npc.actor)
-                .unwrap();
-            at.position().x == x
-        });
-        let npc = npc.unwrap();
-        EntityRef {
-            identity: npc.actor.placement_identity(),
-            generation: npc.generation,
-        }
-    };
-    let near = npc_at(&owner, OPEN_PLAYER.x + 1);
-    assert_eq!(
-        owner.target(T0, Some(near), 2),
-        AttackIntentDisposition::TargetNotACreature
-    );
-    let far = npc_at(&owner, OPEN_PLAYER.x + 40);
-    assert_eq!(
-        owner.target(T0, Some(far), 3),
-        AttackIntentDisposition::TargetNotVisible,
-        "an NPC out of view answers like an unknown entity"
-    );
-    assert_eq!(owner.held(), Some(rat));
-}
-
-#[test]
 fn a_player_an_unknown_or_stale_entity_and_a_missing_room_are_refused_and_keep_the_held_target() {
     let mut owner = owner();
     let rat = owner.rat;

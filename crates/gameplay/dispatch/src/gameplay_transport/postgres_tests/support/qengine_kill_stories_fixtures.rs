@@ -1428,11 +1428,17 @@ async fn demon_wars_trial(
     let location = |x, y, floor| crate::foundation::MovementLocalPosition { x, y, floor };
     let actor = admitted.runtime_actor.ok_or("actor")?;
     move_actor(owner, actor, location(33259, 31938, 15)).await?;
-    let [npc] = super::classic_quests_fixtures::install_positions(
+    let [npc, _] = super::classic_quests_fixtures::install_positions(
         owner,
         admitted,
-        [briefing.npc.as_str()],
-        [priestess],
+        [briefing.npc.as_str(), "oteryn:npc.guide_alexena"],
+        [
+            priestess,
+            Position {
+                x: 33260,
+                ..priestess
+            },
+        ],
     )
     .await?;
     let mut supported = admitted

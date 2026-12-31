@@ -762,7 +762,6 @@ pub async fn run(
     )
     .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
     let summons = &mut states.monster_summons;
-    let sounds = &mut states.sounds;
     let waves = &mut states.rotten_waves;
     if !pending.ai_known() {
         table
@@ -807,9 +806,6 @@ pub async fn run(
                     }
                     pending.record_report(runtime, room, native, actor, selected);
                     summons.consume_report(runtime, table, native, actor, report, reader, now);
-                    for child in summons.take_born() {
-                        sounds.record_summon(runtime, actor, child.position);
-                    }
                     if wave_enabled
                         && !report.over_budget
                         && bloodjaw_targeting::retarget(

@@ -5,7 +5,7 @@
   "SPECTATOR_RANGE_TILES": 15,
   "PARTY_CACHE_SECONDS": 10,
   "AREA_MAX_COUNT": 100,
-  "CROSS_TRIGGER_COUNT": 111,
+  "CROSS_TRIGGER_COUNT": 100,
   "CROSS_DAMAGE_MIN": 1300,
   "CROSS_DAMAGE_MAX": 1500,
   "HAZARD": "oteryn:quest-progress/rotten-blood/area-icons/last-hazard-update",

@@ -107,7 +107,7 @@ fn world_callback_clock_operations_are_lowered_and_bounded() -> Result<(), Strin
 fn elapsed_clock_can_own_a_repeatable_world_reward_epoch() -> Result<(), String> {
     let mut callback = load()?
         .into_iter()
-        .find(|c| c.key == "oteryn:quest-callback/l2-djinn-tear-fountain")
+        .find(|c| c.key == "oteryn:quest-callback/children-poison-chest")
         .ok_or("world reward fixture")?;
     let reward = callback.effects.item_reward.clone();
     callback.storage.clear();

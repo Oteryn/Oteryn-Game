@@ -43,7 +43,18 @@ pub(super) async fn evaluate(
         .ok_or(DurabilityError::InvalidStoredState)?;
 
     if tool.role == SurveyRole::Probe {
-        return Ok(if tool.detects(target.before, use_.position) {
+        // Only the character who deployed this exact device may collect its reading.
+        let own_drop: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_item_instances i
+             JOIN game_item_loop_move_receipts r ON r.transaction_id=i.last_transaction_id
+             WHERE i.item_instance_id=encode($1,'hex')::uuid
+             AND r.character_id=encode($2,'hex')::uuid AND r.operation=4 FOR UPDATE OF i)",
+        )
+        .bind(use_.source.as_slice())
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
+        return Ok(if own_drop && tool.detects(target.before, use_.position) {
             UseResult::Offering(Offering {
                 position: use_.position,
                 item: tool.item.clone(),

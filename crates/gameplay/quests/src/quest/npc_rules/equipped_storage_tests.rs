@@ -164,3 +164,58 @@ fn equipment_admission_requires_the_live_head_or_necklace_slot() -> Result<(), N
     }
     Ok(())
 }
+
+/// Emily and Dr. Merlay take a letter or pill the player may have lost.
+#[test]
+fn a_lost_merlay_letter_does_not_stop_the_exchange() -> Result<(), NpcRuleError> {
+    const LETTER: &str = "oteryn:item.tibia.i21141";
+    const LETTERS: &str = "oteryn:quest-progress/oramond/merlay/letters";
+    let catalog = NpcRuleCatalog::embedded()?;
+    assert!(
+        catalog
+            .item_exchange_keys("oteryn:npc.dr_merlay")
+            .is_some_and(|keys| keys.iter().any(|key| key == "oteryn:item.tibia.i21142"))
+    );
+    let tracks = BTreeMap::from([(LETTERS.to_owned(), 5)]);
+    let outfits = BTreeMap::new();
+    for carried in [0, 1] {
+        let mut inventory = NpcInventorySnapshot::default();
+        inventory.items.insert(
+            NpcItemKey {
+                item: LETTER.into(),
+                subtype: None,
+            },
+            carried,
+        );
+        let plan = catalog
+            .plan_item_exchange(&NpcRuleInput {
+                npc: "oteryn:npc.emily",
+                trigger: NpcRuleTrigger::Say,
+                message: "yes",
+                player_name: None,
+                topic: 1,
+                tracks: &tracks,
+                inventory: &inventory,
+                now_epoch_seconds: 0,
+                calendar_month: 1,
+                premium_current: false,
+                level: 0,
+                vocation: "",
+                sex: 0,
+                outfits: &outfits,
+            })?
+            .ok_or_else(|| NpcRuleError::Invalid("emily".into()))?;
+        let taken = plan
+            .effects
+            .iter()
+            .filter(|effect| {
+                matches!(effect, NpcRuleEffect::TakeItem { item, optional: false, .. } if item == LETTER)
+            })
+            .count();
+        assert_eq!(taken, usize::from(carried == 1));
+        assert!(plan.effects.iter().any(
+            |effect| matches!(effect, NpcRuleEffect::Set { track, value: 6 } if track == LETTERS)
+        ));
+    }
+    Ok(())
+}

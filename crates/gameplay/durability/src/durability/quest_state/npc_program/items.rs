@@ -110,6 +110,13 @@ pub(super) async fn apply<C: ItemLoopContent>(
     let mut value = serde_json::json!({"key":request.transition_key,"quest":plan.quest,"npc":request.npc,
         "program_digest":plan.program_digest,"rules":plan.selected_rule_keys,"take":take,"typed_take":typed_take,"give":gift,
         "tracks":plan.track_changes.iter().map(|change|serde_json::json!({"key":change.key,"before":change.before,"after":change.after})).collect::<Vec<_>>()});
+    for effect in &plan.effects {
+        if let NpcRuleEffect::GiveItem { item, count: 1, .. } = effect
+            && oteryn_gameplay_quests::quest::world_callbacks::survey::deployable(item).is_some()
+        {
+            value["fragile_item"] = serde_json::json!(item);
+        }
+    }
     if plan.completes {
         value["completes"] = serde_json::json!(true);
     }

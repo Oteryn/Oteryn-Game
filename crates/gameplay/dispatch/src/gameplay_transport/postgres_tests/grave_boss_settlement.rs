@@ -167,7 +167,7 @@ async fn exercise(h: &Harness, creature: &str, case: Case) -> TestResult {
     let objective = death_objectives::load()
         .map_err(debug)?
         .iter()
-        .find(|objective| objective.creature == creature)
+        .find(|objective| objective.creature == creature && objective.stage != grave_danger::QUESTLINE)
         .ok_or("Grave Danger objective")?;
     // Bosses without a standing guardian are spawned by a lever's encounter.
     let spawn = match objective.guardian.as_ref() {

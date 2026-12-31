@@ -13,6 +13,7 @@ pub struct Prompt {
     pub opened: u64,
     pub route: TravelRoute,
     pub fare: u64,
+    pub cash_alternative: Option<u64>,
     pub ghostship_warning_acknowledged: bool,
     pub introduce_passage: bool,
     pub storm_roll: Option<bool>,

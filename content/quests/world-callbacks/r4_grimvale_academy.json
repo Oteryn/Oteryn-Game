@@ -1,0 +1,187 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-note-gold",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33267,
+          "y": 31836,
+          "floor": -3
+        },
+        "appearance": 2436
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/edron",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/notes/gold",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requirements": {
+        "min_level": 0,
+        "premium": true,
+        "completed_quests": []
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i27372",
+        "count": 1
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Edron",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/container_misc.lua:89-110"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-note-silver",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -4
+        },
+        "appearance": 2436
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/edron",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/notes/silver",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requirements": {
+        "min_level": 0,
+        "premium": true,
+        "completed_quests": []
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i27371",
+        "count": 1
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Edron",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/container_misc.lua:89-110"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-note-shadow-bite",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31836,
+          "floor": -4
+        },
+        "appearance": 2436
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/edron",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/notes/shadow-bite",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requirements": {
+        "min_level": 0,
+        "premium": true,
+        "completed_quests": []
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i27443",
+        "count": 1
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Edron",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/container_misc.lua:89-110"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-note-scribbled",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31850,
+          "floor": -8
+        },
+        "appearance": 2469
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/edron",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/notes/scribbled",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requirements": {
+        "min_level": 0,
+        "premium": true,
+        "completed_quests": []
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i27370",
+        "count": 1,
+        "text": "How to increase the potency of herbal substances - basic thoughts and notes \n\npotentiator -  reagent (herbal or chemical) that enhances the efficacy of a substance \npotentiation - must take place at any part of the distillation process\nreagent -  substance or compound added to a system to cause a chemical reaction\nUse the following reagents - \n \n[Underneath the last article, you spot two hastily drawn symbols: a crescent moon and a circle with a dot in its centre. \"In powder form!\" is scribbled underneath the symbols. Besides those two symbols you can read the word \"Shadow Bite\".]"
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Edron",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/container_books_3.lua:66-76",
+        "https://tibia.fandom.com/wiki/How_to_Increase_the_Potency_of_Herbal_Substances_(Book)"
+      ]
+    }
+  ]
+}

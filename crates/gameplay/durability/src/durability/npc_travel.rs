@@ -30,6 +30,7 @@ use crate::domain::CharacterId;
 use crate::foundation::{RuntimeScopeRefV1, WorldId};
 use sqlx::Row;
 
+pub mod detour;
 mod paid;
 mod return_port;
 pub use paid::{NpcTravelGate, PaidTravelRequest, TRAVEL_RULES, TravelRefusal};

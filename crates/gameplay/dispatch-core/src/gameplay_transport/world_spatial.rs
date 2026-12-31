@@ -60,16 +60,6 @@ pub struct ChannelEntities {
     pub observed_at_ms: u64,
 }
 
-/// The health percentage every client shows (Crystal protocolgame.cpp: the ceiling, at most 100):
-/// a living actor never shows 0. `None` without a maximum.
-pub fn shown_health_percent(current: i64, maximum: i64) -> Option<u8> {
-    let maximum = u128::try_from(maximum)
-        .ok()
-        .filter(|maximum| *maximum > 0)?;
-    let current = u128::try_from(current).unwrap_or(0);
-    u8::try_from((current * 100).div_ceil(maximum).min(100)).ok()
-}
-
 /// Where any placed actor looks. The combat reader leaves NPCs out, so this asks the Movement
 /// reader: an NPC faces the way it last stepped, like everybody else.
 pub fn shown_direction(
@@ -86,27 +76,5 @@ pub fn shown_direction(
         Some(MovementFacing::East) => StepDirection::East,
         Some(MovementFacing::West) => StepDirection::West,
         Some(MovementFacing::South) | None => StepDirection::South,
-    }
-}
-
-#[cfg(test)]
-mod health_percent_tests {
-    use super::shown_health_percent;
-
-    #[test]
-    fn a_living_health_percentage_rounds_up_and_stops_at_a_hundred() {
-        for (current, maximum, shown) in [
-            (2, 3, Some(67)),
-            (1, 100_000, Some(1)),
-            (999, 1_000, Some(100)),
-            (50, 100, Some(50)),
-            (120, 100, Some(100)),
-            (i64::MAX, i64::MAX, Some(100)),
-            (0, 100, Some(0)),
-            (-5, 100, Some(0)),
-            (5, 0, None),
-        ] {
-            assert_eq!(shown_health_percent(current, maximum), shown);
-        }
     }
 }

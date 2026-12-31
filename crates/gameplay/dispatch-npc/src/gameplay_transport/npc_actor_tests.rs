@@ -578,19 +578,3 @@ fn terrain_from_another_full_runtime_pin_is_rejected_before_any_candidate_is_ret
         Err(WalkError::ContentSourceMismatch)
     ));
 }
-
-#[test]
-fn a_turn_towards_a_customer_before_the_first_think_keeps_the_npc_walking() {
-    let mut f = fixture(2_000, 2);
-    f.chat
-        .converse(f.session, |engaged| *engaged = Some(f.npc))
-        .expect("session");
-    f.chat.face_newest_customer(&mut f.runtime, f.session);
-    let turned = f
-        .runtime
-        .borrow_movement_position()
-        .read(f.npc)
-        .expect("placed NPC");
-    assert_eq!(turned.facing(), Some(MovementFacing::West));
-    assert_eq!(f.state().anchor, at(11, 10));
-}

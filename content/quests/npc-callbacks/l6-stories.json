@@ -41,9 +41,12 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "content/quests/authoring/spirit-wills.md"
+        "content/quests/authoring/spirit-wills.md",
+        "https://tibia.fandom.com/wiki/The_Spirit_Will_Get_You_Quest"
       ],
       "key": "oteryn:quest-reward/l6-spirit-confession",
+      "experience": 50,
+      "experience_per_level": true,
       "keywords": [
         "wills"
       ],

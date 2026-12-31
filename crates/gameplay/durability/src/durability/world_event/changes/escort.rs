@@ -12,7 +12,7 @@ pub const COLLAR: &str = "oteryn:quest-reward/worldchg-m31/noodles_is_gone/colla
 pub const CLAIM: &str = "oteryn:quest-reward/worldchg-m31/noodles_is_gone/escort";
 pub const RETURN: &str = "oteryn:quest-reward/worldchg-m31/noodles_is_gone/return";
 
-pub(super) async fn state(
+pub(in crate::durability::world_event) async fn state(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
     epoch: u64,

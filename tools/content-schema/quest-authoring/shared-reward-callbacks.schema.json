@@ -613,6 +613,11 @@
             "discount_gold"
           ],
           "properties": {
+            "additional_map_marks": {
+              "type": "array",
+              "maxItems": 8,
+              "items": { "$ref": "#/$defs/callback/properties/map_mark" }
+            },
             "service": {
               "type": "string",
               "pattern": "^oteryn:service\\.blessing\\.[a-z0-9_]+$"

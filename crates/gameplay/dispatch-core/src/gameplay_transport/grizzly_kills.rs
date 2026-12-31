@@ -65,6 +65,7 @@ pub struct FrozenGrizzlyDeath {
     pub sequence_terminal: bool,
     pub source_party_at_death: Option<crate::durability::world_party::SourceDeathParty>,
     pub spike_feedback: OnceLock<Vec<OnceLock<()>>>,
+    pub highest_experience: OnceLock<Option<[u8; 16]>>,
     pub source_party: OnceLock<Vec<[u8; 16]>>,
     pub native_goals: Option<native_goals::Recipient>,
 }

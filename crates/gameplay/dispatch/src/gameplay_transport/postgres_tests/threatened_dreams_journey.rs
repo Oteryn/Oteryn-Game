@@ -46,6 +46,7 @@ const NOTES: &str = "oteryn:item.tibia.i25242";
 const FUR: &str = "oteryn:item.tibia.i25238";
 
 const BOOK: &str = "oteryn:item.tibia.i25235";
+const DOCTORED: &str = "oteryn:item.tibia.i25239";
 const TALISMAN: &str = "oteryn:item.tibia.i25295";
 const PLATINUM: &str = "oteryn:item.tibia.i3035";
 const JOURNAL_ANIMALS: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission01_1";
@@ -345,6 +346,20 @@ fn scenario(
                 1
             );
 
+            talk(&mut owner, &admitted, ahmet, 2197, "hi").await?;
+            talk(&mut owner, &admitted, ahmet, 2198, "book").await?;
+            talk_expecting(
+                &mut owner,
+                &admitted,
+                ahmet,
+                2199,
+                "yes",
+                NpcIntentDisposition::Rejected,
+            )
+            .await?;
+            assert_eq!(quantity(&h, BOOK).await?, 1);
+            assert_eq!(quantity(&h, DOCTORED).await?, 0);
+
             input_item(
                 &owner,
                 fence.item_fence(),
@@ -378,7 +393,8 @@ fn scenario(
                 progress(&owner, &admitted, &authority, quest::ANIMALS).await?,
                 2
             );
-            assert_eq!(quantity(&h, BOOK).await?, 1);
+            assert_eq!(quantity(&h, DOCTORED).await?, 1);
+            assert_eq!(quantity(&h, BOOK).await?, 0);
             assert_eq!(quantity(&h, PLATINUM).await?, 0);
             assert_eq!(
                 progress(&owner, &admitted, &authority, JOURNAL_ANIMALS).await?,
@@ -388,7 +404,7 @@ fn scenario(
             let book = native
                 .item_index()
                 .ok_or("native Item index")?
-                .definition_ref("Item", BOOK, "definition-r1")
+                .definition_ref("Item", DOCTORED, "definition-r1")
                 .ok_or("book definition")?;
             let intent = UseIntent {
                 target: UseTarget::ItemByDefinition(book),
@@ -409,6 +425,7 @@ fn scenario(
                 3
             );
             assert_eq!(quantity(&h, BOOK).await?, 0);
+            assert_eq!(quantity(&h, DOCTORED).await?, 0);
             assert_eq!(quantity(&h, PLATINUM).await?, 0);
             assert_eq!(
                 progress(&owner, &admitted, &authority, JOURNAL_ANIMALS).await?,
@@ -429,6 +446,7 @@ fn scenario(
                 3
             );
             assert_eq!(quantity(&h, BOOK).await?, 0);
+            assert_eq!(quantity(&h, DOCTORED).await?, 0);
             talk(&mut owner, &admitted, ikassis, 2300, "hi").await?;
             let premature = talk(&mut owner, &admitted, ikassis, 2301, "mission").await?;
             assert!(

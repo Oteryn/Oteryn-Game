@@ -170,7 +170,7 @@ impl ThinkField {
             revisions: &self.revisions,
         };
         // The owner refuses this answer unless the creature stands above its flight threshold.
-        let selected = state.select_think(sequence, &facts, 0, &[]).ok()?;
+        let selected = state.select_think(sequence, &facts, 0).ok()?;
         let target = selected
             .settled_target()
             .filter(|target| state.target == Some(*target))?;

@@ -256,10 +256,10 @@ pub(super) async fn items<A: FreshAdmissionAuthority>(
         };
         let snapshot = view.snapshot(inventory, reopen);
         admitted.continuity.item_view = view.continuity();
-        item_snapshot = snapshot.map_err(|error| {
-            operator_event(&format!("event=join_items_refused outcome={error:?}"));
-            ServeEnd::Disconnected
-        })?;
+        let Ok(snapshot) = snapshot else {
+            return Err(ServeEnd::Disconnected);
+        };
+        item_snapshot = snapshot;
         for domain in item_snapshot {
             domains.push(OwnedDomain {
                 domain_id: domain.domain_id,

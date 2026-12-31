@@ -11,6 +11,7 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, Movement
 #[derive(Debug, Clone)]
 pub struct CurrentRottenAreaPlayerFacts {
     pub(super) fence: CurrentCharacterGameplayFence,
+    balances: Vec<(String, i16)>,
     pub(super) clocks: [i64; 3],
     pub(super) taint: super::super::rotten_blood::CurrentRottenBloodTaintFacts,
     pub(super) pose: MovementPositionSnapshot,
@@ -26,6 +27,13 @@ impl CurrentRottenAreaPlayerFacts {
 
     pub fn fence(&self) -> CurrentCharacterGameplayFence {
         self.fence
+    }
+    pub fn balance(&self, creature: &str) -> u8 {
+        self.balances
+            .iter()
+            .find(|(key, _)| key == creature)
+            .and_then(|(_, value)| u8::try_from(*value).ok())
+            .unwrap_or_default()
     }
     pub fn clocks(&self) -> [i64; 3] {
         self.clocks
@@ -254,7 +262,11 @@ pub async fn read_prepared_rotten_area_players_in_transaction(
             None,
         )
         .await?;
+        let balances = sqlx::query_as::<_,(String,i16)>(
+            "SELECT creature,balance FROM game_character_rotten_charges WHERE character_id=encode($1,'hex')::uuid"
+        ).bind(character.as_slice()).fetch_all(&mut **tx).await?;
         result.push(CurrentRottenAreaPlayerFacts {
+            balances,
             fence,
             login_incarnation,
             clocks,

@@ -40,10 +40,13 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::sync::Arc;
 pub mod escape_sources;
 pub mod fight_item;
+mod lever_census;
 pub mod mimar;
 pub mod moonsnow;
 pub mod occupied;
 pub mod thalassara_access;
+mod timed_victory;
+pub(crate) mod visit;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -270,15 +273,16 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .lock()
             .is_ok_and(|visits| {
                 visits.iter().any(|visit| {
-                    visit.recovery.as_ref().is_some_and(|recovery| {
-                        recovery.source == source
-                            && recovery.quest == callback.quest
-                            && (recovery.defeated
-                                || visit
-                                    .creatures
-                                    .iter()
-                                    .any(|&creature| runtime.retains_corpse_projection(creature)))
-                    }) && visit.participants.as_slice() == [(actor, session)]
+                    (timed_victory::earned(visit, source, &callback.quest)
+                        || visit.recovery.as_ref().is_some_and(|recovery| {
+                            recovery.source == source
+                                && recovery.quest == callback.quest
+                                && (recovery.defeated
+                                    || visit.creatures.iter().any(|&creature| {
+                                        runtime.retains_corpse_projection(creature)
+                                    }))
+                        }))
+                        && visit.participants.as_slice() == [(actor, session)]
                         && room_contains(&visit.room, position)
                 })
             })
@@ -383,7 +387,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .quest_callbacks
                 .encounters
                 .lock()
-                .is_ok_and(|visits| {
+                .is_ok_and(|mut visits| {
+                    for pending in visits.returns.iter_mut() {
+                        timed_victory::record(&mut pending.visit, target, creature, position);
+                    }
                     visits
                         .live
                         .iter()
@@ -1052,7 +1059,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         clippy::too_many_arguments,
         reason = "the runtime turn owns both the lever revision and ordered spawn attempts"
     )]
-    pub fn open_tbi_technomancer_lever(
+    pub fn operate_encounter_lever(
         &self,
         runtime: &mut ChannelRuntimeV1,
         states: &ChannelSpellStates,
@@ -1063,6 +1070,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         key: u64,
         expected_revision: u64,
         after: EntryFacts,
+        close: bool,
     ) -> UseDisposition {
         let Some(native) = self
             .active_generation
@@ -1080,16 +1088,25 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let Ok(census) = runtime.positioned_melee_census() else {
             return UseDisposition::Rejected;
         };
-        if !map
-            .facts
-            .apply_quest_callback(key, expected_revision, after, &[], &[], false, None)
-        {
-            return UseDisposition::Rejected;
+        if let Some(result) = self.project_lever_census(
+            runtime,
+            actor,
+            session,
+            map,
+            encounter,
+            &census,
+            key,
+            expected_revision,
+            after,
+            close,
+        ) {
+            return result;
         }
         let mut occupied: Vec<_> = census.into_iter().map(|(_, at, _)| at.position()).collect();
         for monster in &encounter.monsters {
             let at = local(monster.position);
-            if occupied.contains(&at)
+            if oteryn_gameplay_encounter_rules::boss::lever_census(&monster.creature)
+                || occupied.contains(&at)
                 || self.movement_cells.index().lookup(
                     self.movement_cells.scope(),
                     LogicalCell {
@@ -1225,7 +1242,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return UseDisposition::Rejected;
         };
         if callback.key == world_callbacks::TBI_TECHNOMANCER_LEVER {
-            return self.open_tbi_technomancer_lever(
+            return self.operate_encounter_lever(
                 runtime,
                 states,
                 actor,
@@ -1235,6 +1252,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 key,
                 expected_revision,
                 after,
+                false,
             );
         }
         if matches!(
@@ -1672,6 +1690,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                             tracks.get(oteryn_gameplay_quests::quest::podzilla::TRACK)
                                 == Some(&stage)
                         })
+                })
+            {
+                return UseDisposition::Rejected;
+            }
+            if callback.key == oteryn_gameplay_quests::quest::grave_danger::SCARLETT_LEVER
+                && !self.states.quest_sessions.lock().is_ok_and(|sessions| {
+                    sessions
+                        .get(&member_session)
+                        .and_then(|session| session.copy.as_ref())
+                        .and_then(|copy| copy.read_tracks(self.quest_catalogue.as_deref()?))
+                        .is_some_and(|tracks| oteryn_gameplay_quests::quest::grave_danger::cobra_access(&tracks))
                 })
             {
                 return UseDisposition::Rejected;
@@ -2459,6 +2488,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 },
                 defeated: Vec::new(),
             };
+            visits.remember_native(&visit);
             if let Some((deadline, timer)) = room_return {
                 // A hunter can enter again before the old return fires.
                 visits.returns.cancel_where(|pending| {
@@ -2525,7 +2555,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .get(&session)
                 .and_then(|entry| entry.copy.as_ref())
                 .and_then(|copy| copy.read_tracks(catalogue))
-                .is_some_and(|tracks| objective.active(&tracks))
+                .is_some_and(|tracks| {
+                    grave_danger::admitted(&tracks)
+                        || (tracks.get(grave_danger::DOOR) == Some(&1) && objective.active(&tracks))
+                })
         })
     }
 

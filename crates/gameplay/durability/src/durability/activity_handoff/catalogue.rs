@@ -99,7 +99,7 @@ impl ActivityHandoffOwner {
                             .bind(pin.coordinate_frame_digest.as_slice()).bind(pin.map_revision_digest.as_slice())
                             .bind(pin.server_artifact_digest.as_slice()).bind(activation_frame.as_slice()).bind(&policy)
                             .fetch_one(&mut *tx).await?;
-                        if !equal { return Err(DurabilityError::InvalidStoredState); }
+                        if !equal { return Err(DurabilityError::Unavailable); }
                     }
                 }
                 commit_semantic_transaction(tx, deadline).await?;

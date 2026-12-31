@@ -26,7 +26,8 @@ pub(crate) async fn credit_completed(
     let Some(day) = super::super::load(tx, scope.world_id(), epoch).await? else {
         return Ok(CreditOutcome::Refused);
     };
-    if day.counter_stages[CounterKind::FireFeathered.index()] != 3 {
+    if day.counter_stages[CounterKind::FireFeathered.index()] != fire_feathered_native::AWAKE_STAGE
+    {
         return Ok(CreditOutcome::Refused);
     }
     let mut occurrence = scope.world_id().as_bytes().to_vec();
@@ -45,4 +46,33 @@ pub(crate) async fn credit_completed(
         },
     )
     .await
+}
+
+/// Hold the active epoch and counter through the Guardian's item exchange.
+pub(crate) async fn interrupts(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: RuntimeScopeRefV1,
+    reward: &str,
+) -> Result<bool, DurabilityError> {
+    if reward == fire_feathered_native::INTERRUPTED_REWARD {
+        use oteryn_gameplay_world_change::counter::CounterState;
+        let state: Option<sqlx::types::Json<CounterState>> = sqlx::query_scalar(
+            "SELECT c.state FROM game_world_change_counters c
+             JOIN game_world_reset_active a USING (world_id,reset_epoch)
+             WHERE c.world_id=encode($1,'hex')::uuid AND c.change_key=$2 FOR SHARE OF c,a",
+        )
+        .bind(scope.world_id().as_bytes().as_slice())
+        .bind(CounterKind::FireFeathered.key())
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some(sqlx::types::Json(counter)) = state {
+            counter
+                .validate(CounterKind::FireFeathered)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            if counter.stage == fire_feathered_native::AWAKE_STAGE && !counter.condition {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }

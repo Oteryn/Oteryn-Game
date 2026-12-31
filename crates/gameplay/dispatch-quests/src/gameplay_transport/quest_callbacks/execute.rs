@@ -23,7 +23,8 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpell
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::ghost_swimming_blocked;
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::underwater_drown::underwater;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{
-    CallbackGuards, Pending, ROUTES, local, matches, native, tile, world_requirements_match,
+    CallbackGuards, Pending, ROUTES, local, matches, native, party_transfer::base_vocation, tile,
+    world_requirements_match,
 };
 use oteryn_gameplay_quests::quest::source_world_objects::source_is_ready;
 use oteryn_gameplay_quests::quest::world_callbacks;
@@ -282,6 +283,16 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         >,
         stage_refused: Option<&mut bool>,
     ) -> UseDisposition {
+        let visit = callback.key == oteryn_gameplay_content::content::visit_spawn::ENTRY;
+        if visit {
+            let Some(current) = fence else { return refused() };
+            drop(guards.take());
+            let carried = self.carries_visit_item(current).await;
+            *guards = Some(self.lock_callback_guards().await);
+            if !carried {
+                return refused();
+            }
+        }
         let Some((runtime, states)) = guards.as_mut() else {
             return refused();
         };
@@ -342,6 +353,15 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         // Another user may have obtained the lane after this caller's first
         // receipt check. Only the original batch or its exact receipt can
         // release this placement for a new close.
+        if callback.trigger == Trigger::StepIn
+            && let Some(required) = callback.effects.base_vocation.as_deref()
+            && states
+                .get(runtime, actor, session)
+                .and_then(|state| base_vocation(state.source_party_vocation()))
+                != Some(required)
+        {
+            return refused();
+        }
         if callback.level_only_step().is_some_and(|minimum| {
             states
                 .get(runtime, actor, session)
@@ -666,10 +686,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 optional_pvp,
             );
         }
-        if callback
-            .effects
-            .source_appearance
-            .is_some_and(|id| id != after.appearance_id)
+        if (callback.effects.remove_until_reset && map.facts.base_hidden(key))
+            || callback
+                .effects
+                .source_appearance
+                .is_some_and(|id| id != after.appearance_id)
             || (!skinning_already_projected && !source_is_ready(callback, after.appearance_id))
         {
             return UseDisposition::NothingToUse;
@@ -810,6 +831,25 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
             Err(disposition) => return disposition,
         };
+        let close = if callback.effects.passage_exit.is_some() {
+            let Some(hidden) = super::linked_passages::hidden(map, callback) else {
+                return refused();
+            };
+            hidden
+        } else {
+            close
+        };
+        let paired = callback
+            .effects
+            .scene
+            .as_ref()
+            .filter(|s| s.opposite_lever.is_some());
+        if let Some(scene) = paired
+            && native(expected.position())
+                .is_none_or(|at| super::scene::opposite::occupied(runtime, actor, at, scene, close))
+        {
+            return UseDisposition::Occupied;
+        }
         if callback.chayenne_timed_lever()
             && let Some([resting, _]) = callback.lever
         {
@@ -1010,7 +1050,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return UseDisposition::NothingToUse;
         }
         if let Some(pair) = callback.lever {
-            let appearance = pair[usize::from(!close && !lever_on)];
+            let reopens = paired.is_some() || callback.effects.passage_exit.is_some();
+            let appearance = pair[usize::from((!close || reopens) && !lever_on)];
             if callback.effects.paired_transform.is_some() {
                 if !pair.contains(&before.appearance_id) || before.pickupable {
                     return UseDisposition::NothingToUse;
@@ -1130,10 +1171,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 *source_reset = Some((due, restore));
             } else {
                 projection = Some(
-                    if callback
-                        .item_on_target
-                        .as_ref()
-                        .is_some_and(|tool| tool.target_remove)
+                    if callback.effects.remove_until_reset
+                        || callback
+                            .item_on_target
+                            .as_ref()
+                            .is_some_and(|tool| tool.target_remove)
                     {
                         crate::map::facts::QuestCallbackProjection::TimedRemoval { due, restore }
                     } else {
@@ -1280,10 +1322,15 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 barricade,
             });
         }
-        if let Some(appearance) = callback
-            .item_on_target
-            .as_ref()
-            .and_then(|item| item.target_replacement)
+        let shared_until_save = callback
+            .effects
+            .startup_transform
+            .is_some_and(|rule| rule.server_save);
+        if !shared_until_save
+            && let Some(appearance) = callback
+                .item_on_target
+                .as_ref()
+                .and_then(|item| item.target_replacement)
         {
             let Some(replacement) = map.facts.quest_callback_replacement(key, appearance) else {
                 return refused();
@@ -1314,8 +1361,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             else {
                 return refused();
             };
+            // The entering actor leaves in this same transaction. Still reject a
+            // second occupant or a pending relocation into the restored stone.
+            let occupied_at = if at == position && callback.effects.elemental_gate.is_some() {
+                callback.teleport.map(tile).unwrap_or(at)
+            } else {
+                at
+            };
             if oteryn_gameplay_dispatch_core::gameplay_transport::map_door::doorway_occupied(
-                runtime, actor, at, position,
+                runtime,
+                actor,
+                occupied_at,
+                position,
             ) {
                 return UseDisposition::Occupied;
             }
@@ -1323,15 +1380,34 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let mut restored_trees = Vec::new();
         let mut passages = Vec::new();
         let mut replacements = Vec::new();
+        if callback.effects.elemental_gate.is_some() {
+            replacements.push((key, after, false));
+        }
         if remove_source_with_presence {
             // Publish the removed target with the other passages and the portal.
             passages.push(key);
         }
-        if callback.effects.startup_transform.is_some() {
+        if callback.effects.startup_transform.is_some() && !shared_until_save {
             let Some(passable) = map.facts.timed_tile_replacement(after) else {
                 return refused();
             };
             replacements.push((key, after, passable));
+        }
+        if let Some(name) = &callback.effects.passage_exit {
+            let Some(exit) = self
+                .host
+                .callback_content()
+                .iter()
+                .find(|exit| exit.key == *name && exit.quest == callback.quest)
+            else {
+                return refused();
+            };
+            if self.ground_requirements_match(runtime, map, exit) {
+                let Some(replacement) = super::linked_passages::portal(map, exit, lever_on) else {
+                    return refused();
+                };
+                replacements.push(replacement);
+            }
         }
         for passage_definition in &callback.passages {
             let passage = passage_definition;
@@ -1468,6 +1544,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             Ok(projection) => projection,
             Err(result) => return result,
         };
+        let passage_effect = super::passage_feedback::select(map, &callback.key, &passages);
         let projection_target = if remove_source_with_presence
             || matches!(
                 callback.key.as_str(),
@@ -1582,6 +1659,24 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         } else {
             callback.teleport
         };
+        if let Some(rank) = &callback.effects.rank_destination {
+            let Ok(sessions) = self.states.quest_sessions.lock() else {
+                return refused();
+            };
+            let Some(state) = sessions
+                .get(&session)
+                .and_then(|session| session.copy.as_ref())
+            else {
+                return refused();
+            };
+            if state
+                .tracks()
+                .get(&rank.track)
+                .is_some_and(|value| *value >= rank.minimum)
+            {
+                destination = Some(rank.position);
+            }
+        }
         if let Some(target) = destination
             && callback.key.starts_with(EFFECTS.asura)
             && EFFECTS
@@ -1899,7 +1994,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 })
             }
         } else {
-            let policy = if yalahar_mechanism.is_some() {
+            // Crystal movements_lava.lua:23-26 moves every winner onto one tile with
+            // teleportTo, which ignores the players who already stand there.
+            let policy = if yalahar_mechanism.is_some()
+                || matches!(
+                    callback.effects.shared_trial,
+                    Some(oteryn_gameplay_quests::quest::world_callbacks::SharedTrial::Exit { .. })
+                ) {
                 QuestTeleportPolicy::SourceNoLimit
             } else {
                 default_policy
@@ -2413,6 +2514,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         let deploy = callback.effects.encounter_deployment.is_some();
         if durable && callback.effects.encounter.is_some() && !shared_offering && !deploy {
+            if visit
+                && (self.states.quest_callbacks.native_visit_occupied(runtime)
+                    || !super::encounter::visit::admit(runtime, actor, callback))
+            {
+                return refused();
+            }
             let preflight = self.execute_quest_encounter(
                 runtime,
                 states,
@@ -2536,6 +2643,20 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let coffin = VampireCoffinKind::for_callback(&callback.key);
         let mut recover_ordinary_coffin = false;
+        let offering_fields = if let Some(field) = callback.effects.offering_field {
+            if !durable || close {
+                return refused();
+            }
+            let Some(batch) = map.facts.reserve_offering_fields(
+                callback.offerings.iter().map(|item| tile(item.position)),
+                field.appearance,
+            ) else {
+                return refused();
+            };
+            Some((batch, u64::from(field.lifetime_ms) * 1_000))
+        } else {
+            None
+        };
         let ground_conversion = if !close
             && callback
                 .effects
@@ -2560,6 +2681,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let paid_scene = if callback.key
             == crate::gameplay_transport::quest_callbacks::paid_projection::DREAD_LORD_SCROLL
+            && !callback
+                .effects
+                .scene
+                .as_ref()
+                .is_some_and(|scene| scene.portable_output)
         {
             let (QuestCause::Use(payment), Some(projection), Some(delay)) =
                 (cause, projection.as_mut(), callback.effects.reset_after_ms)
@@ -2687,7 +2813,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 movement_revision: expected.revision(),
                 party: party_context,
             };
-            if callback.key == crate::gameplay_transport::quest_callbacks::cook_quest::LURE_RATHA
+            if callback.key == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS.lure_ratha
                 && !crate::gameplay_transport::quest_callbacks::cook_quest::ratha_present(
                     &self.states.quest_callbacks.personal,
                     runtime,
@@ -2698,7 +2824,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 return refused();
             }
             let mut ground_actor_turn = if callback.key
-                == crate::gameplay_transport::quest_callbacks::cook_quest::FIRE
+                == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS.fire_catapult
             {
                 let QuestCause::Use(command) = cause else {
                     return refused();
@@ -2832,7 +2958,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             ) = context;
             let context = if let Some((source, intent)) = selected_tool {
                 let projected =
-                    oteryn_gameplay_quests::quest::world_callbacks::timira_water::is_sparkle_callback(callback)
+                    crate::durability::quest_world_callback::projected_barrier::is_hit(callback)
+                        || oteryn_gameplay_quests::quest::world_callbacks::timira_water::is_sparkle_callback(callback)
                         || callback.key
                             == oteryn_gameplay_quests::quest::shards_laboratory::MAGNOLIA_ROPE
                         || oteryn_gameplay_items::event_planting::world_change_item_source(key)
@@ -2880,6 +3007,28 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 if let Some(selection) = selections.get(&command) {
                     context = context.with_phosphorus(selection.clone());
                 }
+            }
+            if callback.effects.floor_reward_at_actor {
+                let Some(position) = native(expected.position()) else {
+                    return refused();
+                };
+                context = context.with_floor_reward_position(Position {
+                    x: position.x,
+                    y: position.y,
+                    floor: position.floor,
+                });
+            }
+            if callback
+                .effects
+                .scene
+                .as_ref()
+                .is_some_and(|scene| scene.ground_conversion && scene.retry_transfers.is_some())
+                && let [offering] = callback.offerings.as_slice()
+            {
+                let Some(items) = map.facts.scene_deliveries(tile(offering.position)) else {
+                    return refused();
+                };
+                context = context.with_scene_inputs(items);
             }
             let context = context.with_paid_arrivals(paid_arrivals);
             let reward_weights = self
@@ -3148,7 +3297,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 if matches!(&outcome, Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) {
                     return refused();
                 }
-                if callback.key == crate::gameplay_transport::quest_callbacks::cook_quest::FIRE {
+                if callback.key == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS.fire_catapult {
                     let committed = matches!(
                         &outcome,
                         Ok(QuestTransitionOutcome::Committed(_)
@@ -3321,6 +3470,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         return UseDisposition::Committed;
                     }
                     fresh_effects = fresh || resuming_publication;
+                    if fresh_effects && let Some((batch, lifetime)) = offering_fields {
+                        batch.publish(self.owner_now().get().saturating_add(lifetime));
+                        states.owner_wake.notify_one();
+                    }
                     if fresh && let Some(prepared) = transient {
                         self.publish_transient_spawn(runtime, states, map, callback, prepared);
                     }
@@ -3440,7 +3593,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     }
                     // Returning STEP callbacks emit their refusal after restoring
                     // the origin in refuse_quest_step. Only one owner emits it.
-                    if (callback.trigger != Trigger::StepIn || !callback.return_on_failure)
+                    if let Ok(QuestTransitionOutcome::Refused(reason)) = &ended
+                        && let Some(text) = oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::chest_feedback::refusal(&callback.key, reason)
+                    {
+                        self.states.chat.push_quest_feedback(session, text);
+                    } else if (callback.trigger != Trigger::StepIn || !callback.return_on_failure)
                         && let Some(message) = &callback.failure_message
                     {
                         self.states.chat.push_quest_feedback(session, message);
@@ -3513,6 +3670,32 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 && let Some(message) = success_message
             {
                 self.states.chat.push_quest_feedback(session, &message);
+            }
+            return disposition;
+        }
+        if close
+            && let Some(encounter) = callback.effects.encounter.as_ref()
+            && encounter
+                .monsters
+                .iter()
+                .any(|m| oteryn_gameplay_encounter_rules::boss::lever_census(&m.creature))
+        {
+            let disposition = self.operate_encounter_lever(
+                runtime,
+                states,
+                actor,
+                session,
+                map,
+                encounter,
+                key,
+                expected_revision,
+                after,
+                true,
+            );
+            if disposition == UseDisposition::Committed
+                && let Ok(mut pending) = self.states.quest_callbacks.records.lock()
+            {
+                pending.remove(&session);
             }
             return disposition;
         }
@@ -3707,13 +3890,15 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             // Scene changes and shared-world progress still publish their revision.
             let timira_personal_source = world_callbacks::timira_chest::room(callback).is_some()
                 || oteryn_gameplay_quests::quest::world_callbacks::timira_water::is_sparkle_callback(callback);
-            let personal_use_preserves_object = (skinning.is_some()
+            let personal_use_preserves_object = (shared_until_save
+                || skinning.is_some()
                 || callback.has_item_reward()
+                || callback.effects.floor_reward_at_actor
                 || callback.effects.transient_spawn.is_some()
                 || timira_personal_source
                 || EFFECTS.observations.contains(&callback.key.as_str())
                 || callback.key
-                    == crate::gameplay_transport::quest_callbacks::cook_quest::FILL_RATHA_CONTAINER)
+                    == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS.fill_ratha_container)
                 && callback.effects.item_reward_cycle.is_none()
                 && (!callback.effects.item_reward_per_use || timira_personal_source)
                 && callback.world_change.is_none()
@@ -3736,6 +3921,20 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let public_yalahar_travel =
                 yalahar_mechanism.is_some_and(|uid| EFFECTS.public_travel.contains(&uid));
             let apply_scene = || {
+                // Keep the movement collision override and its restoration on
+                // the same revision as a destructible base item.
+                if world_callbacks::tool_outcomes::registered_callback(callback)
+                    && let Some(QuestCallbackProjection::TimedTransform { due, .. }) =
+                        projection.as_ref()
+                {
+                    return map.facts.transform_base_item_until(
+                        key,
+                        expected_revision,
+                        before,
+                        after,
+                        *due,
+                    );
+                }
                 if let Some(reservation) = fenced_scene {
                     let Some(scene) = reservation.lock().ok().and_then(|mut scene| scene.take())
                     else {
@@ -4029,6 +4228,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             );
         }
         if fresh_effects && publish_owner_effects {
+            if let Some(effect) = passage_effect
+                && let Some(at) = native(expected.position())
+            {
+                map.facts.emit_movement_effect(at, effect);
+            }
             if let Some(condition) = &condition {
                 // Source condition admission can decline without rolling back the quest.
                 let _ = crate::gameplay_transport::quest_callbacks::condition::publish(
@@ -4040,7 +4244,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     self.owner_now(),
                 );
             }
-            if callback.key != crate::gameplay_transport::quest_callbacks::cook_quest::FIRE
+            if callback.key != crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS.fire_catapult
                 && let Some(removal) = &callback.effects.creature_removal
             {
                 crate::gameplay_transport::quest_callbacks::creature_removal::publish(

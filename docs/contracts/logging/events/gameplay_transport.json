@@ -1201,16 +1201,6 @@
       "note": "An item move was refused. Cause is the typed refusal. No player identity."
     },
     {
-      "event": "item_view_repeated_item",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "left_out"
-      ],
-      "codes": [],
-      "note": "An inventory picture named an item or a slot twice. The repeats were left out so that the session goes on. No item identity."
-    },
-    {
       "event": "join_appearance_refused",
       "level": "info",
       "span": false,
@@ -1219,16 +1209,6 @@
       ],
       "codes": [],
       "note": "Join appearance preparation refused with a classified observation outcome."
-    },
-    {
-      "event": "join_items_refused",
-      "level": "info",
-      "span": false,
-      "fields": [
-        "outcome"
-      ],
-      "codes": [],
-      "note": "The join inventory picture did not encode. Outcome is the typed item view error."
     },
     {
       "event": "join_map_refused",
@@ -2007,16 +1987,6 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Session resume bootstrap failed in a phase (activity_scope); code is the protocol refusal code sent to the client."
     },
     {
-      "event": "resume_refused",
-      "level": "info",
-      "span": false,
-      "fields": [
-        "at"
-      ],
-      "codes": [],
-      "note": "A session resume was finally refused. At is the source line of the check that refused it."
-    },
-    {
       "event": "reward_bag_write_unresolved",
       "level": "warn",
       "span": false,
@@ -2439,16 +2409,6 @@
       "note": "The checked movement owner refused a step for collision or protection-zone entry."
     },
     {
-      "event": "step_due_late",
-      "level": "info",
-      "span": false,
-      "fields": [
-        "ms"
-      ],
-      "codes": [],
-      "note": "A paced step ran much later than its turn, because its connection was busy."
-    },
-    {
       "event": "step_parked_pending_spell",
       "level": "warn",
       "span": false,
@@ -2657,19 +2617,6 @@
       "note": "A retained vocation choice is pending, so the session takes no step until it settles."
     },
     {
-      "event": "step_slow",
-      "level": "info",
-      "span": false,
-      "fields": [
-        "ms",
-        "stage",
-        "stage_ms",
-        "tries"
-      ],
-      "codes": [],
-      "note": "Handling one step took long. Names the stage that took longest. No player identity."
-    },
-    {
       "event": "store_delivery_status",
       "level": "warn",
       "span": false,
@@ -2803,17 +2750,6 @@
       ],
       "codes": [],
       "note": "Fresh VIP invite refused by the Premium gate. Session is the connection trace. Snapshot age is zero when evidence or trusted time is unavailable. Pull errors are bounded kinds."
-    },
-    {
-      "event": "visibility_refresh_deferred",
-      "level": "info",
-      "span": false,
-      "fields": [
-        "cause",
-        "step"
-      ],
-      "codes": [],
-      "note": "Eight visibility refreshes in a row were put off, so the view stands still. Logged once per still period. No player identity."
     },
     {
       "event": "visibility_refresh_refused",

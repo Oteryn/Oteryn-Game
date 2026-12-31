@@ -3,6 +3,9 @@ use crate::quest::authored_bindings::{RuntimeBindings, Stage, Track, Trigger};
 use crate::quest::{QuestStateCatalogue, koshei_amulet, loader};
 use std::sync::Arc;
 
+#[path = "disjoint_rewards_tests.rs"]
+mod disjoint_rewards;
+
 const START: &str = "oteryn:quest-reward/authored-kills-start";
 const TWIN: &str = "oteryn:quest-reward/authored-kills-twin";
 const PAIR: &str =

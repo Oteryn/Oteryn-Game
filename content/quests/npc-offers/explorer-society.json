@@ -11,16 +11,9 @@
       "next_topic": 17,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
-          "minimum": 29,
-          "maximum": 29,
-          "set": 29,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 29,
-          "maximum": 29,
+          "minimum": 26,
+          "maximum": 35,
           "set": 30
         },
         {
@@ -34,10 +27,33 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 17,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
         }
       ],
       "reply": [
-        "Will you take on bonelord secrets?"
+        "We want to learn more about the ancient race of bonelords. We believe the black pyramid north east of Darashia was originally built by them ...",
+        "We ask you to explore the ruins of the black pyramid and look for any signs that prove our theory. You might probably find some document with the numeric bonelord language ...",
+        "That would be sufficient proof. Would you like to accept this mission?"
       ]
     },
     {
@@ -57,13 +73,13 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 30,
-          "maximum": 30,
+          "minimum": 26,
+          "maximum": 35,
           "set": 32
         }
       ],
       "reply": [
-        "Do you have the item for bonelord secrets?"
+        "Have you found any proof that the pyramid was built by bonelords?"
       ]
     },
     {
@@ -76,16 +92,9 @@
       "next_topic": 7,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
-          "minimum": 8,
-          "maximum": 8,
-          "set": 8,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 8,
-          "maximum": 8,
+          "minimum": 5,
+          "maximum": 26,
           "set": 9
         },
         {
@@ -93,10 +102,17 @@
           "minimum": 0,
           "maximum": 0,
           "set": 9
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
         }
       ],
       "reply": [
-        "Will you take on butterfly hunt?"
+        "The mission asks you to collect some species of butterflies, are you interested?"
       ]
     },
     {
@@ -116,13 +132,13 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 10,
-          "maximum": 10,
+          "minimum": 5,
+          "maximum": 26,
           "set": 11
         }
       ],
       "reply": [
-        "Do you have the item for butterfly hunt?"
+        "Did you acquire the purple butterfly we are looking for?"
       ]
     },
     {
@@ -142,13 +158,13 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 13,
-          "maximum": 13,
+          "minimum": 5,
+          "maximum": 26,
           "set": 14
         }
       ],
       "reply": [
-        "Do you have the item for butterfly hunt?"
+        "Did you acquire the blue butterfly we are looking for?"
       ]
     },
     {
@@ -168,20 +184,21 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 16,
-          "maximum": 16,
+          "minimum": 5,
+          "maximum": 26,
           "set": 17
         }
       ],
       "reply": [
-        "Do you have the item for butterfly hunt?"
+        "Did you acquire the red butterfly we are looking for?"
       ]
     },
     {
       "npc": "oteryn:npc.angus",
       "shared_with": "oteryn:npc.mortimer",
       "keywords": [
-        "elven book"
+        "elven book",
+        "elven poetry"
       ],
       "topic": 0,
       "next_topic": 22,
@@ -194,13 +211,13 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 36,
-          "maximum": 36,
+          "minimum": 35,
+          "maximum": 44,
           "set": 38
         }
       ],
       "reply": [
-        "Do you have the item for elven book?"
+        "Did you acquire a copy of 'Songs of the Forest' for us?"
       ]
     },
     {
@@ -213,16 +230,9 @@
       "next_topic": 21,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
-          "minimum": 35,
-          "maximum": 35,
-          "set": 35,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
           "minimum": 35,
-          "maximum": 35,
+          "maximum": 44,
           "set": 36
         },
         {
@@ -236,10 +246,32 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "set": 32,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 35,
+          "preserve": true
         }
       ],
       "reply": [
-        "Will you take on elven poetry?"
+        "Some high ranking members would like to study elven poetry. They want the rare book 'Songs of the Forest' ...",
+        "For sure someone in Ab'Dendriel will own a copy. So you would just have to ask around there. Are you willing to accept this mission?"
       ]
     },
     {
@@ -280,16 +312,9 @@
       "next_topic": 4,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
-          "minimum": 5,
-          "maximum": 5,
-          "set": 5,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 5,
+          "minimum": 1,
+          "maximum": 26,
           "set": 6
         },
         {
@@ -297,10 +322,19 @@
           "minimum": 0,
           "maximum": 0,
           "set": 6
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
         }
       ],
       "reply": [
-        "Will you take on ice delivery?"
+        "Our finest minds came up with the theory that deep beneath the ice island of Folda ice can be found that is ancient. To prove this theory we wouldneed a sample of the aforesaid ice ...",
+        "Of course the ice melts away quickly so you would need to hurry to bring it here ...",
+        "Would you like to accept this mission?"
       ],
       "requires": [
         {
@@ -327,19 +361,19 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 7,
-          "maximum": 7,
+          "minimum": 5,
+          "maximum": 26,
           "set": 8
         }
       ],
       "reply": [
-        "Do you have the item for ice delivery?"
+        "Did you get the ice we are looking for?"
       ],
       "requires": [
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
           "minimum": 0,
-          "maximum": 5
+          "maximum": 7
         }
       ]
     },
@@ -366,7 +400,7 @@
         }
       ],
       "reply": [
-        "Would you like to join the Explorer Society?"
+        "Do you want to join the explorer society?"
       ]
     },
     {
@@ -379,16 +413,9 @@
       "next_topic": 15,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 26,
-          "maximum": 26,
-          "set": 26,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
           "minimum": 26,
-          "maximum": 26,
+          "maximum": 35,
           "set": 27
         },
         {
@@ -402,10 +429,31 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 17,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
         }
       ],
       "reply": [
-        "Will you take on lizard urn?"
+        "The explorer society would like to acquire an ancient urn which is some sort of relic to the lizard people of Tiquanda. Would you like to accept this mission?"
       ]
     },
     {
@@ -425,13 +473,13 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 27,
-          "maximum": 27,
+          "minimum": 26,
+          "maximum": 35,
           "set": 29
         }
       ],
       "reply": [
-        "Do you have the item for lizard urn?"
+        "Did you manage to get the ancient urn?"
       ]
     },
     {
@@ -444,16 +492,9 @@
       "next_topic": 23,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
-          "minimum": 38,
-          "maximum": 38,
-          "set": 38,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 0,
-          "maximum": 38,
+          "minimum": 35,
+          "maximum": 44,
           "set": 39
         },
         {
@@ -467,10 +508,88 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "set": 32,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 35,
+          "preserve": true
         }
       ],
       "reply": [
-        "Will you take on memory stone?"
+        "We acquired some knowledge about special magic stones. Some lost civilisations used it to store knowledge and lore, just like we use books ...",
+        "The wisdom in such stones must be immense, but so are the dangers faced by every person who tries to obtain one...",
+        "As far as we know the ruins found in the north-west of Edron were once inhabited by beings who used such stones. Do you have the heart to go there and to get us such a stone?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 19
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "memory stone"
+      ],
+      "topic": 0,
+      "next_topic": 23,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 0,
+          "maximum": 44,
+          "set": 39
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 39
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/memory_stone_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "set": 38,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "We acquired some knowledge about special magic stones. Some lost civilisations used it to store knowledge and lore, just like we use books ...",
+        "The wisdom in such stones must be immense, but so are the dangers faced by every person who tries to obtain one...",
+        "As far as we know the ruins found in the north-west of Edron were once inhabited by beings who used such stones. Do you have the heart to go there and to get us such a stone?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 20,
+          "maximum": 20
+        }
       ]
     },
     {
@@ -490,13 +609,13 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 39,
-          "maximum": 39,
+          "minimum": 35,
+          "maximum": 44,
           "set": 41
         }
       ],
       "reply": [
-        "Do you have the item for memory stone?"
+        "Were you able to acquire a memory stone for our society?"
       ]
     },
     {
@@ -509,13 +628,6 @@
       "next_topic": 27,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
-          "minimum": 44,
-          "maximum": 44,
-          "set": 44,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
           "minimum": 0,
           "maximum": 0,
@@ -526,10 +638,31 @@
           "minimum": 44,
           "maximum": 44,
           "set": 45
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "set": 38,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 41,
+          "maximum": 41,
+          "set": 41,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
+          "minimum": 44,
+          "maximum": 44,
+          "set": 44,
+          "preserve": true
         }
       ],
       "reply": [
-        "Will you aid our research into astral travel?"
+        "The explorer society needs a great deal of help in the research of astral travel. Are you willing to help?"
       ]
     },
     {
@@ -555,7 +688,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for mission?"
+        "Do you have some collected ectoplasm with you?"
       ]
     },
     {
@@ -588,7 +721,8 @@
         }
       ],
       "reply": [
-        "Will you take on mission?"
+        "The research on ectoplasm makes good progress. Now we need some spectral article. Our scientists think a spectral dress would be a perfect object for their studies ...",
+        "The bad news is that the only source to got such a dress is the queen of the banshees. Do you dare to seek her out?"
       ]
     },
     {
@@ -652,7 +786,7 @@
         }
       ],
       "reply": [
-        "Will you help establish astral travel between our bases?"
+        "The reports from Northport have already arrived here and our progress is astonishing. We think it is possible to create an astral bridge between our bases. Are you interested to assist us with this?"
       ]
     },
     {
@@ -710,19 +844,19 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 7,
-          "maximum": 7,
+          "minimum": 5,
+          "maximum": 26,
           "set": 6
         }
       ],
       "reply": [
-        "Did the sample melt?"
+        "Did it melt away?"
       ],
       "requires": [
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
           "minimum": 0,
-          "maximum": 5
+          "maximum": 7
         }
       ]
     },
@@ -736,16 +870,9 @@
       "next_topic": 19,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
-          "minimum": 32,
-          "maximum": 32,
-          "set": 32,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 32,
-          "maximum": 32,
+          "minimum": 26,
+          "maximum": 35,
           "set": 33
         },
         {
@@ -759,10 +886,33 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 17,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
         }
       ],
       "reply": [
-        "Will you take on orc powder?"
+        "It is commonly known that orcs of Uldereks Rock use some sort of powder to increase the fierceness of their war wolves and berserkers ...",
+        "What we do not know are the ingredients of this powder and its effect on humans ...",
+        "So we would like you to get a sample of the aforesaid powder. Do you want to accept this mission?"
       ]
     },
     {
@@ -782,13 +932,13 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 33,
-          "maximum": 33,
+          "minimum": 26,
+          "maximum": 35,
           "set": 35
         }
       ],
       "reply": [
-        "Do you have the item for orc powder?"
+        "Did you acquire some of the orcish powder?"
       ]
     },
     {
@@ -827,16 +977,9 @@
       "next_topic": 11,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 17,
-          "maximum": 17,
-          "set": 17,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 17,
-          "maximum": 17,
+          "minimum": 5,
+          "maximum": 26,
           "set": 18
         },
         {
@@ -844,10 +987,17 @@
           "minimum": 0,
           "maximum": 0,
           "set": 18
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
         }
       ],
       "reply": [
-        "Will you take on plant collection?"
+        "In this mission we require you to get us some plant samples from Tiquandan plants. Would you like to fulfil this mission?"
       ]
     },
     {
@@ -867,13 +1017,13 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 19,
-          "maximum": 19,
+          "minimum": 5,
+          "maximum": 26,
           "set": 20
         }
       ],
       "reply": [
-        "Do you have the item for plant collection?"
+        "Did you acquire the sample of the jungle bells plant we are looking for?"
       ]
     },
     {
@@ -893,13 +1043,13 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 22,
-          "maximum": 22,
+          "minimum": 5,
+          "maximum": 26,
           "set": 23
         }
       ],
       "reply": [
-        "Do you have the item for plant collection?"
+        "Did you acquire the sample of the witches cauldron we are looking for?"
       ]
     },
     {
@@ -919,13 +1069,13 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 25,
-          "maximum": 25,
+          "minimum": 5,
+          "maximum": 26,
           "set": 26
         }
       ],
       "reply": [
-        "Do you have the item for plant collection?"
+        "Did you acquire the sample of the giant jungle rose we are looking for?"
       ]
     },
     {
@@ -938,16 +1088,9 @@
       "next_topic": 25,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
-          "minimum": 41,
-          "maximum": 41,
-          "set": 41,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 41,
-          "maximum": 41,
+          "minimum": 35,
+          "maximum": 44,
           "set": 42
         },
         {
@@ -955,10 +1098,84 @@
           "minimum": 0,
           "maximum": 0,
           "set": 42
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "set": 32,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 35,
+          "preserve": true
         }
       ],
       "reply": [
-        "Will you take on rune writings?"
+        "We would like to study some ancient runes that were used by the lizard race. We suspect some relation of the lizards to the founders of Ankrahmun ...",
+        "Somewhere under the ape infested city of Banuta, one can find dungeons that were once inhabited by lizards...",
+        "Look there for an atypical structure that would rather fit to Ankrahmun and its Ankrahmun Tombs. Copy the runes you will find on this structure...",
+        "Are you up to that challenge?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 19
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "rune writings"
+      ],
+      "topic": 0,
+      "next_topic": 25,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 0,
+          "maximum": 44,
+          "set": 42
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 42
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "set": 38,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "We would like to study some ancient runes that were used by the lizard race. We suspect some relation of the lizards to the founders of Ankrahmun ...",
+        "Somewhere under the ape infested city of Banuta, one can find dungeons that were once inhabited by lizards...",
+        "Look there for an atypical structure that would rather fit to Ankrahmun and its Ankrahmun Tombs. Copy the runes you will find on this structure...",
+        "Are you up to that challenge?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 20,
+          "maximum": 20
+        }
       ]
     },
     {
@@ -978,13 +1195,13 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 43,
-          "maximum": 43,
+          "minimum": 35,
+          "maximum": 44,
           "set": 44
         }
       ],
       "reply": [
-        "Do you have the item for rune writings?"
+        "Did you create a copy of the ancient runes as requested?"
       ]
     },
     {
@@ -1020,42 +1237,9 @@
       "keywords": [
         "yes"
       ],
-      "topic": 1,
-      "next_topic": 2,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "reply": [
-        "Our initiation requires a pickaxe from Uzgod in Kazordoon. Will you fetch it?"
-      ]
-    },
-    {
-      "npc": "oteryn:npc.angus",
-      "shared_with": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
       "topic": 27,
       "next_topic": 28,
       "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
-          "minimum": 44,
-          "maximum": 44,
-          "set": 44,
-          "preserve": true
-        },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
           "minimum": 0,
@@ -1067,10 +1251,33 @@
           "minimum": 44,
           "maximum": 44,
           "set": 45
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "set": 38,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 41,
+          "maximum": 41,
+          "set": 41,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
+          "minimum": 44,
+          "maximum": 44,
+          "set": 44,
+          "preserve": true
         }
       ],
       "reply": [
-        "We need fresh ectoplasm from a ghost. Will you collect it?"
+        "Fine. The society is looking for new means to travel. Some of our most brilliant minds have some theories about astral travel that they want to research further ...",
+        "Therefore we need you to collect some ectoplasm from the corpse of a ghost. We will supply you with a collector that you can use on the body of a slain ghost ...",
+        "Do you think you are ready for that mission?"
       ]
     },
     {
@@ -1082,10 +1289,10 @@
       "next_topic": 1,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
-          "minimum": 56,
-          "maximum": 56,
-          "set": 56,
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_spectral_stone",
+          "minimum": 55,
+          "maximum": 55,
+          "set": 55,
           "preserve": true
         },
         {
@@ -1096,7 +1303,7 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 56,
+          "minimum": 55,
           "maximum": 56,
           "set": 57
         }
@@ -1135,14 +1342,14 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 3,
+          "minimum": 1,
           "maximum": 3,
           "set": 3,
           "preserve": true
         }
       ],
       "reply": [
-        "Did you find my family brooch?"
+        "You got me brooch?"
       ]
     },
     {
@@ -1167,7 +1374,7 @@
         }
       ],
       "reply": [
-        "Are you here for the society’s pickaxe?"
+        "True dwarven pickaxes having to be maked by true weaponsmith! You wanting to get pickaxe for explorer society?"
       ]
     },
     {
@@ -1226,7 +1433,559 @@
         }
       ],
       "reply": [
-        "I can put your order first if you recover something for me. Interested?"
+        "Me order book quite full is. But telling you what: You getting me something me lost and Uzgod seeing that your pickaxe comes first. Jawoll! You interested?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.uzgod",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/uzgod_brooch_received",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Thanking you for brooch. Me guessing you now want your pickaxe?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 3,
+          "maximum": 3
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lurik",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_islandof_dragons",
+          "minimum": 59,
+          "maximum": 59,
+          "set": 59,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_music",
+          "minimum": 62,
+          "maximum": 62,
+          "set": 62,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_quest",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_frozen_trench",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 44,
+          "maximum": 44
+        }
+      ],
+      "reply": [
+        "Ah, you've just come in time. An experienced explorer is just what we need here! ...",
+        "And as I heard from Berenice, you have also experience in undersea exploration. ...",
+        "Would you be willing to go on a special mission in an underwater ice cave? It's pretty risky, I know. ...",
+        "However, I think you have just what it takes! Do you agree?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "preserve": true,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 0,
+          "maximum": 7,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 5,
+          "maximum": 26,
+          "preserve": true,
+          "set": 5
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are the butterfly hunt, plant collection and ice delivery."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "preserve": true,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "preserve": true,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 0,
+          "maximum": 16,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 5,
+          "maximum": 26,
+          "preserve": true,
+          "set": 5
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are the butterfly hunt, plant collection and ice delivery."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "preserve": true,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "preserve": true,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "preserve": true,
+          "set": 17
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 0,
+          "maximum": 25,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 5,
+          "maximum": 26,
+          "preserve": true,
+          "set": 5
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are the butterfly hunt, plant collection and ice delivery."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "preserve": true,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "preserve": true,
+          "set": 17
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "preserve": true,
+          "set": 26
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 0,
+          "maximum": 28,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 26,
+          "maximum": 35,
+          "preserve": true,
+          "set": 26
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are lizard urn, bonelord secrets and orc powder."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "preserve": true,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "preserve": true,
+          "set": 17
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "preserve": true,
+          "set": 26
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "preserve": true,
+          "set": 29
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 0,
+          "maximum": 31,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 26,
+          "maximum": 35,
+          "preserve": true,
+          "set": 26
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are lizard urn, bonelord secrets and orc powder."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "preserve": true,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "preserve": true,
+          "set": 17
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "preserve": true,
+          "set": 26
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "preserve": true,
+          "set": 29
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "preserve": true,
+          "set": 32
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 0,
+          "maximum": 34,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 26,
+          "maximum": 35,
+          "preserve": true,
+          "set": 26
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are lizard urn, bonelord secrets and orc powder."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "preserve": true,
+          "set": 29
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "preserve": true,
+          "set": 32
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "preserve": true,
+          "set": 35
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 0,
+          "maximum": 37,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 35,
+          "maximum": 44,
+          "preserve": true,
+          "set": 35
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are elven poetry, memory stone and rune writings."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "preserve": true,
+          "set": 29
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "preserve": true,
+          "set": 32
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "preserve": true,
+          "set": 35
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "preserve": true,
+          "set": 38
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 0,
+          "maximum": 40,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 35,
+          "maximum": 44,
+          "preserve": true,
+          "set": 35
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are elven poetry, memory stone and rune writings."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "shared_with": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "preserve": true,
+          "set": 29
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "preserve": true,
+          "set": 32
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "preserve": true,
+          "set": 35
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
+          "minimum": 38,
+          "maximum": 38,
+          "preserve": true,
+          "set": 38
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 41,
+          "maximum": 41,
+          "preserve": true,
+          "set": 41
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
+          "minimum": 0,
+          "maximum": 43,
+          "preserve": true,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 35,
+          "maximum": 44,
+          "preserve": true,
+          "set": 35
+        }
+      ],
+      "reply": [
+        "The missions available for your rank are elven poetry, memory stone and rune writings."
       ]
     }
   ]

@@ -1,5 +1,30 @@
 //! A last-port policy over completed arrivals; it grants no movement or payment authority.
 use serde::Deserialize;
+// A captain recalls the latest arrival across all their return destinations.
+// Include ports supplied by overlays even when the first route is historical.
+pub(super) fn share_ports(rows: &mut [super::Correction]) {
+    let mut ports = std::collections::BTreeMap::<String, std::collections::BTreeSet<String>>::new();
+    for row in rows.iter() {
+        if let Some((service, _)) = row.key.split_once('/')
+            && let Some(policy) = &row.return_origin
+            && policy.is_valid()
+        {
+            ports
+                .entry(service.into())
+                .or_default()
+                .extend(policy.inbound_routes.iter().cloned());
+        }
+    }
+    for row in rows {
+        if let Some((service, _)) = row.key.split_once('/')
+            && let Some(policy) = &mut row.return_origin
+            && policy.is_valid()
+            && let Some(group) = ports.get(service)
+        {
+            policy.inbound_routes = group.iter().cloned().collect();
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

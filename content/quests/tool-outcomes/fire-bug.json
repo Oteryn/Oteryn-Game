@@ -1,0 +1,12 @@
+{
+  "item": "oteryn:item.tibia.i5467",
+  "callbacks": ["oteryn:quest-callback/secret-service-tbi-s2"],
+  "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:121-175",
+  "success": {"from":4,"to":10,"of":10},
+  "failures": [
+    {"suffix":"-miss","band":{"from":3,"to":3,"of":10},"consume":false,"effect":3},
+    {"suffix":"-lost","band":{"from":2,"to":2,"of":10},"consume":true,"effect":3},
+    {"suffix":"-burst","band":{"from":1,"to":1,"of":10},"consume":true,"message":"OUCH!",
+     "vitals":{"harm":{"element":"fire","minimum":5,"maximum":5,"effect":16}}}
+  ]
+}

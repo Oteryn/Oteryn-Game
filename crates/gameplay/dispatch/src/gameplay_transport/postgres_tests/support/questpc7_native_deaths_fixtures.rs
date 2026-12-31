@@ -301,6 +301,8 @@ async fn publish_creature_death_with_settlement(
         if drained != DrainOutcome::Deferred {
             break;
         }
+        // Another owner may still be returning the holder; the node's next turn comes later too.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     assert_eq!(drained, DrainOutcome::Drained);
     Ok(queued)

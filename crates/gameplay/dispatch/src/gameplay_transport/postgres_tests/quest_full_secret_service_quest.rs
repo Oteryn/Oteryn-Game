@@ -87,16 +87,25 @@ fn quest_key() -> TestResult<String> {
 
 #[test]
 fn chester_to_whacking_driller() -> TestResult {
+    run_journey(false)
+}
+
+#[test]
+fn chester_accepts_traded_beard_without_kill() -> TestResult {
+    run_journey(true)
+}
+
+fn run_journey(traded: bool) -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
     assert!(!admin.is_empty());
     let started = std::time::Instant::now();
-    super::kill_reward_e2e_fixtures::scenario_thread::run("secret-service-tbi", || {
-        run(async |admin| {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("secret-service-tbi", move || {
+        run(async move |admin| {
             let h = Harness::create_with_admission_seed(admin, "chester_to_driller", true, false)
                 .await?;
-            let result = journey(&h).await;
+            let result = journey(&h, traded).await;
             let cleanup = h.cleanup().await;
             result.and(cleanup)
         })
@@ -108,7 +117,7 @@ fn chester_to_whacking_driller() -> TestResult {
     Ok(())
 }
 
-async fn journey(h: &Harness) -> TestResult {
+async fn journey(h: &Harness, traded: bool) -> TestResult {
     let initial = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
     let catalogue = Arc::new(initial.catalogue().clone());
@@ -371,6 +380,7 @@ async fn journey(h: &Harness) -> TestResult {
         start,
         h,
         &loot,
+        traded,
     )
     .await
 }
@@ -383,6 +393,7 @@ async fn exercise(
     start: Position,
     h: &Harness,
     loot: &[(Position, u16)],
+    traded: bool,
 ) -> TestResult {
     let doors = mission_doors(&binding.quest)?;
     let open = |mission: &str| doors.get(mission).copied().ok_or("mission door");
@@ -396,6 +407,9 @@ async fn exercise(
         "join-offer",
         "s1",
         "thais-briefing",
+        "oteryn:quest-callback/secret-service-tbi-s2-miss",
+        "oteryn:quest-callback/secret-service-tbi-s2-lost",
+        "oteryn:quest-callback/secret-service-tbi-s2-burst",
         "s2",
         "thais-report-offer",
         "thais-report",
@@ -477,10 +491,30 @@ async fn exercise(
                 if let Some(reward) = &callback.give {
                     change(&mut held, &reward.item, i64::from(reward.count))?;
                 }
-                phase += 1;
+                phase += if traded && stage.completes { 2 } else { 1 };
                 if stage.completes {
                     terminal = Some(callback);
                 }
+            }
+            Trigger::MapUse { .. } if traded && stage.key == "technomancer-lever" => {
+                // Bert's customer goes directly to Chester. A missing beard cannot finish.
+                position(owner, admitted, start).await?;
+                let Some(Trigger::NpcDialogue { callback, .. }) =
+                    binding.stages.last().map(|s| &s.trigger)
+                else {
+                    return Err("hand-in".into());
+                };
+                super::qengine_rewards_fixtures::wire_conversation_with_prefix_refusal(
+                    owner,
+                    admitted,
+                    chester,
+                    callback,
+                    false,
+                    vec!["hi", "mission", "yes"],
+                    Some(1),
+                )
+                .await?;
+                assert_progress(owner, admitted, h, 22, &held).await?;
             }
             Trigger::MapUse { callback } => {
                 if stage.key == "technomancer-lever" {
@@ -533,6 +567,51 @@ async fn exercise(
                         held[6] = 0;
                         assert_progress(owner, admitted, h, phase, &held).await?;
                     }
+                    if let Some(band) = callback.effects.chance_band {
+                        owner
+                            .states
+                            .quest_callbacks
+                            .fixture_outcome_roll
+                            .store(band.from, std::sync::atomic::Ordering::Relaxed);
+                        if stage.key != "s2" {
+                            let before = health(owner, admitted).await?;
+                            use_item(owner, admitted, &tool.item, Some(object.clone())).await?;
+                            assert_eq!(
+                                health(owner, admitted).await?,
+                                before - if band.from == 1 { 5 } else { 0 }
+                            );
+                            if band.from <= 2 {
+                                held[0] = 0;
+                            }
+                            assert_progress(owner, admitted, h, phase, &held).await?;
+                            self::target(
+                                owner,
+                                at,
+                                callback.selector.appearance.ok_or("unlit yard")?,
+                            )?;
+                            if held[0] == 0 {
+                                input_item(
+                                    owner,
+                                    owner
+                                        .current_quest_fence(admitted.game_session_id)
+                                        .await
+                                        .map_err(debug)?
+                                        .ok_or("item fence")?
+                                        .item_fence(),
+                                    &Offering {
+                                        position: at,
+                                        item: tool.item.clone(),
+                                        count: 1,
+                                    },
+                                    50 + u64::from(band.from),
+                                    true,
+                                )
+                                .await?;
+                                held[0] = 1;
+                            }
+                            continue;
+                        }
+                    }
                     use_item(owner, admitted, &tool.item, Some(object)).await?;
                     if stage.key == "s2" {
                         assert_eq!(callback.effects.reset_after_ms, Some(420_000));
@@ -567,12 +646,44 @@ async fn exercise(
                     phase += 1;
                 } else {
                     let [resting, active] = callback.lever.ok_or("TBI lever appearances")?;
-                    for appearance in [resting, active] {
+                    for appearance in [resting, active, resting, active] {
                         let lever = target(owner, at, appearance)?;
                         confirmed_use(owner, admitted, encode_use_intent(&lever).map_err(debug)?)
                             .await?;
                     }
                     target(owner, at, resting)?;
+                    let queue = owner.states.attack.lock().await.kills().clone();
+                    let runtime = owner.runtime.lock().await;
+                    let bosses: Vec<_> = runtime
+                        .visible_entities()
+                        .creatures
+                        .into_iter()
+                        .filter(|c| {
+                            runtime.matches_live_creature_identity(
+                                c.actor,
+                                b"oteryn:creature.mad_technomancer",
+                            )
+                        })
+                        .collect();
+                    assert_eq!(bosses.len(), 1);
+                    let boss = bosses[0].actor;
+                    let outside = crate::foundation::RewardDamageShare {
+                        character: crate::foundation::CharacterId::decode(&id(69))
+                            .map_err(debug)?,
+                        total: 100,
+                        summon: 0,
+                        session: Some(
+                            crate::foundation::GameSessionId::decode(&id(70)).map_err(debug)?,
+                        ),
+                        lease_generation: Some(1),
+                        last_damage_at_ms: Some(100),
+                    };
+                    let participants = queue
+                        .freeze_boss_participation(boss, &[outside])
+                        .ok_or("lever census")?;
+                    assert_eq!(participants.len(), 1);
+                    assert_eq!(participants[0].session, admitted.game_session_id);
+                    assert_eq!(participants[0].contribution.damage_dealt, 0);
                 }
             }
             Trigger::CarriedUse { callback } => {
@@ -699,6 +810,27 @@ async fn exercise(
                 };
                 chest(owner, admitted, loot[chest_index]).await?;
                 change(&mut held, &item_key(item), 1)?;
+            }
+            Trigger::Kill { .. } if traded && stage.key == "technomancer" => {
+                // Supply the transferable trade input, without any kill or participation receipt.
+                input_item(
+                    owner,
+                    owner
+                        .current_quest_fence(admitted.game_session_id)
+                        .await
+                        .map_err(debug)?
+                        .ok_or("trade fence")?
+                        .item_fence(),
+                    &Offering {
+                        position: start,
+                        item: item_key(396),
+                        count: 1,
+                    },
+                    77,
+                    true,
+                )
+                .await?;
+                change(&mut held, &item_key(396), 1)?;
             }
             Trigger::Kill { counter } => {
                 let (x, y, floor) = if stage.key == "s8" {
@@ -1322,8 +1454,45 @@ async fn loot_beard(
         ordinal: u16::try_from(ordinal)?,
     })
     .map_err(debug)?;
-    let bytes = command(owner, admitted, COMMAND_TYPE_BOSS_REWARD_TAKE, payload).await?;
+    let first = admitted.continuity.next_command_id;
+    let bytes = command(
+        owner,
+        admitted,
+        COMMAND_TYPE_BOSS_REWARD_TAKE,
+        payload.clone(),
+    )
+    .await?;
+    assert_eq!(
+        wire(
+            owner,
+            admitted,
+            first,
+            COMMAND_TYPE_BOSS_REWARD_TAKE,
+            payload.clone()
+        )
+        .await?,
+        bytes
+    );
+    let refused = command(owner, admitted, COMMAND_TYPE_BOSS_REWARD_TAKE, payload).await?;
+    assert_eq!(decode_collect_reply(&refused).map_err(debug)?.moved, 0);
     let reply = decode_collect_reply(&bytes).map_err(debug)?;
     assert_eq!((reply.status, reply.moved), (BossRewardStatus::Ok, 1));
     Ok(())
+}
+
+async fn health(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult<u32> {
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    Ok(states
+        .get(
+            &runtime,
+            admitted.runtime_actor.ok_or("actor")?,
+            admitted.game_session_id,
+        )
+        .ok_or("player")?
+        .vitals()
+        .health)
 }

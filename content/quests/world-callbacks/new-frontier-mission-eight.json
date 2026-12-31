@@ -26,9 +26,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission08",
-          "minimum": 1,
+          "minimum": 2,
           "maximum": 2,
-          "set": 1,
+          "set": 2,
           "read_only": true
         }
       ],
@@ -64,6 +64,20 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 22,
+          "maximum": 22,
+          "set": 22,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission08",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
         }
       ],
       "offerings": [],
@@ -113,12 +127,19 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-          "minimum": 0,
+          "minimum": 22,
           "maximum": 22,
           "set": 23
         },
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission07/hidden_note",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission08",
           "minimum": 1,
           "maximum": 1,
           "set": 1,

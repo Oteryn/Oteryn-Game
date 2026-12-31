@@ -16,7 +16,7 @@ impl DurabilityRoot {
         bundle_digest: [u8; 32],
     ) -> Result<Option<i64>, DurabilityError> {
         let node = node.clone();
-        self.issue_due_step_pass().await?
+        self.try_issue_semantic_pass()?
             .run(move |holder, deadline| Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 if !effects::world_current(&mut tx, identity.firing_id).await?

@@ -17,6 +17,18 @@ fn fresh_corpse_mode_is_explicit_bounded_and_reward_bound() -> Result<(), String
         |row: &serde_json::Value| serde_json::json!({"schema":1,"callbacks":[row]}).to_string();
     let mut corpse = parse(&document(&row))?;
     assert_ne!(gated_binding(&corpse.remove(0))?, original);
+    let mut alternate = row.clone();
+    alternate["fresh_corpse_alternates"] = serde_json::json!(["oteryn:creature.slug"]);
+    let mut extended = parse(&document(&alternate))?;
+    assert_ne!(
+        gated_binding(&extended.remove(0))?,
+        gated_binding(&parse(&document(&row))?.remove(0))?
+    );
+    alternate["fresh_corpse"] = false.into();
+    assert!(parse(&document(&alternate)).is_err());
+    alternate["fresh_corpse"] = true.into();
+    alternate["fresh_corpse_alternates"] = serde_json::json!([row["creature_target"]]);
+    assert!(parse(&document(&alternate)).is_err());
     row["creature_target"] = serde_json::Value::Null;
     row["give"] = serde_json::Value::Null;
     assert!(

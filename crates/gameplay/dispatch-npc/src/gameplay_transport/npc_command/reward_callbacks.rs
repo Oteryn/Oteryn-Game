@@ -11,11 +11,13 @@ use serde::Deserialize;
 #[cfg(test)]
 mod any_topic_tests;
 pub mod dice;
+mod mount_facts;
 mod offer_match;
 mod offer_topic;
 mod offers;
 mod selection_facts;
 mod storkus;
+pub(super) use mount_facts::read_mounts;
 pub(super) use selection_facts::needs_facts;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::reward_callbacks::{
@@ -139,7 +141,13 @@ pub(super) fn alternate_opening(
     let opening = DIALOGUE
         .openings
         .iter()
-        .find(|row| row.npc == npc && row.keyword == text)?;
+        // Source NPC rules accept a keyword inside a sentence. Settle the
+        // Premium latch before the rule evaluates the in-memory account view.
+        .find(|row| {
+            row.npc == npc
+                && (row.keyword == text
+                    || (row.source.is_none() && crystal_keyword(text, row.keyword)))
+        })?;
     let has_source = match opening.source {
         Some(key) => catalogue.transition(key).is_some(),
         None => NpcRuleCatalog::runtime()
@@ -180,7 +188,7 @@ pub(super) fn needs_quest_clock<H: NpcHost>(
 }
 
 /// The live conditions a question row may ask for. An owner in use admits no such row.
-fn actor_conditions<H: NpcHost>(
+pub(super) fn actor_conditions<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
@@ -256,7 +264,7 @@ pub(super) fn prepare<H: NpcHost>(
     runtime: &ChannelRuntimeV1,
     observation: RewardObservation<'_>,
     phase: Phase,
-) -> Option<Step> {
+) -> Option<(Step, Option<u64>)> {
     let RewardObservation {
         inventory,
         quest_now,
@@ -334,7 +342,26 @@ pub(super) fn prepare<H: NpcHost>(
             .is_some_and(|state| {
                 catalogue::awaiting_gnomally_amount(state, &context, actor, intent.npc_actor)
             });
+    // Withhold a confirmation prompt when its item cannot be materialized.
     let offers = offers.iter().filter(|offer| {
+        if let Some(requirement) = &offer.account_mount {
+            let Some(owned) = inventory.and_then(|facts| facts.mounts.get(&requirement.key)) else {
+                return false;
+            };
+            if *owned != requirement.owned {
+                return false;
+            }
+        }
+        if !cartography_map_available
+            && offer.next_topic != 0
+            && callbacks.iter().any(|callback| {
+                callback.npc == context.2
+                    && callback.topic == offer.next_topic
+                    && DIALOGUE.map_callbacks.contains(&callback.key.as_str())
+            })
+        {
+            return false;
+        }
         !(amount_prompt && offer.npc == context.2 && offer.keywords == [DIALOGUE.items])
     });
     let santa_story = context.2 == DIALOGUE.ruprecht
@@ -421,6 +448,11 @@ pub(super) fn prepare<H: NpcHost>(
         }
     };
     let mut append_story = santa_story;
+    let mut dismiss = None;
+    let mut transition = |key: &str| {
+        dismiss = super::reward_dismissal::generation(key, context.1);
+        Some(key.to_owned())
+    };
     let step = quest_dialogue::prepare(
         admission,
         actor,
@@ -729,7 +761,7 @@ pub(super) fn prepare<H: NpcHost>(
                         let player = player.to_string();
                         let npc = npc.to_string();
                         return Some(Choice {
-                            transition: Some(callback.key.clone()),
+                            transition: transition(&callback.key),
                             next_topic: Some(Topic::from(callback.next_topic)),
                             reply: callback
                                 .reply
@@ -741,7 +773,7 @@ pub(super) fn prepare<H: NpcHost>(
                                 .collect(),
                         });
                     }
-                    let mut selected = matching_stage.clone().filter(|c| {
+                    let selected = matching_stage.clone().filter(|c| {
                         (c.quest != DIALOGUE.twenty_miles || meets_requirements(c))
                             && c.inventory.iter().all(|rule| {
                                 inventory.is_some_and(|facts| {
@@ -750,16 +782,15 @@ pub(super) fn prepare<H: NpcHost>(
                                             .first_fish
                                             .as_ref()
                                             .is_some_and(|(_, stack)| rule.holds(stack))
+                                    } else if rule.equipped_head {
+                                        facts.equipped.contains(&rule.item)
                                     } else {
                                         rule.holds(&facts.quantities)
                                     }
                                 })
                             })
                     });
-                    if let Some(callback) = selected.next() {
-                        if !callback.accepts_npc_match(selected.next().is_some()) {
-                            return None;
-                        }
+                    if let Some(callback) = dice::choose(command, selected) {
                         if !meets_level(callback.minimum_level, callback.maximum_level)
                             && let Some(mut choice) = refusal(
                                 &callback.failure_reply,
@@ -786,7 +817,7 @@ pub(super) fn prepare<H: NpcHost>(
                             failure_topic = Some(0);
                         }
                         return Some(Choice {
-                            transition: Some(callback.key.clone()),
+                            transition: transition(&callback.key),
                             next_topic: Some(Topic::from(callback.next_topic)),
                             reply: if callback.npc == DIALOGUE.trooper
                                 && callback.key.starts_with(DIALOGUE.parcel_prefix)
@@ -849,6 +880,22 @@ pub(super) fn prepare<H: NpcHost>(
                     } else {
                         choice = Some(spoken(offer));
                     }
+                }
+                if choice.is_none()
+                    && topic != 0
+                    && placement
+                    && let Some(line) = offers.clone().find_map(|offer| {
+                        offer
+                            .cancel_reply
+                            .as_ref()
+                            .filter(|_| offer.next_topic == topic && offer.matches_npc(&context.2))
+                    })
+                {
+                    return Some(Choice {
+                        transition: None,
+                        next_topic: Some(Topic::default()),
+                        reply: vec![line.clone()],
+                    });
                 }
                 if choice.is_some() || !spike_commission {
                     return choice;
@@ -954,7 +1001,7 @@ pub(super) fn prepare<H: NpcHost>(
                     failure_topic = offer.failure_topic.or(failure_topic);
                 }
                 let mut choice = spoken(offer);
-                choice.transition.clone_from(&offer.transition);
+                choice.transition = offer.transition.as_deref().and_then(&mut transition);
                 if context.2 == collection.npc
                     && text == collection.mission
                     && offer.next_topic == collection.collection_topic
@@ -969,16 +1016,26 @@ pub(super) fn prepare<H: NpcHost>(
             // Earlier stages may share the terminal reward's keyword. Grizzly's
             // dedicated native dialogue and admitted programmes retain those stages;
             // the locked reward writer still proves every source predicate.
+            // A repeatable completion owns its exact payout request even when
+            // the NPC also has a travel programme. Replay must reach the locked
+            // stage check, which refuses the already settled batch.
+            let payout = callbacks.clone().any(|c| {
+                c.per_occurrence_mint
+                    && c.completes
+                    && c.keywords.iter().any(|word| word == &text)
+                    && matches_reward_request(c, &context.2, topic.number, &text)
+            });
             if context.2 == oteryn_gameplay_quests::quest::grizzly_adams::NPC
-                || oteryn_gameplay_quests::quest::npc_rules::NpcRuleCatalog::runtime()
-                    .ok()
-                    .and_then(|source| {
-                        source
-                            .admitted_for_npc(&context.2, catalogue)
-                            .ok()
-                            .flatten()
-                    })
-                    .is_some()
+                || !payout
+                    && oteryn_gameplay_quests::quest::npc_rules::NpcRuleCatalog::runtime()
+                        .ok()
+                        .and_then(|source| {
+                            source
+                                .admitted_for_npc(&context.2, catalogue)
+                                .ok()
+                                .flatten()
+                        })
+                        .is_some()
             {
                 return None;
             }
@@ -1008,10 +1065,14 @@ pub(super) fn prepare<H: NpcHost>(
             // through to an unrelated legacy dialogue with the same text.
             let mut matching = callbacks.filter(|c| {
                 matches_reward_request(c, &context.2, topic.number, &text)
+                    // Equipped exchanges were resolved in the current-speaker pass.
+                    // The legacy fallback has no equipment or speaker selection.
+                    && !c.inventory.iter().any(|rule| rule.equipped_head)
                     && c.dice_outcome.is_none()
                     && c.greeting_encounter.is_empty()
                     // These Threatened Dreams NPCs also use "mission" to start
                     // their chapters. Claim that word only for an eligible hand-in.
+                    && !c.eligible_only
                     && !DIALOGUE.eligible_hand_ins.contains(&c.key.as_str())
             });
             let mut callback = matching.next()?;
@@ -1081,7 +1142,7 @@ pub(super) fn prepare<H: NpcHost>(
             failure_topic = callback.failure_topic;
             clear_topic_on_refusal = callback.clear_topic_on_refusal;
             Some(Choice {
-                transition: Some(callback.key.clone()),
+                transition: transition(&callback.key),
                 next_topic: Some(Topic::from(callback.next_topic)),
                 reply: callback_reply(callback),
             })
@@ -1105,9 +1166,11 @@ pub(super) fn prepare<H: NpcHost>(
         if append_story {
             step.append_reply(&DIALOGUE.ruprecht_story);
         }
-        step.with_refusal(refused)
+        let step = step
+            .with_refusal(refused)
             .with_quote_retirement(clear_topic_on_refusal)
-            .with_shop_window(open_shop)
+            .with_shop_window(open_shop);
+        (step, dismiss)
     })
 }
 
@@ -1488,6 +1551,14 @@ pub(super) fn unhandled_confirmation<H: NpcHost>(
                     || !(callback.topic == 0 && callback.completes && callback.give.is_some()))
                 && (callback.topic == topic
                     || requested
+                    // An ownership reply can close a mount quote completely.
+                    // Its confirmation still belongs to the exchange at topic zero.
+                    || (topic == 0 && callback.mount.as_ref().is_some_and(|mount| {
+                        offers::load(admission).is_some_and(|rows| rows.iter().any(|offer| {
+                            offer.matches_npc(&context.2) && offer.next_topic == 0
+                                && offer.account_mount.as_ref().is_some_and(|rule| rule.owned && rule.key == *mount)
+                        }))
+                    }))
                     || (callback.npc == DIALOGUE.gnommander && crystal_keyword(&text, "yes"))
                     // The forge requires a specific offer before it accepts yes.
                     || callback.key == DIALOGUE.steel)

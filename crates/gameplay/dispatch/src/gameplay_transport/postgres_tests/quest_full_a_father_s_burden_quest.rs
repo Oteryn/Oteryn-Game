@@ -1,6 +1,6 @@
 //! Level 25, Premium, at Tereban. The hand-in fixture supplies the six shop
 //! materials and stages both creature deaths. Corpse USE earns sinew and scale.
-//! Slice ends with the cape and XP. The NPC writer cannot pay the 8,000 gp.
+//! The finale grants the cape, XP and 8,000 gp in one claim.
 use super::TestResult;
 use super::classic_quests_fixtures::{install_positions, talk};
 use super::fathers_burden_fixtures::{PREFIX, exercise};

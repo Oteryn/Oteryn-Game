@@ -17,6 +17,9 @@ use oteryn_protocol_oteryn::{
     world_spatial::{StepDirection, StepDisposition},
 };
 
+#[path = "m39_tomes_journey/clock.rs"]
+pub(crate) mod clock;
+
 #[path = "m39_tomes_journey/extra.rs"]
 mod extra;
 
@@ -150,6 +153,7 @@ pub(super) async fn exercise(
         12,
         "two NPC gifts and ten real chest claims"
     );
+    clock::start(h).await?;
     for n in 1..=12 {
         if n == 7 {
             refuse_busy_offer(owner, admitted, cael).await?;
@@ -531,14 +535,7 @@ async fn refuse_busy_offer(
 
 
 async fn elapse_tome_interval(h: &Harness, owner: &mut ComposedFreshAdmission<'_, '_, '_>, admitted: &AdmittedSession) -> TestResult {
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
-    let changed = sqlx::query(
-        "UPDATE game_character_quest_tracks SET value=value-72000 WHERE track_key=$1 AND value>=72000"
-    ).bind("oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery")
-        .execute(&mut *tx).await?;
-    assert_eq!(changed.rows_affected(), 1);
-    tx.commit().await?;
+    clock::advance(h, 72_000).await?;
     owner.refresh_quest_session(admitted.game_session_id, false).await;
     Ok(())
 }

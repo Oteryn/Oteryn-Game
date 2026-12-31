@@ -32,6 +32,7 @@ fn m39_inventory_ranges_distinguish_absence_exact_count_and_overflow() {
     let item = "oteryn:item.tibia.i131".to_owned();
     for (minimum, maximum) in [(0, 0), (1, 1), (2, 5), (0, u32::MAX)] {
         let rule = InventoryRequirement {
+            equipped_head: false,
             item: item.clone(),
             minimum,
             maximum,
@@ -60,6 +61,7 @@ fn m39_quantity_terms_bind_the_reward_but_refusal_speech_does_not()
         "legacy callbacks retain their encoding"
     );
     callback.inventory = vec![InventoryRequirement {
+        equipped_head: false,
         item: "oteryn:item.tibia.i131".into(),
         minimum: 0,
         maximum: 0,

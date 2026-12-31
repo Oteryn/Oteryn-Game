@@ -54,7 +54,6 @@ pub enum Effect {
 
 #[derive(Debug, Clone)]
 pub struct DrinkEffect {
-    pub fluid: u8,
     pub restore: Option<ReferencePotionRestore>,
     pub condition: Option<DrinkCondition>,
 }

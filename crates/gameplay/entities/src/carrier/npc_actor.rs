@@ -799,25 +799,6 @@ mod tests {
     }
 
     #[test]
-    fn an_npc_turns_in_place_through_its_exact_snapshot() {
-        let (mut runtime, actor, _) = movement_fixture();
-        let mut positions = runtime.borrow_movement_position();
-        let placed = positions.read(actor).expect("placed NPC");
-        let turned = positions
-            .commit_turn(placed, MovementFacing::East)
-            .expect("turn");
-        assert_eq!(turned.facing(), Some(MovementFacing::East));
-        assert_eq!(turned.position(), placed.position());
-        assert_eq!(turned.revision(), placed.revision() + 1);
-        assert_eq!(turned.last_translation_revision(), 0);
-        assert_eq!(positions.read(actor), Ok(turned));
-        assert_eq!(
-            positions.commit_turn(placed, MovementFacing::North),
-            Err(CarrierError::PositionSnapshotMismatch)
-        );
-    }
-
-    #[test]
     fn npc_movement_commits_the_native_slot_and_updates_facing_visibility_and_occupancy() {
         let (mut runtime, actor, other) = movement_fixture();
         let mut snapshot = runtime

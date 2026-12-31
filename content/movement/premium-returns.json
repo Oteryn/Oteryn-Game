@@ -1,0 +1,9 @@
+[
+  {
+    "source": "Crystal 201189f8 data-global/startup/tables/item.lua:3378-3384 AID 50241, scripts/movements/rookgaard/premium_bridge.lua:1-22",
+    "ground": 10904,
+    "entries": [[32063, 32192, 7], [32063, 32193, 7]],
+    "destination": [32066, 32192, 7],
+    "effect": 13
+  }
+]

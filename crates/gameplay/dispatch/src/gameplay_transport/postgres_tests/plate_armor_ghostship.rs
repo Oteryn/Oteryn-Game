@@ -31,7 +31,7 @@ const START: TilePos = TilePos {
     y: 32022,
     floor: -6,
 };
-const GHOSTSHIP: (i32, i32, i16) = (33324, 32173, 6);
+const GHOSTSHIP: (i32, i32, i16) = (33330, 32174, 5);
 const DARASHIA: (i32, i32, i16) = (33289, 32481, 6);
 
 #[test]
@@ -115,6 +115,7 @@ fn scenario(ghostship: bool) -> TestResult {
             2,
         )?;
         deps.combat_room = Some(room);
+        let premium = super::plate_armor_fixtures::current_premium(&h).await?;
         // Fearless sails to Darashia with Premium only.
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
         h.root
@@ -150,6 +151,9 @@ fn scenario(ghostship: bool) -> TestResult {
                 &catalogue.service_model_for_project().map_err(debug)?,
             )));
         let session = deps.admitted.game_session_id;
+        owner.premium_coordinator = Some(&premium);
+        owner.admit_premium(id(40), session);
+        assert!(owner.session_premium_gate(session).await.premium_current());
         owner
             .states
             .chat
@@ -377,6 +381,7 @@ async fn retry_darashia(
     let mut different_destination = request;
     different_destination.arrival.destination.x = GHOSTSHIP.0;
     different_destination.arrival.destination.y = GHOSTSHIP.1;
+    different_destination.arrival.destination.floor = GHOSTSHIP.2;
     assert!(matches!(
         slot.commit_npc_travel(
             &h.root, owner.character, &h.node, current, different_destination, &owner.premium_coordinator,
@@ -391,7 +396,7 @@ async fn reach_coffin(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     deps: &Dependencies,
 ) -> TestResult {
-    use super::quest_world_callbacks_fixtures::wire;
+    use super::quest_command_wire_fixtures::wire;
     use StepDirection::{East, North, South, West};
 
     let mut admitted = deps.admitted;
@@ -414,6 +419,12 @@ async fn reach_coffin(
     // Cross the rope bridge and approach the aft hatch over bare deck tiles.
     // Below deck, go around the bloodstains and use the coffin from the east.
     for (direction, count, destination) in [
+        // Fandom Plate Armor Quest/Spoiler: descend before crossing the gangplank.
+        (North, 1, (33330, 32174, 6)),
+        (West, 1, (33329, 32174, 6)),
+        (North, 2, (33329, 32172, 6)),
+        (West, 5, (33324, 32172, 6)),
+        (South, 1, (33324, 32173, 6)),
         (South, 9, (33324, 32182, 6)),
         (West, 3, (33321, 32182, 6)),
         (South, 2, (33321, 32184, 6)),

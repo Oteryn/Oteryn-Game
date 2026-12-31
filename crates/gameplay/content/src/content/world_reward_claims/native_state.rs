@@ -131,7 +131,16 @@ pub(super) fn reconciled(definition: &serde_json::Map<String, Value>) -> bool {
         }
     }
     match definition.get("data_holds") {
-        None => root_charge.is_some(),
+        None => {
+            root_charge.is_some()
+                || (definition.get("readiness").and_then(Value::as_str) == Some("ready")
+                    && recipes.iter().all(|recipe| {
+                        recipe["root_text"].is_string()
+                            || recipe["contents"].as_array().is_some_and(|children| {
+                                children.iter().any(|child| child["text"].is_string())
+                            })
+                    }))
+        }
         Some(Value::Array(holds)) => holds.is_empty() || holds == &expected_holds,
         _ => false,
     }

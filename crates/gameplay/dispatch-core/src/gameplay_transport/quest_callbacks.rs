@@ -58,6 +58,7 @@ fn loads_callback_routes() {
 }
 
 pub mod annihilator;
+pub mod chest_feedback;
 pub mod court_warlock;
 pub mod creature_effects;
 pub mod daily_world_gates;

@@ -127,11 +127,55 @@ pub(super) async fn exercise(
     assert_eq!(stage(h, ASSIGNMENT).await?, None);
     assert_eq!(carried(h, MAP).await?, 0);
 
-    let assignment = talk_outcome(owner, admitted, rotem, first + 2, "map").await?;
+    let offer = talk_outcome(owner, admitted, rotem, first + 2, "map").await?;
+    assert!(!offer.inventory_changed);
+    assert!(
+        offer
+            .conversation
+            .ok_or("map offer")?
+            .lines
+            .join(" ")
+            .contains("charting the world - interested?")
+    );
+    assert_eq!(stage(h, ASSIGNMENT).await?, None);
+    talk_outcome(owner, admitted, rotem, first + 3, "no").await?;
+    assert_eq!(carried(h, MAP).await?, 0);
+    talk_outcome(owner, admitted, rotem, first + 4, "map").await?;
+    let assignment = talk_outcome(owner, admitted, rotem, first + 5, "yes").await?;
+    assert!(
+        assignment
+            .conversation
+            .ok_or("assignment")?
+            .lines
+            .join(" ")
+            .contains("above and below sea level")
+    );
     assert!(assignment.inventory_changed);
     assert_eq!(stage(h, ASSIGNMENT).await?, Some(1));
     assert_eq!(carried(h, MAP).await?, 1);
-    talk_outcome(owner, admitted, rotem, first + 3, "report").await?;
+    let replay = talk_outcome(owner, admitted, rotem, first + 5, "yes").await?;
+    assert!(!replay.inventory_changed);
+    assert_eq!(carried(h, MAP).await?, 1);
+    let list = talk_outcome(owner, admitted, rotem, first + 6, "list").await?;
+    assert!(
+        list.conversation
+            .ok_or("landmarks")?
+            .lines
+            .join(" ")
+            .contains("iceberg")
+    );
+    let progress = talk_outcome(owner, admitted, rotem, first + 7, "map").await?;
+    assert!(!progress.inventory_changed);
+    let reminder = talk_outcome(owner, admitted, rotem, first + 8, "yes").await?;
+    assert!(
+        reminder
+            .conversation
+            .ok_or("survey reminder")?
+            .lines
+            .join(" ")
+            .contains("How is it going?")
+    );
+    talk_outcome(owner, admitted, rotem, first + 9, "report").await?;
     assert_eq!(stage(h, ASSIGNMENT).await?, Some(1));
 
     let index = owner
@@ -220,9 +264,9 @@ pub(super) async fn exercise(
     }
 
     super::l6_native_signs_fixtures::relocate(owner, actor, session, start).await?;
-    talk_outcome(owner, admitted, rotem, first + 4, "hi").await?;
-    talk_outcome(owner, admitted, rotem, first + 5, "report").await?;
-    talk_outcome(owner, admitted, rotem, first + 6, "report").await?;
+    talk_outcome(owner, admitted, rotem, first + 10, "hi").await?;
+    talk_outcome(owner, admitted, rotem, first + 11, "report").await?;
+    talk_outcome(owner, admitted, rotem, first + 12, "report").await?;
     assert_eq!(stage(h, ASSIGNMENT).await?, Some(2));
     assert_eq!(carried(h, MAP).await?, 1);
     // The report grants the achievement at once; no counted progress row exists.

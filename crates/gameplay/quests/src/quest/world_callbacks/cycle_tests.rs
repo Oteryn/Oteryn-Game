@@ -4,7 +4,7 @@ use super::*;
 fn cycle_reward_requires_a_preserved_nonnegative_local_epoch() -> Result<(), String> {
     let mut callback = load()?
         .into_iter()
-        .find(|c| c.key == "oteryn:quest-callback/l2-djinn-tear-fountain")
+        .find(|c| c.key == "oteryn:quest-callback/children-poison-chest")
         .ok_or("existing World reward")?;
     assert!(
         serde_json::to_value(&callback.effects)

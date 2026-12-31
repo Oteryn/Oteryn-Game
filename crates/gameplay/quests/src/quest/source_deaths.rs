@@ -2,7 +2,7 @@
 //! HeartBossDeath: creaturescripts_heart_boss_death.lua:26-138 (room players);
 //! Court Warlock: court_warlock_fight.lua:323-329 (room players);
 //! MagmaBubbleDeath: creaturescripts_magma_bubble_death.lua:12-23 (damage map);
-//! GoblinLeaderDeath: creaturescripts_goblin_leader_kill.lua:3-8 (damaging players).
+//! GoblinLeaderDeath: creaturescripts_goblin_leader_kill.lua:3-8 (candidates before the XP split).
 //! Herald: Crystal 9f5a72c creaturescripts_herald_of_fire.lua:43-45, present top-damage player and shared-XP party.
 use super::reward_callbacks::OutfitReward;
 use super::{
@@ -19,6 +19,9 @@ use std::{
 pub struct Effect {
     pub track: String,
     pub default: i64,
+    /// A projected catalogue initial cannot stand in for an earned storage write.
+    #[serde(default)]
+    pub require_stored: bool,
     pub from: Comparison,
     #[serde(default)]
     pub set: Option<i64>,
@@ -93,6 +96,9 @@ pub struct Rule {
     /// A qualified room death credits only a room player who dealt damage.
     #[serde(default)]
     pub requires_damage: bool,
+    /// Damage captures candidates only. The XP split selects one before the write.
+    #[serde(default)]
+    pub highest_experience_only: bool,
     /// A qualified local source rule may require the present most-damage player.
     #[serde(default)]
     pub top_damage_only: bool,
@@ -134,6 +140,12 @@ impl Rule {
 
     pub fn matches_creature(&self, creature: &str) -> bool {
         self.creature == creature || self.creature_aliases.iter().any(|alias| alias == creature)
+    }
+
+    pub fn has_required_storage(&self, stored: &BTreeMap<String, i64>) -> bool {
+        self.effects
+            .iter()
+            .all(|e| !e.require_stored || stored.contains_key(&e.track))
     }
 
     pub fn active(&self, tracks: &BTreeMap<String, i64>) -> bool {
@@ -501,6 +513,13 @@ pub fn tracks_creature(creature: &str) -> bool {
 }
 
 pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
+    active_with_storage(tracks, tracks)
+}
+
+pub fn active_with_storage(
+    tracks: &BTreeMap<String, i64>,
+    stored: &BTreeMap<String, i64>,
+) -> Vec<&'static str> {
     rules().map_or_else(
         |_| Vec::new(),
         |rules| {
@@ -510,6 +529,7 @@ pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
                     !r.encounter_only
                         && r.reward_destination.is_none()
                         && r.creature != ARBAZILOTH_ENRAGED
+                        && r.has_required_storage(stored)
                         && r.active(tracks)
                 })
                 .map(|r| r.transition.as_str())

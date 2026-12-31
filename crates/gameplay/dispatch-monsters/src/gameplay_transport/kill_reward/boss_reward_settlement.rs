@@ -307,7 +307,12 @@ pub fn plan_personal_death_with_slots(
             contribution: participant.contribution,
         })
         .collect::<Vec<_>>();
-    let factors = contribution_loot_factors(&census);
+    // Lever proof is guaranteed even when a different player dealt every hit.
+    let factors = if oteryn_gameplay_encounter_rules::boss::lever_census(boss_key) {
+        vec![1.0; census.len()]
+    } else {
+        contribution_loot_factors(&census)
+    };
     let top = top_contributor(&census);
     let mut contributors = Vec::with_capacity(participants.len());
     for participant in participants {
@@ -333,6 +338,7 @@ pub fn plan_personal_death_with_slots(
     let base_loot = difficulty_table
         .as_ref()
         .unwrap_or(&frozen.reward.loot_table);
+    let guarantee = super::party_reward::Drop::prepare(boss_key, &census, &base_loot.entries)?;
     let mut failure = None;
     // The existing personal-container owner freezes eligibility before invoking the loot
     // callback. A fallible roll rejects the entire death plan; its empty temporary result
@@ -380,6 +386,9 @@ pub fn plan_personal_death_with_slots(
                 _ => Vec::new(),
             };
             let mut items = materialize_plan_with_gems(loot, &facts, gems)?;
+            if let Some(drop) = &guarantee {
+                drop.apply(index, &mut items, &facts)?;
+            }
             if roll_phosphorus_sigil(death, character, level) {
                 let definition = TypedDefinitionRef {
                     family: "Item".into(),

@@ -16,6 +16,14 @@ crate::content_constants! {
     chance_denominator: u64,
     failed_cooldown_ms: u64,
     guard_count: u8,
+    entry_credits: u8,
+    failed: Key,
+    cooldown: Key,
+    opened: Key,
+    explosion: u16,
+    death: u16,
+    slumbering: Key,
+    desecrated: Key,
 }
 
 use std::sync::OnceLock;
@@ -24,6 +32,11 @@ use serde::Deserialize;
 
 use super::{Death, Rules, State};
 
+pub const EXPLOSION: u16 = FACTS.explosion;
+pub const DEATH: u16 = FACTS.death;
+pub const FAILED: &str = FACTS.failed;
+pub const COOLDOWN: &str = FACTS.cooldown;
+pub const OPENED: &str = FACTS.opened;
 pub const KEY: &str = FACTS.key;
 pub const JAR: u16 = FACTS.jar;
 pub const BROKEN: u16 = FACTS.broken;
@@ -33,11 +46,12 @@ pub const WALL_MS: u64 = FACTS.wall_ms;
 pub const BARRIER_MS: u64 = FACTS.barrier_ms;
 pub const BOSS: &str = FACTS.boss;
 pub const GUARD: &str = FACTS.guard;
+pub const ENTRY_CREDITS: u8 = FACTS.entry_credits;
 pub const RULES: Rules = Rules {
     steps: FACTS.steps,
     chance_denominator: FACTS.chance_denominator,
     failed_cooldown_ms: FACTS.failed_cooldown_ms,
-    final_step_guaranteed: true,
+    final_step_guaranteed: false,
     guard_count: FACTS.guard_count,
 };
 
@@ -66,6 +80,13 @@ impl Placement {
 
 #[derive(Deserialize)]
 pub struct Bindings {
+    pub premium: bool,
+    pub keyword: String,
+    pub guides: Vec<String>,
+    pub undead: Vec<String>,
+    pub reward: String,
+    pub reward_homes: Vec<Cell>,
+    pub entrances: [Entrance; 2],
     pub jars: [Placement; RULES.steps as usize],
     pub walls: [Placement; 4],
     boss: [u16; 3],
@@ -122,4 +143,27 @@ pub fn walls(state: State, now: u64) -> (bool, bool) {
         let elapsed = now.saturating_sub(opened);
         (elapsed >= WALL_MS, elapsed >= BARRIER_MS)
     })
+}
+
+// Crystal 201189f8 world.otbm, signed bundle floors.
+#[derive(Clone, Copy, Deserialize)]
+pub struct Entrance {
+    pub from: (u16, u16, i8),
+    pub to: (u16, u16, i8),
+    pub appearance: u16,
+    pub ordinal: u8,
+}
+
+pub fn entry_route(at: (u16, u16, i8)) -> Option<&'static Entrance> {
+    bindings()?.entrances.iter().find(|route| route.from == at)
+}
+
+pub fn guide_reply(state: State) -> &'static str {
+    if state.boss_defeated {
+        FACTS.desecrated
+    } else if state.opened_ms.is_some() {
+        OPENED
+    } else {
+        FACTS.slumbering
+    }
 }

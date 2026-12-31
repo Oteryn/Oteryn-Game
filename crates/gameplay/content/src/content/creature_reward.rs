@@ -187,6 +187,32 @@ impl CreatureRewardTable {
                 );
             }
         }
+        // Crystal 201189f8 creaturescripts_lokathmor.lua:7-9. A scripted
+        // body replaces an absent corpse, never an admitted loot table.
+        static BODIES: std::sync::LazyLock<HashMap<String, u32>> = std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!(
+                "../../../../../content/encounters/bosses/r4_secret_library_bodies.json"
+            ))
+            .expect("scripted death bodies")
+        });
+        for (key, id) in BODIES.iter() {
+            if !self.rows.get(key).is_some_and(Result::is_err) {
+                continue;
+            }
+            if let Some(item) = self.admitted_source_items.get(id) {
+                let mut row = self
+                    .corpse_free_progression
+                    .get(key)
+                    .map(|row| (**row).clone())
+                    .unwrap_or_else(|| corpse_free_row(ExactI64::new(0), None));
+                row.corpse_item = Some(item.clone());
+                // A corpse without loot names itself in place of a table, as in `row`.
+                row.loot_table_ref.get_or_insert_with(|| item.clone());
+                self.reward_boss_corpses
+                    .entry(key.clone())
+                    .or_insert_with(|| Arc::new(row));
+            }
+        }
         for facts in self.encounter_facts.values_mut() {
             facts.soul_core = facts.source_soul_core.as_ref().and_then(|(id, expected)| {
                 self.admitted_source_items
@@ -802,7 +828,7 @@ struct Catalogue<'a> {
     #[serde(borrow)]
     isle_plain_corpses: [(&'a str, &'a str); 6],
     #[serde(borrow)]
-    private_reward_plain_corpses: [(&'a str, &'a str); 3],
+    private_reward_plain_corpses: [(&'a str, &'a str); 4],
     #[serde(borrow)]
     equipment_bags: [&'a str; 3],
     #[serde(borrow)]
@@ -968,7 +994,7 @@ fn crystal_plain_body_id(key: &str) -> Option<u32> {
 }
 
 // These reward bosses mint a verified plain Ground body. Their loot is separate.
-static PRIVATE_REWARD_PLAIN_CORPSES: std::sync::LazyLock<[(&'static str, &'static str); 3]> =
+static PRIVATE_REWARD_PLAIN_CORPSES: std::sync::LazyLock<[(&'static str, &'static str); 4]> =
     std::sync::LazyLock::new(|| DATA.private_reward_plain_corpses);
 
 fn source_plain_corpse_pair(creature: &str, corpse: &SectionRef, private_reward: bool) -> bool {

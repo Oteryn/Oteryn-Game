@@ -199,9 +199,7 @@ pub mod dialogue {
         coin_exchange_cancel, coin_exchange_buy_platinum, coin_exchange_sell_platinum,
         coin_exchange_buy_crystal, coin_exchange_sell_crystal, coin_exchange_destination,
         bank_balance_fortune_top, bank_balance_fortune_large, bank_balance_million,
-        bank_balance_tidy, bank_robbery_thais, bank_robbery_carlin, bank_robbery_venore,
-        bank_robbery_ab_dendriel, bank_robbery_unavailable, bank_robbery_recognition,
-        bank_robbery_reopened, bank_robbery_paid, guild_bank_amount, guild_bank_complete,
+        bank_balance_tidy, bank_robbery_unavailable, guild_bank_amount, guild_bank_complete,
         guild_bank_funds, guild_bank_declined, bank_dialogue_deposit, bank_dialogue_withdraw,
     ], {
         coin_exchange_gold_to_platinum: 2 => ["{}", "{amount}"],

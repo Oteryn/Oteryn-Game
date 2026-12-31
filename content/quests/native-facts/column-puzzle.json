@@ -1,0 +1,15 @@
+{
+  "quest": "oteryn:quest.grimvale_quest",
+  "prefix": "oteryn:quest-callback/questpc7-grimvale-ruins/",
+  "track": "oteryn:quest-progress/questpc7/grimvale/ruins",
+  "first": {"x":33446,"y":31573,"floor":-11},
+  "lever": 9125,
+  "plain": 429,
+  "marked": 463,
+  "goal": [0,1,2,1,0],
+  "message": "*click*",
+  "sources": [
+    "https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Cormaya",
+    "content/world/placements/region-z11-x130-y123.b3:33446-33450,31573-31578"
+  ]
+}

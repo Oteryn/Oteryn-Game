@@ -49,6 +49,9 @@ def ctgap_inventory(root, rows, native):
     shared_bodies["venerable_foam_stalker"] = (
         "Creature", "oteryn:creature.foam_stalker", "definition-r1"
     )
+    shared_bodies["furious_fire_elemental"] = (
+        "Creature", "oteryn:creature.fire_elemental", "definition-r1"
+    )
     creatures = schedules = 0
     attacks = Counter()
     item_operations = Counter()
@@ -72,8 +75,9 @@ def ctgap_inventory(root, rows, native):
         species = key[1].removeprefix("oteryn:creature.")
         if species in shared_bodies:
             # The variant shares its ordinary form's native body: the stronger Asuri
-            # forms (quest_shared_boss_corpses.bind_asuri_princess_corpses) and the
-            # Marapur Foam Stalker (quest_corpse_profiles.bind_marapur_foam_stalker).
+            # forms (quest_shared_boss_corpses.bind_asuri_princess_corpses), the
+            # Marapur Foam Stalker and the Repenters' Furious Fire Elemental
+            # (quest_corpse_profiles.bind_shared_body).
             body = cake.source_profile(active[shared_bodies[species]]["profile"])["data"]
             native_profile = deepcopy(native_profile)
             native_profile["profile"]["details"]["corpse_item"] = deepcopy(

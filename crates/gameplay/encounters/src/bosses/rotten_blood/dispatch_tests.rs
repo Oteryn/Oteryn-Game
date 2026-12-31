@@ -20,6 +20,7 @@ mod tests {
         let hits = dispatch(
             &mut owner,
             RottenBloodEvent::GloomChain {
+                vocation: oteryn_gameplay_content::content::spell_data::Vocation::Knight,
                 origin: RoomPosition {
                     x: 40,
                     y: 40,
@@ -39,11 +40,11 @@ mod tests {
                 },
                 AgonyDamage {
                     actor: 11,
-                    amount: 3_375
+                    amount: 3_082
                 },
                 AgonyDamage {
                     actor: 12,
-                    amount: 4_500
+                    amount: 4_222
                 },
             ]
         );
@@ -52,6 +53,7 @@ mod tests {
             dispatch(
                 &mut owner,
                 RottenBloodEvent::GloomChain {
+                    vocation: oteryn_gameplay_content::content::spell_data::Vocation::Knight,
                     origin: RoomPosition {
                         x: 40,
                         y: 40,

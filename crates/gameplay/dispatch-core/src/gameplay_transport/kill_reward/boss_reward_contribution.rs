@@ -1,6 +1,7 @@
 //! Core part of `gameplay_transport::kill_reward::boss_reward_contribution`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use super::*;
+pub mod phase_hits;
 use crate::durability::boss_encounter::reward_chest::BOSS_REWARD_CONTRIBUTORS_MAX;
 use oteryn_gameplay_encounter_rules::boss::normalized_contribution_scores;
 use oteryn_gameplay_encounters::bosses::reward_chest::RewardParticipation;
@@ -27,6 +28,7 @@ pub struct Participant {
     pub frozen: FrozenBossParticipant,
     active: bool,
     // The amount is owned by the damage ledger and is read only at death.
+    pulled: bool,
     dealt_damage: bool,
     received_revision: u64,
 }
@@ -42,6 +44,7 @@ pub struct Fight {
 #[derive(Debug, Default)]
 pub struct BossContributions {
     fights: Vec<Fight>,
+    phase_hits: Vec<phase_hits::PhaseHit>,
 }
 
 pub fn reward_boss(runtime: &ChannelRuntimeV1, boss: ExactActorRef) -> bool {
@@ -144,6 +147,7 @@ impl BossContributions {
                         },
                     },
                     active: true,
+                    pulled: false,
                     dealt_damage: false,
                     received_revision: 0,
                 });
@@ -172,6 +176,7 @@ impl BossContributions {
         &self,
         boss: ExactActorRef,
         shares: &[crate::foundation::RewardDamageShare],
+        lever_only: bool,
     ) -> Option<Vec<FrozenBossParticipant>> {
         let fight = self.fights.iter().find(|fight| fight.boss == boss);
         if let Some(death) = fight.and_then(|fight| fight.frozen.as_ref()) {
@@ -181,6 +186,7 @@ impl BossContributions {
             fight
                 .participants
                 .iter()
+                .filter(|p| !lever_only || p.pulled)
                 .map(|p| p.frozen.clone())
                 .collect()
         });
@@ -195,7 +201,7 @@ impl BossContributions {
                     participant.lease_generation = lease_generation;
                 }
                 participant.contribution.damage_dealt = share.total;
-            } else {
+            } else if !lever_only {
                 frozen.push(FrozenBossParticipant {
                     character: share.character,
                     session,
@@ -208,7 +214,7 @@ impl BossContributions {
                 });
             }
         }
-        frozen.retain(|p| p.contribution.eligible());
+        frozen.retain(|p| lever_only || p.contribution.eligible());
         frozen.sort_by_key(|p| p.character);
         if frozen.len() > BOSS_REWARD_CONTRIBUTORS_MAX {
             let contributions = frozen.iter().map(|p| p.contribution).collect::<Vec<_>>();
@@ -250,7 +256,11 @@ impl BossContributions {
         if !reward_boss(runtime, boss) {
             return None;
         }
-        let mut participants = self.freeze(boss, shares)?;
+        let policy = runtime.companion_snapshot_including_dead(boss).ok()?;
+        let lever_only = oteryn_gameplay_encounter_rules::boss::lever_census(
+            &policy.state.policy.definition_key,
+        );
+        let mut participants = self.freeze(boss, shares, lever_only)?;
         participants.retain(admit);
         let died_at_unix_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -290,6 +300,23 @@ impl KillSettlementQueue {
             .freeze_death(runtime, boss, shares, reward, admit)
     }
 
+    /// Called on the same runtime turn as the successful switch projection.
+    pub fn register_boss_pull(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        boss: ExactActorRef,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) {
+        if let Some(participant) = self
+            .state()
+            .boss_contributions
+            .participant(runtime, boss, actor, session)
+        {
+            participant.pulled = true;
+        }
+    }
+
     /// Called only after the existing owner confirms a new applied outgoing hit.
     pub fn boss_damage_dealt(
         &self,
@@ -298,6 +325,7 @@ impl KillSettlementQueue {
         actor: ExactActorRef,
         session: GameSessionId,
     ) {
+        self.capture_phase_hit(runtime, boss, actor, session);
         if let Some(participant) = self
             .state()
             .boss_contributions
@@ -329,7 +357,9 @@ impl KillSettlementQueue {
             }
             // Keep scored participants across ticks and refresh visibility for healing.
             fight.participants.retain(|participant| {
-                participant.dealt_damage || participant.frozen.contribution.eligible()
+                participant.pulled
+                    || participant.dealt_damage
+                    || participant.frozen.contribution.eligible()
             });
             for participant in &mut fight.participants {
                 participant.active = false;
@@ -444,7 +474,13 @@ impl KillSettlementQueue {
         boss: ExactActorRef,
         shares: &[crate::foundation::RewardDamageShare],
     ) -> Option<Vec<FrozenBossParticipant>> {
-        self.state().boss_contributions.freeze(boss, shares)
+        let state = self.state();
+        let fights = &state.boss_contributions;
+        let by_lever = fights
+            .fights
+            .iter()
+            .any(|fight| fight.boss == boss && fight.participants.iter().any(|p| p.pulled));
+        fights.freeze(boss, shares, by_lever)
     }
 }
 

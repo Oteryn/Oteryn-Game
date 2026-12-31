@@ -188,6 +188,9 @@ pub async fn drain_due_items_in_transaction(
       WHERE i.lifecycle=1 AND i.quantity=1 AND i.world_id=encode($1,'hex')::uuid
        AND (i.definition_family,i.definition_production_key,i.definition_revision_ref)=(p.definition_family,p.definition_production_key,p.definition_revision)
        AND p.expires_at_unix_ms<=floor(extract(epoch FROM statement_timestamp())*1000)::bigint
+       AND NOT EXISTS (SELECT FROM game_quest_passage_windows w WHERE w.world_id=i.world_id
+            AND w.transition_key='charge/'||i.item_instance_id::text
+            AND w.expires_ms>extract(epoch FROM statement_timestamp())*1000)
        AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_receipts done WHERE done.item_instance_id=i.item_instance_id)
        AND ((g.world_id=i.world_id AND g.channel_id=encode($2,'hex')::uuid AND (g.runtime_scope_ownership_generation=$3::text::numeric OR game_event_item_timer_ground_current(i.item_instance_id,i.world_id,encode($2,'hex')::uuid,$3::text::numeric,g.stack_ordinal)))
          OR (((e.world_id=i.world_id AND bag.character_id=e.character_id) OR eq.world_id=i.world_id)

@@ -181,6 +181,40 @@ fn scenario() -> TestResult {
             .await?
             .ok_or("saved day")?;
         assert!(!day.dog_lady);
+        let news = async |expected: bool| -> TestResult {
+            let board = h
+                .root
+                .world_board_announcements(&authority, &h.node, fence.item_fence(), epoch)
+                .await
+                .map_err(debug)?;
+            let cries = h
+                .root
+                .towncryer_announcements(
+                    &authority,
+                    &h.node,
+                    fence.runtime_scope,
+                    fence.scope_ownership_generation,
+                    epoch,
+                )
+                .await?;
+            assert_eq!(
+                board
+                    .iter()
+                    .filter(|line| line.starts_with("Not again! Noodles"))
+                    .count(),
+                usize::from(expected)
+            );
+            assert_eq!(
+                cries
+                    .iter()
+                    .filter(|line| line.contains("Noodles is gone"))
+                    .count(),
+                usize::from(expected)
+            );
+            Ok(())
+        };
+        news(true).await?;
+        news(true).await?;
         let actions = || async {
             sqlx::query_as::<_, (bool, sqlx::types::Uuid)>(
                 "SELECT returned, character_id FROM game_world_change_escort_actions
@@ -246,8 +280,23 @@ fn scenario() -> TestResult {
             .npc_talk(deps.actor, command(1), talk("hail king"))
             .await;
         assert_eq!(greet.disposition, NpcIntentDisposition::Ok);
+        assert_eq!(
+            greet.conversation.ok_or("royal hail")?.lines,
+            ["I greet thee, my loyal subject Nature helper."]
+        );
+        let missing = owner
+            .npc_talk(deps.actor, command(2), talk("noodles"))
+            .await;
+        assert_eq!(
+            missing.conversation.ok_or("lost dog")?.lines,
+            [
+                "The royal dog has disappeared AGAIN! I bet he's taking a walk somewhere outside of Thais. If you want to help bringing him back, I could hand you one of his leashes."
+            ]
+        );
+        assert!(!missing.inventory_changed);
+        assert!(phase(COLLAR).await?.is_empty());
         let collar = owner
-            .npc_talk(deps.actor, command(2), talk("leashes"))
+            .npc_talk(deps.actor, command(3), talk("leashes"))
             .await;
         assert_eq!(collar.disposition, NpcIntentDisposition::Ok);
         assert!(collar.inventory_changed);
@@ -261,7 +310,7 @@ fn scenario() -> TestResult {
         let item: sqlx::types::Uuid = sqlx::query_scalar(
             "SELECT item_instance_id FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i14156' AND lifecycle=1",
         ).fetch_one(&h.pool).await?;
-        let early = owner.npc_talk(deps.actor, command(3), talk("reward")).await;
+        let early = owner.npc_talk(deps.actor, command(4), talk("reward")).await;
         assert!(!early.unknown && !early.inventory_changed);
         assert!(matches!(
             early.disposition,
@@ -285,7 +334,7 @@ fn scenario() -> TestResult {
             )
         };
         let wrong = use_item(
-            command(4),
+            command(5),
             UseIntent {
                 use_with: Some(king),
                 ..intent.clone()
@@ -296,16 +345,28 @@ fn scenario() -> TestResult {
         .ok_or("selected tool")?;
         assert_eq!(wrong.disposition, UseDisposition::Rejected);
         assert!(phase(CLAIM).await?.is_empty());
-        let claim = use_item(command(5), intent)
+        let claim = use_item(command(6), intent)
             .await
             .map_err(|_| "escort")?
             .ok_or("selected collar")?;
         assert_eq!(claim.disposition, UseDisposition::Committed);
         assert_eq!(phase(CLAIM).await?, [2]);
         assert_eq!(actions().await?, [(false, character)]);
+        news(false).await?;
         assert!(phase(RETURN).await?.is_empty());
         assert_eq!(experience().await?, before_xp);
-        let returned = owner.npc_talk(deps.actor, command(6), talk("reward")).await;
+        let helped = owner
+            .npc_talk(deps.actor, command(7), talk("noodles"))
+            .await;
+        assert_eq!(
+            helped.conversation.ok_or("reward prompt")?.lines,
+            [
+                "You're one of the loyal citizens who helped bring back the royal dog. You absolutely deserve a reward."
+            ]
+        );
+        assert!(!helped.inventory_changed);
+        assert!(phase(RETURN).await?.is_empty());
+        let returned = owner.npc_talk(deps.actor, command(8), talk("reward")).await;
         assert_eq!(returned.disposition, NpcIntentDisposition::Ok);
         assert!(returned.inventory_changed);
         assert_eq!(
@@ -313,7 +374,7 @@ fn scenario() -> TestResult {
             ["Take some gold from my treasury. Here you are."]
         );
         assert_eq!(phase(RETURN).await?, [3]);
-        let replay = owner.npc_talk(deps.actor, command(7), talk("reward")).await;
+        let replay = owner.npc_talk(deps.actor, command(9), talk("reward")).await;
         assert!(!replay.unknown && !replay.inventory_changed);
         assert!(matches!(
             replay.disposition,
@@ -321,6 +382,7 @@ fn scenario() -> TestResult {
         ));
         assert_eq!(phase(RETURN).await?, [3]);
         assert_eq!(actions().await?, [(false, character), (true, character)]);
+        news(false).await?;
         let retained: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM game_item_instances WHERE item_instance_id=$1 AND lifecycle=1)",
         ).bind(item).fetch_one(&h.pool).await?;

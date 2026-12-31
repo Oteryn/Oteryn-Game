@@ -256,15 +256,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &attempt.request.source_definition,
                         1,
                     );
-                    use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::cues;
-                    cues::publish(
-                        &self.states.chat,
-                        &runtime,
-                        &mut states,
-                        actor,
-                        receipt.command.game_session_id(),
-                        cues::of_condition(potion),
-                    );
                 }
                 if let Some(gate) = states.item_uses.gate(&runtime, actor, session) {
                     gate.settle(command.command_id, UseDisposition::Committed, &[]);

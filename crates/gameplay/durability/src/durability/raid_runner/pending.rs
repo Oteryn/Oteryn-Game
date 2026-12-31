@@ -15,7 +15,7 @@ impl DurabilityRoot {
         generation: ScopeOwnershipGeneration,
     ) -> Result<Option<CommittedRaidStep>, DurabilityError> {
         let node = node.clone();
-        self.issue_due_step_pass().await?.run(move |holder, deadline| Box::pin(async move {
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             if !effects::world_current(&mut tx, firing_id).await?
                 || !effects::current(&mut tx, &node, firing_id, channel, generation).await?

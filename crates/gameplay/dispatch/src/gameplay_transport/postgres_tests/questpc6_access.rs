@@ -217,10 +217,32 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
     if let Some(position) = callback.selector.position {
         assert_eq!(position, trigger);
     }
-    assert!(callback.storage.is_empty());
+    let guardian = matches!(callback.selector.unique, Some(2254 | 2255));
+    let tower_rank = match callback.selector.unique {
+        Some(3048..=3050) => Some(1),
+        Some(3051..=3053) => Some(2),
+        _ => None,
+    };
+    if !guardian && tower_rank.is_none() {
+        assert!(callback.storage.is_empty());
+    }
     assert!(callback.offerings.is_empty());
-    assert!(callback.item_on_target.is_none());
-    assert_eq!(callback.teleport, Some(destination));
+    if tower_rank.is_none() {
+        assert!(callback.item_on_target.is_none());
+    }
+    let advanced = if let Some(branch) = &callback.effects.rank_destination
+        && branch.position == destination
+    {
+        assert_eq!(branch.minimum, 2);
+        assert_eq!(
+            branch.track,
+            "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits"
+        );
+        Some(branch)
+    } else {
+        assert_eq!(callback.teleport, Some(destination));
+        None
+    };
 
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "questpc6_fibula_well", false, false)
@@ -273,6 +295,29 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
                     expected: vec![],
                 },
             ], &[])?
+        } else if let Some(source) = callback.selector.native.as_ref()
+            && callback.effects.rank_destination.is_some()
+        {
+            super::quest_world_callbacks_fixtures::world_cells(
+                &callback,
+                trigger,
+                source.appearance,
+                source.ordinal,
+                &[],
+                &[],
+                None,
+                &[destination],
+            )?
+        } else if callback.selector.unique == Some(2253) {
+            super::quest_world_callbacks_fixtures::world_with_extra(
+                &callback,
+                trigger,
+                100,
+                1,
+                &[(destination, 2576), (pos((32933, 32281, -13)), 2576)],
+                &[],
+                None,
+            )?
         } else {
             world(&callback, trigger)?
         };
@@ -336,6 +381,13 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
             .bind(generation.identity().server_artifact_digest().as_slice())
             .bind(generation.identity().client_artifact_digest().as_slice())
             .bind(activated.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+        if guardian || tower_rank.is_some() || callback.selector.unique == Some(2253) {
+            super::full_world_support::publish_pvp_field_policy(
+                &h,
+                fence.item_fence().runtime_scope,
+            )
+            .await?;
+        }
         let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
         h.root
             .initialize_admission_equipment(
@@ -347,9 +399,70 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
             )
             .await
             .map_err(debug)?;
+        if tower_rank.is_some() {
+            let template = crate::durability::starter_grant::StarterTemplate {
+                definition: super::viola_book_fixtures::definition(2854),
+                ..crate::durability::starter_grant::StarterTemplate::main()
+            };
+            h.root
+                .grant_starter_items(
+                    &authority,
+                    &h.node,
+                    &fence.item_fence(),
+                    &super::full_world_support::NativeItemWeights(
+                        generation.native_gameplay().ok_or("native")?,
+                    ),
+                    &template,
+                )
+                .await
+                .map_err(debug)?;
+        }
+        let premium;
+        if guardian || tower_rank.is_some() {
+            use crate::gameplay_transport::spell_premium_coordinator::{
+                SpellPremiumCoordinator, purchase_fixture,
+            };
+            let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+            h.root
+                .latch_premium_activation(
+                    &activation.activation_id,
+                    activation.switch_over_us,
+                    activation.switch_over_us + 60_000_000,
+                )
+                .await
+                .map_err(debug)?;
+            premium = SpellPremiumCoordinator::new(
+                consumer,
+                Some(clock),
+                Some(activation),
+                Some(h.root.clone()),
+            );
+            owner.premium_coordinator = Some(&premium);
+        }
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
         owner.admit_quest_session(&admitted).await;
+        if guardian || tower_rank.is_some() {
+            assert!(owner.track_restored(
+                admitted.game_session_id,
+                deps.actor,
+                &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+                fence,
+            ));
+        }
+        if let Some(rank) = advanced {
+            super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+                &h,
+                &owner,
+                &admitted,
+                &[(rank.track.clone(), rank.minimum)],
+                123,
+            )
+            .await?;
+            owner
+                .refresh_quest_session(admitted.game_session_id, false)
+                .await;
+        }
         let before = owner
             .root
             .read_character_quest_state(&authority, fence.character_id)
@@ -379,7 +492,54 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
                 ),
             ),
         };
-        let command = if callback.trigger == Trigger::Use {
+        let command = if let Some(rank) = tower_rank {
+            use oteryn_gameplay_quests::quest::world_callbacks::Offering;
+            let pearl = Offering {
+                position: start,
+                item: "oteryn:item.tibia.i5021".into(),
+                count: 1,
+            };
+            super::quest_world_callbacks_fixtures::input_item(
+                &owner,
+                fence.item_fence(),
+                &pearl,
+                56,
+                true,
+            )
+            .await?;
+            let _ = wire(&owner, &mut admitted, 1, kind, payload.clone()).await?;
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(deps.actor)
+                    .map_err(debug)?
+                    .position(),
+                origin
+            );
+            let used: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_quest_callback_consumptions")
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert_eq!(used, 0, "no pearl charge before joining an order");
+            super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+                &h,
+                &owner,
+                &admitted,
+                &[(
+                    "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits".into(),
+                    rank,
+                )],
+                122,
+            )
+            .await?;
+            owner
+                .refresh_quest_session(admitted.game_session_id, false)
+                .await;
+            owner.clock_origin -= std::time::Duration::from_secs(2);
+            2
+        } else if callback.trigger == Trigger::Use {
             let stale = WorldObjectTarget {
                 expected_revision: 1,
                 ..target
@@ -448,6 +608,38 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
                 .position(),
             local(destination)
         );
+        // The two Guardian arrivals also record the discovery. All other passages
+        // remain stateless, and the same command must preserve either result.
+        let before = if tower_rank.is_some() {
+            let after = owner
+                .root
+                .read_character_quest_state(&authority, fence.character_id)
+                .await
+                .map_err(debug)?;
+            assert_eq!(
+                after
+                    .tracks()
+                    .get(&callback.storage[0].track)
+                    .copied()
+                    .unwrap_or_default(),
+                0
+            );
+            after
+        } else if guardian {
+            assert_eq!(callback.achievements, ["oteryn:achievement/lucid_dreamer"]);
+            assert_eq!(callback.storage.len(), 1);
+            let after = owner
+                .root
+                .read_character_quest_state(&authority, fence.character_id)
+                .await
+                .map_err(debug)?;
+            let track = &callback.storage[0].track;
+            assert_eq!(before.tracks().get(track), None);
+            assert_eq!(after.tracks().get(track), Some(&1));
+            after
+        } else {
+            before
+        };
         assert_eq!(
             owner
                 .root
@@ -460,10 +652,14 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
             sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts")
                 .fetch_one(&h.pool)
                 .await?;
-        assert_eq!(
-            receipts, 0,
-            "stateless travel must not fabricate quest progress"
-        );
+        if guardian || tower_rank.is_some() {
+            assert_eq!(receipts, 1);
+        } else {
+            assert_eq!(
+                receipts, 0,
+                "stateless travel must not fabricate quest progress"
+            );
+        }
         // Retrying the same client command cannot teleport twice or add receipts.
         let replay = wire(&owner, &mut admitted, command, kind, payload).await?;
         assert_eq!(replay, reply);
@@ -485,6 +681,49 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
                 .map_err(debug)?,
             before
         );
+        if tower_rank.is_some() {
+            let used: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_quest_callback_consumptions")
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert_eq!(used, 1, "one pearl after exact replay");
+        }
+        if guardian {
+            let counts: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_character_quest_receipts), \
+                        (SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1)",
+            )
+            .bind(&callback.achievements[0])
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(counts, (1, 1), "one Guardian discovery after replay");
+        }
+        if callback.selector.unique == Some(2253) {
+            use oteryn_protocol_oteryn::world_spatial::{
+                StepDirection, StepDisposition, decode_step_result, encode_step_intent,
+            };
+            let map = owner.bundle_map().ok_or("maze")?;
+            assert!(map.facts.movement_speech_since(0).is_empty());
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(std::time::Duration::from_secs(2))
+                .ok_or("clock")?;
+            let north = encode_step_intent(StepDirection::North);
+            let moved = wire(&owner, &mut admitted, command + 1, 1, north.clone()).await?;
+            assert_eq!(
+                decode_step_result(&moved).map_err(debug)?,
+                StepDisposition::Moved
+            );
+            let repeat = wire(&owner, &mut admitted, command + 1, 1, north).await?;
+            assert_eq!(repeat, moved);
+            let cues = owner
+                .bundle_map()
+                .ok_or("maze")?
+                .facts
+                .movement_speech_since(0);
+            assert_eq!(cues.len(), 1, "clock speech on first entry only");
+            assert_eq!(cues[0].1.speaker, deps.actor);
+        }
         println!(
             "POSTGRES_CASE_COMPLETED {name} duration={:?}",
             started.elapsed()
@@ -517,6 +756,73 @@ fn questpc6_cults_orc_passages_preserve_progress_and_replay() -> TestResult {
             stateless_callback(name, pos(origin), pos(destination))?;
         }
         Ok(())
+    })
+}
+
+#[test]
+fn brotherhood_sacrifice_step_replay() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("brotherhood-passage", || {
+        for landing in [(32790, 32227, -14), (32784, 32226, -14)] {
+            stateless_callback(
+                "dreamers-challenge/brotherhood-passage",
+                pos((32788, 32227, -14)),
+                pos(landing),
+            )?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn nightmare_tower_rank_step_and_pearl_replay() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("nightmare-tower", || {
+        let rows = oteryn_gameplay_quests::quest::world_callbacks::load()?;
+        for id in [3048, 3051] {
+            let portal = rows
+                .iter()
+                .find(|row| row.selector.unique == Some(id))
+                .ok_or("tower")?;
+            stateless_callback(
+                &portal.key,
+                portal.selector.position.ok_or("source")?,
+                portal.teleport.ok_or("destination")?,
+            )?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn dreamer_guardian_step_replay() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("guardian-step", || {
+        stateless_callback(
+            "dreamers_challenge_quest/maze_2254",
+            pos((32933, 32269, -13)),
+            pos((32753, 32344, -14)),
+        )
+    })
+}
+
+#[test]
+fn dreamer_clock_step_replay() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("clock-step", || {
+        stateless_callback(
+            "dreamers_challenge_quest/maze_2253",
+            pos((32976, 32271, -14)),
+            pos((32933, 32282, -13)),
+        )
     })
 }
 

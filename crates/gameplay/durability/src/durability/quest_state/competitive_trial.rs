@@ -1,3 +1,5 @@
+mod notices;
+
 use super::{BTreeMap, DurabilityError, DurabilityRoot, QuestTrackChange};
 use crate::foundation::WorldId;
 use oteryn_gameplay_quests::quest::last_creep_native::{self as last_creep, CompetitiveTrial};

@@ -1025,6 +1025,7 @@ async fn city_journey(
     let [iriana, jimmy] = install_city_npcs(owner, admitted, &city_npc_table()?).await?;
     assert_eq!(completion_receipts(h).await?, 0);
     assert_eq!(track(h, CITY_STAGE).await?, -1);
+    framed_talk(owner, admitted, iriana, "hi", NpcIntentDisposition::Ok, Some("Are you here to help me? That masked guy has stolen my complete daily earnings! Ask me for a quest if you are willing to help me.")).await?;
     framed_talk(
         owner,
         admitted,
@@ -1036,6 +1037,7 @@ async fn city_journey(
     .await?;
     assert_eq!(track(h, CITY_STAGE).await?, 1);
 
+    framed_talk(owner, admitted, iriana, "quest", NpcIntentDisposition::Ok, Some("I've seen you writing down what needs to be done. Take a look at your notes instead of bothering me.")).await?;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
     city_route::roof_to_door(owner, admitted, deadline).await?;
     assert_eq!(track(h, PURSUIT).await?, PURSUIT_COMPLETE);
@@ -1089,6 +1091,15 @@ async fn finish_city(
         owner,
         admitted,
         jimmy,
+        "hi",
+        NpcIntentDisposition::Ok,
+        Some("Hello my friend. What's up?"),
+    )
+    .await?;
+    framed_talk(
+        owner,
+        admitted,
+        jimmy,
         "quest",
         NpcIntentDisposition::Ok,
         None,
@@ -1097,6 +1108,15 @@ async fn finish_city(
     assert_eq!(track(h, CITY_STAGE).await?, 4);
     assert_eq!((live(h, 8772).await?, live(h, 8773).await?), (0, 1));
     relocate_city(owner, admitted, city_start()).await?;
+    framed_talk(
+        owner,
+        admitted,
+        iriana,
+        "hi",
+        NpcIntentDisposition::Ok,
+        Some("Hello there. Wanna buy some fishing equipment? Just ask me for a trade."),
+    )
+    .await?;
     framed_talk(
         owner,
         admitted,
@@ -1269,6 +1289,15 @@ async fn jimmy_ambush(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
+    framed_talk(
+        owner,
+        admitted,
+        jimmy,
+        "hi",
+        NpcIntentDisposition::Ok,
+        Some("Not bad, not bad....why did you follow me?"),
+    )
+    .await?;
     framed_talk(
         owner,
         admitted,

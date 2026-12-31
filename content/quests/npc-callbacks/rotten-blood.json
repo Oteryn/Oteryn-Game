@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/rotten-blood/crimson-offering",
+      "quest": "oteryn:quest/rotten-blood",
+      "npc": "oteryn:npc.altar",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Your sacrifice has been accepted, mortal. Embrace your reward!"
+      ],
+      "requires_completed_quests": [
+        "oteryn:quest/rotten-blood"
+      ],
+      "repeatable": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i43855",
+          "count": 5
+        },
+        {
+          "item": "oteryn:item.tibia.i43854",
+          "count": 5
+        }
+      ],
+      "fee": {
+        "gold": 50000000,
+        "include_bank": true
+      },
+      "give": {
+        "item": "oteryn:item.tibia.i43895",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "clear_topic_on_refusal": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Crimson_Offering",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/altar.lua#L53-L74"
+      ]
+    }
+  ]
+}

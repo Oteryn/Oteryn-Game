@@ -64,6 +64,157 @@
     "source": "https://tibia.fandom.com/wiki/Darashia and https://tibia.fandom.com/wiki/Plate_Armor_Quest?oldid=898699 require Premium for this passage, overriding premium=false in crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_fearless.lua:85-98"
   },
   {
+    "key": "oteryn:service.travel.captain_fearless/oramond",
+    "keyword": "oramond",
+    "price": 130,
+    "premium": true,
+    "x": 33479,
+    "y": 31985,
+    "floor": 7,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/rathleton/rank",
+        "minimum": 3,
+        "maximum": 4
+      }
+    ],
+    "source": "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Citizen_Rank https://tibia.fandom.com/wiki/Captain_Fearless crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_fearless.lua"
+  },
+  {
+    "key": "oteryn:service.travel.captain_gulliver/edron",
+    "keyword": "edron",
+    "price": 110,
+    "premium": false,
+    "x": 33175,
+    "y": 31764,
+    "floor": 6,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/rathleton/rank",
+        "minimum": 3,
+        "maximum": 4
+      }
+    ],
+    "source": "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Citizen_Rank https://tibia.fandom.com/wiki/Captain_Gulliver crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_gulliver.lua"
+  },
+  {
+    "key": "oteryn:service.travel.captain_gulliver/issavi",
+    "keyword": "issavi",
+    "price": 120,
+    "premium": false,
+    "x": 33902,
+    "y": 31462,
+    "floor": 6,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/rathleton/rank",
+        "minimum": 3,
+        "maximum": 4
+      }
+    ],
+    "source": "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Citizen_Rank https://tibia.fandom.com/wiki/Captain_Gulliver crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_gulliver.lua"
+  },
+  {
+    "key": "oteryn:service.travel.captain_gulliver/krailos",
+    "keyword": "krailos",
+    "price": 60,
+    "premium": false,
+    "x": 33493,
+    "y": 31712,
+    "floor": 6,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/rathleton/rank",
+        "minimum": 3,
+        "maximum": 4
+      }
+    ],
+    "source": "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Citizen_Rank https://tibia.fandom.com/wiki/Captain_Gulliver crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_gulliver.lua"
+  },
+  {
+    "key": "oteryn:service.travel.captain_gulliver/port_hope",
+    "keyword": "port_hope",
+    "price": 200,
+    "premium": false,
+    "x": 32527,
+    "y": 32784,
+    "floor": 6,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/rathleton/rank",
+        "minimum": 3,
+        "maximum": 4
+      }
+    ],
+    "source": "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Citizen_Rank https://tibia.fandom.com/wiki/Captain_Gulliver crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_gulliver.lua"
+  },
+  {
+    "key": "oteryn:service.travel.captain_gulliver/travora",
+    "keyword": "travora",
+    "price": 0,
+    "premium": false,
+    "x": 32055,
+    "y": 32368,
+    "floor": 6,
+    "postman": false,
+    "carpet": false,
+    "held": false,
+    "native_addition": true,
+    "ticket": {
+      "track": "oteryn:quest-progress/travora/ticket_purchased",
+      "valid_for_seconds": 86400
+    },
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/rathleton/rank",
+        "minimum": 3,
+        "maximum": 4
+      }
+    ],
+    "source": "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Citizen_Rank https://tibia.fandom.com/wiki/Captain_Gulliver crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_gulliver.lua"
+  },
+  {
+    "key": "oteryn:service.travel.captain_gulliver/venore",
+    "keyword": "venore",
+    "price": 130,
+    "premium": false,
+    "x": 32954,
+    "y": 32022,
+    "floor": 6,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/rathleton/rank",
+        "minimum": 3,
+        "maximum": 4
+      }
+    ],
+    "source": "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Citizen_Rank https://tibia.fandom.com/wiki/Captain_Gulliver crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_gulliver.lua"
+  },
+  {
     "key": "oteryn:service.travel.captain_jack/tibia",
     "keyword": "tibia",
     "price": 0,
@@ -76,6 +227,27 @@
     "carpet": false,
     "native_addition": true,
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_jack.lua:53-55:sha256:48732866d24fdd4f5d06f13270c3b234aabd27e8d0d64f7dc2e664e0549b2dcd"
+  },
+  {
+    "key": "oteryn:service.travel.captain_seahorse/oramond",
+    "keyword": "oramond",
+    "price": 110,
+    "premium": true,
+    "x": 33479,
+    "y": 31985,
+    "floor": 7,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/rathleton/rank",
+        "minimum": 3,
+        "maximum": 4
+      }
+    ],
+    "source": "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Citizen_Rank https://tibia.fandom.com/wiki/Captain_Seahorse crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_seahorse.lua"
   },
   {
     "key": "oteryn:service.travel.captain_seahorse/venore",
@@ -123,6 +295,47 @@
       "return_from": "oteryn:service.travel.petros/travora"
     },
     "source": "tibiawiki-fandom:Captain Tiberius:851604; docs/reference/content-prep/cwgeo.md:12 (free return to the remembered port); travel_routes.json:1338-1366 at 39b3c6378"
+  },
+  {
+    "key": "oteryn:service.travel.captain_tiberius/oramond",
+    "keyword": "oramond",
+    "price": 0,
+    "premium": false,
+    "x": 33479,
+    "y": 31985,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "source": "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Citizen_Rank https://tibia.fandom.com/wiki/Captain_Tiberius crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_tiberius.lua",
+    "return_origin": {
+      "inbound_routes": [
+        "oteryn:service.travel.captain_gulliver/travora"
+      ],
+      "return_from": "oteryn:service.travel.captain_gulliver/travora"
+    }
+  },
+  {
+    "key": "oteryn:service.travel.charles/oramond",
+    "keyword": "oramond",
+    "price": 200,
+    "premium": true,
+    "x": 33479,
+    "y": 31985,
+    "floor": 7,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/rathleton/rank",
+        "minimum": 3,
+        "maximum": 4
+      }
+    ],
+    "source": "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Citizen_Rank https://tibia.fandom.com/wiki/Charles crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/charles.lua"
   },
   {
     "key": "oteryn:service.travel.eremo/cormaya",

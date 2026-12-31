@@ -22,11 +22,13 @@
   "oteryn:quest-callback/authored-ferumbras-well": {
     "quest": "oteryn:quest.ferumbras_ascension_quest",
     "tracks": {
+      "oteryn:quest-progress/fa/well/blood": null,
       "oteryn:quest-progress/fa/well/bones": null,
       "oteryn:quest-progress/fa/well/count": null,
       "oteryn:quest-progress/fa/well/flower": null,
       "oteryn:quest-progress/fa/well/ring": null,
       "oteryn:quest-progress/fa/well/signet": null,
+      "oteryn:quest-progress/fa/well/statue": null,
       "oteryn:quest-progress/fa/well/teeth": null
     }
   },

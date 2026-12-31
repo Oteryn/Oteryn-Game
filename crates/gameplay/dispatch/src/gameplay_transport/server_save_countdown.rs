@@ -1,6 +1,8 @@
 //! PARITY-EVENT-CALLBACKS-1 (coordinator decision, NIGHT-W1): the server-save countdown.
 //! Canary `global_server_save.lua:29,48` broadcasts once a minute from 5 to 1 minutes before
 //! the save. Countdown reads and due-save publication have separate authority.
+mod competitive;
+
 use super::ComposedFreshAdmission;
 use super::channel_journal::Corpses;
 use crate::durability::server_save_sweep::{
@@ -24,9 +26,19 @@ const SERVER_SAVE_COUNTDOWN_POLL: std::time::Duration = std::time::Duration::fro
 #[derive(Default)]
 pub(crate) struct ServerSaveCountdownPass {
     serve_started_unix_ms: Option<i64>,
+    last_trial_notice: Option<i64>,
 }
 
 impl ServerSaveCountdownPass {
+    pub(crate) fn publish(
+        &mut self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        planned: Option<PlannedWorldReset>,
+    ) {
+        owner.states.server_save.publish(self.observe(planned));
+        self.publish_trial_notice(owner, planned);
+    }
+
     pub(crate) fn observe(
         &mut self,
         planned: Option<PlannedWorldReset>,
@@ -69,7 +81,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             };
             match read {
-                Ok(planned) => self.states.server_save.publish(pass.observe(planned)),
+                Ok(planned) => pass.publish(self, planned),
                 Err(error) => {
                     self.states.server_save.publish(None);
                     super::operator_event(&format!(

@@ -37,7 +37,9 @@
     },
     {
       "active": true,
-      "boss_names": [],
+      "boss_names": [
+        "Bane Lord"
+      ],
       "end": {
         "despawn_after_ms": 600000,
         "kind": "despawn_after"
@@ -47,12 +49,12 @@
       "kind": "calendar",
       "name": "Bewitched",
       "schedule": {
-        "interval_ms": 28800000,
+        "interval_ms": 1500000,
         "kind": "calendar",
         "repeat": true,
         "source": {
-          "basis": "Oteryn encounter placement and population; source event and cadence",
-          "url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+          "basis": "Raid population and boss eligibility. Retained encounter area.",
+          "url": "https://tibia.fandom.com/wiki/Bewitched/Spoiler"
         },
         "window": {
           "end_day": 25,
@@ -65,6 +67,10 @@
         {
           "basis": "Oteryn encounter placement and population; source event and cadence",
           "url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+        },
+        {
+          "basis": "Raid population and boss eligibility. Retained encounter area.",
+          "url": "https://tibia.fandom.com/wiki/Bewitched/Spoiler"
         }
       ],
       "variant_group": null,
@@ -89,8 +95,8 @@
               "entries": [
                 {
                   "amount": {
-                    "max": 5,
-                    "min": 3
+                    "max": 1,
+                    "min": 1
                   },
                   "area": {
                     "binding_source": "content/world/placements/index.json",
@@ -98,7 +104,7 @@
                     "from": {
                       "floor": 8,
                       "x": 32768,
-                      "y": 32025
+                      "y": 32019
                     },
                     "regions": [
                       {
@@ -108,17 +114,53 @@
                     ],
                     "to": {
                       "floor": 8,
-                      "x": 32771,
+                      "x": 32772,
                       "y": 32029
                     },
                     "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
                   },
-                  "area_anchor": "raid-anchor:32768_32025_8-32771_32029_8",
+                  "area_anchor": "raid-anchor:32768_32019_8-32772_32029_8",
+                  "boss": true,
+                  "creature": "oteryn:creature.bane_lord",
+                  "source": {
+                    "basis": "Raid population and boss eligibility. Retained encounter area.",
+                    "url": "https://tibia.fandom.com/wiki/Bewitched/Spoiler"
+                  },
+                  "source_name": "Bane Lord",
+                  "spawn_mode": "area"
+                },
+                {
+                  "amount": {
+                    "max": 35,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 8,
+                      "x": 32768,
+                      "y": 32019
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z08-x128-y125.b3",
+                        "sha256": "3705f4039a092ce0be8c4e376d85fa3ffb6dcb458a6d2869497f2abc0b42318c"
+                      }
+                    ],
+                    "to": {
+                      "floor": 8,
+                      "x": 32772,
+                      "y": 32029
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:32768_32019_8-32772_32029_8",
                   "boss": false,
                   "creature": "oteryn:creature.bane_bringer",
                   "source": {
-                    "basis": "Oteryn encounter placement and population; source event and cadence",
-                    "url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+                    "basis": "Raid population and boss eligibility. Retained encounter area.",
+                    "url": "https://tibia.fandom.com/wiki/Bewitched/Spoiler"
                   },
                   "source_name": "Bane Bringer",
                   "spawn_mode": "area"
@@ -14203,7 +14245,7 @@
         {
           "evidence": "OTERYN_AUTHORED_POLICY",
           "policy": "content/encounters/world-changes/owner-catalogue.json",
-          "sha256": "f8dac4da11e04be4284c7f950ec515be809f12d77a32104d78d34096145d0972"
+          "sha256": "2dcc9945a225a26f9ff2c5d890a295bab0c011416c30e654e587562ca7a5e4da"
         }
       ],
       "variant_group": null,
@@ -14215,7 +14257,7 @@
             {
               "evidence": "OTERYN_AUTHORED_POLICY",
               "policy": "content/encounters/world-changes/owner-catalogue.json",
-              "sha256": "f8dac4da11e04be4284c7f950ec515be809f12d77a32104d78d34096145d0972"
+              "sha256": "2dcc9945a225a26f9ff2c5d890a295bab0c011416c30e654e587562ca7a5e4da"
             }
           ],
           "unresolved": [],
@@ -14255,7 +14297,7 @@
                   "source": {
                     "evidence": "OTERYN_AUTHORED_POLICY",
                     "policy": "content/encounters/world-changes/owner-catalogue.json",
-                    "sha256": "f8dac4da11e04be4284c7f950ec515be809f12d77a32104d78d34096145d0972"
+                    "sha256": "2dcc9945a225a26f9ff2c5d890a295bab0c011416c30e654e587562ca7a5e4da"
                   },
                   "source_name": "Dragon Hatchling",
                   "spawn_mode": "area"
@@ -14311,7 +14353,7 @@
         {
           "evidence": "OTERYN_AUTHORED_POLICY",
           "policy": "content/encounters/world-changes/owner-catalogue.json",
-          "sha256": "f8dac4da11e04be4284c7f950ec515be809f12d77a32104d78d34096145d0972"
+          "sha256": "2dcc9945a225a26f9ff2c5d890a295bab0c011416c30e654e587562ca7a5e4da"
         }
       ],
       "variant_group": null,
@@ -14323,7 +14365,7 @@
             {
               "evidence": "OTERYN_AUTHORED_POLICY",
               "policy": "content/encounters/world-changes/owner-catalogue.json",
-              "sha256": "f8dac4da11e04be4284c7f950ec515be809f12d77a32104d78d34096145d0972"
+              "sha256": "2dcc9945a225a26f9ff2c5d890a295bab0c011416c30e654e587562ca7a5e4da"
             }
           ],
           "unresolved": [],
@@ -14363,7 +14405,7 @@
                   "source": {
                     "evidence": "OTERYN_AUTHORED_POLICY",
                     "policy": "content/encounters/world-changes/owner-catalogue.json",
-                    "sha256": "f8dac4da11e04be4284c7f950ec515be809f12d77a32104d78d34096145d0972"
+                    "sha256": "2dcc9945a225a26f9ff2c5d890a295bab0c011416c30e654e587562ca7a5e4da"
                   },
                   "source_name": "Dragon Hatchling",
                   "spawn_mode": "area"
@@ -25354,7 +25396,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
+                        "sha256": "1e3358820a7969ec4575fec96677e5f71328bb38ca314d7ee53bdf7d36a511d4"
                       }
                     ],
                     "to": {
@@ -31127,7 +31169,7 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [
         "Cublarc the Plunderer",
         "Zulazza the Corruptor",
@@ -31290,10 +31332,7 @@
           "key": "oteryn:raid.zao_raids.orcs_raid_on_zzaion"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_sequence_conflict:oteryn:raid.zao_raids.orcs_raid_on_zzaion",
-        "global_siege_trigger_and_gate_transition_unbound"
-      ],
+      "inactive_reasons": [],
       "key": "raid:farmine.zulazzathecorruptor",
       "kind": "boss",
       "name": "Orcs raid on Zzaion",
@@ -31327,7 +31366,7 @@
         {
           "announcements": [
             {
-              "delay_ms": 1000,
+              "delay_ms": 0,
               "kind": "advance",
               "raw_delay_ms": 1000,
               "source": {
@@ -31341,7 +31380,7 @@
               "text": "A massive orc force is gathering at the gates of Zzaion."
             },
             {
-              "delay_ms": 30000,
+              "delay_ms": 180000,
               "kind": "advance",
               "raw_delay_ms": 30000,
               "source": {
@@ -31352,10 +31391,10 @@
                 "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
                 "sha256": "afcfb0d03ebae6b66d3d9643743ddbece50a1a662582150b4e8fcf64fab42833"
               },
-              "text": "Orc reinforcements have arrived at the gates of Zzaion! The gates are under heavy attack!."
+              "text": "Orc reinforcements have arrived at the gates of Zzaion! The gates are under heavy attack!"
             },
             {
-              "delay_ms": 60000,
+              "delay_ms": 600000,
               "kind": "advance",
               "raw_delay_ms": 60000,
               "source": {
@@ -31366,10 +31405,10 @@
                 "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
                 "sha256": "afcfb0d03ebae6b66d3d9643743ddbece50a1a662582150b4e8fcf64fab42833"
               },
-              "text": "More orc reinforcements have arrived at the gates of Zzaion! The gates are under heavy attack!."
+              "text": "More orc reinforcements have arrived at the gates of Zzaion! The gates are under heavy attack!"
             },
             {
-              "delay_ms": 90000,
+              "delay_ms": 1200000,
               "kind": "advance",
               "raw_delay_ms": 90000,
               "source": {
@@ -31380,10 +31419,10 @@
                 "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
                 "sha256": "afcfb0d03ebae6b66d3d9643743ddbece50a1a662582150b4e8fcf64fab42833"
               },
-              "text": "The gates to Zzaion have been breached! Orcs are invading the city!."
+              "text": "The gates to Zzaion have been breached! Orcs are invading the city!"
             },
             {
-              "delay_ms": 120000,
+              "delay_ms": 1800000,
               "kind": "advance",
               "raw_delay_ms": 120000,
               "source": {
@@ -31411,7 +31450,7 @@
           "unresolved": [],
           "waves": [
             {
-              "delay_ms": 121000,
+              "delay_ms": 1801000,
               "entries": [
                 {
                   "amount": {
@@ -31458,7 +31497,7 @@
               "raw_delay_ms": 120000
             },
             {
-              "delay_ms": 122000,
+              "delay_ms": 1801000,
               "entries": [
                 {
                   "amount": {
@@ -31505,7 +31544,7 @@
               "raw_delay_ms": 120000
             },
             {
-              "delay_ms": 123000,
+              "delay_ms": 1801000,
               "entries": [
                 {
                   "amount": {
@@ -52647,7 +52686,7 @@
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
+                        "sha256": "1e3358820a7969ec4575fec96677e5f71328bb38ca314d7ee53bdf7d36a511d4"
                       }
                     ],
                     "to": {
@@ -52694,7 +52733,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
+                        "sha256": "1e3358820a7969ec4575fec96677e5f71328bb38ca314d7ee53bdf7d36a511d4"
                       }
                     ],
                     "to": {
@@ -53170,7 +53209,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
+                        "sha256": "1e3358820a7969ec4575fec96677e5f71328bb38ca314d7ee53bdf7d36a511d4"
                       }
                     ],
                     "to": {
@@ -53211,7 +53250,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
+                        "sha256": "1e3358820a7969ec4575fec96677e5f71328bb38ca314d7ee53bdf7d36a511d4"
                       }
                     ],
                     "to": {
@@ -53252,7 +53291,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
+                        "sha256": "1e3358820a7969ec4575fec96677e5f71328bb38ca314d7ee53bdf7d36a511d4"
                       }
                     ],
                     "to": {
@@ -53293,7 +53332,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
+                        "sha256": "1e3358820a7969ec4575fec96677e5f71328bb38ca314d7ee53bdf7d36a511d4"
                       }
                     ],
                     "to": {
@@ -53334,7 +53373,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
+                        "sha256": "1e3358820a7969ec4575fec96677e5f71328bb38ca314d7ee53bdf7d36a511d4"
                       }
                     ],
                     "to": {
@@ -53582,7 +53621,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
+                        "sha256": "1e3358820a7969ec4575fec96677e5f71328bb38ca314d7ee53bdf7d36a511d4"
                       }
                     ],
                     "to": {
@@ -54443,7 +54482,7 @@
       "total": 101
     },
     "boss": {
-      "active": 75,
+      "active": 76,
       "total": 89
     },
     "calendar": {

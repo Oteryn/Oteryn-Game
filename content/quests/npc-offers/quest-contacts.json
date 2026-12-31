@@ -462,26 +462,6 @@
       "any_topic": true
     },
     {
-      "npc": "oteryn:npc.percybald",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 41,
-      "next_topic": 42,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
-          "minimum": 5,
-          "maximum": 5,
-          "set": 5,
-          "preserve": true
-        }
-      ],
-      "reply": [
-        "Where should you wait when you are out of sight of the audience?"
-      ]
-    },
-    {
       "npc": "oteryn:npc.nurik",
       "keywords": [
         "dwarven bridge"

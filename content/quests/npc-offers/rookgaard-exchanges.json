@@ -9,6 +9,7 @@
       "topic": 0,
       "any_topic": true,
       "next_topic": 1,
+      "cancel_reply": "Then go and look for one!",
       "storage": [],
       "reply": [
         "Have you found a pan for me?"

@@ -419,22 +419,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     soul_interval,
                 },
             );
-            let stamina_gained = stamina_due && states.gain_resting_stamina(actor, game_session_id);
-            let restored = if inside {
+            if stamina_due {
+                states.gain_resting_stamina(actor, game_session_id);
+            }
+            if inside {
                 states.apply_resting_soul(&runtime, actor, game_session_id, soul_due)
             } else {
                 None
-            };
-            let messages = &self.states.server_messages;
-            for notice in
-                super::super::resting_area::resting_notices(stamina_gained, restored.is_some())
-            {
-                messages.send_current(game_session_id, notice);
             }
-            if let Some(state) = states.get(&runtime, actor, game_session_id) {
-                messages.announce_levels(game_session_id, state.trained_levels());
-            }
-            restored
         };
         let _ = self
             .save_periodic_spell_training(actor, game_session_id)

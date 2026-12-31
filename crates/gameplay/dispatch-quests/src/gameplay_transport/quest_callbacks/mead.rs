@@ -70,12 +70,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         changes: &[QuestTrackChange],
         map: &BundleMap,
     ) -> bool {
-        if !changes
-            .iter()
-            .any(|change| change.track == barbarian_mead::DRAW && change.after == 1)
-            || !runtime
-                .player_control_facts(actor, command.game_session_id())
-                .is_ok_and(|facts| facts.control_loss.is_none())
+        if !changes.iter().any(|change| {
+            change.track == barbarian_mead::DRAW
+                && change.after == i64::from(barbarian_mead::FAILED_ROLL)
+        }) || !runtime
+            .player_control_facts(actor, command.game_session_id())
+            .is_ok_and(|facts| facts.control_loss.is_none())
             || states.is_dead(actor)
             || !states.spell_idle(runtime, actor, command.game_session_id())
         {

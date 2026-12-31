@@ -1,0 +1,18 @@
+[
+  {
+    "appearance": 22076,
+    "reuse_key": "grimvale-glowing-mark-heal",
+    "reuse_seconds": 60,
+    "effect": { "heal": 250 },
+    "visual": 15,
+    "message": "The mythic fires beneath your feet heal you."
+  },
+  {
+    "appearance": 22077,
+    "reuse_key": "grimvale-glowing-mark-haste",
+    "reuse_seconds": 60,
+    "effect": { "haste": { "duration_ms": 60000, "speed_delta": 90 } },
+    "visual": 13,
+    "message": "The mythic fires beneath your feet strengthen you."
+  }
+]

@@ -216,9 +216,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
     }
 
-    /// Everyone near sees and hears the creature go. The receipt is already durable, so a full
+    /// Everyone nearby sees the effect. The removal line can be private. The receipt is already durable, so a full
     /// presentation queue loses only the cue.
-    pub(crate) fn show_driven_out(&self, farewell: MovementSpeech, cues: &[npc_magic::Cue]) {
+    pub(crate) fn show_driven_out(
+        &self,
+        farewell: MovementSpeech,
+        cues: &[npc_magic::Cue],
+        private: Option<UseCommand>,
+    ) {
         let Some(map) = self.bundle_map() else {
             return;
         };
@@ -229,7 +234,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         {
             map.facts.emit_movement_effect(farewell.position, effect);
         }
-        map.facts.emit_movement_speech(farewell);
+        if let Some(command) = private {
+            self.say_use_lines(command, &[farewell.text]);
+        } else {
+            map.facts.emit_movement_speech(farewell);
+        }
     }
 
     pub fn say_use_lines(&self, command: UseCommand, lines: &[String]) {
@@ -835,7 +844,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .into_iter()
                 .filter(|c| {
                     (if let Some(target) = &c.corpse_target {
-                        corpse.is_some()
+                        corpse.is_some_and(|id| target.accepts_body(id))
                             && (!target.advance_decay
                                 || target_appearance == Some(target.appearance))
                     } else {
@@ -1061,7 +1070,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .and_then(CreatureTurn::proof)
             .and_then(|proof| proof.staged_corpse_outcome());
         if let Some(farewell) = CreatureTurn::finish(creature, &result, capture).await? {
-            self.show_driven_out(farewell, &callback.magic_effects);
+            let private = callback.driven_out.as_ref().is_some_and(|out| out.private);
+            self.show_driven_out(
+                farewell,
+                &callback.magic_effects,
+                private.then_some(command),
+            );
         }
         if matches!(result, QuestTransitionOutcome::Committed(_))
             && let Some(rule) = &transform
@@ -1090,6 +1104,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         drop(revision);
         if matches!(result, QuestTransitionOutcome::Committed(_)) {
+            if callback.magic_effects.iter().any(|cue| cue.damage.is_some()) {
+                let (runtime, mut states) =
+                    oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states(
+                        &self.runtime, &self.states.spell_states,
+                    ).await;
+                states.apply_quest_damage(&runtime, actor, command.game_session_id, command.command_id,
+                    &callback.magic_effects, self.owner_now().get());
+            }
             self.say_use_lines(command, &callback.reply);
             self.show_use_cues(actor, &callback.magic_effects).await;
         }

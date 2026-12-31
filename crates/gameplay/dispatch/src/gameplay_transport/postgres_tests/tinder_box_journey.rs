@@ -263,6 +263,29 @@ async fn play(h: &Harness) -> TestResult {
     .await?;
     journal(Some(3)).assert(&owner, &mut successor, h).await?;
     assert_eq!(inventory(h).await?, rewarded_inventory);
+    // A player still at the summit after the season closes gets the
+    // calendar refusal even after the cooldown has elapsed.
+    owner
+        .states
+        .chat
+        .admit(session, "Climber", owner.owner_now());
+    h.root.advance_test_quest_clock(31 * 86_400)?;
+    for _ in 0..2 {
+        claim(
+            &mut owner,
+            &mut successor,
+            (bones_at, bones_ordinal),
+            UseDisposition::Rejected,
+        )
+        .await?;
+        let messages = owner.states.chat.drain(session);
+        assert!(messages.iter().any(|line| matches!(line,
+            oteryn_protocol_oteryn::chat::ChatLine::Private { speaker_name, text }
+            if speaker_name == "Game" && text == "This can only be used between 1st of April and 1st of May."
+        )), "{messages:?}");
+        assert_eq!(inventory(h).await?, rewarded_inventory);
+    }
+    journal(Some(3)).assert(&owner, &mut successor, h).await?;
     Ok(())
 }
 

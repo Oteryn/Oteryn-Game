@@ -287,7 +287,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     authority: &A,
     session: &mut ServeState,
 ) -> Result<(), ServeEnd> {
-    use crate::map::facts::{CreatureRace, CreatureVisualKind};
+    use crate::map::facts::CreatureVisualKind;
     use oteryn_protocol_oteryn::presentation as wire;
     let selected = session
         .selected_capabilities
@@ -390,7 +390,6 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                            kind,
                            value,
                            element,
-                           race,
                            perfect_shot: bool| {
             if !super::outbound::movement_effect_visible(observer, position) {
                 return None;
@@ -423,7 +422,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                         value,
                         color:
                             crate::gameplay_transport::spell_presentation_publisher::damage_color(
-                                element, race,
+                                element,
                             ),
                     },
                     secondary: None,
@@ -496,7 +495,6 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                         wire::PresentationValueKind::DamageReceived,
                         u64::from(damage.applied),
                         oteryn_protocol_oteryn::damage_element::DamageElement::Physical,
-                        CreatureRace::Blood,
                         false,
                     ),
                     CreatureVisualKind::PlayerSwingDamage {
@@ -505,7 +503,6 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                         target,
                         applied,
                         element,
-                        race,
                         perfect_shot,
                     } => damage_text(
                         position,
@@ -518,7 +515,6 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                         },
                         applied.get(),
                         element,
-                        race,
                         perfect_shot,
                     ),
                     CreatureVisualKind::CompanionDamage {
@@ -527,7 +523,6 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                         target,
                         applied,
                         element,
-                        race,
                         ..
                     } => damage_text(
                         position,
@@ -536,7 +531,6 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                         wire::PresentationValueKind::DamageOthers,
                         applied.get(),
                         element,
-                        race,
                         false,
                     ),
                     _ => None,

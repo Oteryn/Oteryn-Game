@@ -19,11 +19,12 @@ def katana():
         "quest": "oteryn:quest.katana_quest",
         "trigger": "use",
         "selector": {"position": position(32182, 32145, -11), "unique": 30029,
-                     "action": None, "appearance": 2772},
+                     "ordinal": 1, "action": None, "appearance": 2772},
         "lever": [2772, 2773], "reversible": True, "passages": [],
         "teleport": None, "storage": [], "offerings": [],
         "return_on_failure": False, "failure_message": None,
         "effects": {"scene": {
+            "direct_close": True,
             "open": [{"position": door, "remove": 5107, "create": 5108, "passable": True}],
             "close": [{"position": door, "remove": 5108, "create": 5107, "passable": False}],
             "evacuate_close": [{"players_to": landing, "creatures_to": landing,
@@ -31,7 +32,9 @@ def katana():
             "relocate_items_close": True,
         }},
         "sources": ["crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
-                    "data-global/scripts/actions/rookgaard/katana_quest/katana_quest_lever.lua:6-28"],
+                    "data-global/scripts/actions/rookgaard/katana_quest/katana_quest_lever.lua:6-28",
+                    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
+                    "data-global/scripts/actions/rookgaard/katana_quest/katana_quest_door.lua:6-19"],
     }
 
 
@@ -131,6 +134,7 @@ def outlaw_camp():
             "return_on_failure": False, "failure_message": None,
             "effects": {"scene": {"open": edits, "close": []}},
             "sources": [
+                "https://tibia.fandom.com/wiki/The_Outlaw_Camp_Quest/Spoiler",
                 crystal + f"scripts/quests/the_outlaw_camp/{source}.lua:1-18",
                 crystal + "startup/tables/lever.lua:1011-1020",
             ],
@@ -144,7 +148,11 @@ def outlaw_camp():
     transfer["effects"]["scene"]["ground_move"] = {
         "from": position(32594, 32214, -9), "to": ring, "appearance": 3050,
     }
+    transfer["effects"]["scene"]["open"][0]["allow_missing"] = True
     transfer["effects"]["scene"]["idle_turn"] = True
+    transfer["effects"]["scene"]["retry_transfers"] = 2
+    transfer["effects"] = {"magic": {"position": position(32594, 32214, -9), "effect": 11},
+                           **transfer["effects"]}
     burn = callback("power-burn", "actions_power_burn", position(32616, 32222, -10),
                     2, 30033, [
         patch(position(32614, 32205, -10), 1270, None, None),
@@ -153,6 +161,8 @@ def outlaw_camp():
         patch(position(32615, 32221, -10), None, 2118, True),
     ])
     burn["effects"]["scene"]["ground_conversion"] = True
+    burn["effects"]["scene"]["idle_turn"] = True
+    burn["effects"]["scene"]["retry_transfers"] = 2
     burn["offerings"] = [{"position": ring, "item": "oteryn:item.tibia.i3050", "count": 1}]
     burn["world_requirements"] = [{
         "position": position(32614, 32209, -10),

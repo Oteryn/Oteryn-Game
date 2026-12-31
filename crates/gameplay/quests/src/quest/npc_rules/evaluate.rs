@@ -7,6 +7,8 @@ use super::{
     NpcRuleProgram, NpcTrackChange, NpcTrackDefinition, keyword,
 };
 
+#[path = "delivery.rs"]
+mod delivery;
 #[path = "renown.rs"]
 mod renown;
 
@@ -466,6 +468,18 @@ fn plan_inner(
             {
                 continue;
             }
+            if let Some(super::Answer::Check { track }) = &rule.answer {
+                let index = state
+                    .track(track)?
+                    .checked_sub(1)
+                    .and_then(|v| usize::try_from(v).ok());
+                if !index
+                    .and_then(|i| rule.keywords.get(i))
+                    .is_some_and(|answer| answer.eq_ignore_ascii_case(input.message))
+                {
+                    continue;
+                }
+            }
             let mut eligible = true;
             for guard in &rule.guards {
                 let cellar_inventory_guard = allow_teleport
@@ -519,6 +533,11 @@ fn plan_inner(
                 } else {
                     (rule.effects.as_slice(), rule.reply.as_slice())
                 };
+            let (rule_effects, rule_reply) = if !storage_only && selected_rule_keys.is_empty() {
+                delivery::resolve(rule, rule_effects, rule_reply, &state.inventory)?
+            } else {
+                (rule_effects, rule_reply)
+            };
             // What a first rule that names a refusal line staged before its removal failed.
             let untouched = (selected_rule_keys.is_empty()
                 && !rule.inventory_failure_reply.is_empty())

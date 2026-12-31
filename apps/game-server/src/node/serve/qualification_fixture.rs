@@ -2526,7 +2526,8 @@ mod tests {
             destination: crate::durability::item_transfer::ContainerEntryPosition {
                 parent_item_instance_id: [5; 16],
                 placement_ordinal: 0,
-            },
+            }
+            .into(),
         };
         assert!(
             fixture_item_committed(RewardClaimMintOutcome::Committed(receipt.clone()), 4).is_ok()

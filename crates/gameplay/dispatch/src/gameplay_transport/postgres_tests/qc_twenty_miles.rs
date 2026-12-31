@@ -6,6 +6,11 @@ fn qc_twenty_miles_pinned_selectors_and_npcs() -> TestResult {
 }
 
 #[test]
+fn qc_twenty_miles_free_account_cannot_accept_the_mission() -> TestResult {
+    run(quest::FREE)
+}
+
+#[test]
 fn qc_twenty_miles_live_chain() -> TestResult {
     run(quest::CHAIN)
 }

@@ -1,5 +1,8 @@
 //! Pure map-authored item pickup eligibility.
 
+mod written;
+pub use written::written_item;
+
 oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/parchment-seal.json"),
     parchment_seal_item: Key,
     placement: (u64,u64,u64,u64),

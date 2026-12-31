@@ -43,7 +43,6 @@ static SOLID_FLOOR_CHANGE: std::sync::LazyLock<Vec<u16>> = std::sync::LazyLock::
 pub fn preload_content() {
     std::sync::LazyLock::force(&SOLID_FLOOR_CHANGE);
     std::sync::LazyLock::force(&UNWALKABLE_BORDERS);
-    crate::map::facts::creature_race::preload();
 }
 
 // The Faceless Bane return anchor has this walkable floor decoration over its ground

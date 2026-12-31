@@ -98,6 +98,10 @@ pub struct ScrollLanding<'s> {
 }
 
 impl TempleLanding for ScrollLanding<'_> {
+    fn temple(&self) -> Option<[i32; 3]> {
+        Some([self.temple.x, self.temple.y, i32::from(self.temple.floor)])
+    }
+
     fn land(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
         Box::pin(async move {
             let mut runtime = self.runtime.lock().await;

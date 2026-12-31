@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/new-frontier/survival",
+      "on": {
+        "callback": "oteryn:quest-callback/new-frontier-trial-entry"
+      },
+      "require": [
+        {
+          "check": {
+            "players": {
+              "area": {
+                "from": {
+                  "x": 33148,
+                  "y": 31409,
+                  "floor": -7
+                },
+                "to": {
+                  "x": 33160,
+                  "y": 31421,
+                  "floor": -7
+                }
+              },
+              "at_least": 1
+            }
+          },
+          "not": true,
+          "message": "You don't have access to this area."
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 120000,
+          "only_if": [
+            {
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 33148,
+                    "y": 31409,
+                    "floor": -7
+                  },
+                  "to": {
+                    "x": 33160,
+                    "y": 31421,
+                    "floor": -7
+                  }
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/new-frontier-trial-survived"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/movement_minotaur_boss.lua:1-42",
+        "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Mission_06:_Days_Of_Doom"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/new-frontier/return",
+      "on": {
+        "credited": "oteryn:quest-callback/new-frontier-trial-survived"
+      },
+      "require": [
+        {
+          "check": {
+            "inside": {
+              "from": {
+                "x": 33148,
+                "y": 31409,
+                "floor": -7
+              },
+              "to": {
+                "x": 33160,
+                "y": 31421,
+                "floor": -7
+              }
+            }
+          }
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "move": {
+                "to": {
+                  "position": {
+                    "x": 33145,
+                    "y": 31419,
+                    "floor": -7
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/movement_minotaur_boss.lua:1-42",
+        "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Mission_06:_Days_Of_Doom"
+      ]
+    }
+  ]
+}

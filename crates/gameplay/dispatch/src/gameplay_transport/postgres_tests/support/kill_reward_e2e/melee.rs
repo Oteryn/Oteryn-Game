@@ -293,7 +293,7 @@ async fn advance_owner(set_time: &impl Fn(u64), from: u64, micros: u64) {
 }
 
 fn health_percent(current: u64, maximum: u64) -> TestResult<u8> {
-    Ok(u8::try_from((current * 100).div_ceil(maximum))?)
+    Ok(u8::try_from((current * 100 / maximum).max(1))?)
 }
 
 #[derive(Default)]

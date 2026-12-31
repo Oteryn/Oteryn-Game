@@ -118,6 +118,21 @@ pub fn loads_swan_pond() {
     assert!(SWAN_POND.cooldown.matches("{}").count() == 2);
 }
 
+pub async fn admits_step(
+    owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,
+    session: crate::foundation::GameSessionId,
+    callback: &Callback,
+) -> bool {
+    if callback.quest != SWAN_POND.quest || !callback.key.starts_with(SWAN_POND.prefix) {
+        return true;
+    }
+    if !matches_light(owner, false) {
+        return false;
+    }
+    report_swan_cooldown(owner, session, callback).await;
+    true
+}
+
 pub fn admits_light(
     owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,
     callback: &Callback,
@@ -125,6 +140,13 @@ pub fn admits_light(
     let Some(expect_night) = light_needs_night(callback) else {
         return true;
     };
+    matches_light(owner, expect_night)
+}
+
+fn matches_light(
+    owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,
+    expect_night: bool,
+) -> bool {
     #[cfg(any(test, feature = "test-support"))]
     let now = LIGHT_TEST_TIME.try_with(|now| *now).ok();
     #[cfg(not(any(test, feature = "test-support")))]

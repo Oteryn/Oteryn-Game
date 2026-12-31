@@ -1,0 +1,14 @@
+{
+  "bindings": [
+    {
+      "action": 42718,
+      "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission07_1",
+      "minimum": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1484",
+        "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Mission_07:_Messengers_Of_Peace",
+        "content/world/placements/region-z10-x129-y122.b3"
+      ]
+    }
+  ]
+}

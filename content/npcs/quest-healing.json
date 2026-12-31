@@ -1,0 +1,11 @@
+{
+  "npc": "oteryn:npc.hairycles",
+  "keyword": "heal",
+  "track": "oteryn:quest-progress/quest/u7_6/the_ape_city/questline",
+  "minimum": 12,
+  "health": 50,
+  "refusal": "You look for food and rest.",
+  "heal_effect": 13,
+  "fire_effect": 15,
+  "poison_effect": 14
+}

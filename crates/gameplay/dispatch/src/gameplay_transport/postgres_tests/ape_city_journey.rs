@@ -771,7 +771,7 @@ impl Journey<'_, '_, '_, '_> {
                 .await;
             0
         } else {
-            self.say("mission").await?;
+            self.say("banana").await?;
             1
         };
         self.check(chosen_stage, [0; 5]).await?;
@@ -910,7 +910,7 @@ impl Journey<'_, '_, '_, '_> {
     async fn exercise(&mut self) -> TestResult {
         use UseDisposition::{Committed, Rejected};
         self.check(0, [0; 5]).await?;
-        self.say("mission").await?;
+        self.say("banana").await?;
         self.check(1, [0; 5]).await?;
         self.use_object(MOSS_DOOR, Committed).await?;
         self.use_object(MOSS, Committed).await?;

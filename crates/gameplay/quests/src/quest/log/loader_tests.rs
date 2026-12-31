@@ -217,6 +217,9 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
             vec!["The Anniversary Exhibition"]
         } else if key == "oteryn:quest.cradle_of_monsters" {
             vec!["Access to the Laboratory", "Rhindeers"]
+        } else if key == "oteryn:quest.the_ape_city_quest" {
+            // Saves of the authored route and of the donor route each show their own mission.
+            vec!["Hairycles' Missions", "Hairycles' Missions"]
         } else if key == "oteryn:quest.hidden_threats_quest" {
             vec!["Concealed Corym Chamber"]
         } else if key == "oteryn:quest.makeshift_warrior_outfits_quest" {

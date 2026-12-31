@@ -70,12 +70,7 @@ async fn lock_state(
     let Some((stored, epoch, activated, now)) = read_state(tx, world, rule).await? else {
         return Ok(None);
     };
-    Ok(Some((
-        stored.unwrap_or_else(|| State::new(epoch)),
-        epoch,
-        activated,
-        now,
-    )))
+    Ok(Some((stored.unwrap_or_else(|| State::new(epoch)), epoch, activated, now)))
 }
 
 /// The stored cycle, if there is one, with the active epoch, its start and the clock.
@@ -91,29 +86,18 @@ async fn read_state(
          WHERE a.world_id=encode($1,'hex')::uuid AND NOT EXISTS(SELECT 1 FROM game_world_reset_jobs j \
          WHERE j.world_id=a.world_id AND j.phase='RETIRING')",
     ).bind(id).fetch_optional(&mut **tx).await?;
-    let Some((epoch_id, activated)) = reset else {
-        return Ok(None);
-    };
-    let epoch = epoch_id
-        .parse()
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let Some((epoch_id, activated)) = reset else { return Ok(None); };
+    let epoch = epoch_id.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
     let previous: Option<(String, i64, Option<i64>, bool)> = sqlx::query_as(
         "SELECT reset_epoch::text,generation,started_ms,started_this_epoch \
          FROM game_world_change_creature_cycles WHERE world_id=encode($1,'hex')::uuid AND change_key=$2",
     ).bind(id).bind(rule.key).fetch_optional(&mut **tx).await?;
-    let now: i64 =
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
-            .fetch_one(&mut **tx)
-            .await?;
+    let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
+        .fetch_one(&mut **tx).await?;
     let state = match previous {
         Some((previous, generation, started_ms, started_this_epoch)) => Some(State {
-            epoch: previous
-                .parse()
-                .map_err(|_| DurabilityError::InvalidStoredState)?,
-            cycle: Cycle {
-                generation,
-                started_ms,
-            },
+            epoch: previous.parse().map_err(|_| DurabilityError::InvalidStoredState)?,
+            cycle: Cycle { generation, started_ms },
             started_this_epoch,
         }),
         None => None,
@@ -123,19 +107,14 @@ async fn read_state(
 
 impl State {
     fn new(epoch: u64) -> Self {
-        Self {
-            epoch,
-            cycle: Cycle::default(),
-            started_this_epoch: false,
-        }
+        Self { epoch, cycle: Cycle::default(), started_this_epoch: false }
     }
 
     fn advance(&mut self, rule: Rule, epoch: u64, activated: i64, now: i64) {
         if self.epoch < epoch {
             // Wiki BR rev 404829: insufficient rentals cause escape at the next save.
             let fallback = rule.fallback_at_reset
-                && !self.started_this_epoch
-                && self.cycle.expire(rule, activated).started_ms.is_none();
+                && !self.started_this_epoch && self.cycle.expire(rule, activated).started_ms.is_none();
             self.epoch = epoch;
             self.started_this_epoch = self.cycle.wave(rule, activated).is_some() || fallback;
             if fallback {
@@ -172,16 +151,10 @@ pub(super) async fn station_active(
     key: &str,
 ) -> Result<bool, DurabilityError> {
     let Some((mut state, epoch, activated, now)) = lock_state(tx, world, HORSE_STATION).await?
-    else {
-        return Ok(false);
-    };
+    else { return Ok(false); };
     state.advance(HORSE_STATION, epoch, activated, now);
     let escaped = state.cycle.wave(HORSE_STATION, now).is_some();
-    Ok(if key == HORSE_STATION_STABLED {
-        !escaped
-    } else {
-        escaped
-    })
+    Ok(if key == HORSE_STATION_STABLED { !escaped } else { escaped })
 }
 
 impl DurabilityRoot {
@@ -192,50 +165,30 @@ impl DurabilityRoot {
         rule: Rule,
         observed: Observation,
     ) -> Result<Option<Projection>, DurabilityError> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_overdue_background_semantic_pass()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if !assert_runtime_scope_fence(
-                        &mut tx,
-                        observed.scope,
-                        observed.generation,
-                        &node,
-                    )
-                    .await?
-                    {
-                        return Ok(None);
-                    }
-                    let world = observed.scope.world_id();
-                    let Some((mut state, epoch, activated, now)) =
-                        lock_state(&mut tx, world, rule).await?
-                    else {
-                        return Ok(None);
-                    };
-                    if epoch != observed.reset_epoch {
-                        return Ok(None);
-                    }
-                    state.advance(rule, epoch, activated, now);
-                    if observed.qualifying_return == Some(state.cycle.generation) {
-                        state.cycle = state.cycle.stable_entry(rule, now, 0);
-                    }
-                    store(&mut tx, world, rule, &state).await?;
-                    let projection = Projection {
-                        cycle_generation: state.cycle.generation,
-                        wave: state.cycle.wave(rule, now),
-                    };
-                    commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Some(projection))
-                })
-            })
-            .await
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            if !assert_runtime_scope_fence(&mut tx, observed.scope, observed.generation, &node).await? {
+                return Ok(None);
+            }
+            let world = observed.scope.world_id();
+            let Some((mut state, epoch, activated, now)) = lock_state(&mut tx, world, rule).await?
+            else { return Ok(None); };
+            if epoch != observed.reset_epoch {
+                return Ok(None);
+            }
+            state.advance(rule, epoch, activated, now);
+            if observed.qualifying_return == Some(state.cycle.generation) {
+                state.cycle = state.cycle.stable_entry(rule, now, 0);
+            }
+            store(&mut tx, world, rule, &state).await?;
+            let projection = Projection { cycle_generation: state.cycle.generation, wave: state.cycle.wave(rule, now) };
+            commit_semantic_transaction(tx, deadline).await?;
+            Ok(Some(projection))
+        })).await
     }
 }
 
@@ -248,47 +201,33 @@ impl DurabilityRoot {
         rule: Rule,
         observed: Observation,
     ) -> Result<Look<Projection>, DurabilityError> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.run_pooled_read(&mut (), move |connection, deadline, ()| {
-            Box::pin(async move {
-                let mut tx = begin_observation_transaction(connection, deadline).await?;
-                observe_recovery_fence(&mut tx, &recovery).await?;
-                if !observe_runtime_scope_fence(&mut tx, observed.scope, observed.generation, &node)
-                    .await?
-                {
-                    return Ok(Look::Due);
-                }
-                let read = read_state(&mut tx, observed.scope.world_id(), rule).await?;
-                commit_semantic_read(tx, deadline).await?;
-                // A retiring World or another epoch shows nothing, as in the poll.
-                let Some((stored, epoch, activated, now)) =
-                    read.filter(|(_, epoch, ..)| *epoch == observed.reset_epoch)
-                else {
-                    return Ok(Look::quiet(None, 0, None));
-                };
-                let Some(stored) = stored else {
-                    return Ok(Look::Due);
-                };
-                let mut state = stored.clone();
-                state.advance(rule, epoch, activated, now);
-                if observed.qualifying_return == Some(state.cycle.generation) {
-                    state.cycle = state.cycle.stable_entry(rule, now, 0);
-                }
-                if state != stored {
-                    return Ok(Look::Due);
-                }
-                let shown = Projection {
-                    cycle_generation: state.cycle.generation,
-                    wave: state.cycle.wave(rule, now),
-                };
-                let next = state.cycle.next_change_ms(rule, now);
-                Ok(Look::quiet(Some(shown), now, next))
-            })
-        })
-        .await
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| Box::pin(async move {
+            let mut tx = begin_observation_transaction(connection, deadline).await?;
+            observe_recovery_fence(&mut tx, &recovery).await?;
+            if !observe_runtime_scope_fence(&mut tx, observed.scope, observed.generation, &node).await? {
+                return Ok(Look::Due);
+            }
+            let read = read_state(&mut tx, observed.scope.world_id(), rule).await?;
+            commit_semantic_read(tx, deadline).await?;
+            // A retiring World or another epoch shows nothing, as in the poll.
+            let Some((stored, epoch, activated, now)) = read
+                .filter(|(_, epoch, ..)| *epoch == observed.reset_epoch)
+            else { return Ok(Look::quiet(None, 0, None)); };
+            let Some(stored) = stored else { return Ok(Look::Due); };
+            let mut state = stored.clone();
+            state.advance(rule, epoch, activated, now);
+            if observed.qualifying_return == Some(state.cycle.generation) {
+                state.cycle = state.cycle.stable_entry(rule, now, 0);
+            }
+            if state != stored {
+                return Ok(Look::Due);
+            }
+            let shown = Projection { cycle_generation: state.cycle.generation, wave: state.cycle.wave(rule, now) };
+            let next = state.cycle.next_change_ms(rule, now);
+            Ok(Look::quiet(Some(shown), now, next))
+        })).await
     }
 }
 
@@ -297,9 +236,8 @@ pub(crate) async fn rent_station_horse(
     world: WorldId,
 ) -> Result<bool, DurabilityError> {
     let rule = HORSE_STATION;
-    let Some((mut state, epoch, activated, now)) = lock_state(tx, world, rule).await? else {
-        return Ok(false);
-    };
+    let Some((mut state, epoch, activated, now)) = lock_state(tx, world, rule).await?
+    else { return Ok(false); };
     state.advance(rule, epoch, activated, now);
     if state.cycle.wave(rule, now).is_some() {
         return Ok(false);
@@ -326,9 +264,7 @@ impl DurabilityRoot {
     ) -> Result<Option<(u8, u64)>, DurabilityError> {
         use crate::durability::character_progression::assert_gameplay_fence;
         use oteryn_gameplay_quests::quest::authored_bindings::HORSE_RENTAL_TRACK;
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;

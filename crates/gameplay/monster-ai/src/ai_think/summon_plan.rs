@@ -17,16 +17,6 @@ pub trait MonsterThinkReader {
         target: Option<ExactActorRef>,
         route: Option<&[MovementLocalPosition]>,
     ) -> impl Future<Output = Option<MonsterSummonFacts>> + Send;
-
-    /// Whether nothing blocks a shot between two tiles; `None` without a map to ask.
-    fn clear_shot(
-        &mut self,
-        _runtime: &ChannelRuntimeV1,
-        _from: MovementLocalPosition,
-        _to: MovementLocalPosition,
-    ) -> impl Future<Output = Option<bool>> + Send {
-        std::future::ready(None)
-    }
 }
 
 pub(super) struct PreparedCreatureThink {
@@ -71,86 +61,11 @@ impl CreatureAiState {
         )
     }
 
-    /// Whom a search of this think passes over: Crystal monster.cpp:796 (`searchTarget`) and
-    /// 1249-1259 (`canUseAttack`), a creature that fights from a distance looks for an opponent
-    /// within the range of an attack and with a clear shot. Empty when no search can happen.
-    async fn without_a_shot(
-        &self,
-        sequence: u64,
-        facts: &CreatureThinkFacts<'_>,
-        flee_health: u64,
-        runtime: &ChannelRuntimeV1,
-        reader: &mut impl MonsterThinkReader,
-    ) -> Vec<ExactActorRef> {
-        let targeting = self.profile.targeting();
-        if !self.profile.is_native()
-            || targeting.target_distance_tiles <= 1
-            || self
-                .last
-                .as_ref()
-                .is_some_and(|last| sequence <= last.sequence)
-            || self
-                .forced_distance
-                .is_some_and(|until| facts.now_us < until)
-        {
-            return Vec::new();
-        }
-        let position = facts.position;
-        let fleeing = facts.health <= flee_health;
-        let change_due = targeting.change_target.is_some_and(|change| {
-            change.interval_ms > 0
-                && self
-                    .change_ticks_ms
-                    .saturating_add(CREATURE_THINK_INTERVAL_MILLIS)
-                    >= change.interval_ms
-        });
-        let keeps_target = self.target.is_some_and(|actor| {
-            facts.players.iter().any(|candidate| {
-                candidate.actor == actor && targeting::is_eligible(targeting, position, candidate)
-            })
-        });
-        if keeps_target && !self.unreachable && !change_due && !fleeing {
-            return Vec::new();
-        }
-        let reach = self
-            .profile
-            .behavior()
-            .attacks
-            .iter()
-            .filter_map(|entry| {
-                entry.range_tiles.or_else(|| {
-                    let ability = self.profile.abilities().get(&entry.ability)?;
-                    Some(ability.details.as_ref()?.range_tiles)
-                })
-            })
-            .max()
-            .map_or(0, u64::from);
-        let mut covered = Vec::new();
-        for candidate in targeting::perceive_mode(true, position, facts.players)
-            .iter()
-            .filter(|candidate| targeting::is_eligible(targeting, position, candidate))
-        {
-            if targeting::plane_distance(position, candidate.position) > reach
-                || reader
-                    .clear_shot(runtime, position, candidate.position)
-                    .await
-                    == Some(false)
-            {
-                covered.push(candidate.actor);
-            } else if !fleeing {
-                // Every other search takes the nearest, and they come nearest first.
-                break;
-            }
-        }
-        covered
-    }
-
     pub(super) fn select_think(
         &self,
         sequence: u64,
         facts: &CreatureThinkFacts<'_>,
         flee_health: u64,
-        covered: &[ExactActorRef],
     ) -> Result<PreparedCreatureThink, ThinkError> {
         if self
             .last
@@ -232,14 +147,7 @@ impl CreatureAiState {
         // Crystal monster.cpp:306-308 resets the attack clock and grants an extra melee
         // when the attacked creature disappears, including replacement in this same think.
         let target_disappeared = self.target.is_some_and(|actor| find(actor).is_none());
-        let mut searched = eligible
-            .iter()
-            .filter(|candidate| !covered.contains(&candidate.actor))
-            .copied()
-            .collect::<Vec<_>>();
-        let strategy_search = |searched: &[TargetCandidate],
-                               index: u64|
-         -> Result<Option<ExactActorRef>, ThinkError> {
+        let strategy_search = |index: u64| -> Result<Option<ExactActorRef>, ThinkError> {
             let strategy_draw = draw(PURPOSE_TARGET_SEARCH, index)?;
             let strategy = if self.profile.is_native() {
                 targeting::pick_native_strategy(targeting.strategy_weights, strategy_draw)
@@ -248,9 +156,9 @@ impl CreatureAiState {
             };
             let draw = draw(PURPOSE_TARGET_SEARCH, index + 1)?;
             Ok(if self.profile.is_native() {
-                targeting::select_native(strategy, position, searched, draw)
+                targeting::select_native(strategy, position, &eligible, draw)
             } else {
-                targeting::select(strategy, position, searched, draw)
+                targeting::select(strategy, position, &eligible, draw)
             })
         };
 
@@ -280,11 +188,6 @@ impl CreatureAiState {
             .or(ordered)
             .or(self.target)
             .filter(|actor| find(*actor).is_some());
-        // Crystal monster.cpp:476-493: a creature without a target takes an opponent that comes
-        // into its view, with or without a shot at it.
-        if target.is_none() && searched.is_empty() {
-            searched.clone_from(&eligible);
-        }
         // CREATURE-AI-0 §4.3: the ordinary search takes the nearest eligible candidate when
         // there is no target or it cannot be attacked from here, and never while an override
         // holds.
@@ -294,7 +197,7 @@ impl CreatureAiState {
             && let Some(found) = targeting::select(
                 Strategy::Nearest,
                 position,
-                &searched,
+                &eligible,
                 draw(PURPOSE_TARGET_SEARCH, 0)?,
             )
         {
@@ -322,7 +225,7 @@ impl CreatureAiState {
                     if let Some(found) = targeting::select(
                         strategy,
                         position,
-                        &searched,
+                        &eligible,
                         draw(PURPOSE_TARGET_SEARCH, 2)?,
                     ) {
                         target = Some(found);
@@ -338,7 +241,7 @@ impl CreatureAiState {
             && facts.health <= flee_health;
         if fleeing
             && target.is_none_or(|actor| !in_range(actor))
-            && let Some(found) = strategy_search(&searched, 4)?
+            && let Some(found) = strategy_search(4)?
         {
             target = Some(found);
         }
@@ -544,23 +447,13 @@ impl CreatureAiState {
         sequence: u64,
         facts: &CreatureThinkFacts<'_>,
         runtime: &ChannelRuntimeV1,
-        mut reader: Option<&mut impl MonsterThinkReader>,
+        reader: Option<&mut impl MonsterThinkReader>,
         route_hint: Option<(ExactActorRef, Vec<MovementLocalPosition>)>,
         planned: Option<PreparedCreatureThink>,
     ) -> Result<ThinkReport, ThinkError> {
         let selected = match planned {
             Some(planned) => planned,
-            None => {
-                let flee_health = self.current_flee_health(runtime);
-                let covered = match reader.as_deref_mut() {
-                    Some(reader) => {
-                        self.without_a_shot(sequence, facts, flee_health, runtime, reader)
-                            .await
-                    }
-                    None => Vec::new(),
-                };
-                self.select_think(sequence, facts, flee_health, &covered)?
-            }
+            None => self.select_think(sequence, facts, self.current_flee_health(runtime))?,
         };
         let summons = if self.profile.behavior().summons.is_some()
             && !selected.report.over_budget
@@ -603,7 +496,6 @@ impl CreatureAiState {
             sequence,
             facts,
             self.profile.behavior().targeting.flee_health,
-            &[],
         )?;
         Ok(self.finish_think(selected, facts, None))
     }

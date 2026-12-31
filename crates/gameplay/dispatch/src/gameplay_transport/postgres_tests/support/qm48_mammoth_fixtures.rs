@@ -34,7 +34,7 @@ const FULL_HORN: &str = "oteryn:item.tibia.i7141";
 const HUG: &str = "oteryn:quest-callback/barbarian-test/hug-bear";
 
 pub(super) const DANKWART: &str = "oteryn:npc.dankwart";
-const TAVERN: Position = Position {
+pub(super) const TAVERN: Position = Position {
     x: 32202,
     y: 31160,
     floor: -7,
@@ -199,7 +199,7 @@ pub(super) async fn journey_with(
     assert_eq!(progress(owner, admitted, owner.character, story).await?, 3);
     assert_eq!(
         progress(owner, admitted, owner.character, barbarian_mead::TRACKS[2]).await?,
-        9
+        10
     );
     speak(owner, admitted, sven, &["hi", "barbarian mead"]).await?;
     assert_eq!(progress(owner, admitted, owner.character, story).await?, 4);

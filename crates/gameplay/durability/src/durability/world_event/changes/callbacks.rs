@@ -8,6 +8,8 @@ use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use oteryn_gameplay_quests::quest::world_callbacks::world_change_requirement;
 
+mod portal_access;
+
 /// Joins an already-fenced quest transaction, before consumption or rewards.
 /// A retained World snapshot never grants permission; load resolves the current save.
 pub async fn require(
@@ -97,6 +99,7 @@ impl DurabilityRoot {
                         .is_err()
                         || !context_facts_are_current(&mut tx, fence, &context).await?
                         || !require(&mut tx, world_id, context.reset_epoch, &callback).await?
+                        || !portal_access::permitted(&mut tx, fence.character_id, &callback).await?
                         || !hive_gate_permitted(
                             &mut tx,
                             world_id,

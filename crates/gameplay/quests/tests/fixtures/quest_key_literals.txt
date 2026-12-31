@@ -1,1 +1,6 @@
+quest/authored_bindings/shared_events/dialogue.rs 1
+quest/completion_sets/written_predecessor.rs 1
+quest/native_kills/repeat.rs 1
+quest/npc_rules/validate.rs 1
 quest/published_quest_pins.rs 102
+quest/world_callbacks/effects.rs 1

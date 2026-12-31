@@ -1,5 +1,4 @@
-//! Slice: a free level 40 Druid starts immediately south of the real forcefield.
-//! The raw map teleport has no vocation guard. No quest state is prepared.
+//! Free characters start south of the source forcefield without prepared quest state.
 use super::{
     Dependencies, TestResult,
     classic_quest_native_fixtures::{expect_step, use_object, walk_to},
@@ -34,8 +33,12 @@ fn forcefield_chest_and_book() -> TestResult {
     }
     let started = Instant::now();
     let result = scenario_thread::run_async_with_stack(256 << 20, async |admin| {
+        let knight =
+            Harness::create_with_admission_seed(admin.clone(), "mists_knight", false, false)
+                .await?;
+        scenario_thread::with_fixture(knight, async |h| journey(h, "knight").await).await?;
         let h = Harness::create_with_admission_seed(admin, NAME, false, false).await?;
-        scenario_thread::with_fixture(h, journey).await
+        scenario_thread::with_fixture(h, async |h| journey(h, "druid").await).await
     });
     eprintln!(
         "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
@@ -61,7 +64,7 @@ fn tile(p: Position) -> TilePos {
     }
 }
 
-async fn journey(h: &Harness) -> TestResult {
+async fn journey(h: &Harness, vocation: &'static str) -> TestResult {
     let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content");
     let read = |path: &str| -> TestResult<Value> {
         Ok(serde_json::from_slice(&std::fs::read(content.join(path))?)?)
@@ -195,7 +198,7 @@ async fn journey(h: &Harness) -> TestResult {
         &owner,
         &mut a,
         40,
-        "druid",
+        vocation,
         admission.operation(),
     )
     .await?;
@@ -216,6 +219,22 @@ async fn journey(h: &Harness) -> TestResult {
         StepDisposition::Moved,
     )
     .await?;
+    if vocation == "knight" {
+        assert_eq!(
+            at(&owner, &a).await?,
+            start,
+            "wrong vocation returns to origin"
+        );
+        expect_step(
+            &mut owner,
+            &mut a,
+            StepDirection::North,
+            StepDisposition::Moved,
+        )
+        .await?;
+        assert_eq!(at(&owner, &a).await?, start, "retry cannot bypass the gate");
+        return Ok(());
+    }
     assert_eq!(at(&owner, &a).await?, landing);
     // The existing Q3 route proves the box's one emerald, both replay refusals
     // and the persisted mint receipt. The second emerald needs the absent drawer
@@ -229,11 +248,21 @@ async fn journey(h: &Harness) -> TestResult {
         use_object(&mut owner, &mut a, page, book_slot).await?,
         UseDisposition::Committed
     );
-    // Written map items remain bound to the tile, so this slice ends at reading.
     let key = placement_key(tile(page), book_slot).ok_or("book placement")?;
     let map = owner.bundle_map().ok_or("map")?;
     let text = map.facts.base_text(key).ok_or("inscription")?;
     assert_eq!(Some(text), book.success_message.as_deref());
+    let authored: Value = read(
+        "../tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json",
+    )?;
+    let inscription = authored["wiki_items"]
+        .as_array()
+        .ok_or("written placements")?
+        .iter()
+        .find(|row| row["read_callback"] == "isle-of-the-mists-book")
+        .ok_or("book placement")?;
+    assert_eq!(inscription["items"][0]["attrs"]["text"], text);
+    assert!(text.starts_with("... ...ut we have to ... ..."));
     let id = map
         .overlay
         .base()
@@ -244,5 +273,75 @@ async fn journey(h: &Harness) -> TestResult {
         map.facts.pickup_entry(tile(page), book_slot, id).err(),
         Some(oteryn_gameplay_items::map_pickup::Ineligible::Text)
     );
+    // Plain pickups cannot preserve writing. MOVE must use the text-preserving mint.
+    use crate::gameplay_transport::{
+        connection::UseCommand,
+        item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget},
+        item_view::ItemKey,
+    };
+    let inscription = text.to_owned();
+    assert!(
+        !map.facts
+            .base_entry(tile(page), book_slot, id)
+            .ok_or("book view")?
+            .bound
+    );
+    let request = LoopMove {
+        item: ItemKey::MapBase {
+            bundle_digest: map.overlay.base().digest(),
+            placement_key: key,
+            reset_epoch: owner.reset_epoch,
+        },
+        target: LoopTarget::MainBackpack,
+        count: None,
+        slot: None,
+    };
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let fence = a.item_fence.ok_or("item fence")?;
+    let command = |command_id| UseCommand {
+        game_session_id: a.game_session_id,
+        command_id,
+        item_fence: Some(fence),
+    };
+    assert_eq!(
+        owner
+            .move_loop_item(actor, command(1_000_000), request)
+            .await,
+        LoopMoveResult::Committed
+    );
+    assert_eq!(
+        owner.committed_loop_move(actor, command(1_000_000)).await,
+        crate::gameplay_transport::ReceiptOutcome::Committed(
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
+        )
+    );
+    assert!(matches!(
+        owner
+            .move_loop_item(actor, command(1_000_001), request)
+            .await,
+        LoopMoveResult::Refused(LoopMoveRefusal::Stale)
+    ));
+    let bag = owner
+        .root
+        .read_character_backpack(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?
+        .ok_or("backpack")?;
+    assert_eq!(bag.entries.len(), 2);
+    let copy = bag
+        .entries
+        .iter()
+        .find(|entry| {
+            entry.item.definition.production_key == format!("oteryn:item.tibia.i{appearance}")
+        })
+        .ok_or("collected book")?;
+    assert_eq!(copy.item.quantity, 1);
+    let written: String = sqlx::query_scalar(
+        "SELECT text FROM game_item_texts WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(copy.item.item_instance_id.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(written, inscription);
     Ok(())
 }

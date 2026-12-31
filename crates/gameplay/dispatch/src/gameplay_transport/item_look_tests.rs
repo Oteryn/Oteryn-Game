@@ -741,8 +741,6 @@ fn with_reading_map_entries(
         (sign_key, reference(sign_key).get() - 1),
     );
     let mut decoded = oteryn_world_bundle::bundle::read(&bytes).unwrap();
-    // The ground of the fixture is the grass of the real World.
-    decoded.manifest.palette[0].key = "oteryn:terrain.tibia.i106".into();
     // The non-distance-readable box is also text-bound, so it is a genuine
     // base-ordinal target despite the definition being pickupable.
     decoded.sectors[0]
@@ -1022,33 +1020,6 @@ fn reading_map_empty_and_utf8_text() {
 }
 
 #[test]
-fn a_look_at_the_ground_names_it() {
-    with_reading_map("North!", |generation, map, mut ground| {
-        let at = crate::map::overlay::TilePos {
-            x: 7,
-            y: 0,
-            floor: -7,
-        };
-        let key = view::placement_key(at, 0).unwrap();
-        ground.placement.truncate(32);
-        ground.placement.extend_from_slice(&key.to_be_bytes());
-        assert_eq!(
-            read_map_sign(
-                generation,
-                &map,
-                &ground,
-                ActorPosition {
-                    x: 6,
-                    y: 0,
-                    floor: -7,
-                }
-            ),
-            Ok(ItemLookResult::Text("You see grass.".into()))
-        );
-    });
-}
-
-#[test]
 fn reading_map_forged_stale_hidden_and_not_visible_are_refused() {
     use crate::map::overlay::{Admission, TilePos};
     with_reading_map("North!", |generation, map, target| {
@@ -1173,7 +1144,7 @@ fn reading_map_non_distance_item_keeps_existing_look() {
             ),
             Ok(ItemLookResult::Text(expected))
         );
-        // A base ordinal naming a Terrain definition is no Item: it answers with the scenery name.
+        // A base ordinal naming a Terrain definition is not admitted as an Item.
         target.placement[39] = 0;
         assert_eq!(
             read_map_sign(
@@ -1186,7 +1157,7 @@ fn reading_map_non_distance_item_keeps_existing_look() {
                     floor: -7
                 }
             ),
-            Ok(ItemLookResult::Text("You see grass.".into()))
+            Err(ItemLookRefusal::NotAvailable)
         );
     });
 }

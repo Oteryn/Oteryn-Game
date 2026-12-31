@@ -28,6 +28,10 @@ facts! {
     FINAL_REPORT: i64,
     KEYWORDS: usize,
     MAX_REPLY_LINES: usize,
+    pub SCARLETT_LEVER: text,
+    QUAID: text,
+    LEGACY_PROGRAMME: text,
+    LEGACY_COBRA: i64,
 }
 
 const DIALOGUE: &str = include_str!("../../../../../content/dialogues/grave-danger.json");
@@ -110,6 +114,20 @@ fn triggered(message: &str, reply: Reply) -> bool {
             .iter()
             .any(|entry| entry.key == reply && contains(message, &entry.triggers[0]))
     })
+}
+
+/// Previously admitted Cobra saves retain their passage.
+#[must_use]
+pub fn cobra_access(tracks: &std::collections::BTreeMap<String, i64>) -> bool {
+    tracks.get(QUAID) == Some(&1)
+        || tracks.get(LEGACY_PROGRAMME).is_some_and(|stage| *stage >= LEGACY_COBRA)
+}
+
+/// Jack's threat reply admits the first attempt and subsequent rematches.
+#[must_use]
+pub fn admitted(tracks: &std::collections::BTreeMap<String, i64>) -> bool {
+    tracks.get(DOOR) == Some(&1)
+        && tracks.get(QUESTLINE).is_some_and(|stage| *stage >= ADMITTED)
 }
 
 #[must_use]

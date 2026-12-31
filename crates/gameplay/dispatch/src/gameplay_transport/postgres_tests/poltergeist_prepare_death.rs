@@ -160,18 +160,20 @@ fn poltergeist_prepare_death_spectator_grants_once_and_redeems_both_vouchers() -
             super::srx3_native_source_cast_fixtures::drain_source_death(&owner, boss, now).await?;
         }
 
+        // Repeated spectator deaths grant the outfit atomically. Only the
+        // subsequent campaign report can grant the achievement.
+        assert!(rule.achievement.is_none());
         let (received, outfits, achievements, atomic): (i64, i64, i64, bool) = sqlx::query_as(
             "SELECT q.value,
                 (SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key=$2),
-                (SELECT count(*) FROM game_account_achievement_grant_requests WHERE achievement_key=$3),
-                q.xmin=o.xmin AND o.xmin=a.xmin
+                (SELECT count(*) FROM game_account_achievement_grant_requests WHERE character_id=q.character_id AND achievement_key=$3),
+                q.xmin=o.xmin
              FROM game_character_quest_tracks q
              JOIN game_account_appearance_unlock_receipts o ON o.granting_character_id=q.character_id
-             JOIN game_account_achievement_grant_requests a ON a.character_id=q.character_id
-             WHERE q.track_key=$1 AND o.unlock_key=$2 AND a.achievement_key=$3",
-        ).bind(rule.received_track).bind(rule.outfit_grant).bind(rule.achievement)
+             WHERE q.track_key=$1 AND o.unlock_key=$2",
+        ).bind(rule.received_track).bind(rule.outfit_grant).bind("oteryn:achievement/beyonder")
             .fetch_one(&h.pool).await?;
-        assert_eq!((received, outfits, achievements, atomic), (1, 1, 1, true));
+        assert_eq!((received, outfits, achievements, atomic), (1, 1, 0, true));
 
         // Both source addons are Premium outfits.
         owner.premium_coordinator = Some(&premium);

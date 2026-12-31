@@ -215,8 +215,6 @@ struct ServeState {
     chase_yielded: bool,
     input_after_refresh: bool,
     next_periodic_refresh: u8,
-    /// Visibility refreshes in a row that showed nothing new because their reads were put off.
-    deferred_views: u8,
     chase_due: Option<tokio::time::Instant>,
     held: std::collections::VecDeque<(Vec<u8>, bool, tokio::time::Instant)>,
     buffered: Option<BufferedStep>,

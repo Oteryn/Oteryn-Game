@@ -38,7 +38,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::{DrinkEffect, E
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_dispatch_core::gameplay_transport::{COMMAND_HOLDER_WINDOW, flag_busy};
 use oteryn_gameplay_items::concoctions::Concoction;
-use oteryn_gameplay_items::food_words::food_words;
 use oteryn_protocol_oteryn::world_object::{PotionUtterance, UseDisposition};
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -130,7 +129,7 @@ pub fn class_of<'a>(
         {
             let effect = crystal_food(definition).unwrap_or(Effect::Food {
                 seconds: food.regeneration_seconds,
-                speech: food_words(key),
+                speech: None,
             });
             Some(Class::Food(effect))
         }

@@ -1,5 +1,8 @@
 //! Closed carried-tool callbacks routed through the existing World receipt owner.
 
+#[path = "quest_objects/personal.rs"]
+mod personal;
+
 use oteryn_gameplay_quests::quest::world_callbacks::ItemOnTarget;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, timira_water};
 use oteryn_gameplay_quests::quest::{
@@ -73,6 +76,7 @@ pub fn accepts(callback: &Callback) -> bool {
             || !callback.effects.ambush.is_empty()
             || callback.effects.reward_draw.is_some()
             || callback.effects.random_outcome.is_some()
+            || oteryn_gameplay_quests::quest::world_callbacks::tool_outcomes::registered_callback(callback)
             || callback.key == targuna_ram::KEY
             || oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
                 .is_some()
@@ -87,6 +91,7 @@ pub fn accepts(callback: &Callback) -> bool {
                 .as_ref()
                 .is_some_and(|tool| tool.selected_instance)
                 && (callback.effects.startup_transform.is_some()
+                    || personal::accepts(callback)
                     || callback.quest == ROUTES.selected_quest
                     || (callback.requires_world_admission && ROUTES.admission_quests.contains(&callback.quest))
                     || ROUTES.selected_callbacks.contains(&callback.key)
@@ -115,6 +120,7 @@ pub fn accepts(callback: &Callback) -> bool {
             // Any carried tool of these rows will do, so no exact instance has to be named.
             || callback.key.starts_with(&ROUTES.any_tool_prefix)
             || callback.effects.weapon_destruction.is_some()
+            || callback.item_on_target.as_ref().is_some_and(ItemOnTarget::uses_destruction_weapons)
             || live_targets::of(&callback.key).is_some()
             || rottin_walls::accepts(callback)
             || callback.effects.place_item == Some(ROUTES.place_item)

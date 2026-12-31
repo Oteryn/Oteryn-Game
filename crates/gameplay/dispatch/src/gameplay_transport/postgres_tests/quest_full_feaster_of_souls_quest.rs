@@ -351,6 +351,14 @@ fn journey() -> TestResult {
                 crate::gameplay_transport::kill_reward::DrainOutcome::Drained
             );
         }
+        // Each kill above delivers the same death twice. Resuming must have
+        // no outstanding entry to project over the already moved player.
+        assert!(!owner.has_pending_quest_callback(admitted.game_session_id));
+        assert!(
+            owner
+                .reconcile_quest_callbacks(admitted.game_session_id)
+                .await
+        );
         assert_eq!(
             value(&owner, &admitted, &prerequisite.track).await?,
             prerequisite.minimum

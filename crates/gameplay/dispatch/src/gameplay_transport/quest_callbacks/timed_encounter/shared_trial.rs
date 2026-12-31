@@ -55,6 +55,14 @@ mod tests {
         assert!(!run.death(actor, death_at));
         assert!(run.victory);
         assert_eq!(run.due, after_ms(death_at, trial.victory_ms));
+        // Winners leave by the exit during the whole victory window; strangers never do.
+        let player = (actor, session);
+        assert!(run.exit_ready(player, death_at));
+        assert!(run.exit_ready(player, run.due - 1));
+        assert!(!run.exit_ready(player, run.due));
+        assert!(!run.auto_exit_ready(player, local(run.center), death_at));
+        run.participants.clear();
+        assert!(!run.exit_ready(player, death_at));
         Ok(())
     }
 }
