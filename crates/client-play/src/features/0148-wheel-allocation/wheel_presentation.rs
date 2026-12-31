@@ -57,6 +57,8 @@ pub(in crate::play) fn activate(m: &mut Mailbox, s: &UnboundedSender<PlayCommand
         Action::Refresh => {
             m.wheel.diagram.last = None;
             m.wheel.diagram.reset_requested = false;
+            // The values of the gems are read again too, also when their last read was refused.
+            m.wheel.gems.last_revision = None;
             super::enqueue(m, s, Intent::Refresh);
         }
         Action::Retry => {

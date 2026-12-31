@@ -7,7 +7,9 @@ use super::{
     wording::perk,
     *,
 };
-use oteryn_client_runtime::weapon_proficiency_state::{Slot, State as Shaped};
+use oteryn_client_runtime::weapon_proficiency_state::{
+    COMMAND_TYPE_WEAPON_PROFICIENCY_STATE, Slot, State as Shaped,
+};
 
 /// The slot the player is asked about and the dust it costs to clear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +54,17 @@ fn current(shaped: &Shaped, slot: u8) -> Option<&Slot> {
         .get(usize::from(slot).checked_sub(1)?)?
         .as_ref()
 }
+/// Whether a slot shapes this level: the server changes its perk only after the slot is cleared.
+pub(super) fn shapes(panel: &WeaponProficiencyPanel, level: usize) -> bool {
+    shaped(panel).is_some_and(|shaped| holds(shaped, level))
+}
+fn holds(shaped: &Shaped, level: usize) -> bool {
+    shaped
+        .slots
+        .iter()
+        .flatten()
+        .any(|slot| usize::from(slot.level) == level)
+}
 /// What clearing the chosen slot means now, if it holds anything.
 pub(super) fn clearing(panel: &WeaponProficiencyPanel) -> Option<Clearing> {
     let shaped = shaped(panel).filter(|shaped| shaped.revision != 0)?;
@@ -92,8 +105,17 @@ impl View {
         let (skins, panel) = (draw.skins, draw.saved);
         let next = Shown {
             shaped: shaped(panel).cloned(),
-            waiting: (panel.state_selected && panel.weapon != 0)
-                .then(|| tr!("Shaping: waiting for the committed slot state")),
+            waiting: (panel.state_selected && panel.weapon != 0).then(|| {
+                let coming = panel.state_refresh_needed
+                    || draw.state.wanted.is_some()
+                    || (panel.pending
+                        && panel.command_kind == COMMAND_TYPE_WEAPON_PROFICIENCY_STATE);
+                if coming {
+                    tr!("Shaping: waiting for the committed slot state")
+                } else {
+                    tr!("The server sent no shaping for this weapon. Refresh asks again.")
+                }
+            }),
             slot: panel.slot,
             offer: panel.shaping_choice,
             perks: panel.weapon_entry().map_or_else(Vec::new, |entry| {
@@ -199,7 +221,7 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
             ),
             None,
         );
-        modify(commands, skins, page, shown);
+        modify(commands, skins, page, shown, shaped);
         return;
     };
     let enabled = shown.enabled;
@@ -228,19 +250,21 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
     let price = step.map_or(tr!("This slot has the highest rank.").into(), |dust| {
         lfmt!("{dust} dust", dust = dust)
     });
+    // An open offer is answered first; the server refuses the other steps until then.
+    let offered = !slot.offers.is_empty();
     line(
         commands,
         Intent::RankUp,
         tr!("Rank up"),
         (price, step.map(|_| art::DUST)),
-        step.is_some(),
+        step.is_some() && !offered,
     );
     line(
         commands,
         Intent::OrbRank,
         tr!("Rank up with orb"),
         (tr!("1 orb").into(), Some(art::ORB)),
-        step.is_some(),
+        step.is_some() && !offered,
     );
     line(
         commands,
@@ -253,7 +277,7 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
             ),
             Some(art::DUST),
         ),
-        true,
+        !offered,
     );
     line(
         commands,
@@ -262,10 +286,10 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
         (lfmt!("{} dust", shaped.clear_dust), Some(art::DUST)),
         true,
     );
-    if !slot.offers.is_empty() {
+    if offered {
         label(commands, skins, page, tr!("The offered perks:"), None);
         for (choice, offer) in (0u8..).zip(&slot.offers) {
-            let offered = button(
+            let entry = button(
                 commands,
                 skins,
                 page,
@@ -274,7 +298,7 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
                 420.,
                 enabled,
             );
-            press(commands, offered, shown.offer == choice);
+            press(commands, entry, shown.offer == choice);
         }
         let line = row(commands, page);
         for (intent, caption) in [
@@ -285,12 +309,15 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
             button(commands, skins, line, kind, caption, 110., enabled);
         }
     }
-    label(commands, skins, page, tr!("Shape another level:"), None);
-    modify(commands, skins, page, shown);
+    // A slot shapes one level, so another level needs the slot that is still empty.
+    if shaped.slots.iter().any(Option::is_none) {
+        let text = tr!("Choose the empty slot to shape another level.");
+        label(commands, skins, page, text, None);
+    }
 }
 
-/// A button for each level with a saved perk.
-fn modify(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown) {
+/// A button for each level with a saved perk; a level the other slot shapes is taken.
+fn modify(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, shaped: &Shaped) {
     let mut any = false;
     for (level, text) in shown.perks.iter().enumerate() {
         let Some(text) = text else { continue };
@@ -303,7 +330,7 @@ fn modify(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown) {
             Kind::Modify(level),
             &caption,
             420.,
-            shown.enabled,
+            shown.enabled && !holds(shaped, level),
         );
     }
     if !any {

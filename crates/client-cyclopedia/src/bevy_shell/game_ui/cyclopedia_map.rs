@@ -108,6 +108,10 @@ pub struct State {
     pub centre: bool,
     /// The exploration of the player's subarea has been asked for.
     pub explored: bool,
+    /// Where the player stood when it was asked for last: another step can lead to another subarea.
+    explored_at: Option<(i32, i32, i16)>,
+    /// The regions were asked for again, because another request stood in the way.
+    regions_again: bool,
     /// The continuation of the area atlas asked for last.
     pub atlas: Option<u32>,
     pub donate: Option<Donation>,
@@ -142,6 +146,8 @@ impl Default for State {
             sent: None,
             centre: false,
             explored: false,
+            explored_at: None,
+            regions_again: false,
             atlas: None,
             donate: None,
             gold: 1,
@@ -157,6 +163,10 @@ impl State {
             zoom: self.zoom,
             size: self.size,
         }
+    }
+    /// The shown exploration can belong to another subarea than the one the player is in.
+    fn walked_on(&self) -> bool {
+        self.explored_at.is_some() && self.explored_at != self.player
     }
     fn look_at(&mut self, (x, y): (i32, i32)) {
         self.camera = (x.clamp(0, 65535), y.clamp(0, 65535));
@@ -287,6 +297,10 @@ fn follow(
             state.look_at((player.0, player.1));
         }
         state.go_to_floor(player.2.clamp(0, 15) as i8);
+        // The player approved the gold for the subarea that was shown.
+        if state.walked_on() && state.donate.take().is_some() {
+            state.notice = "You moved. Donate again for the area you are in";
+        }
     }
     // Below the ground and without satellite files only the Map View is left.
     if let Some(satellite) = cache.satellite(state.floor)

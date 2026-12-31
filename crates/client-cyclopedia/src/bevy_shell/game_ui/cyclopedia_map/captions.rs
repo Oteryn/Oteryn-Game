@@ -60,6 +60,9 @@ pub(super) fn feedback(text: &str) -> &str {
         "No mapped footprint on this floor" => "Na tym piętrze nie ma mapy obszaru",
         "Atlas geometry limit exceeded" => "Przekroczono limit rozmiaru mapy",
         "Exploration unavailable at the current position" => "Eksploracja jest tu niedostępna",
+        "You moved. Donate again for the area you are in" => {
+            "To już inne miejsce. Przekaż złoto ponownie dla obecnego obszaru"
+        }
         "Enter donation gold (1-10000000)" => "Podaj, ile złota przekazujesz (1–10 000 000)",
         "Set the asset directory to load the world map" => {
             "Wskaż katalog zasobów, aby wczytać mapę świata"

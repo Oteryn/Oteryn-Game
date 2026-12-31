@@ -423,3 +423,28 @@ fn a_closed_task_tracker_stays_closed_for_its_character() -> TestResult {
     assert!(!shown(&mut app));
     Ok(())
 }
+
+#[test]
+fn a_walking_player_waits_for_one_read_of_the_tracker_at_a_time() -> TestResult {
+    use oteryn_client_ui::prey::prey::Request;
+    let (mut app, outbox, mut commands) = fixture()?;
+    outbox.bevy_prey_initialize(true);
+    link(&app)?.bevy_gap_between_steps();
+    app.update();
+    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+    app.update();
+    assert!(
+        commands.try_recv().is_err(),
+        "a second read in the same gap holds the next step back"
+    );
+    link(&app)?.bevy_gap_between_steps();
+    app.update();
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::Prey(Request::Query)
+    ));
+    link(&app)?.bevy_gap_between_steps();
+    app.update();
+    assert!(commands.try_recv().is_err(), "each is asked for once");
+    Ok(())
+}

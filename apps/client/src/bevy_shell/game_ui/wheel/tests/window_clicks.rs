@@ -110,8 +110,12 @@ fn enter_applies_and_closes_and_escape_drops_the_points() -> TestResult {
             step(&mut live.client, WheelChange::Add(1))?;
             previewed(&mut live, 7, spread(1))?;
             key(&mut live.client, KeyCode::Enter, Key::Enter)?;
-            let (_, asked) = live.asks("the save by Enter", WHEEL)?;
+            let (id, asked) = live.asks("the save by Enter", WHEEL)?;
             assert_eq!(asked, change(1, 7, spread(1), &asked, true)?);
+            assert!(is_open(&live.client)?, "the server has not answered yet");
+            let taken = super::batch16_clicks::allocation(false, 8, spread(1), None)?;
+            live.server.accept(id, &taken)?;
+            current(&mut live, 8, spread(1))?;
             live.client.wait("the closed window", |app| {
                 control(app, &Kind::Close).is_none()
             })?;

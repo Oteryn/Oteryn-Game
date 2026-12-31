@@ -180,7 +180,12 @@ fn project(
     }
     state.menu = None;
     state.revision = state.revision.wrapping_add(1);
-    state.pending = None;
+    // The buttons of the old body are gone; the player still wants to close.
+    state.pending = state
+        .pending
+        .take()
+        .filter(|(action, _)| action.kind == Kind::Close)
+        .map(|(action, entity)| (action, state.frame.unwrap_or(entity)));
     let action = Action {
         generation,
         revision: state.revision,
@@ -274,7 +279,7 @@ fn finish(
         || owner.input_locked()
         || action.generation != owner.generation()
         || state.generation != Some(action.generation)
-        || action.revision != state.revision
+        || (action.revision != state.revision && action.kind != Kind::Close)
         || owner.controls.highscores_generation != Some(action.generation)
     {
         return;

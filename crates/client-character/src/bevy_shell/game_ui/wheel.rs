@@ -24,7 +24,7 @@ use bevy::{
     ui::RelativeCursorPosition,
     ui_widgets::Activate,
 };
-use oteryn_client_ui::wheel_allocation::{self as model, WheelPanel, diagram, gems};
+use oteryn_client_ui::wheel_allocation::{self as model, WheelCommand, WheelPanel, diagram, gems};
 use std::time::Duration;
 
 pub const WHEEL: usize = 0;
@@ -115,12 +115,15 @@ pub struct ShopFilter {
     pub modifier: Option<Modifier>,
 }
 
-/// OK or Apply waits for the server's preview of exactly these points and vessels.
+/// OK or Apply waits for the server's preview of exactly these points and vessels, and then for
+/// the answer to the save.
 struct Saving {
     points: [u16; 36],
     vessels: [Option<Gem>; 4],
     /// The window closes after the save.
     close: bool,
+    /// The save on its way.
+    sent: Option<WheelCommand>,
 }
 
 #[derive(Resource, Default)]
@@ -366,16 +369,31 @@ fn project(
     state.seen = Some(panel);
 }
 
-/// OK and Apply right after the last click: the server's preview of the points comes first.
+/// OK and Apply right after the last click: the server's preview of the points comes first. The
+/// window of OK closes when the server took the points, so a refusal is still read in it.
 fn save_when_ready(owner: &HostOwner, state: &mut State, link: &PlayLink) {
     let Some(saving) = &state.saving else {
         return;
     };
     let close = saving.close;
     let panel = link.wheel_panel();
+    // A refused save puts the server's own points back.
     let confirmed = panel.points == saving.points && panel.vessels == saving.vessels;
-    let reading =
-        panel.pending.is_some() || panel.diagram.pending.is_some() || diagram::needs_query(&panel);
+    if saving.sent.is_some() {
+        if panel.pending == saving.sent {
+            return;
+        }
+        state.saving = None;
+        state.touched = true;
+        if close && confirmed && !panel.dirty() && panel.synchronized && panel.retry.is_none() {
+            link.wheel_control_bound(&panel, WheelControl::Close);
+        }
+        return;
+    }
+    let reading = panel.pending.is_some()
+        || panel.gems.pending.is_some()
+        || panel.diagram.pending.is_some()
+        || diagram::needs_query(&panel);
     if panel.dirty()
         && confirmed
         && reading
@@ -384,21 +402,24 @@ fn save_when_ready(owner: &HostOwner, state: &mut State, link: &PlayLink) {
     {
         return;
     }
-    state.saving = None;
+    let waiting = state.saving.take();
     state.touched = true;
-    if panel.dirty()
-        && (!confirmed
-            || !diagram::current(&panel).is_some_and(|reply| reply.draft_valid)
-            || acting(owner, state).is_none()
-            || !link.wheel_control_bound(&panel, WheelControl::Save)
-            || link.wheel_panel().pending.is_none())
-    {
-        // The reason stands in the status line; the window stays open with the points. Points
-        // that are not those the player confirmed wait for another OK.
-        return;
-    }
-    if close {
-        link.wheel_control_bound(&link.wheel_panel(), WheelControl::Close);
+    if panel.dirty() {
+        // Without a save the reason stands in the status line; the window stays open with the
+        // points. Points that are not those the player confirmed wait for another OK.
+        if confirmed
+            && diagram::current(&panel).is_some_and(|reply| reply.draft_valid)
+            && acting(owner, state).is_some()
+            && link.wheel_control_bound(&panel, WheelControl::Save)
+            && let Some(sent) = link.wheel_panel().pending
+        {
+            state.saving = waiting.map(|saving| Saving {
+                sent: Some(sent),
+                ..saving
+            });
+        }
+    } else if close {
+        link.wheel_control_bound(&panel, WheelControl::Close);
     }
 }
 
@@ -542,6 +563,7 @@ fn perform(
                 points: panel.points,
                 vessels: panel.vessels,
                 close: kind == Kind::Ok,
+                sent: None,
             });
         }
         Kind::Reset => server(WheelControl::Reset),

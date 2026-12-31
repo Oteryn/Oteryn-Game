@@ -596,6 +596,25 @@ fn manage_team_editors_follow_the_latest_server_listing() -> Result {
     Ok(())
 }
 #[test]
+fn a_changed_listing_keeps_its_start_time() -> Result {
+    let published = LeaderListing {
+        timestamp: 1_700_000_000,
+        ..advertised(10)
+    };
+    let (mut app, mut rx, _) = manage_team(Some(published))?;
+    listing_texts(&mut app, ["10", "100", "15", "4", "2", "0", "1", "1", ""]);
+    click(&mut app, Kind::Publish(Vec::new()))?;
+    let sent = decode_upsert(&command(&mut rx)?.payload).map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        sent,
+        LeaderListing {
+            free_slots: 2,
+            ..published
+        }
+    );
+    Ok(())
+}
+#[test]
 fn manage_team_keeps_the_listing_draft_across_selection_queries_and_rejection() -> Result {
     let (mut app, mut rx, outbox) = manage_team(Some(advertised(10)))?;
     let draft = ["40", "90", "15", "5", "2", "1", "2", "7", "12"];

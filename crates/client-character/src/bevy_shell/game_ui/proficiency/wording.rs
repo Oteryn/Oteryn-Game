@@ -291,7 +291,7 @@ fn known(description: &str) -> Option<Perk> {
         ),
         "alpha strike damage" => (
             tr!("Damage vs Full HP"),
-            share(tr!("damage against targets with full hit points"))?,
+            share(tr!("damage against targets above 95% hit points"))?,
             "MAX",
             RED,
         ),

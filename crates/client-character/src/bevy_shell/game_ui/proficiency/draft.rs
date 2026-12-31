@@ -238,17 +238,21 @@ pub(super) fn perform(
             {
                 return;
             }
-            d.base.get_or_insert_with(|| entry.clone());
             // A second click takes the choice back; a saved perk itself only yields to another.
             if entry.levels[level].selected.map(usize::from) == Some(perk)
                 || d.choices.get(&level) == Some(&Some(perk))
             {
                 d.choices.remove(&level);
+            } else if shaping::shapes(panel, level) {
+                d.feedback = shaped(level);
+                return;
             } else {
                 d.choices.insert(level, Some(perk));
             }
             if d.choices.is_empty() {
                 d.base = None;
+            } else {
+                d.base.get_or_insert_with(|| entry.clone());
             }
             d.feedback.clear();
         }
@@ -259,13 +263,18 @@ pub(super) fn perform(
             else {
                 return;
             };
-            d.abandon("");
-            d.choices = entry
+            let choices: BTreeMap<_, _> = entry
                 .levels
                 .iter()
                 .enumerate()
                 .filter_map(|(level, data)| data.selected.map(|_| (level, None)))
                 .collect();
+            if let Some(level) = refused_level(panel, &choices) {
+                d.feedback = shaped(level);
+                return;
+            }
+            d.abandon("");
+            d.choices = choices;
             if d.unsaved() {
                 d.base = Some(entry.clone());
                 d.applying = true;
@@ -287,6 +296,10 @@ pub(super) fn perform(
                 ));
                 return;
             }
+            if let Some(level) = refused_level(panel, &d.choices) {
+                d.feedback = shaped(level);
+                return;
+            }
             d.applying = true;
             d.close = matches!(kind, Kind::SaveClose).then(|| state.recovery_notice.clone());
             if panel.pending || reading {
@@ -304,18 +317,22 @@ pub(super) fn perform(
             d.feedback = tr!("Apply your perks before you shape a slot.").into();
         }
         Kind::Slot(slot) => {
+            d.feedback.clear();
             link.weapon_proficiency_action_bound(panel, ModelAction::Slot(slot));
         }
         Kind::Offer(choice) => {
+            d.feedback.clear();
             link.weapon_proficiency_action_bound(panel, ModelAction::Offer(choice));
         }
         Kind::Modify(level) => {
+            d.feedback.clear();
             link.weapon_proficiency_action_bound(panel, ModelAction::Modify(level));
         }
         Kind::Shape(Intent::Clear) => {
             state.ask = shaping::clearing(panel).map(Question::Clear);
         }
         Kind::Shape(Intent::ConfirmClear) => {
+            d.feedback.clear();
             // The dust is spent only on the slot the question was about.
             if state.confirmed.take() == shaping::clearing(panel)
                 && link.weapon_proficiency_action_bound(panel, ModelAction::Shape(Intent::Clear))
@@ -329,6 +346,7 @@ pub(super) fn perform(
             }
         }
         Kind::Shape(intent) => {
+            d.feedback.clear();
             link.weapon_proficiency_action_bound(panel, ModelAction::Shape(intent));
         }
         Kind::Refresh => {
@@ -336,6 +354,23 @@ pub(super) fn perform(
             link.weapon_proficiency_action_bound(panel, ModelAction::Refresh);
         }
     }
+}
+/// The first level the server would refuse. Nothing is sent then: the levels are saved one by
+/// one, and the ones before it would be gone.
+fn refused_level(
+    panel: &WeaponProficiencyPanel,
+    choices: &BTreeMap<usize, Option<usize>>,
+) -> Option<usize> {
+    choices
+        .keys()
+        .copied()
+        .find(|&level| shaping::shapes(panel, level))
+}
+fn shaped(level: usize) -> String {
+    lfmt!(
+        "A slot shapes level {}. Clear the slot before you change this perk.",
+        level + 1
+    )
 }
 /// Shows the wanted weapon as soon as no answer is on its way. Returns whether the panel changed.
 pub(super) fn switch(link: &crate::play::PlayLink, state: &mut State) -> bool {

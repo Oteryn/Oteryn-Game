@@ -151,3 +151,31 @@ fn a_charm_reset_without_enough_gold_says_so_and_keeps_the_charms() -> Result {
     }
     Ok(())
 }
+
+/// The kills are asked for again, and why they are missing stays readable while the rest loads.
+#[test]
+fn a_refused_progress_read_stays_visible_and_is_repeated() -> Result {
+    let book = Book::new(12)?;
+    let mut fixture = Fixture::new()?;
+    let refused = "The server refused the charm request";
+    let mut asked = 0;
+    for _ in 0..16 {
+        fixture.app.update();
+        while let Ok(PlayCommand::Feature(sent)) = fixture.receiver.try_recv() {
+            if progression::decode_charm_progression_request(&sent.payload).is_ok() {
+                asked += 1;
+                refuse(&fixture.outbox, &sent);
+            } else if (sent.capability, sent.kind) == (67, 84) {
+                fixture.result(&sent, book.answer(&sent.payload)?);
+            }
+        }
+    }
+    assert_eq!(asked, 2, "once more, and then no more on its own");
+    assert!(line(&mut fixture.app, refused));
+    assert!(line(&mut fixture.app, "Known: 0"));
+    // The player goes on, and the server answers now.
+    fixture.go(&Act::Category("Amphibic".into()), &book)?;
+    assert!(!line(&mut fixture.app, refused));
+    assert!(line(&mut fixture.app, "Frog"));
+    Ok(())
+}

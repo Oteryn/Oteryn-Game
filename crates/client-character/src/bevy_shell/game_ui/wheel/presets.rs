@@ -501,8 +501,8 @@ pub fn chosen(
     };
     state.touched = true;
     let current = &panel.preset_fields[0];
-    let changed = panel.dirty()
-        && *current != name
+    // Points the server already has may still be missing in the preset.
+    let changed = *current != name
         && panel
             .preset_book
             .0

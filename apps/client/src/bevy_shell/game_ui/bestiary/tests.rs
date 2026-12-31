@@ -71,6 +71,20 @@ pub(super) fn hints(app: &mut App) -> String {
 pub(super) fn line(app: &mut App, text: &str) -> bool {
     labels(app).lines().any(|line| line == text)
 }
+/// Types into the search beside the charm's creatures.
+fn type_target(app: &mut App, text: &str) -> Result {
+    let world = app.world_mut();
+    let source = world
+        .query_filtered::<Entity, With<TargetSearch>>()
+        .single(world)?;
+    world.trigger(ValueChange {
+        source,
+        value: text.to_owned(),
+        is_final: false,
+    });
+    app.update();
+    Ok(())
+}
 /// Presses Yes or No in the open question.
 fn reply(app: &mut App, word: &str) -> Result {
     let world = app.world_mut();
@@ -582,6 +596,24 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
     });
     fixture.app.update();
     assert!(enabled(&mut fixture.app, &Act::Ask(Question::Assign)));
+    // A search that drops the picked creature from the list drops the choice too.
+    for (text, enabled_after) in [("dragon", false), ("", false)] {
+        type_target(&mut fixture.app, text)?;
+        assert_eq!(
+            enabled(&mut fixture.app, &Act::Ask(Question::Assign)),
+            enabled_after
+        );
+    }
+    let world = fixture.app.world_mut();
+    let list = world
+        .query_filtered::<Entity, With<TargetList>>()
+        .single(world)?;
+    world.trigger(ValueChange {
+        source: list,
+        value: 0_usize,
+        is_final: true,
+    });
+    fixture.app.update();
     click(&mut fixture.app, &Act::Ask(Question::Assign))?;
     fixture.app.update();
     let question = "Do you want to use the Charm Dodge for this creature?";

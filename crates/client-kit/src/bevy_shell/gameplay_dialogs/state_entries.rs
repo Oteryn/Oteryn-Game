@@ -294,7 +294,7 @@ impl StateEntries {
                 true
             }
             Choice::Prey if self.prey => {
-                play.link.prey_set_open(true);
+                play.link.open_prey();
                 true
             }
             // The toggle must still mean what the row said.

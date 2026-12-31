@@ -1,10 +1,17 @@
 //! What the open pages ask of the server on their own.
 use super::*;
 
+/// A refused read of the kills is asked for again this many times in all, until the player acts.
+const PROGRESS_TRIES: u8 = 2;
+
 /// The requests of one opening of the window.
 #[derive(Default)]
 pub(super) struct Loads {
-    progress: bool,
+    progress: u8,
+    /// The panel waits for a request of this file, not for one of the player.
+    automatic: bool,
+    /// Why such a request failed; the next one empties the feedback they share.
+    pub refused: String,
     /// The charm catalogue: done, and the cursor of the page asked for last.
     charms: bool,
     charm_cursor: Option<u16>,
@@ -12,6 +19,21 @@ pub(super) struct Loads {
     detail: Option<u16>,
     loot: Option<u16>,
     level: bool,
+}
+
+impl Loads {
+    /// The player used the page: what the server refused before is asked for again.
+    pub fn again(&mut self, panel: &Panel) {
+        self.refused.clear();
+        if panel.reply.is_none() {
+            self.progress = 0;
+        }
+        let browser = &panel.charm_browser;
+        if self.charms && !(browser.loaded && browser.next.is_none()) {
+            self.charms = false;
+            self.charm_cursor = None;
+        }
+    }
 }
 
 /// Asks for what is missing, one request of the player's kind at a time: the kills, the first page
@@ -30,9 +52,15 @@ pub(super) fn run(play: &ActivePlay, state: &mut State) {
     }
     open_single(&panel, &mut state.view);
     let loads = &mut state.loads;
-    if !loads.progress && !panel.pending {
+    if !panel.pending && std::mem::take(&mut loads.automatic) && !routine(&panel) {
+        loads.refused.clone_from(&panel.feedback);
+    }
+    let missing = panel.reply.is_none() && loads.progress < PROGRESS_TRIES;
+    if (loads.progress == 0 || missing) && !panel.pending {
         play.link.charm_progression_request(Intent::Query);
-        loads.progress = true;
+        loads.progress += 1;
+        loads.refused.clear();
+        loads.automatic = true;
         panel = play.link.charm_progression_panel();
     }
     if state.charms && !loads.level && level(play).is_none() {
@@ -43,7 +71,7 @@ pub(super) fn run(play: &ActivePlay, state: &mut State) {
     {
         play.link.bestiary_index_request();
     }
-    if panel.pending || !loads.progress {
+    if panel.pending || loads.progress == 0 {
         return;
     }
     if let Some(order) = state.due.take() {
@@ -52,6 +80,7 @@ pub(super) fn run(play: &ActivePlay, state: &mut State) {
     }
     if let Stage::Creature(race) = state.view.stage {
         if loads.detail != Some(race) {
+            loads.automatic = true;
             loads.detail = Some(race);
             loads.loot = None;
             play.link.bestiary_detail_request(race);
@@ -63,6 +92,7 @@ pub(super) fn run(play: &ActivePlay, state: &mut State) {
             && loads.loot != Some(next)
         {
             loads.loot = Some(next);
+            loads.automatic = true;
             play.link.bestiary_loot_request();
             return;
         }
@@ -83,6 +113,7 @@ pub(super) fn run(play: &ActivePlay, state: &mut State) {
         if let Some((next, after)) = request {
             play.link.charm_catalogue_request(next);
             loads.charm_cursor = Some(after);
+            loads.automatic = true;
         } else {
             loads.charms = true;
         }

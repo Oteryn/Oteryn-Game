@@ -37,6 +37,8 @@ pub struct TrackerControl {
 pub struct State {
     pub generation: Option<u64>,
     next_refresh: Duration,
+    /// The reads of the tasks and of the prey still to send, each in a gap of its own.
+    due: [bool; 2],
     /// Whether this tracker or the prey tracker was open at the last look.
     watched: bool,
     pub root: Option<Entity>,
@@ -230,18 +232,24 @@ fn project(
     state.watched = watched;
     // Before the server admits one of them there is nothing to ask, and no turn to spend on it.
     let admitted = prey.selected || board.selected;
-    if admitted && time.elapsed() >= state.next_refresh && play.link.quiet_read() {
+    if admitted && time.elapsed() >= state.next_refresh {
         let refresh = if watched { REFRESH } else { HIDDEN_REFRESH };
         state.next_refresh = time.elapsed().saturating_add(refresh);
-        // Read-only queries use the existing capability and pending guards. Do not
-        // interrupt selections or confirmation flows in either full editor.
-        if !board.open {
-            play.link
-                .task_board_full_request(task_board::FullIntent::Refresh);
-        }
-        if !prey.open {
-            play.link.prey_request(prey::Intent::Refresh);
-        }
+        state.due = [true; 2];
+    }
+    // Read-only queries use the existing capability and pending guards. Do not
+    // interrupt selections or confirmation flows in either full editor.
+    state.due[0] &= board.selected && !board.open;
+    state.due[1] &= prey.selected && !prey.open;
+    // While the player walks, only one answer comes in before the next step is due.
+    if state.due[0] && play.link.quiet_read() {
+        state.due[0] = false;
+        play.link
+            .task_board_full_request(task_board::FullIntent::Refresh);
+    }
+    if state.due[1] && play.link.quiet_read() {
+        state.due[1] = false;
+        play.link.prey_request(prey::Intent::Refresh);
     }
     // The queries above also feed the prey tracker, so they go on while this one is hidden.
     if !visible {
@@ -250,17 +258,13 @@ fn project(
         }
         return;
     }
-    let names = if board.daily_bounty_selected {
-        let items: Vec<u32> = board
-            .weekly
-            .iter()
-            .flat_map(|reply| &reply.weekly.deliveries)
-            .map(|task| task.item)
-            .collect();
-        play.link.item_names(&items)
-    } else {
-        BTreeMap::new()
-    };
+    let items: Vec<u32> = board
+        .weekly
+        .iter()
+        .flat_map(|reply| &reply.weekly.deliveries)
+        .map(|task| task.item)
+        .collect();
+    let names = play.link.item_names_in_a_gap(&items);
     let server_time = super::prey::server_time_at(&play.link, Instant::now());
     let text = if state.collapsed {
         String::new()

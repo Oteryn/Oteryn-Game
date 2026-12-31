@@ -432,9 +432,50 @@ fn table(app: &mut App) -> Result<Entity> {
 }
 
 #[test]
+fn highscores_close_when_a_reply_redraws_them_in_the_same_frame() -> Result {
+    let (mut app, _commands, _outbox) = opened_during_admission()?;
+    app.update();
+    let close = app
+        .world_mut()
+        .query::<(Entity, &Action)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| (action.kind == Kind::Close).then_some(entity))
+        .ok_or("Close")?;
+    app.world_mut().trigger(Activate { entity: close });
+    // What a reply between two frames does: the window no longer shows the current panel.
+    app.world_mut().resource_mut::<State>().seen = None;
+    app.update();
+    let controls = &app.world().non_send::<HostOwner>().controls;
+    assert_eq!(controls.highscores_generation, None, "Close was lost");
+    Ok(())
+}
+#[test]
 fn highscores_closed_during_admission_sends_no_read() -> Result {
+    let (mut app, mut commands, outbox) = opened_during_admission()?;
+    app.update();
+    activate_kind(&mut app, Kind::Close)?;
+    assert_eq!(
+        app.world()
+            .non_send::<HostOwner>()
+            .controls
+            .highscores_generation,
+        None
+    );
+    outbox.fixture_finish_admission();
+    assert!(
+        commands.try_recv().is_err(),
+        "closed highscores enqueued a read"
+    );
+    Ok(())
+}
+type Opened = (
+    App,
+    tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+    crate::play::Outbox,
+);
+fn opened_during_admission() -> Result<Opened> {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
-    let (link, mut commands, outbox) = play_channel();
+    let (link, commands, outbox) = play_channel();
     outbox.fixture_begin_admission();
     outbox.fixture_select_highscores();
     let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
@@ -461,20 +502,5 @@ fn highscores_closed_during_admission_sends_no_read() -> Result {
         owner.controls.highscores_generation,
         Some(owner.generation())
     );
-    let mut app = highscores_app(owner);
-    app.update();
-    activate_kind(&mut app, Kind::Close)?;
-    assert_eq!(
-        app.world()
-            .non_send::<HostOwner>()
-            .controls
-            .highscores_generation,
-        None
-    );
-    outbox.fixture_finish_admission();
-    assert!(
-        commands.try_recv().is_err(),
-        "closed highscores enqueued a read"
-    );
-    Ok(())
+    Ok((highscores_app(owner), commands, outbox))
 }

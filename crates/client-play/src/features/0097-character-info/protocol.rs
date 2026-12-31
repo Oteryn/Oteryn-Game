@@ -54,11 +54,20 @@ fn operation(panel: &Panel, intent: Intent) -> Result<wire::CharacterInfoOperati
     })
 }
 pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
-    Ok(FeatureCommand {
+    operation(panel, intent).map(sent)
+}
+pub(super) fn sent(operation: wire::CharacterInfoOperation) -> FeatureCommand {
+    FeatureCommand {
         capability: wire::CAPABILITY_CHARACTER_INFO_V1,
         kind: wire::COMMAND_TYPE_CHARACTER_INFO,
-        payload: wire::encode_operation(operation(panel, intent)?),
-    })
+        payload: wire::encode_operation(operation),
+    }
+}
+/// The read of the player's own titles, which come with every page.
+pub(super) fn own_titles() -> Result<wire::CharacterInfoOperation, String> {
+    wire::PageRequest::new(0, 1)
+        .map(wire::CharacterInfoOperation::QuerySelf)
+        .ok_or_else(|| tr!("Page size must be 1-50").to_owned())
 }
 pub(in crate::play) fn apply(
     panel: &mut Panel,
@@ -70,13 +79,18 @@ pub(in crate::play) fn apply(
     }
     panel.pending = false;
     if std::mem::take(&mut panel.refreshing) {
-        if accepted(result) && let Ok(operation) = operation(panel, Intent::Query) {
+        if accepted(result)
+            && let Ok(operation) = own_titles()
+        {
             oteryn_client_ui::character_info::apply_title_reply(panel, operation, &result.payload);
         }
         return;
     }
     if panel.title_refusal_selected
-        && matches!(result.status, CommandStatus::Rejected | CommandStatus::DuplicateReplay)
+        && matches!(
+            result.status,
+            CommandStatus::Rejected | CommandStatus::DuplicateReplay
+        )
         && matches!(command.payload.as_slice(), [3, id]
             if wire::decode_ineligible_title(&result.payload).is_some_and(|title| title.id() == *id))
     {
@@ -84,7 +98,8 @@ pub(in crate::play) fn apply(
         return;
     }
     if !accepted(result) {
-        let feedback = if result.payload == [wire::CharacterInfoRefusal::AuthorizationDenied as u8] {
+        let feedback = if result.payload == [wire::CharacterInfoRefusal::AuthorizationDenied as u8]
+        {
             tr!("Permission denied")
         } else {
             tr!("The server refused the request")
@@ -104,7 +119,11 @@ pub(in crate::play) fn apply(
             return;
         }
     };
-    let operation = operation(panel, intent).ok();
+    // The titles are read without the fields.
+    let operation = own_titles()
+        .ok()
+        .filter(|own| sent(*own).payload == command.payload)
+        .or_else(|| operation(panel, intent).ok());
     let text = operation.and_then(|op| wire::result_text(op, &result.payload));
     if let Some(text) = text {
         if let Some(operation) = operation {

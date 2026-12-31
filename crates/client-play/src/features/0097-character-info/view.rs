@@ -47,7 +47,6 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
     }
 }
 
-
 /// The character titles window: search, filter and row fields over the server's own titles.
 pub(in crate::play) fn titles_form(
     _link: &PlayLink,
@@ -143,12 +142,7 @@ pub(in crate::play) fn titles_form(
                 p.title_filter = *filter;
             }
             let intent = match action {
-                1 => {
-                    p.fields[0] = "0".into();
-                    p.fields[1] = "1".into();
-                    p.fields[2].clear();
-                    Intent::Query
-                }
+                1 => return super::input::refresh_titles(mailbox, commands),
                 2 | 3 => {
                     let Some(row) = chosen else {
                         p.feedback = tr!("Select a title to unlock or use it").into();

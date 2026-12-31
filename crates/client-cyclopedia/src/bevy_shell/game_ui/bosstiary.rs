@@ -197,7 +197,10 @@ fn project(
     let tab = owner.boss_tab;
     let turned = state.page.as_ref().is_none_or(|page| page.tab != tab);
     actions::advance(play, state, &owner, turned && tab == BossTab::Slots);
-    let panel = play.link.boss_encounter_panel();
+    let mut panel = play.link.boss_encounter_panel();
+    if let Some(boss) = actions::picked(state) {
+        panel.fields[0] = boss;
+    }
     if let Some(boss) = play.link.boss_focus_take() {
         // The page is drawn again, with the search and the filters that show the boss.
         state.view = View {
@@ -216,7 +219,10 @@ fn project(
     let tracking = tracking(play);
     let root = *(state.root).get_or_insert_with(|| frame::spawn(&mut commands));
     let rows = model::rows(&panel, &state.view);
-    let model = model::model(&panel, &state.view, &tracking, tab);
+    let mut model = model::model(&panel, &state.view, &tracking, tab);
+    if model == Model::Slots(None) && !actions::reading_slots(&owner, state, &panel) {
+        model = Model::NoSlots;
+    }
     if state.page.as_ref().is_none_or(|page| page.tab != tab) {
         if let Some(old) = state.page.take() {
             if let Some(focus) = focus.as_mut() {
@@ -276,6 +282,7 @@ fn project(
                     focus.set(field, FocusCause::Navigated);
                 }
             }
+            Model::NoSlots => slots::refused(&mut commands, &skins, page.main, generation),
             Model::Encounter(encounter) => {
                 paragraph(&mut commands, &skins, page.main, encounter.as_str());
             }

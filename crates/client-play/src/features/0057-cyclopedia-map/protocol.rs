@@ -103,6 +103,12 @@ pub(in crate::play) fn apply(
     panel.pending = false;
 
     if !accepted(result) {
+        // The values shown so far can belong to the subarea the player has left.
+        if wire::decode_request(command.kind, &command.payload)
+            .is_ok_and(|intent| intent.operation == 0)
+        {
+            panel.map = None;
+        }
         panel.feedback = tr!("The server refused the request").into();
         return;
     }

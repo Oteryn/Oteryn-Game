@@ -127,3 +127,42 @@ fn the_open_slots_page_reads_its_slots_again_after_a_boss_room() -> TestResult {
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn a_boss_picked_again_is_the_one_that_is_shown_and_entered() -> TestResult {
+    let (mut app, mut commands, outbox) = encounter()?;
+    click(&mut app, Kind::Request(Intent::HazardQuery))?;
+    next(&mut commands, 169)?;
+    pick(&mut app, SLOT_LISTS, "Second boss")?;
+    assert!(window_text(&mut app).contains("Selected boss: Second boss"));
+    pick(&mut app, SLOT_LISTS, "Confirmed boss")?;
+    pick(&mut app, SLOT_LISTS, "Second boss")?;
+    click(&mut app, Kind::Request(Intent::Enter))?;
+    outbox.bevy_bosstiary_result(&accepted(vec![5, 3]));
+    for _ in 0..5 {
+        app.update();
+    }
+    let expected = encode_boss_key(SECOND).map_err(|error| format!("{error:?}"))?;
+    assert_eq!(next(&mut commands, 178)?, expected);
+    Ok(())
+}
+
+#[test]
+fn refused_boss_slots_say_so_and_can_be_read_again() -> TestResult {
+    let (mut app, mut commands, outbox) = restored_window()?;
+    next(&mut commands, 133)?;
+    outbox.bevy_bosstiary_result(&accepted(page()?));
+    tab(&mut app, BossTab::Slots)?;
+    next(&mut commands, 491)?;
+    assert!(window_text(&mut app).contains("Loading boss slots"));
+    let mut refused = accepted(vec![]);
+    refused.status = oteryn_session::CommandStatus::Rejected;
+    outbox.bevy_bosstiary_result(&refused);
+    assert!(window_text(&mut app).contains("The boss slots could not be read."));
+    assert!(commands.try_recv().is_err(), "the refusal is not repeated");
+    click(&mut app, Kind::Request(Intent::SlotsDetailed))?;
+    next(&mut commands, 491)?;
+    outbox.bevy_bosstiary_result(&accepted(slots(5000)?));
+    assert!(window_text(&mut app).contains("Slot 1: Confirmed boss"));
+    Ok(())
+}

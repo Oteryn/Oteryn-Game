@@ -3,6 +3,7 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
+use oteryn_client_runtime::raw_feature::FeatureCommand;
 use oteryn_client_ui::character_info::Intent;
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
@@ -11,6 +12,14 @@ pub(in crate::play) fn submit(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
     intent: Intent,
+) {
+    let command = super::protocol::command(&mailbox.properties.character_info, intent);
+    send(mailbox, commands, command);
+}
+fn send(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    command: Result<FeatureCommand, String>,
 ) {
     let panel = &mut mailbox.properties.character_info;
     if !panel.selected {
@@ -21,7 +30,7 @@ pub(in crate::play) fn submit(
         panel.feedback = tr!("Waiting for the server").into();
         return;
     }
-    match super::protocol::command(panel, intent) {
+    match command {
         Ok(command) => {
             if oteryn_client_ui::character_info::request(panel, command.kind)
                 && commands.send(PlayCommand::Feature(command)).is_err()
@@ -32,14 +41,15 @@ pub(in crate::play) fn submit(
         Err(message) => panel.feedback = message,
     }
 }
+/// Reads the player's own titles; the fields belong to the character information window.
 fn request_own_title(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>) {
-    let panel = &mut mailbox.properties.character_info;
-    if !panel.pending {
-        panel.fields[0] = "0".into();
-        panel.fields[1] = "1".into();
-        panel.fields[2].clear();
-        submit(mailbox, commands, Intent::Query);
+    if !mailbox.properties.character_info.pending {
+        refresh_titles(mailbox, commands);
     }
+}
+pub(super) fn refresh_titles(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>) {
+    let command = super::protocol::own_titles().map(super::protocol::sent);
+    send(mailbox, commands, command);
 }
 
 impl PlayLink {

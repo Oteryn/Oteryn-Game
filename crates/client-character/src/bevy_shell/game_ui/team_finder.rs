@@ -343,6 +343,12 @@ fn dispatch(
                 .iter()
                 .map(|value| value.trim().to_owned())
                 .collect();
+            // The start time has no field here, so the published one stays as it is.
+            if let Some((_, _, leader)) = binding.or(state.snapshot.as_ref())
+                && let Some(published) = leader.confirmed
+            {
+                values.push(published.timestamp.to_string());
+            }
         }
         if perform(owner, state, &control, binding) {
             state.submission = Some(Submission {

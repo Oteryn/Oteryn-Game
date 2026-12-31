@@ -89,6 +89,8 @@ pub enum Model {
     Gallery(Gallery),
     /// Nothing before the server's first answer.
     Slots(Option<Box<Slots>>),
+    /// The slots are missing and nothing asks for them any more.
+    NoSlots,
     /// The text beside the boss list.
     Encounter(String),
 }

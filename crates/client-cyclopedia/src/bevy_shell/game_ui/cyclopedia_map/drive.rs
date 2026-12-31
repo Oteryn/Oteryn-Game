@@ -27,7 +27,9 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<State>) {
         state.sent = state.panel.geometry.pending;
         return;
     }
+    let mut other = false;
     if let Some(request) = state.sent.take() {
+        other = request.area != 0 || request.floor != AREA_LIST;
         state.answered(request);
     } else if state.regions.is_empty()
         && state.panel.geometry.parent == 0
@@ -39,6 +41,13 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<State>) {
             floor: AREA_LIST,
             after: 0,
         });
+    } else {
+        other = state.panel.geometry.parent != 0;
+    }
+    // A request from before the window opened kept the regions from being asked for.
+    if other && state.regions.is_empty() && !state.regions_again {
+        state.regions_again = true;
+        state.lists.insert(0, (0, 0));
     }
     link.cyclopedia_atlas_pump();
     link.cyclopedia_raid_warnings_refresh(false);
@@ -58,6 +67,10 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<State>) {
     } else if !state.explored && !state.regions.is_empty() {
         link.cyclopedia_map_request(Intent::Query);
         state.explored = true;
+        state.explored_at = state.player;
+    } else if state.walked_on() && !state.panel.speed_pending && link.quiet_read() {
+        link.cyclopedia_map_request(Intent::Query);
+        state.explored_at = state.player;
     } else if state.areas {
         let next = match &state.panel.region_atlas {
             None => Some((0, Intent::RegionAtlas)),
@@ -170,7 +183,7 @@ pub fn donate(
             gold
         }
     };
-    if state.panel.pending || state.panel.speed_pending {
+    if state.panel.pending || state.panel.speed_pending || state.walked_on() {
         return;
     }
     state.donate = None;

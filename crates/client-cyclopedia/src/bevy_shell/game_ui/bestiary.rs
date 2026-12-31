@@ -109,6 +109,8 @@ struct Seen {
     view: View,
     tracking: Option<Tracking>,
     loot: String,
+    /// The refusal of an automatic read.
+    refused: String,
     level: Option<u32>,
 }
 #[derive(Resource, Default)]
@@ -280,6 +282,7 @@ fn project(
             Stage::Creature(_) => play.link.discovery_panel().loot.feedback,
             _ => String::new(),
         },
+        refused: state.loads.refused.clone(),
         level: level(play).filter(|_| charms),
         view: state.view.clone(),
         panel,
@@ -347,13 +350,20 @@ fn notice(seen: &Seen) -> String {
     if let Some(feedback) = panel.capture_feedback {
         return feedback.into();
     }
-    let routine = panel.pending
-        || panel.feedback == tr!("Bestiary progress refreshed.")
-        || panel.feedback == "Charm names and descriptions updated";
-    if !routine && !panel.feedback.is_empty() {
+    if !panel.pending && !routine(panel) {
         return panel.feedback.clone();
     }
+    if !seen.refused.is_empty() {
+        return seen.refused.clone();
+    }
     seen.loot.clone()
+}
+
+/// Whether the feedback says nothing the player has to read.
+fn routine(panel: &Panel) -> bool {
+    panel.feedback.is_empty()
+        || panel.feedback == tr!("Bestiary progress refreshed.")
+        || panel.feedback == "Charm names and descriptions updated"
 }
 
 fn perform(
@@ -380,6 +390,7 @@ fn perform(
     if play.view.gameplay_input_blocked(&play.link) {
         return;
     }
+    state.loads.again(&play.link.charm_progression_panel());
     match act {
         Act::Close => {}
         Act::Back => {
@@ -513,6 +524,13 @@ fn typed_creature(
 }
 
 fn typed_target(event: On<ValueChange<String>>, mut state: ResMut<State>) {
+    // Only a creature that is still in the list can get the charm.
+    let text = event.value.to_lowercase();
+    let listed = state.view.creature.filter(|picked| {
+        (state.targets.iter())
+            .any(|(race, name)| race == picked && name.to_lowercase().contains(&text))
+    });
+    state.view.creature = listed;
     state.view.filter.clone_from(&event.value);
 }
 
