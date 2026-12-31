@@ -449,3 +449,13 @@ impl super::Outbox {
         Receipt::report(&mut mailbox, "Offline training started");
     }
 }
+
+#[cfg(all(any(test, feature = "test-support"), bevy_shell))]
+impl PlayLink {
+    pub fn fixture_uncertain_sale(&self) {
+        lock(&self.mailbox)
+            .connection
+            .notices
+            .uncertain_receipt(Receipt::Sale);
+    }
+}

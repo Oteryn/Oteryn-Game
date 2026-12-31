@@ -53,6 +53,14 @@ impl HostOwner {
         if let Some(play) = &self.play {
             append_play_advice(&mut message, &play.link.terminal_outcomes());
         }
+        // The countdown replaces the message above; what may have happened stays told until the
+        // player is back in the game, and there once more.
+        let uncertain = self
+            .play
+            .as_ref()
+            .filter(|_| reconnect)
+            .map(|play| play.link.outcome_advice())
+            .unwrap_or_default();
         let batch = if matches!(end, PlayEnd::LoggedOut) {
             self.play
                 .as_ref()
@@ -66,6 +74,7 @@ impl HostOwner {
             let now = std::time::Instant::now();
             self.reconnect.connection_lost(now);
             self.phase = Phase::Entering;
+            self.arrival_advice = uncertain;
             self.login.show();
             self.login.form.start_reconnect(self.status.clone());
             self.poll_reconnect(now);
@@ -103,7 +112,7 @@ impl HostOwner {
 
     /// Shows the countdown to the next automatic reconnect and starts it when it is due.
     pub fn poll_reconnect(&mut self, now: std::time::Instant) {
-        let message = match self.reconnect.poll(now) {
+        let mut message = match self.reconnect.poll(now) {
             reconnect::Step::Idle => return,
             reconnect::Step::Wait(seconds) => {
                 lfmt!("Connection lost. Trying to reconnect in {}s.", seconds)
@@ -128,6 +137,7 @@ impl HostOwner {
                 tr!("Connection lost. Reconnecting…").into()
             }
         };
+        append_play_advice(&mut message, &self.arrival_advice);
         self.status.clone_from(&message);
         self.login.form.feedback(message);
     }
@@ -155,7 +165,9 @@ impl HostOwner {
         if waiting {
             self.phase = Phase::Offline;
             self.login.form.finish(Err(reconnect_refused()));
-            self.status = format!("Offline — {}", self.login.form.message());
+            let mut message = format!("Offline — {}", self.login.form.message());
+            append_play_advice(&mut message, &std::mem::take(&mut self.arrival_advice));
+            self.status = message;
             self.login.form.feedback(self.status.clone());
         }
     }
