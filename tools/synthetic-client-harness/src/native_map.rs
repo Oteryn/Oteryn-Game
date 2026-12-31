@@ -111,9 +111,9 @@ fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
                             .sprites()
                             .instances()
                             .iter()
-                            .filter(|q| q.size == [4.0; 2] || q.size == [12.0; 2])
+                            .filter(|q| [[4.0; 2], [6.0, 2.0], [2.0, 6.0]].contains(&q.size))
                             .count(),
-                        31 * 25 + 1 // Light cells and player; the live item has no duplicate target-marker glyph.
+                        31 * 25 + 2 // Light cells and the two bars of the player's cross; the live item has no duplicate target-marker glyph.
                     );
                     let (link, commands, outbox) = play_channel();
                     let (send, incoming) = mpsc::unbounded_channel();
