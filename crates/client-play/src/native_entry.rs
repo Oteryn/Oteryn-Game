@@ -258,6 +258,10 @@ pub(crate) async fn enter_observed(
         report_stage("channel_check", &GameplayEntryError::TopologyUnavailable);
         return Err(GameplayEntryError::TopologyUnavailable);
     }
+    // Only an entry that worked is the one quick login repeats.
+    config
+        .device_sessions
+        .remember_entry(&selected_character, &pair);
     // A public statistics request must never compete with admission or queue retries.
     // Probe the final verified endpoint: a retry may have refreshed the grant.
     if let Some(world_info) = world_info

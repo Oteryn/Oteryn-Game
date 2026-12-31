@@ -1,6 +1,10 @@
 use super::test_server::*;
 use super::*;
 use std::sync::Mutex;
+
+#[cfg(not(windows))]
+mod picker;
+
 #[derive(Default)]
 struct MemoryVault {
     bytes: Mutex<Option<Vec<u8>>>,
@@ -581,7 +585,7 @@ fn quick_login_topology(case: QuickCase) -> TestResult {
             } else {
                 first.channel_id
             };
-            assert_eq!(result, (character, Some(channel.clone())));
+            assert_eq!(result, (character, Some(channel)));
             let saved = config
                 .device_sessions
                 .saved_topology(MiscellaneousPreferences {
@@ -590,7 +594,8 @@ fn quick_login_topology(case: QuickCase) -> TestResult {
                 });
             assert_eq!(
                 saved.map(|saved| (saved.world_id, saved.channel_id)),
-                Some((world, channel))
+                Some((world, saved_channel.to_owned())),
+                "a selection without an admission must keep the last entry"
             );
             let presented = usize::from(!restored);
             assert_eq!(topologies.load(Ordering::SeqCst), presented);

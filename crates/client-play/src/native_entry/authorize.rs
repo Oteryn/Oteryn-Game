@@ -368,7 +368,6 @@ pub(super) async fn authorize(
                     } else {
                         return Err(rejected(PublicClass::RetryLogin));
                     };
-                    config.device_sessions.remember_entry(&character_id, &pair);
                     return Ok(Authorized {
                         ticket,
                         from_device,
@@ -395,7 +394,12 @@ pub(super) async fn authorize(
                 }
                 SelectionAction::AccountServices => {
                     account_services(client, config, &cancellation).await?;
-                    authentication = Authentication::Browser { enroll: true };
+                    // The list after a lost session runs on its device sign-in only.
+                    authentication = if config.reconnect_only {
+                        Authentication::Initial
+                    } else {
+                        Authentication::Browser { enroll: true }
+                    };
                     continue 'authorize;
                 }
                 SelectionAction::Refresh => {}
