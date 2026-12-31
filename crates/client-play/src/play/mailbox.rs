@@ -131,6 +131,8 @@ pub(super) struct Mailbox {
     pub(super) support_pending: std::collections::BTreeSet<std::path::PathBuf>,
     pub(super) support_settlements: Vec<crate::support_delivery::Settlement>,
     pub(super) command_receiver: std::sync::Weak<Mutex<UnboundedReceiver<PlayCommand>>>,
+    /// The command that ended an idle wait; it goes before those still in the receiver.
+    pub(super) early_command: Option<PlayCommand>,
     pub(super) diagonal_selected: bool,
     pub(super) target_move_selected: bool,
     pub(super) movement_turn: Option<StepDir>,

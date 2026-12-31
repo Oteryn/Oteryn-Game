@@ -516,7 +516,7 @@ pub(in crate::play) fn receive_command(
     commands: &mut UnboundedReceiver<PlayCommand>,
 ) -> Result<PlayCommand, TryRecvError> {
     if mailbox.activity_reset_commands {
-        while let Ok(command) = commands.try_recv() {
+        while let Ok(command) = mailbox.next_command(commands) {
             if matches!(command, PlayCommand::Logout) && mailbox.logout_pending() {
                 mailbox.activity_reset_commands = false;
                 return Ok(command);
@@ -580,7 +580,7 @@ pub(in crate::play) fn receive_command(
         }
     }
     loop {
-        let command = match commands.try_recv() {
+        let command = match mailbox.next_command(commands) {
             Ok(command) => command,
             Err(error) => {
                 mailbox.death_reset_commands = false;

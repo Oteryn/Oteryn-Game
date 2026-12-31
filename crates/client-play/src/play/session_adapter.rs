@@ -181,6 +181,14 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         self.service_liveness(duration)
     }
 
+    fn serve_until_woken(
+        &mut self,
+        duration: Duration,
+        wake: impl Future<Output = ()> + Send,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.service_liveness_until_woken(duration, wake)
+    }
+
     fn drain(&mut self) -> Vec<SessionEvent> {
         self.take_events()
     }

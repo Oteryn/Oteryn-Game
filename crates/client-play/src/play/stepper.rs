@@ -111,6 +111,14 @@ super::feature_0014_container_tree::protocol::session_trait! {
         &mut self,
         duration: Duration,
     ) -> impl Future<Output = Result<(), SessionError>> + Send;
+    /// Serves like [`Self::serve`], and returns early once `_wake` completes.
+    fn serve_until_woken(
+        &mut self,
+        duration: Duration,
+        _wake: impl Future<Output = ()> + Send,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.serve(duration)
+    }
     /// The pushed deltas applied since the last call; the session fails closed when this queue
     /// is left to fill.
     fn drain(&mut self) -> Vec<SessionEvent>;

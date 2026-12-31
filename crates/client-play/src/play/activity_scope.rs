@@ -6,7 +6,11 @@ use super::{
 };
 use crate::combat_input::PlayCommand;
 use oteryn_session::activity_scope::{ActivityScope, ActivityScopeSnapshot, decode_activity_scope};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::{
+    future::Future,
+    sync::{Arc, Mutex, PoisonError},
+    task::Poll,
+};
 use tokio::sync::mpsc::{UnboundedReceiver, error::TryRecvError};
 
 #[cfg(any(test, feature = "test-support"))]
@@ -21,7 +25,7 @@ type Receiver = Arc<Mutex<UnboundedReceiver<PlayCommand>>>;
 pub(super) fn discard_commands(mailbox: &mut mailbox::Mailbox) {
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
-        while let Ok(command) = receiver.try_recv() {
+        while let Ok(command) = mailbox.next_command(&mut receiver) {
             command.discard();
         }
     }
@@ -32,7 +36,7 @@ fn discard_source_commands(
     receiver: &mut UnboundedReceiver<PlayCommand>,
 ) -> TryRecvError {
     loop {
-        match receiver.try_recv() {
+        match mailbox.next_command(receiver) {
             Ok(command) => mailbox.settle_retired_scope(command),
             Err(error) => return error,
         }
@@ -43,7 +47,7 @@ fn discard_source_commands(
 pub(super) fn settle_commands(mailbox: &mut mailbox::Mailbox) {
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
-        while let Ok(command) = receiver.try_recv() {
+        while let Ok(command) = mailbox.next_command(&mut receiver) {
             mailbox.settle_unsent(command, mailbox::logout::unsent::Fate::NotSent);
         }
     }
@@ -56,7 +60,43 @@ pub(super) fn discard_scope_commands(mailbox: &mut mailbox::Mailbox) {
     }
 }
 
+impl mailbox::Mailbox {
+    /// The oldest unsent command, also when an idle wait already took it out of the receiver.
+    pub(super) fn next_command(
+        &mut self,
+        receiver: &mut UnboundedReceiver<PlayCommand>,
+    ) -> Result<PlayCommand, TryRecvError> {
+        self.early_command
+            .take()
+            .map_or_else(|| receiver.try_recv(), Ok)
+    }
+}
+
 impl Outbox {
+    /// Completes once a command or a registered exchange is waiting to be sent.
+    pub(super) fn next_request(
+        &self,
+        receiver: &Receiver,
+    ) -> impl Future<Output = ()> + Send + use<> {
+        let (outbox, receiver) = (self.clone(), Arc::clone(receiver));
+        let queued = lock(&self.0).exchange_queued();
+        async move {
+            let command = std::future::poll_fn(|cx| {
+                let mut mailbox = lock(&outbox.0);
+                if mailbox.early_command.is_some() {
+                    return Poll::Ready(());
+                }
+                let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
+                receiver
+                    .poll_recv(cx)
+                    .map(|command| mailbox.early_command = command)
+            });
+            tokio::select! {
+                () = command => {}
+                () = queued.notified() => {}
+            }
+        }
+    }
     pub(super) fn scope_receiver(&self, receiver: &Receiver) {
         lock(&self.0).command_receiver = Arc::downgrade(receiver);
     }
@@ -208,6 +248,7 @@ fn reset_scope<T: Stepper>(
     session: &T,
 ) {
     let receiver = mailbox.command_receiver.clone();
+    let early_command = mailbox.early_command.take();
     let achievements = mailbox.achievement_notices.clone();
     let shared_frontend = mailbox.shared_frontend;
     let traffic = mailbox.traffic.take();
@@ -292,6 +333,7 @@ fn reset_scope<T: Stepper>(
         mailbox.look_receipt = look_receipt;
     }
     mailbox.command_receiver = receiver;
+    mailbox.early_command = early_command;
     mailbox.achievement_notices = achievements;
     mailbox.activity_scope = scope;
     mailbox.scope_pending = true;
