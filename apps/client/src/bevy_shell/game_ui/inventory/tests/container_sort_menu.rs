@@ -92,7 +92,7 @@ fn the_sort_button_opens_a_menu_whose_order_sorts_that_container() -> TestResult
                         "Use Manual Sort Mode",
                         "-",
                         "Move Contents to 'Obtain' Containers",
-                        "Move Nested Containers [x]",
+                        "Move Nested Containers",
                     ]
                     .map(String::from)
                     .as_slice()

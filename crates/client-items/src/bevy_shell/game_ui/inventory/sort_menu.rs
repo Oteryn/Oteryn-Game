@@ -89,7 +89,7 @@ pub fn open(
     let (first, move_nested) = ui
         .windows
         .get(&launch.view)
-        .map_or((false, true), |window| {
+        .map_or((false, false), |window| {
             (window.containers_first, window.move_nested)
         });
     let entry = |kind| Entry {

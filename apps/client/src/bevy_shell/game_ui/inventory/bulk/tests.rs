@@ -210,7 +210,7 @@ async fn managed_move(confirm_status: CommandStatus, close_picker: bool) -> Test
         wire::Request::decode(&preview.payload),
         Some(wire::Request::Preview {
             source: 10.try_into()?,
-            recursive: true,
+            recursive: false,
         })
     );
     tokio::time::timeout(TIMEOUT, async {

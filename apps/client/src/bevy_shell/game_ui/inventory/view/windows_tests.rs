@@ -750,6 +750,7 @@ fn activate_named(app: &mut App, name: &str) -> Result<(), Error> {
 
 /// Chooses "Move Contents ..." in the menu of the first bag's window.
 fn move_contents(app: &mut App) -> Result<(), Error> {
+    crate::bevy_shell::game_ui::inventory::bulk_tests::move_nested(app);
     activate_named(app, "inventory.container.4.menu")?;
     app.update();
     activate_named(app, "inventory.bulk.open")
