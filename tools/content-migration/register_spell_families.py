@@ -2072,6 +2072,7 @@ def _outputs(
     w4_content.bind_native(root, creatures)
     quest_shared_boss_corpses.bind_asuri_princess_corpses(creatures)
     quest_corpse_profiles.bind_marapur_foam_stalker(creatures)
+    quest_corpse_profiles.bind_furious_fire_elemental(creatures)
     quest_corpse_profiles.required(root, creatures)
     generated[creature_path] = spell_import.canonical_bytes(creatures)
 
