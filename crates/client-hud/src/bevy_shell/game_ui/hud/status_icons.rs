@@ -1,10 +1,10 @@
 //! The states bar of the status widget: one 9x9 condition icon per active state (Tibia
 //! Global StatesBar), read from the admitted play link's confirmed view models.
 use super::{
-    super::condition_icon::{Icon, slot_key},
+    super::condition_icon::{Icon, slot_key, state_sentence},
     HostOwner, Skins, source,
 };
-use crate::bevy_shell::{gameplay_dialogs::popup::context_caption, hints::Hint};
+use crate::bevy_shell::hints::Hint;
 use crate::play::PlayLink;
 use bevy::{picking::hover::Hovered, prelude::*};
 use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key, localization::tr};
@@ -29,47 +29,16 @@ pub struct HudConditions;
 
 /// The size of one condition icon.
 const ICON: f32 = 9.;
-/// The tooltip of a state, `Icons` in modules/gamelib/player.lua of the reference client.
+/// The tooltip of a state.
 fn state_hint(icon: &Icon) -> String {
-    let (en, pl) = match icon.key.as_str() {
-        "Poison" => ("You are poisoned", "Trucizna działa na ciebie"),
-        "Burning" => ("You are burning", "Płoniesz"),
-        "Energy" => ("You are electrified", "Razi cię prąd"),
-        "Bleeding" => ("You are bleeding", "Krwawisz"),
-        "Agony" => ("You are in agony", "Cierpisz agonię"),
-        "Powerless" => ("You are powerless", "Nie masz mocy"),
-        "Rooted" => ("You are rooted", "Nie możesz ruszyć się z miejsca"),
-        "Feared" => ("You are feared", "Ogarnia cię strach"),
-        "Drunk" => ("You are drunk", "Alkohol działa na ciebie"),
-        "Mana Shield" => (
-            "You are protected by a magic shield",
-            "Chroni cię magiczna tarcza",
-        ),
-        "Paralysed" => ("You are paralysed", "Paraliż cię spowalnia"),
-        "Haste" => ("You are hasted", "Poruszasz się szybciej"),
-        "In Fight" => (
-            "You may not logout during a fight",
-            "Nie możesz wylogować się podczas walki",
-        ),
-        "Drowning" => ("You are drowning", "Toniesz"),
-        "Freezing" => ("You are freezing", "Zamarzasz"),
-        "Dazzled" => ("You are dazzled", "Oślepia cię światło"),
-        "Cursed" => ("You are cursed", "Ciąży na tobie klątwa"),
-        "Attributes" | "Skill bonus" => ("You are strengthened", "Masz wzmocnienie"),
-        "Resting Area" => (
-            "You are within a resting area",
-            "Jesteś w strefie odpoczynku",
-        ),
-        "Hungry" => ("You are hungry", "Dokucza ci głód"),
-        _ => {
-            return TIMER_LABELS
+    state_sentence(&icon.key)
+        .unwrap_or_else(|| {
+            TIMER_LABELS
                 .iter()
                 .find(|(key, ..)| *key == icon.key)
                 .map_or(icon.label.as_str(), |&(_, name, _)| tr(name))
-                .to_owned();
-        }
-    };
-    context_caption(en, pl).to_owned()
+        })
+        .to_owned()
 }
 
 /// The width of the sunken box around the icons, as wide as the equipment.

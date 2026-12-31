@@ -558,6 +558,17 @@ fn server_in_fight_flag_projects_and_clears_crossed_swords() -> TestResult {
         );
         app.update();
         assert_eq!(art_keys(&mut app)?, expected);
+        // The row of the option page switches it, as `statusiconbar.lua` does.
+        for visible in [false, true] {
+            let mut host = app.world_mut().non_send_mut::<HostOwner>();
+            let play = host.play.as_mut().ok_or("play")?;
+            let mut preferences = play.view.preferences().clone();
+            preferences.set_condition_visible("In Fight", false, visible);
+            play.view.set_preferences(preferences)?;
+            app.update();
+            let shown = if visible { expected } else { &[][..] };
+            assert_eq!(art_keys(&mut app)?, shown);
+        }
     }
     Ok(())
 }

@@ -111,12 +111,14 @@ impl ReferencePreferences {
 /// The chat, help, window and container chords of Tibia Global, bound on a fresh profile. The
 /// lens help has no key in OTClient, where Ctrl+H opens the Help channel. The
 /// features that held Ctrl+E, Ctrl+O, Ctrl+T, Ctrl+H, Ctrl+M, Ctrl+P, Ctrl+V, Ctrl+K and Ctrl+Y
-/// before have no default key now; Global gives them none.
+/// before have no default key now; Global gives them none. So do the guild, the world events and
+/// the forge, which held Ctrl+G, Ctrl+N and Ctrl+Shift+F.
 pub fn default_custom_hotkeys() -> std::collections::BTreeMap<String, CustomAction> {
     use super::UtilityAction::{
-        CloseCurrentChannel, NextChannel, OpenChannelList, OpenHelpChannel, PreviousChannel,
-        ShowOptionsHotkeys, ShowPrey, ToggleLensHelp, ToggleManualSortMode, ToggleServerMessages,
-        ToggleSkillsWidget, ToggleVipWidget,
+        ChangeCharacter, CloseCurrentChannel, NextChannel, OpenChannelList, OpenHelpChannel,
+        PreviousChannel, ShowOptionsHotkeys, ShowPrey, ToggleCreatureHuds, ToggleFullscreen,
+        ToggleLensHelp, ToggleManualSortMode, ToggleServerMessages, ToggleSkillsWidget,
+        ToggleVipWidget,
     };
     [
         ("CTRL+E", CloseCurrentChannel),
@@ -131,6 +133,9 @@ pub fn default_custom_hotkeys() -> std::collections::BTreeMap<String, CustomActi
         ("ALT+S", ToggleSkillsWidget),
         ("CTRL+K", ShowOptionsHotkeys),
         ("SHIFT+S", ToggleManualSortMode),
+        ("CTRL+G", ChangeCharacter),
+        ("CTRL+N", ToggleCreatureHuds),
+        ("CTRL+SHIFT+F", ToggleFullscreen),
     ]
     .into_iter()
     .map(|(chord, action)| (chord.to_owned(), CustomAction::Utility { action }))
@@ -142,8 +147,10 @@ pub fn default_custom_hotkeys() -> std::collections::BTreeMap<String, CustomActi
 /// [`super::map_defaults`], and moved the Help channel to Ctrl+H and the battle list to Ctrl+B.
 /// Version 3 shows the frame rate and the ping and draws without a limit of its own.
 /// Version 4 shows the marks of the NPCs, which every earlier file holds as off.
-pub(super) const PREFERENCES_SCHEMA_VERSION: u32 = 5;
+/// Version 6 added the chords of `GLOBAL_CHORDS_V6`.
+pub(super) const PREFERENCES_SCHEMA_VERSION: u32 = 6;
 const GLOBAL_CHORDS_V1: [&str; 6] = ["CTRL+M", "CTRL+Y", "CTRL+P", "ALT+S", "CTRL+K", "SHIFT+S"];
+const GLOBAL_CHORDS_V6: [&str; 3] = ["CTRL+G", "CTRL+N", "CTRL+SHIFT+F"];
 
 /// Keys that version 2 gave to other bindings, with their earlier chords.
 const CHORDS_BEFORE_V2: [(&str, &str); 2] = [
@@ -247,7 +254,10 @@ impl ReferencePreferences {
         // The default keys that moved after version 2 can collide in a newer file as well.
         self.yield_moved_defaults();
         if self.schema_version < 1 {
-            self.add_global_chords();
+            self.add_global_chords(&GLOBAL_CHORDS_V1);
+        }
+        if self.schema_version < 6 {
+            self.add_global_chords(&GLOBAL_CHORDS_V6);
         }
         self.schema_version = self.schema_version.max(PREFERENCES_SCHEMA_VERSION);
     }
@@ -308,12 +318,12 @@ impl ReferencePreferences {
         }
     }
 
-    /// Version 1: the active custom hotkeys and every saved hotkey profile gain each version 1
-    /// Global chord that no binding of the player already uses. A player binding is never replaced.
+    /// The active custom hotkeys and every saved hotkey profile gain each of these Global
+    /// chords that no binding of the player already uses. A player binding is never replaced.
     /// A profile saved without custom hotkeys starts from an empty map.
-    fn add_global_chords(&mut self) {
+    fn add_global_chords(&mut self, chords: &[&'static str]) {
         let defaults = default_custom_hotkeys();
-        let added: Vec<_> = GLOBAL_CHORDS_V1
+        let added: Vec<_> = chords
             .iter()
             .filter_map(|chord| Some((*chord, defaults.get(*chord)?.clone())))
             .collect();

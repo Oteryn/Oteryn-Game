@@ -9,18 +9,38 @@ pub(super) fn activate_multi(
     actions: Vec<BarAction>,
 ) {
     let count = actions.len();
-    let Some((index, action)) = actions
-        .into_iter()
+    let ready = actions
+        .iter()
         .enumerate()
         .skip(start)
         .find(|(_, action)| action_ready(mailbox, action, false))
+        .map(|(index, _)| index);
+    // OTClient's `closestCooldownAction`: the server answers the press. A resumed cast was
+    // refused already and tries nothing that still cools down.
+    let soonest = if start == 0 && ready.is_none() {
+        actions
+            .iter()
+            .enumerate()
+            .filter(|(_, action)| action.equip_tier_supported(mailbox.hotkey_equip.tiered))
+            .filter_map(|(index, action)| {
+                Some((readiness::remaining_ms(mailbox, action, false)?, index))
+            })
+            .min()
+            .map(|(_, index)| index)
+    } else {
+        None
+    };
+    let Some((index, action)) = ready
+        .or(soonest)
+        .and_then(|index| Some((index, actions.into_iter().nth(index)?)))
     else {
         mailbox.spell_bar.feedback =
             tr!("All multiaction slots are cooling down or unavailable").into();
         return;
     };
     let next = index + 1;
-    let fallback = (matches!(action, BarAction::Spell { .. }) && next < count).then(|| {
+    let resumes = ready.is_some() && matches!(action, BarAction::Spell { .. }) && next < count;
+    let fallback = resumes.then(|| {
         Box::new(BarFallback {
             slot,
             next,
@@ -53,8 +73,16 @@ impl crate::play::Outbox {
             activate_multi(mailbox, &commands, fallback.slot, fallback.next, actions);
         });
         mailbox.bar_actions.cursor = cursor;
+        open_for_paste(&mut mailbox);
         mailbox.bar_actions.cursor_place = place;
         queued.try_recv().ok()
+    }
+}
+
+/// A text that a delayed press puts into the chat input needs the open chat as well.
+pub(in crate::play) fn open_for_paste(mailbox: &mut Mailbox) {
+    if mailbox.custom_chat_paste.is_some() {
+        mailbox.chat.open = true;
     }
 }
 

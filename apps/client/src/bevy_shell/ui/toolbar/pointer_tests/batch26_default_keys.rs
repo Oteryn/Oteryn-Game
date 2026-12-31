@@ -55,7 +55,7 @@ fn window_of(id: &str) -> Option<&'static str> {
         "0039-timed-item-open" => "Timed items",
         "0040-guild-open" => "Guild",
         "0042-party-open" => "shell.party",
-        "0053-world-event-open" => "World events — Ctrl+N",
+        "0053-world-event-open" => "World events",
         "0054-training-open" => "Training",
         "0055-guild-bank-open" => "Guild bank",
         "0057-cyclopedia-map-open" => "shell.cyclopedia_map",

@@ -18,7 +18,8 @@ fn audio_controls_preserve_volume_across_mute_and_ignore_repeat()
     assert!(!audio_input(&mut settings, &[key(true)]));
     assert!(settings.muted);
     assert!(audio_input(&mut settings, &[key(false)]));
-    assert_eq!(settings.gain(), 1.0);
+    // A new player hears the first sounds at a quarter of the volume.
+    assert_eq!(settings.gain(), 0.25);
     settings.master_volume = 40;
     assert_eq!(settings.gain(), 0.4);
     for (code, expected) in [(68, 0), (69, 100)] {

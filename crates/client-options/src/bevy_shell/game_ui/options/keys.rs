@@ -12,6 +12,7 @@ pub enum Action {
     Pick(&'static str),
     Primary,
     Secondary,
+    ClearPrimary,
     ClearSecondary,
     Default,
 }
@@ -135,6 +136,11 @@ pub fn build(
             "hotkeys.binding.secondary",
         ),
         (
+            localized("Clear First Key", "Usuń pierwszy"),
+            Action::ClearPrimary,
+            "hotkeys.binding.clear_first",
+        ),
+        (
             localized("Clear Second Key", "Usuń drugi"),
             Action::ClearSecondary,
             "hotkeys.binding.clear",
@@ -195,6 +201,8 @@ pub(super) fn labeled_field(
 #[derive(Component)]
 pub(super) struct SearchField;
 
+/// The name of an action and its keys, which the search finds as well
+/// (`performeSearchActions` of OTClient's `client_options/keybins.lua`).
 #[derive(Component)]
 pub(super) struct SearchLabel(String);
 
@@ -219,6 +227,33 @@ pub(super) fn filter(
                 Display::None
             };
         }
+    }
+}
+
+/// Says which action already has the key, or only that one has it, as with a key of the other chat
+/// mode.
+fn in_use(draft: &ReferencePreferences, id: &str, chord: &str) -> String {
+    use crate::play::feature_local_reference_preferences::settings::parse_action_chord;
+    let wanted = parse_action_chord(chord);
+    let same = |value: &str| wanted.is_some() && parse_action_chord(value) == wanted;
+    let owner = keyboard_bindings()
+        .iter()
+        .filter(|binding| binding.id != id)
+        .find(|binding| {
+            same(draft.binding_chord(binding)) || draft.binding_secondary(binding).is_some_and(same)
+        })
+        .map(table::caption)
+        .or_else(|| {
+            let custom = draft.custom_hotkeys.keys().any(|value| same(value));
+            custom.then(|| localized("Custom Hotkeys", "Własne skróty").to_owned())
+        });
+    match owner {
+        Some(owner) => lfmt!("This hotkey is already in use: {owner}.", owner = owner),
+        None => localized(
+            "This hotkey is already in use.",
+            "Ten skrót jest już zajęty.",
+        )
+        .to_owned(),
     }
 }
 
@@ -283,11 +318,7 @@ pub(super) fn capture(
         return;
     };
     owner.settings.feedback = if candidate.rebind(id, &chord).is_err() {
-        localized(
-            "This hotkey is already in use.",
-            "Ten skrót jest już zajęty.",
-        )
-        .into()
+        in_use(&candidate, id, &chord)
     } else {
         String::new()
     };
@@ -358,10 +389,11 @@ pub fn activate(
         |p| match action {
             Action::Primary => p
                 .rebind(binding.id, &chord)
-                .map_err(|error| error.to_string()),
+                .map_err(|_| in_use(p, binding.id, &chord)),
             Action::Secondary => p
                 .rebind_secondary(binding.id, &chord)
-                .map_err(|error| error.to_string()),
+                .map_err(|_| in_use(p, binding.id, &chord)),
+            Action::ClearPrimary => p.rebind(binding.id, "").map_err(|error| error.to_string()),
             Action::ClearSecondary => p
                 .rebind_secondary(binding.id, "")
                 .map_err(|error| error.to_string()),

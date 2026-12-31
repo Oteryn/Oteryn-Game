@@ -69,11 +69,11 @@ fn title(kind: EditorKind, slot: usize) -> String {
     let button = format!("{}.{:02}", slot / ROW_SLOTS + 1, slot % ROW_SLOTS + 1);
     match kind {
         EditorKind::Multi => format!("Assign Multi-Action to Action Button {button}"),
-        EditorKind::Spell => "Assign Spell".into(),
+        EditorKind::Spell => format!("Assign Spell to Action Button {button}"),
         EditorKind::Object => format!("Assign Object to Action Button {button}"),
-        EditorKind::Text => "Assign Text".into(),
+        EditorKind::Text => format!("Assign Text to Action Button {button}"),
         EditorKind::Hotkey => format!("Edit Hotkey for \"Action Button {button}\""),
-        EditorKind::Passive => "Assign Passive".into(),
+        EditorKind::Passive => format!("Assign Passive to Action Button {button}"),
         EditorKind::Action => format!("Assign Action to Action Button {button}"),
     }
 }

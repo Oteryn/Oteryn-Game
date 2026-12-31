@@ -598,6 +598,23 @@ fn control_click_cases(cases: &[(bool, bool, bool)]) -> Result<(), Box<dyn std::
                 request.destination,
                 oteryn_session::ItemMoveDestination::MainBackpack
             );
+            // Of two things on the tile the click takes the one chosen in the stack.
+            let mut top = map.tiles[0].items[0];
+            top.origin = oteryn_session::world_map::MapOrigin::Handle(
+                std::num::NonZeroU64::MIN.saturating_add(1),
+            );
+            map.tiles[0].items.push(top);
+            world.set_live_map(&map)?;
+            world.scene.cycle_stack(at)?;
+            world.scene.cycle_stack(at)?;
+            let (link, mut rx, outbox) = play_channel();
+            outbox.world_context_initialize(true, false);
+            outbox.targeting_initialize(true);
+            assert!(world.direct_click(at, &link, scheme));
+            let request = link
+                .fixture_item_move(&rx.try_recv()?)
+                .ok_or("item move")?;
+            assert_eq!(request.source, std::num::NonZeroU64::MIN);
         }
     }
     for &(entity_item, multi_use, map_present) in cases {

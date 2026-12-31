@@ -189,17 +189,28 @@ fn item_line(mailbox: &Mailbox, action: &BarAction, pl: bool) -> Option<String> 
         if pl { "Ilość" } else { "Amount" }
     );
     if let Some(rune) = rune_entry(mailbox, definition) {
-        line.push_str(&format!("\n         Mana:  {}", mana(rune)));
+        line.push('\n');
+        line.push_str(&spell_stats(mailbox, rune, pl));
     }
     Some(line)
 }
 
-fn mana(entry: &SpellCatalogEntry) -> String {
-    format!(
-        "{}{}",
-        entry.mana,
-        if entry.mana_percent { "%" } else { "" }
-    )
+/// `spellStatsTooltip`; the cooldown stands there once the server told it.
+fn spell_stats(mailbox: &Mailbox, entry: &SpellCatalogEntry, pl: bool) -> String {
+    let cooldown = mailbox
+        .spell_catalog
+        .info
+        .get(&entry.cast_index)
+        .map_or_else(String::new, |info| {
+            let seconds = (info.cooldown_ms as f64 / 1000.).to_string();
+            if pl {
+                format!(" Odnowienie:  {}s\n", seconds.replace('.', ","))
+            } else {
+                format!(" Cooldown:  {seconds}s\n")
+            }
+        });
+    let percent = if entry.mana_percent { "%" } else { "" };
+    format!("{cooldown}         Mana:  {}{percent}", entry.mana)
 }
 
 fn described(
@@ -219,9 +230,9 @@ fn described(
             ("Cast", "Formula")
         };
         return Some(format!(
-            "{cast} {}\n   {words}:  {formula}\n         Mana:  {}",
+            "{cast} {}\n   {words}:  {formula}\n{}",
             entry.name,
-            mana(entry)
+            spell_stats(mailbox, entry, pl)
         ));
     }
     let action = action?;
@@ -299,7 +310,7 @@ impl crate::play::PlayLink {
                 "None",
             ]
         };
-        let title = format!("{title} {}.{}", slot / row + 1, slot % row + 1);
+        let title = format!("{title} {}.{:02}", slot / row + 1, slot % row + 1);
         match (described, action) {
             (None, _) => format!("{title}\n\n{verb}:  {none}\n{keys}:  {key}"),
             (Some(text), Some(BarAction::Passive { .. })) => {

@@ -7,6 +7,8 @@ pub struct NameField;
 #[derive(Component, Clone)]
 pub enum Action {
     Select(String),
+    /// A preset with the default keys.
+    New,
     Add,
     Rename,
     /// Asks first, as `removePreset` in `client_options/keybins.lua` does.
@@ -64,6 +66,11 @@ pub fn build(
     );
     commands.entity(field).try_insert(NameField);
     for (caption, action, id) in [
+        (
+            keys::localized("New Preset", "Nowy zestaw"),
+            Action::New,
+            "hotkeys.set.new",
+        ),
         (
             keys::localized("Copy Preset", "Kopiuj zestaw"),
             Action::Add,
@@ -172,7 +179,7 @@ pub fn activate(
     let name = fields
         .iter()
         .next()
-        .map(|field| field.value().to_string())
+        .map(|field| field.value().to_string().trim().to_owned())
         .unwrap_or_default();
     let action = action.clone();
     let asked = state.removing.take();
@@ -194,6 +201,7 @@ pub fn activate(
             let switching = matches!(&action, Action::Select(_) | Action::Chat(_));
             let result = match action {
                 Action::Select(name) => p.select_hotkey_profile(&name),
+                Action::New => p.new_hotkey_profile(&name),
                 Action::Add => p.add_hotkey_profile(&name),
                 Action::Rename => p.rename_hotkey_profile(&selected, &name),
                 Action::ConfirmRemove => match &asked {

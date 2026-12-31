@@ -224,6 +224,35 @@ fn typing_an_action_name_filters_the_general_hotkey_list() -> Result<(), Box<dyn
     Ok(())
 }
 
+/// "What is on F10?" finds the action of that key.
+#[test]
+fn typing_a_key_filters_the_general_hotkey_list() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = options_page(Page::GeneralHotkeys)?;
+    let search = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(e, name)| (name.as_str() == "hotkeys.binding.search").then_some(e))
+        .ok_or("search field missing")?;
+    app.world_mut()
+        .get_mut::<bevy::text::EditableText>(search)
+        .ok_or("search text")?
+        .editor_mut()
+        .set_text("ctrl+shift+s");
+    app.update();
+    let visible = app
+        .world_mut()
+        .query::<(&keys::Action, &Node)>()
+        .iter(app.world())
+        .filter_map(|(action, node)| match action {
+            keys::Action::Pick(id) if node.display != Display::None => Some(*id),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(visible, ["0154-store-open"]);
+    Ok(())
+}
+
 pub(super) fn options_page(page: Page) -> Result<App, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     owner.open_graphics();

@@ -154,6 +154,7 @@ fn run(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, request: 
     let place = std::mem::replace(&mut mailbox.bar_actions.cursor_place, request.cursor_place);
     super::assignments::activate_without_item_read(mailbox, commands, request.slot);
     mailbox.bar_actions.cursor = cursor;
+    super::assignments::open_for_paste(mailbox);
     mailbox.bar_actions.cursor_place = place;
 }
 impl PlayLink {

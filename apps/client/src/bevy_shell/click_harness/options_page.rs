@@ -304,4 +304,19 @@ impl Client {
         }
         Ok(())
     }
+
+    /// Gives this window a key in both chat modes, as the hotkey page does, and presses it.
+    pub fn press_own_key(&mut self, id: &str) -> TestResult {
+        const OWN: &str = "CTRL+SHIFT+F9";
+        {
+            let mut owner = self.app.world_mut().non_send_mut::<HostOwner>();
+            let preferences = &mut owner.settings.preferences;
+            let chat = preferences.hotkey_contexts.chat_on;
+            for mode in [!chat, chat] {
+                preferences.select_hotkey_context(mode)?;
+                preferences.rebind(id, OWN)?;
+            }
+        }
+        self.press_chord(OWN)
+    }
 }

@@ -477,7 +477,10 @@ mod rodio_playback {
                 place: oteryn_client::play::SoundPlace::Here,
             })
         };
-        let settings = AudioSettings::default();
+        let settings = AudioSettings {
+            master_volume: 100,
+            ..AudioSettings::default()
+        };
         output.update(settings, vec![cue(&city)?]);
         assert_eq!(output.status(), None);
         wait_for_pcm(&mut pcm, CITY_LEVEL)?;

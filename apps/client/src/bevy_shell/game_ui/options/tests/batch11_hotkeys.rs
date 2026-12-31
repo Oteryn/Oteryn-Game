@@ -156,7 +156,6 @@ fn give_key(client: &mut Client, (word, id): (&str, &str), chord: &str) -> TestR
         "F6" => (KeyCode::F6, Key::F6),
         "F7" => (KeyCode::F7, Key::F7),
         "F9" => (KeyCode::F9, Key::F9),
-        "CTRL+SHIFT+F" => (KeyCode::KeyF, Key::Character("F".into())),
         STORE_CHORD => (KeyCode::KeyS, Key::Character("S".into())),
         NEXT_PRESET => (KeyCode::F9, Key::F9),
         _ => return Err(format!("no keys for {chord}").into()),
@@ -185,7 +184,7 @@ fn a_pressed_chord_of_another_action_is_refused_on_the_hotkey_page() -> TestResu
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
         open_keys(&mut client)?;
         give_key(&mut client, ("market", MARKET), STORE_CHORD)?;
-        client.option_reads("conflicting key binding")?;
+        client.option_reads("already in use: Store open.")?;
         client.close_options()?;
         assert_eq!(opened(&mut client, STORE_CHORD)?, ONLY_STORE);
 
@@ -195,6 +194,36 @@ fn a_pressed_chord_of_another_action_is_refused_on_the_hotkey_page() -> TestResu
         client.close_options()?;
         assert_eq!(opened(&mut client, "F7")?, ONLY_MARKET);
         assert_eq!(opened(&mut client, STORE_CHORD)?, ONLY_STORE);
+        Ok(())
+    })
+}
+
+/// "Clear" of OTClient's key window takes the first key of the action away.
+#[test]
+fn an_action_can_be_left_without_a_first_key() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        open_keys(&mut client)?;
+        client.option_type(
+            "the search",
+            |app| named(app, "hotkeys.binding.search"),
+            "store",
+        )?;
+        client.option_click(&format!("hotkeys.binding.{STORE}"))?;
+        client.option_click("hotkeys.binding.clear_first")?;
+        client.option_reads("Key binding changed")?;
+        client.close_options()?;
+        client.press_chord(STORE_CHORD)?;
+        client.app.update();
+        assert!(
+            !client.link()?.store_panel().open,
+            "the old key still works"
+        );
+        open_keys(&mut client)?;
+        give_key(&mut client, ("market", MARKET), STORE_CHORD)?;
+        client.option_reads("Key binding changed")?;
+        client.close_options()?;
+        assert_eq!(opened(&mut client, STORE_CHORD)?, ONLY_MARKET);
         Ok(())
     })
 }
@@ -287,6 +316,34 @@ fn each_hotkey_preset_keeps_its_own_keys() -> TestResult {
     })
 }
 
+/// `Keybind.newPreset` starts with the default keys, and the name is taken without its spaces
+/// (`okPresetWindow` in `client_options/keybins.lua`).
+#[test]
+fn a_new_preset_starts_with_the_default_keys() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        open_keys(&mut client)?;
+        give_key(&mut client, ("store", STORE), "F6")?;
+        for (index, name) in [
+            "one", "two", "three", "four", "five", "six", "seven", "eight",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            name_preset(&mut client, &format!("{name} "))?;
+            // The first one is new, the others are its copies.
+            let button = if index == 0 { "new" } else { "add" };
+            client.option_click(&format!("hotkeys.set.{button}"))?;
+            let id = format!("hotkeys.set.{name}");
+            client.option_reach("the preset", |app| named(app, &id))?;
+        }
+        client.close_options()?;
+        assert_eq!(preset(&client), "eight");
+        assert_eq!(opened(&mut client, STORE_CHORD)?, ONLY_STORE);
+        Ok(())
+    })
+}
+
 /// `Keybind.resetKeybindsToDefault(presetName)` touches the shown preset only.
 #[test]
 fn reset_keeps_the_keys_of_the_other_presets() -> TestResult {
@@ -355,31 +412,12 @@ fn window_mode(app: &mut App) -> Option<WindowMode> {
         .map(|window| window.mode)
 }
 
-/// OTClient's "Toggle Fullscreen" is Ctrl+Shift+F and flips the option. The Exaltation Forge has
-/// that key here in both chat modes, so the player gives the forge another one in each first.
+/// OTClient's "Toggle Fullscreen" is Ctrl+Shift+F and flips the option.
 #[test]
 fn the_fullscreen_key_changes_the_window_and_the_option() -> TestResult {
-    const FULLSCREEN: (&str, &str) = ("fullscreen", "utility-toggle-fullscreen");
-    const FORGE: (&str, &str) = ("item forge", "0152-item-forge-open");
     const KEY: &str = "CTRL+SHIFT+F";
     scenario(|| {
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
-        open_keys(&mut client)?;
-        give_key(&mut client, FULLSCREEN, KEY)?;
-        client.option_reads("conflicting key binding")?;
-        // A utility key works in both chat modes, so a free key in this one is not enough.
-        give_key(&mut client, FORGE, "F9")?;
-        client.option_reads("Key binding changed")?;
-        give_key(&mut client, FULLSCREEN, KEY)?;
-        client.option_reads("conflicting key binding")?;
-        let chat = client.link()?.preference_chat_open();
-        client.option_click(&format!("hotkeys.chat.{}", !chat))?;
-        give_key(&mut client, FORGE, "F9")?;
-        client.option_reads("Key binding changed")?;
-        client.option_click(&format!("hotkeys.chat.{chat}"))?;
-        give_key(&mut client, FULLSCREEN, KEY)?;
-        client.option_reads("Key binding changed")?;
-        client.close_options()?;
 
         // The letter alone stays with the chat.
         for chord in ["F", "SHIFT+F"] {
@@ -400,5 +438,34 @@ fn the_fullscreen_key_changes_the_window_and_the_option() -> TestResult {
         client.wait("the window again", |app| {
             window_mode(app) == Some(WindowMode::Windowed)
         })
+    })
+}
+
+/// A utility key works in both chat modes, so the store has to give its key away in each first.
+#[test]
+fn a_utility_key_is_refused_while_a_window_has_it_in_one_chat_mode() -> TestResult {
+    const FULLSCREEN: (&str, &str) = ("fullscreen", "utility-toggle-fullscreen");
+    const SHOP: (&str, &str) = ("store", STORE);
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        open_keys(&mut client)?;
+        give_key(&mut client, FULLSCREEN, STORE_CHORD)?;
+        client.option_reads("already in use: Store open.")?;
+        // A utility key works in both chat modes, so a free key in this one is not enough.
+        give_key(&mut client, SHOP, "F9")?;
+        client.option_reads("Key binding changed")?;
+        give_key(&mut client, FULLSCREEN, STORE_CHORD)?;
+        client.option_reads("already in use.")?;
+        let chat = client.link()?.preference_chat_open();
+        client.option_click(&format!("hotkeys.chat.{}", !chat))?;
+        give_key(&mut client, SHOP, "F9")?;
+        client.option_reads("Key binding changed")?;
+        client.option_click(&format!("hotkeys.chat.{chat}"))?;
+        give_key(&mut client, FULLSCREEN, STORE_CHORD)?;
+        client.option_reads("Key binding changed")?;
+        client.close_options()?;
+        client.press_chord(STORE_CHORD)?;
+        let full = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
+        client.wait("the full screen", |app| window_mode(app) == Some(full))
     })
 }

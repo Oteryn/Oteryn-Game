@@ -98,11 +98,18 @@ impl EditorState {
     pub(super) fn open_action(&mut self, slot: usize, generation: u64) {
         self.open_kind(slot, generation, EditorKind::Action);
     }
-    /// "Assign Multi-Action", with the actions the slot already has.
+    /// "Assign Multi-Action", with the actions the slot already has; a single one becomes the first.
     pub(super) fn open_multi(&mut self, slot: usize, generation: u64, saved: Option<&BarAction>) {
         self.open(slot, generation);
         let actions = match saved {
             Some(BarAction::Multi { actions }) => actions.clone(),
+            Some(
+                action @ (BarAction::Spell { .. }
+                | BarAction::ParameterSpell { .. }
+                | BarAction::Text { .. }
+                | BarAction::Use { .. }
+                | BarAction::Equip { .. }),
+            ) => vec![action.clone()],
             _ => Vec::new(),
         };
         self.message = assign::multi_message(&actions);
@@ -236,7 +243,7 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
             "Objects carried (choose one, then an object action)",
             &[EditorKind::Multi],
         ),
-        ("Text:", &[EditorKind::Text]),
+        ("Text:", &[EditorKind::Multi, EditorKind::Text]),
         ("Keyboard chord", &[EditorKind::Hotkey]),
         (
             "Item subtype (blank: any)",
@@ -365,6 +372,8 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
         (Edit::SelfActor, "Use on self", MULTI),
         (Edit::Target, "Use on target", MULTI),
         (Edit::Cursor, "Use with crosshair", MULTI),
+        (Edit::Text, tr!("Send text"), MULTI),
+        (Edit::InsertText, tr!("Insert text into chat"), MULTI),
         (Edit::AimTarget, "Towards target", SPELLS),
         (Edit::AimFacing, "Facing", SPELLS),
         (Edit::AimCursor, "Towards cursor", SPELLS),

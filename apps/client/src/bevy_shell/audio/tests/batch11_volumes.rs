@@ -82,14 +82,14 @@ fn each_volume_slider_turns_down_its_own_sounds_only() -> TestResult {
         let events = Rc::new(RefCell::new(Vec::new()));
         let mut player = Player::default();
         client.open_options(&["options.advanced", "options.page.Sound"])?;
-        assert_eq!(gains(&mut client, &mut player, &events), Some([1.; 6]));
+        assert_eq!(gains(&mut client, &mut player, &events), Some([0.25; 6]));
 
-        // The master slider goes to about a half; the number beside it says to how much.
-        client.option_slide("sound.master", 0.5)?;
+        // The master slider goes down a little; the number beside it says to how much.
+        client.option_slide("sound.master", 0.1)?;
         let master = client.option_number("sound.master")?;
         let device = client.app.world().non_send::<Playback>().status();
         assert!(
-            (1..100).contains(&master),
+            (1..25).contains(&master),
             "master volume {master}, device {device:?}"
         );
         let mut expected = [f32::from(master) / 100.; 6];

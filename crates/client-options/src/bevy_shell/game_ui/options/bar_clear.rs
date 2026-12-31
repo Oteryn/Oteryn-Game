@@ -11,8 +11,12 @@ pub(super) const SIDES: [(&str, [usize; 3]); 3] = [
     ("Right", [2, 7, 8]),
 ];
 
+/// Clears one bar row, or all of them.
 #[derive(Component, Clone, Copy)]
-pub(super) struct ClearBar(pub usize);
+pub(super) enum ClearBar {
+    Row(usize),
+    All,
+}
 
 pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
     let block = widgets::block(commands, parent, skins, false);
@@ -53,10 +57,24 @@ pub fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
             );
             commands
                 .entity(button)
-                .try_insert(ClearBar(row))
+                .try_insert(ClearBar::Row(row))
                 .observe(clear);
         }
     }
+    // `resetActionBars` of OTClient's `game_actionbar.lua`.
+    let all = section::action(
+        commands,
+        block,
+        skins,
+        keys::localized("Clear All Action Bars", "Wyczyść wszystkie paski"),
+        160.,
+        "action_bars.clear_all",
+        false,
+    );
+    commands
+        .entity(all)
+        .try_insert(ClearBar::All)
+        .observe(clear);
 }
 
 fn clear(
@@ -69,14 +87,17 @@ fn clear(
     if !section::editable(&owner, &state, &guard, event.entity, Page::ActionBars) {
         return;
     }
-    let Ok(&ClearBar(row)) = bars.get(event.entity) else {
+    let Ok(&target) = bars.get(event.entity) else {
         return;
     };
     let Ok(empty) = serde_json::from_str::<ArchiveBindings>(r#"{"slots":[{"kind":"Empty"}]}"#)
     else {
         return;
     };
-    let slots = row * ROW_SLOTS..(row + 1) * ROW_SLOTS;
+    let slots = match target {
+        ClearBar::Row(row) => row * ROW_SLOTS..(row + 1) * ROW_SLOTS,
+        ClearBar::All => 0..SIDES.len() * SIDES[0].1.len() * ROW_SLOTS,
+    };
     owner.edit_preferences(|draft| {
         for slot in &mut draft.archive_bindings.slots[slots.clone()] {
             slot.clone_from(&empty.slots[0]);

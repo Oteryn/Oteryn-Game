@@ -208,7 +208,7 @@ With no text field focused, the existing gameplay shortcuts open:
   kills, achievements, item summary, outfits/mounts, store summary, inspection and
   badges. Selecting a tab requests its data; Escape or Close dismisses the window.
 - **Ctrl+Y:** Prey Creatures, with three server-confirmed slots and reroll confirmation.
-- **Ctrl+Shift+F:** Exaltation Forge: Fusion, Transfer, Conversion and History.
+- **Exaltation Forge** (toolbar button, or a key of the player): Exaltation Forge: Fusion, Transfer, Conversion and History.
   Opens locally and requests current forge candidates; this protocol has no server-open event.
 - **Shift+S:** Manual Sort Mode for this session (capability 510): container titles turn orange
   and an item dropped on a container slot is placed in that slot instead of the first one.

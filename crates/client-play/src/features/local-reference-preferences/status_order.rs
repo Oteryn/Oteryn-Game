@@ -22,8 +22,7 @@ impl ReferencePreferences {
             && valid_keys(&self.condition_status_hidden)
             && valid_keys(&self.condition_hud_hidden)
             && (self.special_condition_order.is_empty()
-                || (self.special_condition_order.len() == keys.len()
-                    && valid_keys(&self.special_condition_order)))
+                || valid_keys(&self.special_condition_order))
         {
             Ok(())
         } else {
@@ -59,16 +58,32 @@ impl ReferencePreferences {
     }
 }
 
+/// The states beside the server's conditions. The last two came later, so an older saved order
+/// does not hold them.
+const OTHER_STATES: [&str; 5] = [
+    "Resting Area",
+    "Soul War",
+    "Rotten Blood",
+    "In Fight",
+    "Hungry",
+];
+
 impl ReferencePreferences {
     pub fn special_condition_keys() -> Vec<String> {
         (1..=27)
             .map(|icon| oteryn_client_ui::condition_status::icon_key(icon).to_owned())
-            .chain(["Resting Area", "Soul War", "Rotten Blood"].map(str::to_owned))
+            .chain(OTHER_STATES.map(str::to_owned))
             .collect()
     }
     pub fn ordered_condition_keys(&self) -> Vec<String> {
         if !self.special_condition_order.is_empty() {
-            return self.special_condition_order.clone();
+            let mut order = self.special_condition_order.clone();
+            for key in Self::special_condition_keys() {
+                if !order.contains(&key) {
+                    order.push(key);
+                }
+            }
+            return order;
         }
         let order: Vec<_> = if self.condition_order.is_empty() {
             (1..=27).collect()
@@ -78,7 +93,7 @@ impl ReferencePreferences {
         order
             .into_iter()
             .map(|icon| oteryn_client_ui::condition_status::icon_key(icon).to_owned())
-            .chain(["Resting Area", "Soul War", "Rotten Blood"].map(str::to_owned))
+            .chain(OTHER_STATES.map(str::to_owned))
             .collect()
     }
     pub fn move_special_condition(&mut self, index: usize, down: bool) -> bool {

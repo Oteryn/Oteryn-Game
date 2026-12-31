@@ -1,11 +1,11 @@
 //! Source-shaped options over the existing full preference draft and acceptance owner.
 use super::modal::ModalGuard;
 use super::{
-    super::{owner::HostOwner, ui::Skins},
+    super::{owner::HostOwner, primary_button::TakesEnter, ui::Skins},
     GameModal,
 };
 use bevy::{
-    input_focus::{InputFocus, tab_navigation::TabGroup},
+    input_focus::{FocusCause, InputFocus, tab_navigation::TabGroup},
     prelude::*,
 };
 use metadata::{Editor, Page, Row, Value};
@@ -98,6 +98,7 @@ pub fn install(app: &mut App) {
         .add_systems(
             Update,
             (
+                leave_clicked,
                 keyboard,
                 projection::project,
                 keys::filter,
@@ -129,12 +130,46 @@ fn top_server_dialog(owner: &HostOwner) -> bool {
         .as_ref()
         .is_some_and(|play| play.link.server_modal_active())
 }
+/// A control that the player clicked gives the keyboard back to the window, so Enter confirms the
+/// window and does not press the control again. A control reached with Tab keeps it.
+fn leave_clicked(
+    owner: NonSend<HostOwner>,
+    mouse: Option<Res<ButtonInput<MouseButton>>>,
+    dialogs: Query<Entity, With<OptionsDialog>>,
+    guard: ModalGuard,
+    takes_enter: Query<(), TakesEnter>,
+    navigation: Query<Entity, With<Navigation>>,
+    mut focus: ResMut<InputFocus>,
+) {
+    let Ok(window) = navigation.single() else {
+        return;
+    };
+    if owner.preferences_draft().is_none() {
+        if focus.get() == Some(window) {
+            focus.clear();
+        }
+        return;
+    }
+    if mouse.is_some_and(|mouse| mouse.just_released(MouseButton::Left))
+        && focus
+            .get()
+            .is_some_and(|entity| takes_enter.contains(entity))
+        && dialogs.iter().any(|entity| guard.allows(entity))
+    {
+        focus.set(window, FocusCause::Pressed);
+    }
+}
+/// `options.otui` of OTClient: Enter saves and closes the window, Escape only closes it.
+// The keys, the focus and its two kinds of controls are separate parts of the window.
+#[allow(clippy::too_many_arguments)]
 pub fn keyboard(
     mut keys: MessageReader<bevy::input::keyboard::KeyboardInput>,
     dialogs: Query<Entity, With<OptionsDialog>>,
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<OptionsState>,
     guard: ModalGuard,
+    focus: Res<InputFocus>,
+    keeps_enter: Query<(), Or<(TakesEnter, With<bevy::text::EditableText>)>>,
 ) {
     if !dialogs.iter().any(|entity| guard.allows(entity))
         || owner.preferences_draft().is_none()
@@ -151,6 +186,16 @@ pub fn keyboard(
             if state.choice.take().is_none() {
                 owner.cancel();
             }
+            break;
+        }
+        if matches!(key.key_code, KeyCode::Enter | KeyCode::NumpadEnter)
+            && state.choice.is_none()
+            && state.removing.is_none()
+            && !focus
+                .get()
+                .is_some_and(|entity| keeps_enter.contains(entity))
+        {
+            owner.apply(true);
             break;
         }
     }

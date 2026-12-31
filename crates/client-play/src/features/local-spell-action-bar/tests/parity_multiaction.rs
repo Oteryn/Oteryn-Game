@@ -550,3 +550,121 @@ fn a_refused_cast_tells_the_player_why() -> Result<(), Box<dyn std::error::Error
     }
     Ok(())
 }
+
+fn group_cooldowns(outbox: &Outbox, groups: &[(u32, u64)]) {
+    use oteryn_session::{ActorCooldown, ActorCooldownKind, ActorCooldowns};
+    outbox.push(vec![SessionEvent::ActorCooldowns(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: oteryn_session::ActorCooldownUpdate {
+            value: ActorCooldowns {
+                server_now_ms: 100,
+                rtt_ms: None,
+                entries: groups
+                    .iter()
+                    .map(|&(id, expires_at_ms)| ActorCooldown {
+                        kind: ActorCooldownKind::Group,
+                        id,
+                        expires_at_ms,
+                    })
+                    .collect(),
+            },
+            received_at: std::time::Instant::now(),
+            snapshot: true,
+        },
+    })]);
+}
+
+#[test]
+fn a_multiaction_says_its_text_while_its_spell_cools_down() -> Result<(), Box<dyn std::error::Error>>
+{
+    on_rune_scenario_stack(|| {
+        use crate::play::{BarAction, SpellAim};
+        let (link, mut commands, outbox, _) = rune_fixture(false)?;
+        outbox.chat_initialize(true);
+        while commands.try_recv().is_ok() {}
+        assert!(link.assign_bar_action(
+            0,
+            BarAction::Multi {
+                actions: vec![
+                    BarAction::Spell {
+                        name: "Spell".into(),
+                        words: "spell".into(),
+                        aim: SpellAim::Target,
+                    },
+                    BarAction::Text {
+                        text: "Hello travellers".into(),
+                        send_automatically: true,
+                    },
+                ],
+            },
+        ));
+        group_cooldowns(&outbox, &[(1, 60_100)]);
+        link.cast_spell_slot(std::num::NonZeroU32::MIN);
+        assert!(matches!(
+            commands.try_recv()?,
+            PlayCommand::ChatPublic(oteryn_client_runtime::chat::ChatIntent::Say { text, .. })
+                if text == "Hello travellers"
+        ));
+        assert!(commands.try_recv().is_err());
+        Ok(())
+    })
+}
+
+#[test]
+fn a_fully_cooling_multiaction_tries_the_action_that_is_ready_first()
+-> Result<(), Box<dyn std::error::Error>> {
+    on_rune_scenario_stack(|| {
+        let (link, mut commands, outbox, _) = rune_fixture(false)?;
+        // Spell 72 is ready 30 seconds before the rune.
+        group_cooldowns(&outbox, &[(1, 60_100), (2, 90_100)]);
+        link.cast_spell_slot(std::num::NonZeroU32::MIN);
+        assert!(matches!(
+            commands.try_recv()?,
+            PlayCommand::Combat(CombatCommand::Cast(index)) if index.get() == 72
+        ));
+        assert!(commands.try_recv().is_err());
+        Ok(())
+    })
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn the_slot_hint_tells_the_cooldown_of_a_spell_and_a_rune() -> Result<(), Box<dyn std::error::Error>>
+{
+    on_rune_scenario_stack(|| {
+        use crate::play::{BarAction, SpellAim};
+        let (link, _commands, _, _) = rune_fixture(false)?;
+        assert!(link.assign_bar_action(
+            3,
+            BarAction::Spell {
+                name: "Spell".into(),
+                words: "spell".into(),
+                aim: SpellAim::Target,
+            }
+        ));
+        for (cast_index, cooldown_ms) in [(71, 2000), (72, 1500)] {
+            crate::play::mailbox::lock(&link.mailbox)
+                .spell_catalog
+                .info
+                .insert(
+                    cast_index,
+                    oteryn_client_ui::server_info::SpellInfo {
+                        cast_index,
+                        description: None,
+                        cooldown_ms,
+                        group_cooldowns_ms: Vec::new(),
+                    },
+                );
+        }
+        let rune = link.slot_hint(1, 50, "", false);
+        assert!(rune.starts_with("Action Button 1.02\n"), "{rune}");
+        assert!(rune.contains("\n Cooldown:  2s\n"), "{rune}");
+        let spell = link.slot_hint(3, 50, "", false);
+        assert!(spell.contains("\n Cooldown:  1.5s\n"), "{spell}");
+        let polish = link.slot_hint(3, 50, "", true);
+        assert!(polish.contains("\n Odnowienie:  1,5s\n"), "{polish}");
+        Ok(())
+    })
+}

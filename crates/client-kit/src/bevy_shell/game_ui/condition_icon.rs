@@ -72,6 +72,45 @@ pub fn slot_key(icon: &Icon) -> String {
     format!("condition-{}", slug.trim_matches('-'))
 }
 
+/// What a state does, `Icons` in modules/gamelib/player.lua of the reference client.
+pub fn state_sentence(key: &str) -> Option<&'static str> {
+    let (en, pl) = match key {
+        "Poison" => ("You are poisoned", "Trucizna działa na ciebie"),
+        "Burning" => ("You are burning", "Płoniesz"),
+        "Energy" => ("You are electrified", "Razi cię prąd"),
+        "Bleeding" => ("You are bleeding", "Krwawisz"),
+        "Agony" => ("You are in agony", "Cierpisz agonię"),
+        "Powerless" => ("You are powerless", "Nie masz mocy"),
+        "Rooted" => ("You are rooted", "Nie możesz ruszyć się z miejsca"),
+        "Feared" => ("You are feared", "Ogarnia cię strach"),
+        "Drunk" => ("You are drunk", "Alkohol działa na ciebie"),
+        "Mana Shield" => (
+            "You are protected by a magic shield",
+            "Chroni cię magiczna tarcza",
+        ),
+        "Paralysed" => ("You are paralysed", "Paraliż cię spowalnia"),
+        "Haste" => ("You are hasted", "Poruszasz się szybciej"),
+        "In Fight" => (
+            "You may not logout during a fight",
+            "Nie możesz wylogować się podczas walki",
+        ),
+        "Drowning" => ("You are drowning", "Toniesz"),
+        "Freezing" => ("You are freezing", "Zamarzasz"),
+        "Dazzled" => ("You are dazzled", "Oślepia cię światło"),
+        "Cursed" => ("You are cursed", "Ciąży na tobie klątwa"),
+        "Attributes" | "Skill bonus" => ("You are strengthened", "Masz wzmocnienie"),
+        "Resting Area" => (
+            "You are within a resting area",
+            "Jesteś w strefie odpoczynku",
+        ),
+        "Hungry" => ("You are hungry", "Dokucza ci głód"),
+        _ => return None,
+    };
+    Some(crate::bevy_shell::gameplay_dialogs::popup::context_caption(
+        en, pl,
+    ))
+}
+
 /// The art slot of a condition by its number in the server's catalogue.
 pub fn condition_art(icon: u8) -> &'static str {
     static SLOTS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {

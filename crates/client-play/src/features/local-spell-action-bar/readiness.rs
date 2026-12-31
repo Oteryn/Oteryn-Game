@@ -4,6 +4,7 @@ use super::{
     ArchiveBindings, BarAction, Mailbox, NonZeroU32, SpellAim, aim_supported, item_source,
     rune_entry,
 };
+use crate::play::feature_local_spell_action_bar::view::spoken_spell;
 
 /// Whether a press now would lack the cursor or use-with selection the action needs.
 fn blocked_aim(mailbox: &Mailbox, action: &BarAction) -> bool {
@@ -23,9 +24,14 @@ fn blocked_aim(mailbox: &Mailbox, action: &BarAction) -> bool {
 }
 
 pub(super) fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool) -> bool {
+    remaining_ms(mailbox, action, preview) == Some(0)
+}
+
+/// The known cooldown of an action, or `None` when it cannot be used even after it.
+pub(super) fn remaining_ms(mailbox: &Mailbox, action: &BarAction, preview: bool) -> Option<u64> {
     // The preview is drawn away from the pointer, so only a press checks the aim.
     if !preview && blocked_aim(mailbox, action) {
-        return false;
+        return None;
     }
     let entry = match action {
         BarAction::Spell { name, words, aim } => {
@@ -40,15 +46,26 @@ pub(super) fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool)
             if item_source(mailbox, *definition, *sub_type).is_none()
                 || mailbox.world_context.pending
             {
-                return false;
+                return None;
             }
             rune_entry(mailbox, *definition)
         }
         BarAction::Equip { definition, .. } => {
-            return mailbox.hotkey_equip.items.contains(&definition.get())
-                && !mailbox.hotkey_equip.pending;
+            return (mailbox.hotkey_equip.items.contains(&definition.get())
+                && !mailbox.hotkey_equip.pending)
+                .then_some(0);
         }
-        _ => return false,
+        BarAction::Text { .. } | BarAction::ParameterSpell { .. } => {
+            let spoken = action
+                .sent_text()
+                .and_then(|text| spoken_spell(text, mailbox.spell_catalog.catalog.entries()));
+            // Words that cast nothing can always be said.
+            let Some((entry, _)) = spoken else {
+                return Some(0);
+            };
+            Some(entry)
+        }
+        _ => return None,
     };
     let Some(entry) = entry else {
         return match action {
@@ -56,16 +73,17 @@ pub(super) fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool)
                 .bar_actions
                 .item_cooldowns
                 .get(&definition.get())
-                .is_some_and(|(received, remaining)| {
-                    u64::try_from(received.elapsed().as_millis()).unwrap_or(u64::MAX) >= *remaining
+                .map(|(received, remaining)| {
+                    let elapsed = u64::try_from(received.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    remaining.saturating_sub(elapsed)
                 }),
-            _ => false,
+            _ => None,
         };
     };
     if !entry.available {
-        return false;
+        return None;
     }
-    if matches!(action, BarAction::Spell { .. })
+    if !matches!(action, BarAction::Use { .. })
         && entry.rune_item.is_none()
         && let Some(vitals) = mailbox.vitals
     {
@@ -75,15 +93,14 @@ pub(super) fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool)
             u64::from(entry.mana)
         };
         if u64::from(vitals.mana) < mana || vitals.soul < entry.soul {
-            return false;
+            return None;
         }
     }
-    NonZeroU32::new(entry.cast_index).is_some_and(|index| {
+    NonZeroU32::new(entry.cast_index).map(|index| {
         // Preview and activation skip known cooldowns. The server still
         // resolves races when the local timer reaches zero first.
         mailbox
             .spell_bar
             .remaining_ms_at(index, &entry.cooldown_groups, std::time::Instant::now())
-            == 0
     })
 }

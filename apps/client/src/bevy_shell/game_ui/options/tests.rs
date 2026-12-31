@@ -70,7 +70,7 @@ fn native_slider_apply_reaches_the_existing_persistence_owner() -> TestResult {
                 .master_volume,
             37
         );
-        assert_eq!(owner.settings.preferences.audio.master_volume, 100);
+        assert_eq!(owner.settings.preferences.audio.master_volume, 25);
         let apply = app.world_mut().spawn(Control::Apply).observe(activate).id();
         app.world_mut().trigger(Activate { entity: apply });
         let owner = app.world().non_send::<HostOwner>();
@@ -143,7 +143,7 @@ fn closed_or_stale_options_controls_do_not_write_into_the_current_owner() -> Tes
             .ok_or("draft")?
             .audio
             .master_volume,
-        100
+        25
     );
     app.world_mut().resource_mut::<OptionsState>().generation = Some(generation);
     app.world_mut().non_send_mut::<HostOwner>().cancel();
@@ -159,7 +159,7 @@ fn closed_or_stale_options_controls_do_not_write_into_the_current_owner() -> Tes
             .preferences
             .audio
             .master_volume,
-        100
+        25
     );
     Ok(())
 }
@@ -216,9 +216,9 @@ fn foreground_game_modal_blocks_background_options_value_changes() -> TestResult
             .ok_or("draft")?
             .audio
             .master_volume,
-        100
+        25
     );
-    assert_eq!(owner.settings.preferences.audio.master_volume, 100);
+    assert_eq!(owner.settings.preferences.audio.master_volume, 25);
     Ok(())
 }
 

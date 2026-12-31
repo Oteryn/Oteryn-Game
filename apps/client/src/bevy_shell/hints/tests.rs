@@ -363,6 +363,9 @@ fn measured_tooltip_is_clamped_in_physical_window_at_scaled_ui() -> TestResult {
     assert!(left >= 0. && top >= 0.);
     assert!(left * 2. + 240. <= 1024.);
     assert!(top * 2. + 84. <= 720.);
+    // `moveToolTip` of OTClient: beside the pointer on the other side, not under it.
+    assert!(left * 2. + 240. < 1023.);
+    assert!(top * 2. + 84. < 719.);
     Ok(())
 }
 

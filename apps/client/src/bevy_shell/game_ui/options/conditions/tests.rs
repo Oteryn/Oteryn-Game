@@ -87,3 +87,38 @@ fn condition_rows_move_apply_and_reach_the_status_order() -> TestResult {
     fixture.close()?;
     result
 }
+
+/// `createConditionRow` of OTClient's `statusiconbar.lua`: a picture and what the condition does.
+#[test]
+fn a_condition_row_has_its_picture_and_says_what_it_does() -> TestResult {
+    let mut app = super::super::navigation_tests::options_page(Page::Hud)?;
+    app.world_mut().resource_mut::<OptionsState>().advanced = true;
+    app.update();
+    for (key, picture, sentence) in [
+        ("Poison", "player-state-flags-0", "You are poisoned"),
+        (
+            "In Fight",
+            "player-state-flags-7",
+            "You may not logout during a fight",
+        ),
+        ("Hungry", "player-state-flags-31", "You are hungry"),
+    ] {
+        let world = app.world_mut();
+        let name = format!("hud.conditions.name.{key}");
+        let (hint, children) = world
+            .query::<(&Name, &crate::bevy_shell::hints::Hint, &Children)>()
+            .iter(world)
+            .find_map(|(found, hint, children)| {
+                (found.as_str() == name).then(|| (hint.0.clone(), children.to_vec()))
+            })
+            .ok_or(name)?;
+        assert_eq!(hint, sentence);
+        let first = children.first().copied().ok_or("picture")?;
+        assert_eq!(
+            world.get::<Name>(first).map(Name::as_str),
+            Some(picture),
+            "{key}"
+        );
+    }
+    Ok(())
+}

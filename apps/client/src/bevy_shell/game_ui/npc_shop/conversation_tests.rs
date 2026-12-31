@@ -276,6 +276,51 @@ fn the_trade_opens_in_the_window_of_the_conversation() -> Result {
 mod text_tests;
 
 #[test]
+fn a_trade_or_a_look_clears_why_the_last_words_were_not_said() -> Result {
+    const REFUSED: &str = "This message cannot be sent in the current conversation.";
+    let status = |app: &App| -> std::result::Result<String, Box<dyn std::error::Error>> {
+        let widgets = app.world().resource::<State>().widgets.ok_or("widgets")?;
+        let text = app.world().get::<Text>(widgets.status).ok_or("status")?;
+        Ok(text.0.clone())
+    };
+    for look in [false, true] {
+        let (host, mut commands, outbox) = fixture()?;
+        outbox.bevy_npc_dialogue_supported();
+        reply(&outbox, &["Here are my goods."]);
+        let mut app = open_trade(host)?;
+        let widgets = app.world().resource::<State>().widgets.ok_or("widgets")?;
+        // Enter in an empty field: nothing can be said.
+        enter(&mut app, widgets.conversation.message);
+        app.update();
+        app.update();
+        assert!(status(&app)?.starts_with(REFUSED));
+        assert!(commands.try_recv().is_err());
+        let button = app
+            .world_mut()
+            .query::<(Entity, &Action)>()
+            .iter(app.world())
+            .find_map(|(entity, action)| {
+                let wanted = match action.kind {
+                    Kind::Look => look,
+                    Kind::Trade => !look,
+                    _ => false,
+                };
+                wanted.then_some(entity)
+            })
+            .ok_or("button")?;
+        app.world_mut().trigger(Activate { entity: button });
+        assert!(match commands.try_recv()? {
+            PlayCommand::NpcShop(_) => look,
+            PlayCommand::NpcTrade(_) => !look,
+            _ => false,
+        });
+        app.update();
+        assert!(!status(&app)?.contains(REFUSED));
+    }
+    Ok(())
+}
+
+#[test]
 fn retained_reply_boundary_rejects_changed_actor_or_server_context_before_mutating() -> Result {
     let (host, mut commands, outbox) = fixture()?;
     outbox.bevy_npc_dialogue_supported();

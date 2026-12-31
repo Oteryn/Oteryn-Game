@@ -326,3 +326,57 @@ fn a_later_click_on_my_offers_is_not_undone_by_an_item_chosen_before() -> TestRe
     assert!(state.queued.is_some());
     Ok(())
 }
+
+#[test]
+fn a_press_on_an_offer_counts_only_in_the_order_on_the_screen() -> TestResult {
+    let (mut app, mut commands, outbox, root) = setup()?;
+    let mut cheap = row();
+    cheap.offer[0] = 9;
+    cheap.price = 90;
+    open_book(
+        &mut app,
+        &mut commands,
+        &outbox,
+        root,
+        vec![row(), cheap.clone()],
+    )?;
+    click(&mut app, "market.offer.select.0")?;
+    assert_eq!(app.world().resource::<State>().offers[0], Some(row().offer));
+    // Sorted by price (column 2) the cheap offer comes first, but no frame has drawn it so yet.
+    app.world_mut().resource_mut::<State>().sort_by(0, 2);
+    choose_row(&mut app, "market.offers.sell", 0)?;
+    assert_eq!(app.world().resource::<State>().offers[0], Some(row().offer));
+    app.update();
+    choose_row(&mut app, "market.offers.sell", 0)?;
+    assert_eq!(app.world().resource::<State>().offers[0], Some(cheap.offer));
+    Ok(())
+}
+
+#[test]
+fn an_open_market_reads_the_catalogue_again_after_a_change_of_scope() -> TestResult {
+    let (mut app, mut commands, outbox, _) = setup()?;
+    app.update();
+    while commands.try_recv().is_ok() {}
+    {
+        let host = app.world().non_send::<HostOwner>();
+        let link = &host.play.as_ref().ok_or("play")?.link;
+        crate::play::feature_0007_chat::protocol::chat_handoff_fixture(link);
+    }
+    app.update();
+    assert!(panel(&app)?.open, "the window stays open");
+    assert!(panel(&app)?.details.items.is_empty());
+    assert!(
+        commands.try_recv().is_err(),
+        "the new scope has no market yet"
+    );
+    outbox.bevy_market_initialize(true);
+    app.update();
+    assert_eq!(
+        wire::decode_query(&feature(&mut commands)?.payload).map_err(|_| "query")?,
+        wire::Query::Catalogue {
+            filter: Filter::default(),
+            page: 0
+        }
+    );
+    Ok(())
+}
