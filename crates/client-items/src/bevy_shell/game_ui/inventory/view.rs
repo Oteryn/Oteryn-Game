@@ -385,7 +385,8 @@ pub fn project(
     if let Some(shape) = slots::corpse(&mut commands, &skins, &mut panes, &snapshot) {
         open.views.insert(CORPSE, shape);
     }
-    open.idle = !open.views.is_empty() && !fallback;
+    let own_window = ui.backpack_opened == Some(snapshot.generation);
+    open.idle = !fallback && (own_window || !open.views.is_empty());
     panes.show(open);
     if let Some((slot, position)) = snapshot.menu {
         context(&mut commands, &skins, slot, position, snapshot.more);
