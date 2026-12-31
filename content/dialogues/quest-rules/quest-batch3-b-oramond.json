@@ -2351,6 +2351,11 @@
       "reply": [],
       "effects": [
         {
+          "kind": "add",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 0
+        },
+        {
           "kind": "give_item",
           "item": "oteryn:item.tibia.i21154",
           "count": 1
