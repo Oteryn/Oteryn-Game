@@ -80,7 +80,8 @@ fn every_reason_against_a_reveal_or_an_upgrade_is_told() -> TestResult {
     ] {
         assert!(told.contains(reason), "{reason} is not in {told}");
     }
-    activate_kind(&mut app, Kind::Workshop((0, 9)))?;
+    // The only mod of the gems is chosen at once.
+    open_tab(&mut app, WORKSHOP);
     assert_eq!(
         hint(&mut app, Kind::Enhance((0, 9), 1))?,
         "You need at least 2,000,000 gold to enhance mods of this quality.\n\

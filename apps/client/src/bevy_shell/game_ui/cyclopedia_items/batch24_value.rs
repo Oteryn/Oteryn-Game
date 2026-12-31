@@ -82,6 +82,15 @@ fn a_category_filters_the_items_and_an_own_value_counts_in_the_loot() -> TestRes
                 // 77 gold and two swords of 250.
                 reads(app, RESULT) == "250" && visible(app).contains("Valued loot: 577 ")
             })?;
+            client.wait("the grey mark of a value from 50 to 999", |app| {
+                let grey = Color::srgb_u8(170, 170, 170);
+                let world = app.world_mut();
+                let framed = (world.query::<&Outline>().iter(world))
+                    .any(|outline| outline.color == grey && outline.width == px(1.));
+                named(app, RESULT)
+                    .and_then(|entity| app.world().get::<TextColor>(entity))
+                    .is_some_and(|color| color.0 == grey && framed)
+            })?;
         }
         Ok(())
     })

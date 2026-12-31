@@ -43,11 +43,37 @@ fn classed(category: &str) -> bool {
         .any(|part| name.contains(part))
 }
 
+/// The colour of a value (`getColorForValue`); an item below 50 gold has no mark.
+fn worth_mark(value: u64) -> Option<Color> {
+    Some(match value {
+        1_000_000.. => Color::srgb_u8(255, 255, 0),
+        100_000.. => Color::srgb_u8(205, 90, 255),
+        10_000.. => Color::srgb_u8(159, 157, 253),
+        1_000.. => Color::srgb_u8(0, 235, 0),
+        50.. => Color::srgb_u8(170, 170, 170),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn a_value_has_the_colour_of_its_step() {
+    assert_eq!((worth_mark(0), worth_mark(49)), (None, None));
+    let marks = [50, 1_000, 10_000, 100_000, 1_000_000].map(worth_mark);
+    for (index, mark) in marks.iter().enumerate() {
+        assert!(mark.is_some() && !marks[..index].contains(mark));
+    }
+    assert_eq!(worth_mark(999), marks[0]);
+    assert_eq!(worth_mark(999_999), marks[3]);
+}
+
 #[derive(SystemParam)]
 pub struct Widgets<'w, 's> {
     commands: Commands<'w, 's>,
     nodes: Query<'w, 's, &'static mut Node>,
     texts: Query<'w, 's, &'static mut Text>,
+    inks: Query<'w, 's, &'static mut TextColor>,
+    outlines: Query<'w, 's, &'static Outline>,
     marks: Query<'w, 's, (Has<Checked>, Has<InteractionDisabled>)>,
     lists: Query<'w, 's, &'static mut List>,
     combos: Query<'w, 's, &'static mut Combo>,
@@ -68,6 +94,25 @@ impl Widgets<'_, '_> {
         {
             value.clone_into(&mut text.0);
         }
+    }
+    /// The result and the frame of the chosen item tell how much it is worth.
+    fn worth(&mut self, view: &View, value: u64) {
+        let mark = worth_mark(value);
+        let ink = mark.unwrap_or(oteryn_client_ui_bevy::TEXT_COLOR);
+        if let Ok(mut color) = self.inks.get_mut(view.result)
+            && color.0 != ink
+        {
+            color.0 = ink;
+        }
+        let framed = self.outlines.get(view.picture).ok();
+        if framed.map(|outline| outline.color) == mark {
+            return;
+        }
+        let mut picture = self.commands.entity(view.picture);
+        match mark {
+            Some(color) => picture.try_insert(Outline::new(px(1.), px(0.), color)),
+            None => picture.try_remove::<Outline>(),
+        };
     }
     fn mark(&mut self, entity: Entity, checked: bool, enabled: bool) {
         let Ok((was_checked, _)) = self.marks.get(entity) else {
@@ -275,7 +320,9 @@ pub(super) fn values(
     let market = state.market.contains(&chosen.id);
     let prices = Prices::read(link, chosen.id, market);
     widgets.text(view.market, &comma(prices.market.unwrap_or(0)));
-    widgets.text(view.result, &comma(prices.result().unwrap_or(0)));
+    let worth = prices.result().unwrap_or(0);
+    widgets.text(view.result, &comma(worth));
+    widgets.worth(&view, worth);
     let shop = link.npc_shop_panel();
     for (area, side) in [
         (view.sell, NpcTradeSide::Sell),

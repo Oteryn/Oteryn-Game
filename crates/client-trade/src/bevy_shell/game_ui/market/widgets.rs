@@ -367,6 +367,7 @@ fn catalogue(
                     max: 80,
                     // Each search asks the server; the typing rests a moment first.
                     rest: Duration::from_millis(350),
+                    clear: false,
                 },
             );
             commands

@@ -4,7 +4,10 @@ use super::{
     super::{cyclopedia_navigation::CharmPage, hud_panes::context_menu},
     *,
 };
-use crate::bevy_shell::gameplay_dialogs::popup;
+use crate::bevy_shell::{
+    gameplay_dialogs::popup,
+    ui::{Control as ToolbarControl, toolbar::open_toolbar},
+};
 use bevy::{
     picking::{events::PointerClick, pointer::PointerButton},
     ui::{InteractionDisabled, UiGlobalTransform},
@@ -174,6 +177,7 @@ pub(super) fn activate(
     mut owner: NonSendMut<HostOwner>,
     skins: Res<Skins>,
     scale: Option<Res<UiScale>>,
+    mut charms: Option<ResMut<CharmPage>>,
     mut state: ResMut<State>,
     mut commands: Commands,
 ) {
@@ -190,6 +194,16 @@ pub(super) fn activate(
     let index = usize::from(boss);
     match &control.action {
         Action::Close => toggle(&mut owner, boss),
+        Action::Open => {
+            let panel = if boss { "bosstiary" } else { "bestiary" };
+            if acts(&owner)
+                && open_toolbar(&mut owner, ToolbarControl::Panel(panel))
+                && !boss
+                && let Some(charms) = &mut charms
+            {
+                charms.0 = false;
+            }
+        }
         Action::Menu => {
             let Ok((place, node)) = places.get(event.entity) else {
                 return;
