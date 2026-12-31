@@ -28,10 +28,7 @@ pub(super) fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool)
 }
 
 /// Whether a press would only be refused because the server still answers an earlier one.
-pub(in crate::play) fn waits_for_answer(
-    mailbox: &Mailbox,
-    action: &BarAction,
-) -> bool {
+pub(in crate::play) fn waits_for_answer(mailbox: &Mailbox, action: &BarAction) -> bool {
     match action {
         BarAction::Equip { .. } => mailbox.hotkey_equip.pending,
         BarAction::Use { .. } => mailbox.world_context.pending,

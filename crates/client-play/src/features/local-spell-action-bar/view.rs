@@ -39,8 +39,8 @@ pub(in crate::play) use assignments::refresh_gift_status;
 pub(in crate::play) use assignments::set_action as set_extra;
 pub use assignments::{BarAction, BarActions, PassiveAbility, SpellAim};
 pub(in crate::play) use assignments::{activate as activate_extra, clear_extra};
-pub(super) use item_cooldowns::spell_waits;
 pub(in crate::play) use item_cooldowns::cast_at_waits;
+pub(super) use item_cooldowns::spell_waits;
 
 #[cfg(bevy_shell)]
 #[derive(PartialEq, Eq)]
