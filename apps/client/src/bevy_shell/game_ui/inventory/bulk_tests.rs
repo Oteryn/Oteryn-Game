@@ -488,9 +488,13 @@ fn property_form(link: &PlayLink, title: &str) -> Result<crate::play::FeatureFor
 fn property_command(
     commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
 ) -> Result<oteryn_client_runtime::raw_feature::FeatureCommand> {
-    match commands.try_recv()? {
-        PlayCommand::Feature(command) => Ok(command),
-        _ => Err("feature command".into()),
+    loop {
+        match commands.try_recv()? {
+            PlayCommand::Feature(command) => return Ok(command),
+            // The main backpack opens its own window first.
+            PlayCommand::ContainerView(_) => {}
+            _ => return Err("feature command".into()),
+        }
     }
 }
 fn property_reply(payload: Vec<u8>) -> oteryn_client_runtime::raw_feature::GatedCommandResult {

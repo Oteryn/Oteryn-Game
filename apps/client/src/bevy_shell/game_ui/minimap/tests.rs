@@ -75,6 +75,19 @@ fn enable_live_minimap(view: &mut PlayView) -> TestResult {
     Ok(())
 }
 
+/// The mouse comes over the minimap, whose further controls show only then.
+fn hover(app: &mut App) {
+    use bevy::picking::hover::Hovered;
+    let panels = app
+        .world_mut()
+        .query_filtered::<Entity, With<Hovered>>()
+        .iter(app.world())
+        .collect::<Vec<_>>();
+    for panel in panels {
+        app.world_mut().entity_mut(panel).insert(Hovered(true));
+    }
+    app.update();
+}
 fn activate(app: &mut App, label: &str) -> TestResult {
     let name = match label {
         "N" | "W" | "E" | "S" => format!("Rose {label}"),
@@ -85,9 +98,12 @@ fn activate(app: &mut App, label: &str) -> TestResult {
         "Floor down" => "minimap-floor-down".to_owned(),
         // Dialog buttons keep their caption text.
         other => {
+            if other == "Current area" {
+                hover(app);
+            }
             let text = app
                 .world_mut()
-                .query::<(Entity, &Text)>()
+                .query_filtered::<(Entity, &Text), Without<crate::bevy_shell::text_outline::Outline>>()
                 .iter(app.world())
                 .find_map(|(e, t)| (t.0 == other).then_some(e))
                 .ok_or("missing minimap control")?;

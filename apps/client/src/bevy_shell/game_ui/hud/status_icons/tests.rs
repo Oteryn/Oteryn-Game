@@ -328,7 +328,8 @@ fn status_icon_badge_only_above_one() -> TestResult {
             .filter(|(name, _)| name.as_str() == "Status count")
             .map(|(_, text)| text.0.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(badges, expected);
+        // The bar at the top and the box below the equipment show the same states.
+        assert_eq!(badges, expected.repeat(2));
     }
     Ok(())
 }

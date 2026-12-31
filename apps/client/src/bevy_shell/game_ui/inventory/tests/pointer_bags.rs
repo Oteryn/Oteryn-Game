@@ -193,50 +193,17 @@ fn an_item_dropped_on_a_container_title_goes_into_that_container() -> TestResult
 }
 
 #[test]
-fn an_item_dropped_on_an_empty_backpack_well_goes_into_the_backpack() -> TestResult {
+fn an_item_dropped_on_an_empty_backpack_place_goes_into_the_backpack() -> TestResult {
     scenario(|| {
         let item = entry(7, 1)?;
-        let mut client = client([1920, 1080], vec![bag(0, BAG_A, None, vec![item])?], false)?;
-        // The closed backpack shows its places once it holds something.
-        PlayLink::bevy_items_fixture(
-            &client.outbox,
-            Some(CharacterInventory {
-                main_backpack: Some(entry(BACKPACK, 1)?),
-                entries: vec![entry(70, 1)?],
-                equipment: Vec::new(),
-            }),
-            Some(ContainerViews {
-                views: vec![bag(0, BAG_A, None, vec![item])?],
-            }),
-            false,
-            true,
-        );
+        let views = vec![
+            bag(0, BAG_A, None, vec![item])?,
+            bag(1, BACKPACK, None, vec![entry(70, 1)?])?,
+        ];
+        let mut client = client([1920, 1080], views, false)?;
         client.drag(
             ("the item of the bag", |app| cell(app, 0, 0)),
-            ("an empty backpack well", |app| {
-                let world = app.world_mut();
-                world
-                    .query::<(
-                        Entity,
-                        &Name,
-                        &ComputedNode,
-                        &UiGlobalTransform,
-                        Option<&bevy::ui::CalculatedClip>,
-                    )>()
-                    .iter(world)
-                    .filter(|(_, name, ..)| name.as_str() == "Backpack well")
-                    // The first row that the pointer can reach.
-                    .filter(|(_, _, node, at, clip)| {
-                        !node.is_empty()
-                            && clip.is_none_or(|clip| clip.contains_point(at.translation))
-                    })
-                    // The places of one row share their height, so the leftmost decides.
-                    .min_by(|one, other| {
-                        let (one, other) = (one.3.translation, other.3.translation);
-                        one.y.total_cmp(&other.y).then(one.x.total_cmp(&other.x))
-                    })
-                    .map(|(entity, ..)| entity)
-            }),
+            ("an empty place of the backpack", |app| cell(app, 1, 1)),
         )?;
         let asked = moved(&mut client)?;
         assert_eq!(asked.source, item.handle);
@@ -334,7 +301,7 @@ fn up_in_a_nested_bag_brings_the_backpack_back_in_the_same_window() -> TestResul
                 })
             })?;
             let asked = client.command("container view", |command| match command {
-                PlayCommand::ContainerView(intent) => Some(intent),
+                PlayCommand::ContainerView(intent @ ContainerViewIntent::Up { .. }) => Some(intent),
                 _ => None,
             })?;
             assert_eq!(asked, ContainerViewIntent::Up { view_id: 0 });

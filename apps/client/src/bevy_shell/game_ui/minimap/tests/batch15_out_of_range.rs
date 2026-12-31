@@ -54,7 +54,7 @@ fn sent(
 fn refusal(app: &mut App) -> Option<Color> {
     let world = app.world_mut();
     world
-        .query::<(&Text, &TextColor)>()
+        .query_filtered::<(&Text, &TextColor), Without<crate::bevy_shell::text_outline::Outline>>()
         .iter(world)
         .find_map(|(text, colour)| (text.0 == REFUSAL).then_some(colour.0))
 }
