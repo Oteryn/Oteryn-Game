@@ -7,7 +7,10 @@ use super::{
     WorldRegion,
 };
 use bevy::{
-    camera::{ClearColorConfig, Viewport, visibility::RenderLayers},
+    camera::{
+        ClearColorConfig, Viewport,
+        visibility::{RenderLayers, VisibleEntities},
+    },
     prelude::*,
     window::PrimaryWindow,
 };
@@ -260,9 +263,9 @@ pub(in crate::bevy_shell) fn project(
     regions: Res<super::GameRegions>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut viewport: ResMut<WorldViewport>,
-    mut cameras: Query<&mut Camera, With<WorldCamera>>,
+    mut cameras: Query<(&mut Camera, &mut VisibleEntities), With<WorldCamera>>,
 ) {
-    let (Ok(window), Ok(mut camera)) = (windows.single(), cameras.single_mut()) else {
+    let (Ok(window), Ok((mut camera, mut seen))) = (windows.single(), cameras.single_mut()) else {
         return;
     };
     if owner.play.is_none() {
@@ -303,6 +306,9 @@ pub(in crate::bevy_shell) fn project(
     if size.x == 0 || size.y == 0 {
         camera.is_active = false;
         camera.viewport = None;
+        // Bevy keeps the last list of an inactive camera. Shown again after a minimised window, the
+        // renderer took the old list for drawn already and never drew the map again.
+        seen.clear_all();
         *viewport = WorldViewport::default();
         return;
     }
@@ -457,6 +463,55 @@ mod modes {
         use oteryn_input_actions::{
             ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
         };
+        let mut app = playing(ViewMode::Panel)?;
+        let mut areas = Vec::new();
+        for _ in 0..4 {
+            app.update();
+            areas.push(app.world().resource::<WorldViewport>().size);
+            route_keyboard(
+                &mut app.world_mut().non_send_mut::<HostOwner>(),
+                NormalizedInputEvent::Key {
+                    code: KeyCode::new(55)?,
+                    modifiers: Modifiers::one(Modifier::Control),
+                    state: ButtonState::Pressed,
+                    repeat: false,
+                },
+                false,
+                None,
+            );
+        }
+        assert_eq!(areas[0], areas[3]);
+        assert_ne!(areas[0], areas[1]);
+        assert!(areas[..3].contains(&UVec2::new(1200, 900)));
+        Ok(())
+    }
+
+    #[test]
+    fn a_minimised_window_leaves_no_old_list_of_the_drawn_map()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = playing(ViewMode::Panel)?;
+        let drawn = app.world_mut().spawn_empty().id();
+        let kind = std::any::TypeId::of::<Mesh2d>();
+        app.update();
+        // What Bevy found visible in the last frame before the window was minimised.
+        camera(&mut app)?.1.push(drawn, kind);
+        app.update();
+        assert!(camera(&mut app)?.0.is_active);
+        assert_eq!(camera(&mut app)?.1.len(kind), 1);
+
+        resize(&mut app, 0, 0)?;
+        app.update();
+        assert!(!camera(&mut app)?.0.is_active);
+        // Bevy fills no list of an inactive camera, so this is what the first new frame starts from.
+        resize(&mut app, 1200, 900)?;
+        app.update();
+        let (shown, seen) = camera(&mut app)?;
+        assert!(shown.is_active);
+        assert!(seen.is_empty(kind), "the map counts as drawn already");
+        Ok(())
+    }
+
+    fn playing(mode: ViewMode) -> Result<App, Box<dyn std::error::Error>> {
         let mut owner = HostOwner::new(None)?;
         let (link, _, _) = crate::play::play_channel();
         owner.play = Some(ActivePlay {
@@ -464,6 +519,7 @@ mod modes {
             view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
         });
         owner.phase = Phase::Playing;
+        owner.view_mode = mode;
         let mut app = App::new();
         app.insert_non_send(owner)
             .init_resource::<WorldViewport>()
@@ -496,25 +552,22 @@ mod modes {
             bars: world,
         });
         app.world_mut().spawn((WorldCamera, Camera::default()));
-        let mut areas = Vec::new();
-        for _ in 0..4 {
-            app.update();
-            areas.push(app.world().resource::<WorldViewport>().size);
-            route_keyboard(
-                &mut app.world_mut().non_send_mut::<HostOwner>(),
-                NormalizedInputEvent::Key {
-                    code: KeyCode::new(55)?,
-                    modifiers: Modifiers::one(Modifier::Control),
-                    state: ButtonState::Pressed,
-                    repeat: false,
-                },
-                false,
-                None,
-            );
-        }
-        assert_eq!(areas[0], areas[3]);
-        assert_ne!(areas[0], areas[1]);
-        assert!(areas[..3].contains(&UVec2::new(1200, 900)));
+        Ok(app)
+    }
+
+    type Shown<'a> = (&'a Camera, Mut<'a, VisibleEntities>);
+
+    fn camera(app: &mut App) -> Result<Shown<'_>, Box<dyn std::error::Error>> {
+        let world = app.world_mut();
+        Ok(world
+            .query_filtered::<(&Camera, &mut VisibleEntities), With<WorldCamera>>()
+            .single_mut(world)?)
+    }
+
+    fn resize(app: &mut App, width: u32, height: u32) -> Result<(), Box<dyn std::error::Error>> {
+        let world = app.world_mut();
+        let mut window = world.query::<&mut Window>().single_mut(world)?;
+        window.resolution.set_physical_resolution(width, height);
         Ok(())
     }
 }
