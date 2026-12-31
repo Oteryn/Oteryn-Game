@@ -7,6 +7,11 @@ use bevy::{
 };
 use oteryn_client_ui::player_trade::{offer_artwork, picker, player_trade::Offer};
 
+/// What the trade itself does not say.
+pub(super) struct Known<'a> {
+    pub(super) partner_name: Option<&'a str>,
+    pub(super) openable: std::collections::BTreeSet<oteryn_session::ItemHandle>,
+}
 pub(super) fn build(
     commands: &mut Commands,
     skins: &Skins,
@@ -14,7 +19,7 @@ pub(super) fn build(
     generation: u64,
     revision: u64,
     panel: &PlayerTradePanel,
-    partner_name: Option<&str>,
+    known: Known<'_>,
 ) -> Entity {
     let root = commands
         .spawn((
@@ -39,7 +44,7 @@ pub(super) fn build(
     commands.entity(dock).add_child(root);
     source::dialog_caption(commands, root, "Trade", skins.font.clone());
     let labels = row(commands, root);
-    for label in ["Your offer", partner_name.unwrap_or("Their offer")] {
+    for label in ["Your offer", known.partner_name.unwrap_or("Their offer")] {
         let text = label_text(commands, skins, labels, label);
         commands.entity(text).try_insert(Node {
             width: px(80.),
@@ -225,7 +230,7 @@ pub(super) fn build(
             if let Some(icon) = artwork(commands, shown, false) {
                 commands.entity(select).add_child(icon);
             }
-            if panel.items.can_open {
+            if known.openable.contains(&item.handle) {
                 button(
                     commands,
                     skins,

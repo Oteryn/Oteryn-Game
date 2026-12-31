@@ -113,6 +113,11 @@ fn project(
         state.snapshot = None;
         return;
     };
+    let openable = owner
+        .play
+        .as_ref()
+        .map(|play| openable(panel, &play.view))
+        .unwrap_or_default();
     state.root = Some(widgets::build(
         &mut commands,
         &skins,
@@ -120,8 +125,35 @@ fn project(
         generation,
         next,
         panel,
-        state.partner_name.as_deref(),
+        widgets::Known {
+            partner_name: state.partner_name.as_deref(),
+            openable,
+        },
     ));
+}
+/// The items of the picker that can be opened: the backpack, an open container and an item
+/// whose appearance is a container. An item without an appearance may be one.
+fn openable(
+    panel: &PlayerTradePanel,
+    view: &crate::play::PlayView,
+) -> std::collections::BTreeSet<oteryn_session::ItemHandle> {
+    use oteryn_client_ui::{player_trade::picker, world_interaction::menu};
+    if !panel.items.can_open || !trade_picker_available(panel) {
+        return Default::default();
+    }
+    let items = &panel.items;
+    let backpack = items.inventory.main_backpack.map(|pack| pack.handle);
+    let views = items.containers.views.iter();
+    let mut openable: std::collections::BTreeSet<_> = views
+        .map(|view| view.container_handle)
+        .chain(backpack)
+        .collect();
+    openable.extend(picker::rows(items).iter().filter_map(|(_, item)| {
+        (item.appearance_id == 0
+            || view.scene().smart_item_action(item.appearance_id) == Some(menu::Action::Open))
+        .then_some(item.handle)
+    }));
+    openable
 }
 fn activate(
     event: On<Activate>,

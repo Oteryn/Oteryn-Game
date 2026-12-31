@@ -1,7 +1,7 @@
 //! Visible inventory rows carry live handles internally; users select rows, never handles.
 use super::{EntityRef, Intent, PlayerTradePanel};
-use oteryn_client_runtime::player_trade::ItemEntry;
 pub use oteryn_client_runtime::player_trade::TradeItems;
+use oteryn_client_runtime::{inventory::ItemHandle, player_trade::ItemEntry};
 
 pub fn rows(items: &TradeItems) -> Vec<(&'static str, ItemEntry)> {
     let mut rows = Vec::new();
@@ -38,6 +38,19 @@ pub fn rows(items: &TradeItems) -> Vec<(&'static str, ItemEntry)> {
     let mut seen = std::collections::BTreeSet::new();
     rows.retain(|(_, item)| seen.insert(item.handle));
     rows
+}
+
+/// Whether a row of [`rows`] is this item; asked for every button of the picker.
+pub fn holds(items: &TradeItems, handle: ItemHandle) -> bool {
+    let inventory = &items.inventory;
+    inventory
+        .main_backpack
+        .iter()
+        .chain(&inventory.entries)
+        .chain(inventory.equipment.iter().map(|item| &item.item))
+        .chain(&items.corpse.entries)
+        .chain(items.containers.views.iter().flat_map(|view| &view.entries))
+        .any(|item| item.handle == handle)
 }
 
 /// The partner of the offered, countered or accepted trade.

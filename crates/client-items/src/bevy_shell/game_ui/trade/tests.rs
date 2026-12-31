@@ -785,3 +785,58 @@ fn terminal_trade_message_stays_visible_until_closed() -> TestResult {
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+/// Only what is a container has "Open" beside it, as a sword would only be refused.
+#[test]
+fn the_picker_opens_containers_only() -> TestResult {
+    const BAG_LOOK: u16 = 2853;
+    let (mut app, _, outbox) = app()?;
+    let mut incoming = panel();
+    let trade = incoming.state.as_mut().ok_or("state")?;
+    trade.phase = 1;
+    trade.trade_id = None;
+    trade.own = None;
+    trade.counter = None;
+    update(&outbox, incoming);
+    outbox.bevy_trade_can_open();
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .view
+        .fixture_container(BAG_LOOK);
+    let item = |handle: u64, appearance_id| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(oteryn_session::ItemEntry {
+            appearance_id,
+            handle: handle.try_into()?,
+            item_definition_ref: std::num::NonZeroU32::MIN,
+            count: std::num::NonZeroU32::MIN,
+            sub_type: 0,
+        })
+    };
+    let [pack, bag, sword] = [item(40, 2854)?, item(41, BAG_LOOK)?, item(42, 3264)?];
+    outbox.push(vec![oteryn_session::SessionEvent::Inventory(
+        oteryn_session::AppliedDelta {
+            server_sequence: 3,
+            base_revision: 1,
+            new_revision: 2,
+            value: oteryn_session::CharacterInventory {
+                main_backpack: Some(pack),
+                entries: vec![bag, sword],
+                ..default()
+            },
+        },
+    )]);
+    app.update();
+    for (row, opens) in [(pack, true), (bag, true), (sword, false)] {
+        control(&mut app, Kind::Select(row.handle))?;
+        assert_eq!(
+            control(&mut app, Kind::Open(row.handle)).is_ok(),
+            opens,
+            "{}",
+            row.handle
+        );
+    }
+    Ok(())
+}

@@ -109,19 +109,10 @@ pub fn trade_action_enabled(panel: &PlayerTradePanel, action: TradeAction) -> bo
                 })
         }
         TradeAction::Request(Intent::Offer { .. }) => false,
-        TradeAction::Select(handle) => {
-            picker
-                && picker::rows(&panel.items)
-                    .iter()
-                    .any(|(_, item)| item.handle == handle)
-        }
+        TradeAction::Select(handle) => picker && picker::holds(&panel.items, handle),
         TradeAction::Offer => picker && panel.offer.is_some(),
         TradeAction::Open(handle) => {
-            picker
-                && panel.items.can_open
-                && picker::rows(&panel.items)
-                    .iter()
-                    .any(|(_, item)| item.handle == handle)
+            picker && panel.items.can_open && picker::holds(&panel.items, handle)
         }
         TradeAction::Close => false,
     }
