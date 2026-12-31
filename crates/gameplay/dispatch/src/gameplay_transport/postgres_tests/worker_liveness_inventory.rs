@@ -418,7 +418,7 @@ const INVENTORY: &[Worker] = &[
         name: "return shared soulpit",
         owner: "return_shared_soulpit",
         source: "crates/gameplay/dispatch-activities/src/gameplay_transport/soulpit/handoff_owner.rs",
-        line: 516,
+        line: 532,
         case: None,
         finding: "",
     },
