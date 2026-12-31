@@ -273,6 +273,31 @@ pub(super) async fn issue(
     Ok(())
 }
 
+/// The save of a test Channel whose journal is `saves`.
+#[cfg(test)]
+pub(crate) async fn dispatch_save_fixture(
+    h: &crate::bestiary_postgres_harness::Harness,
+    saves: &crate::gameplay_transport::gameplay_drain::ChannelSaves,
+    envelope: oteryn_admin_contracts::NodeAdminRequest,
+) -> crate::bestiary_postgres_harness::TestResult<Reply> {
+    let assignment = crate::bestiary_postgres_harness::scope()?;
+    let channel = assignment.channel_id().ok_or("test channel missing")?;
+    let scope = Scope {
+        raid: None,
+        spawn: None,
+        world: super::uuid_text(assignment.world_id().as_bytes()),
+        channel: super::uuid_text(channel.as_bytes()),
+        registration: h.node.fact(),
+        generation: 1,
+        staff_rename_recovery: None,
+        value_changes: None,
+        messages: None,
+        saves: Some(vec![saves.clone()]),
+    };
+    h.root.await_ready().await?;
+    Ok(super::execute(&h.root, &scope, envelope).await)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,29 +322,4 @@ mod tests {
         }
         assert!(matches!(together(Vec::new()), Err(E::AdmTargetUnavailable)));
     }
-}
-
-/// The save of a test Channel whose journal is `saves`.
-#[cfg(test)]
-pub(crate) async fn dispatch_save_fixture(
-    h: &crate::bestiary_postgres_harness::Harness,
-    saves: &crate::gameplay_transport::gameplay_drain::ChannelSaves,
-    envelope: oteryn_admin_contracts::NodeAdminRequest,
-) -> crate::bestiary_postgres_harness::TestResult<Reply> {
-    let assignment = crate::bestiary_postgres_harness::scope()?;
-    let channel = assignment.channel_id().ok_or("test channel missing")?;
-    let scope = Scope {
-        raid: None,
-        spawn: None,
-        world: super::uuid_text(assignment.world_id().as_bytes()),
-        channel: super::uuid_text(channel.as_bytes()),
-        registration: h.node.fact(),
-        generation: 1,
-        staff_rename_recovery: None,
-        value_changes: None,
-        messages: None,
-        saves: Some(vec![saves.clone()]),
-    };
-    h.root.await_ready().await?;
-    Ok(super::execute(&h.root, &scope, envelope).await)
 }
