@@ -491,7 +491,7 @@ async fn serve_until_exit<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             // A login recovered into House custody joins here first; the
             // Channel join after the House exit no longer sees an unsent MOTD.
             if !motd_was_sent {
-                root_authority.server_modal_login_notice(staged);
+                root_authority.server_modal_login_notice(staged).await;
             }
         }
         Ok::<_, ServeEnd>((services, npc_active))

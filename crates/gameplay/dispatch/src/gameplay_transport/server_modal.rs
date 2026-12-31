@@ -187,7 +187,8 @@ macro_rules! authority_methods {
         fn server_modal_login_notice(
             &self,
             _admitted: $crate::gameplay_transport::AdmittedSession,
-        ) {
+        ) -> impl std::future::Future<Output = ()> {
+            async {}
         }
         fn server_modal_dialog_is_pending(
             &self,
@@ -231,8 +232,9 @@ macro_rules! composed_methods {
                 .and_then(|active| active.native_gameplay())
                 .is_some()
         }
-        fn server_modal_login_notice(&self, admitted: connection::AdmittedSession) {
+        async fn server_modal_login_notice(&self, admitted: connection::AdmittedSession) {
             self.queue_login_notice(admitted);
+            self.push_boosted_lines(admitted.game_session_id).await;
         }
         fn server_modal_dialog_is_pending(
             &self,
