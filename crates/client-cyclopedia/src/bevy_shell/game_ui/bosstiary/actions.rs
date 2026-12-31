@@ -26,6 +26,14 @@ impl Order {
             Self::Request(Intent::HazardLower | Intent::HazardRaise)
         )
     }
+    /// Whether this order decides what the earlier one did: A, B and A again end at A.
+    fn decides(&self, earlier: &Self) -> bool {
+        match (self, earlier) {
+            (Self::Pick(_), Self::Pick(_)) | (Self::Room { .. }, Self::Room { .. }) => true,
+            (Self::Equip { slot, .. }, Self::Equip { slot: other, .. }) => slot == other,
+            _ => self == earlier,
+        }
+    }
 }
 /// The removal the player is asked about; another boss or price withdraws it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,9 +78,10 @@ const ORDERS: usize = 8;
 /// repeats an order on its way is dropped.
 pub(super) fn order(play: &ActivePlay, state: &mut State, order: Order) {
     let panel = play.link.boss_encounter_panel();
-    let repeated = !order.steps()
-        && (state.waiting.iter().any(|waiting| waiting.order == order)
-            || panel.pending && state.sent.as_ref() == Some(&order));
+    let last = (state.waiting.iter().rev().map(|waiting| &waiting.order))
+        .chain(state.sent.as_ref().filter(|_| panel.pending))
+        .find(|earlier| order.decides(earlier));
+    let repeated = !order.steps() && last == Some(&order);
     if repeated || state.waiting.len() >= ORDERS {
         return;
     }
@@ -85,17 +94,34 @@ pub(super) fn order(play: &ActivePlay, state: &mut State, order: Order) {
     }
 }
 
-/// The room buttons act on the boss the player sees or has just picked, not on a later one.
-fn room(play: &ActivePlay, state: &mut State, intent: Intent) {
-    let panel = play.link.boss_encounter_panel();
-    let picked = state.waiting.iter().rev().find_map(|waiting| {
+/// The boss the player picked last, while that pick still waits.
+pub(super) fn picked(state: &State) -> Option<String> {
+    state.waiting.iter().rev().find_map(|waiting| {
         if let Order::Pick(boss) = &waiting.order {
             Some(boss.clone())
         } else {
             None
         }
-    });
-    let boss = picked.unwrap_or_else(|| panel.fields[0].clone());
+    })
+}
+
+/// Whether the slots are being read or are about to be.
+pub(super) fn reading_slots(owner: &HostOwner, state: &State, panel: &BossEncounterPanel) -> bool {
+    owner.boss_slots_due
+        || asking_slots(panel)
+        || (state.waiting.iter())
+            .any(|waiting| waiting.order == Order::Request(Intent::SlotsDetailed))
+}
+
+fn asking_slots(panel: &BossEncounterPanel) -> bool {
+    use oteryn_client_runtime::boss_encounter::bosstiary_slots::COMMAND_TYPE_BOSSTIARY_SLOTS;
+    panel.pending && panel.pending_kind == COMMAND_TYPE_BOSSTIARY_SLOTS
+}
+
+/// The room buttons act on the boss the player sees or has just picked, not on a later one.
+fn room(play: &ActivePlay, state: &mut State, intent: Intent) {
+    let panel = play.link.boss_encounter_panel();
+    let boss = picked(state).unwrap_or_else(|| panel.fields[0].clone());
     if !boss.is_empty() || !panel.pending {
         order(play, state, Order::Room { intent, boss });
     }
@@ -177,12 +203,9 @@ pub fn advance(play: &ActivePlay, state: &mut State, owner: &HostOwner, slots_op
     }
     // A first visit without any answer is asked for by the tab itself (`boss_slots_due`), and
     // the toolbar button has asked before the window opens.
-    let asking = panel.pending
-        && panel.pending_kind
-            == oteryn_client_runtime::boss_encounter::bosstiary_slots::COMMAND_TYPE_BOSSTIARY_SLOTS;
     if slots_open
         && !owner.boss_slots_due
-        && !asking
+        && !asking_slots(&panel)
         && panel.slots.is_some()
         && state.waiting.is_empty()
     {

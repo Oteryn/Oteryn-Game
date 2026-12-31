@@ -53,6 +53,26 @@ pub fn page(
     fields
 }
 
+/// A refused read is repeated only by the player.
+pub fn refused(commands: &mut Commands, skins: &Skins, main: Entity, generation: u64) {
+    let text = caption(
+        "The boss slots could not be read.",
+        "Nie udało się odczytać miejsc.",
+    );
+    label(commands, skins, main, text, GREY);
+    let action = Action {
+        generation,
+        kind: Kind::Request(Intent::SlotsDetailed),
+    };
+    button(
+        commands,
+        skins,
+        main,
+        (caption("Refresh", "Odśwież"), 84.),
+        action,
+    );
+}
+
 fn top(commands: &mut Commands, skins: &Skins, main: Entity, slots: &Slots) {
     let base = framed(
         commands,
