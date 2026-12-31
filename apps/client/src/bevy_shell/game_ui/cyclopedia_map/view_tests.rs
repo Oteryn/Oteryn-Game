@@ -113,7 +113,7 @@ fn the_rose_moves_the_map_and_its_buttons_zoom() -> TestResult {
                 ("nw", (-1, -1)),
             ] {
                 client.option_click(&format!("cyclopedia.map.rose.{point}"))?;
-                (x, y) = (x + by.0, y + by.1);
+                (x, y) = (x + 5 * by.0, y + 5 * by.1);
                 assert_eq!(state(&client).camera, (x, y), "{point}");
             }
             client.option_click("cyclopedia.map.zoom.in")?;
@@ -124,7 +124,7 @@ fn the_rose_moves_the_map_and_its_buttons_zoom() -> TestResult {
             assert_eq!(state(&client).zoom, -1);
             // A pixel now shows two tiles.
             client.option_click("cyclopedia.map.rose.n")?;
-            assert_eq!(state(&client).camera, (x, y - 2));
+            assert_eq!(state(&client).camera, (x, y - 10));
             client.option_click("cyclopedia.map.floor.down")?;
             assert_eq!(state(&client).floor, 8);
             for _ in 0..2 {
@@ -141,7 +141,7 @@ fn the_map_goes_along_with_the_player() -> TestResult {
     scenario(|| {
         let mut client = tab(SIZES[0])?;
         client.option_click("cyclopedia.map.rose.n")?;
-        at(&mut client, (100, 99), 7)?;
+        at(&mut client, (100, 95), 7)?;
         moved(&client, 1, 101, 100, 7);
         at(&mut client, (101, 100), 7)?;
         moved(&client, 2, 101, 100, 8);

@@ -3,7 +3,7 @@
 //! The session owns every value; this window shows the most recently opened form, keeps
 //! typed text until the session's own values change, and submits through the form.
 use super::{GameModal, modal::ModalGuard};
-use crate::bevy_shell::{owner::HostOwner, ui::Skins};
+use crate::bevy_shell::{local_art::controls::RadioMark, owner::HostOwner, ui::Skins};
 use crate::play::{FeatureForm, FormView};
 use bevy::{
     ecs::system::SystemParam,
@@ -14,7 +14,7 @@ use bevy::{
     },
     prelude::*,
     text::{EditableText, TextCursorStyle},
-    ui::InteractionDisabled,
+    ui::{Checked, InteractionDisabled},
     ui_widgets::{Activate, ScrollArea, TextInput},
 };
 use oteryn_client_ui_bevy as source;
@@ -269,14 +269,19 @@ fn despawn(
 
 fn activate(
     event: On<Activate>,
-    controls: Query<&Control>,
+    controls: Query<(&Control, Has<Checked>, Option<&Children>)>,
+    radios: Query<(), With<RadioMark>>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
     mut state: ResMut<FormWindow>,
 ) {
-    let Ok(control) = controls.get(event.entity) else {
+    let Ok((control, chosen, children)) = controls.get(event.entity) else {
         return;
     };
+    // A radio row that is chosen already has nothing to switch.
+    if chosen && children.is_some_and(|children| radios.iter_many(children).next().is_some()) {
+        return;
+    }
     let Some(shown) = &state.shown else {
         return;
     };

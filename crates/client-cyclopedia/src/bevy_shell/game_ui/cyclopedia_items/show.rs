@@ -284,9 +284,15 @@ pub(super) fn values(
             .filter(|quote| quote.item == chosen.id && quote.side == side)
             .map(|quote| {
                 format!(
-                    "{} {}, {}",
+                    "{} {}{}, {}",
                     comma(u64::from(quote.price)),
                     caption("gold"),
+                    // The price is for the whole offer.
+                    if quote.count > 1 {
+                        format!(" ({}×)", quote.count)
+                    } else {
+                        String::new()
+                    },
                     play.view
                         .inspection_requester_name(quote.npc)
                         .unwrap_or_else(|| caption("this merchant"))
