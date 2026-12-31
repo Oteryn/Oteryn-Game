@@ -1842,5 +1842,6 @@
   "{} items": "{} itens",
   "Press Write to save the text before posting": "Pressione Escrever para salvar o texto antes de enviar",
  "Send text": "Enviar texto",
- "Insert text into chat": "Inserir texto no chat"
+ "Insert text into chat": "Inserir texto no chat",
+ "This hotkey is already in use: {owner}.": "Esta tecla já está em uso: {owner}."
 }

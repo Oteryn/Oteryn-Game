@@ -1842,5 +1842,6 @@
   "{} items": "{} objetos",
   "Press Write to save the text before posting": "Pulsa Escribir para guardar el texto antes de enviarlo",
  "Send text": "Enviar texto",
- "Insert text into chat": "Insertar texto en el chat"
+ "Insert text into chat": "Insertar texto en el chat",
+ "This hotkey is already in use: {owner}.": "Esta tecla ya está en uso: {owner}."
 }

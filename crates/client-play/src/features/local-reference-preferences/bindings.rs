@@ -66,7 +66,7 @@ fn unbound_by_default(id: &str) -> bool {
 }
 
 /// The key an id answers to: the player's choice, else its default unless it has none. An empty
-/// choice is a bar slot the player left without a key.
+/// choice is an action the player left without a first key.
 fn effective_chord<'a>(
     map: &'a std::collections::BTreeMap<String, String>,
     id: &str,
@@ -144,7 +144,10 @@ impl ReferencePreferences {
         if let Some(action) = super::UtilityAction::of_binding(id) {
             return self.rebind_utility(action, chord);
         }
-        parse(chord)?;
+        // An empty choice leaves the action without a first key.
+        if !chord.trim().is_empty() {
+            parse(chord)?;
+        }
         let mut candidate = self.clone();
         candidate
             .keybindings

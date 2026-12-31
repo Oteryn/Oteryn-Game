@@ -276,29 +276,21 @@ pub(super) fn build(
         };
         let button = row(commands, list, fill);
         let label = caption(binding);
+        let first = draft.binding_chord(binding);
+        let second = draft.binding_secondary(binding).unwrap_or_default();
         commands
             .entity(button)
             .try_insert((
                 bevy::ui_widgets::Button,
                 bevy::input_focus::tab_navigation::TabIndex(0),
                 Name::new(format!("hotkeys.binding.{}", binding.id)),
-                SearchLabel(label.to_lowercase()),
+                SearchLabel(format!("{label}\n{first}\n{second}").to_lowercase()),
                 Action::Pick(binding.id),
             ))
             .observe(activate);
         if picked {
             commands.entity(button).try_insert(bevy::ui::Checked);
         }
-        cells(
-            commands,
-            button,
-            skins,
-            [
-                &label,
-                draft.binding_chord(binding),
-                draft.binding_secondary(binding).unwrap_or_default(),
-            ],
-            picked,
-        );
+        cells(commands, button, skins, [&label, first, second], picked);
     }
 }

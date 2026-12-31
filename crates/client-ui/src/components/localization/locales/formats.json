@@ -453,5 +453,6 @@
  "Do you really want to deliver {}x {}?",
   "{}: due {}; delivered {}/{}",
   "Reset epoch: {}",
-  "{} items"
+  "{} items",
+ "This hotkey is already in use: {owner}."
 ]

@@ -1842,5 +1842,6 @@
   "{} items": "Przedmioty: {}",
   "Press Write to save the text before posting": "Naciśnij Zapisz, aby zapisać tekst przed wysłaniem",
  "Send text": "Wyślij tekst",
- "Insert text into chat": "Wstaw tekst do czatu"
+ "Insert text into chat": "Wstaw tekst do czatu",
+ "This hotkey is already in use: {owner}.": "Ten skrót jest już zajęty: {owner}."
 }

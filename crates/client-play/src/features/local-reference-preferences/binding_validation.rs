@@ -13,7 +13,7 @@ pub(super) fn validate_map(
         {
             return Err(PreferenceError);
         }
-        if !secondary && value.is_empty() && id.starts_with("local-spell-action-bar-spell-") {
+        if !secondary && value.is_empty() {
             continue;
         }
         let chord = parse(value)?;

@@ -1842,5 +1842,6 @@
   "{} items": "{} föremål",
   "Press Write to save the text before posting": "Tryck på Skriv för att spara texten innan du postar",
  "Send text": "Skicka text",
- "Insert text into chat": "Infoga text i chatten"
+ "Insert text into chat": "Infoga text i chatten",
+ "This hotkey is already in use: {owner}.": "Den här snabbtangenten används redan: {owner}."
 }
