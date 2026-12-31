@@ -834,3 +834,6 @@ mod batch24_subarea;
 
 #[path = "view_tests.rs"]
 mod view_tests;
+
+#[path = "batch35_walk.rs"]
+mod batch35_walk;

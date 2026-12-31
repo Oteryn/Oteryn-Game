@@ -105,8 +105,9 @@ pub(super) fn show(state: Res<State>, cache: Res<terrain::Cache>, mut widgets: W
             Control::Surface => (state.surface == Some(true), satellite),
             Control::Map => (state.surface == Some(false), true),
             Control::Areas => (state.areas, panel.selected),
-            Control::Explore(Intent::Donate) => (false, panel.selected),
-            Control::Explore(_) => (false, idle),
+            Control::Explore(Intent::Donate) => (false, panel.selected && !state.walked_on()),
+            Control::Explore(Intent::Query) => (false, idle),
+            Control::Explore(_) => (false, idle && !state.walked_on()),
             Control::Raids => (
                 false,
                 idle && panel.raid_warnings.selected && !panel.raid_warnings.pending,
