@@ -1695,6 +1695,8 @@
   "List {}: preferred {} · unwanted {}": "Lista {}: preferida {} · no deseada {}",
   "Preferred: {}": "Preferida: {}",
   "Unwanted: {}": "No deseada: {}",
+  "Preferred by exact name: {}": "Preferida por nombre exacto: {}",
+  "Unwanted by exact name: {}": "No deseada por nombre exacto: {}",
   "Set preferred for list {} to {}?": "¿Poner como preferida de la lista {} a {}?",
   "Set unwanted for list {} to {}?": "¿Poner como no deseada de la lista {} a {}?",
   "Unlock the next list for {} bounty points?": "¿Desbloquear la siguiente lista por {} puntos de recompensa?",

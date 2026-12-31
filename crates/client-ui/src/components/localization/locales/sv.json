@@ -1695,6 +1695,8 @@
   "List {}: preferred {} · unwanted {}": "Lista {}: önskad {} · oönskad {}",
   "Preferred: {}": "Önskad: {}",
   "Unwanted: {}": "Oönskad: {}",
+  "Preferred by exact name: {}": "Önskad med exakt namn: {}",
+  "Unwanted by exact name: {}": "Oönskad med exakt namn: {}",
   "Set preferred for list {} to {}?": "Ange önskad för lista {} till {}?",
   "Set unwanted for list {} to {}?": "Ange oönskad för lista {} till {}?",
   "Unlock the next list for {} bounty points?": "Låsa upp nästa lista för {} prisjägarpoäng?",

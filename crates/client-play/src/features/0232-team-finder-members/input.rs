@@ -186,6 +186,13 @@ impl PlayLink {
         lock(&self.mailbox).discovery.teams.feedback =
             tr!("Enter a level as a whole number").into();
     }
+    /// Takes that word back once a level was searched.
+    pub fn team_finder_accept_level(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.discovery.teams.feedback == tr!("Enter a level as a whole number") {
+            mailbox.discovery.teams.feedback.clear();
+        }
+    }
     pub fn team_dispatch_bound(
         &self,
         expected: &oteryn_client_ui::team_finder::Panel,

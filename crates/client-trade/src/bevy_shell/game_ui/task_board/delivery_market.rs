@@ -2,7 +2,7 @@
 use super::{HostOwner, ModalGuard, State, Tab, TaskBoardPanel};
 use crate::bevy_shell::{
     game_ui::{market::shortcut::Navigation, row_menu},
-    ui::Skins,
+    ui::{Skins, window_layout::ContentMenu},
 };
 use bevy::{
     input_focus::InputFocus,
@@ -37,6 +37,7 @@ pub fn attach(
                     revision: state.revision,
                     definition,
                 },
+                ContentMenu,
                 Pickable::default(),
             ))
             .observe(delivery_market);

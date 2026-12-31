@@ -785,7 +785,7 @@ fn item_valuation_uses_confirmed_market_or_entered_unit_price() -> TestResult {
         assert_eq!(value(&client)?, Some(73));
 
         client.outbox.bevy_npc_shop_supported();
-        let shop = |revision, price| {
+        let shop = |revision, count, price| {
             SessionEvent::NpcTradeWindow(AppliedDelta {
                 server_sequence: revision,
                 base_revision: revision - 1,
@@ -801,14 +801,14 @@ fn item_valuation_uses_confirmed_market_or_entered_unit_price() -> TestResult {
                     offers: vec![npc_service::NpcOffer {
                         item_definition_ref: SWORD,
                         side: NpcTradeSide::Sell,
-                        count: 1,
+                        count,
                         unit_price: price,
                     }],
                     details: vec![],
                 },
             })
         };
-        client.outbox.push(vec![shop(1, 32)]);
+        client.outbox.push(vec![shop(1, 1, 32)]);
         client.wait("the merchant", |app| {
             visible(app).contains("32 gold, this merchant")
         })?;
@@ -825,7 +825,7 @@ fn item_valuation_uses_confirmed_market_or_entered_unit_price() -> TestResult {
             .set_text("");
         client.wait("the merchant's price", |app| reads(app, RESULT) == "32")?;
         assert_eq!(value(&client)?, Some(32));
-        client.outbox.push(vec![shop(2, 41)]);
+        client.outbox.push(vec![shop(2, 1, 41)]);
         client.wait("the new price", |app| reads(app, RESULT) == "41")?;
         assert_eq!(value(&client)?, Some(41));
 
@@ -846,12 +846,18 @@ fn item_valuation_uses_confirmed_market_or_entered_unit_price() -> TestResult {
             client.commands.try_recv()?,
             PlayCommand::NpcShop(_)
         ));
+        client.outbox.push(vec![shop(3, 5, 50)]);
+        client.wait("what the price covers", |app| {
+            visible(app).contains("50 gold (5×), this merchant")
+        })?;
         Ok(())
     })
 }
 
 #[path = "batch24_value.rs"]
 mod batch24_value;
+#[path = "batch35_lists.rs"]
+mod batch35_lists;
 #[path = "filter_cases.rs"]
 mod filter_cases;
 #[path = "input_message_tests.rs"]

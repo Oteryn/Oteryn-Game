@@ -623,6 +623,7 @@ fn stash_stow_and_withdraw_amount_limits_show_distinct_guidance() -> Result<(), 
 }
 
 /// "Show in Market" answered after the window was closed and opened again opens nothing.
+#[cfg(bevy_shell)]
 #[test]
 fn a_row_answer_for_a_closed_window_opens_nothing() -> Result<(), Error> {
     let (link, _commands, outbox) = play_channel();

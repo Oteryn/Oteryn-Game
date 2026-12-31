@@ -132,6 +132,7 @@ pub fn show(owner: NonSend<HostOwner>, mut state: ResMut<State>, mut widgets: Wi
     {
         list.select(category);
     }
+    let full = panel.catalogue_full();
     state.filters.project(&mut panel, &play.link);
     let rows: Vec<(u32, String)> = if current.is_some() && !state.want.is_empty() {
         panel
@@ -181,6 +182,8 @@ pub fn show(owner: NonSend<HostOwner>, mut state: ResMut<State>, mut widgets: Wi
             } else {
                 caption("No items found")
             }
+        } else if full && current.is_some() {
+            caption("The list is full. Type more of the name to see the other items")
         } else {
             ""
         },
@@ -284,9 +287,15 @@ pub(super) fn values(
             .filter(|quote| quote.item == chosen.id && quote.side == side)
             .map(|quote| {
                 format!(
-                    "{} {}, {}",
+                    "{} {}{}, {}",
                     comma(u64::from(quote.price)),
                     caption("gold"),
+                    // The price is for the whole offer.
+                    if quote.count > 1 {
+                        format!(" ({}×)", quote.count)
+                    } else {
+                        String::new()
+                    },
                     play.view
                         .inspection_requester_name(quote.npc)
                         .unwrap_or_else(|| caption("this merchant"))

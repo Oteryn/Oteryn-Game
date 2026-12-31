@@ -366,11 +366,11 @@ pub(super) fn project(
                 root,
                 &if polish() {
                     format!(
-                        "Wylosować nową listę stworzeń na miejscu {slot}? {price} Utracisz obecny wybór i premię."
+                        "Wylosować nową listę stworzeń na miejscu {slot}? {price} Obecne polowanie się skończy, a premia pozostanie."
                     )
                 } else {
                     format!(
-                        "Reroll the creature list in slot {slot}? {price} Rerolling replaces the current selection and bonus."
+                        "Reroll the creature list in slot {slot}? {price} The current hunt ends and the bonus stays."
                     )
                 },
             );

@@ -573,6 +573,24 @@ fn the_window_menu_zooms_75_to_200_percent_and_resets_the_layout() -> TestResult
 }
 
 #[test]
+fn a_window_without_a_layout_offers_no_zoom_that_does_nothing() -> TestResult {
+    let mut app = app();
+    app.insert_resource(skins());
+    ui_layout(&mut app, UVec2::new(301, 201));
+    let (results, panel) = window(&mut app, "weekly_results", 157);
+    show(&mut app, results)?;
+    right_click(&mut app, panel);
+    let entries: Vec<_> = app
+        .world_mut()
+        .query::<&menu::Entry>()
+        .iter(app.world())
+        .copied()
+        .collect();
+    assert_eq!(entries, [menu::Entry::Reset("Reset window layout")]);
+    Ok(())
+}
+
+#[test]
 fn every_registered_window_opens_as_a_stacked_resizable_window_with_bounded_zoom() -> TestResult {
     let mut app = app();
     app.world_mut().spawn((

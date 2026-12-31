@@ -361,7 +361,12 @@ fn dispatch(
         }
         return;
     }
-    perform(owner, state, &control, binding);
+    if perform(owner, state, &control, binding)
+        && matches!(control.kind, Kind::Filter(_))
+        && let Some(play) = &owner.play
+    {
+        play.link.team_finder_accept_level();
+    }
 }
 fn finish_edit(
     owner: NonSend<HostOwner>,

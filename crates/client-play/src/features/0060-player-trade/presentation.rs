@@ -208,12 +208,13 @@ impl PlayLink {
         action: TradeAction,
     ) -> bool {
         let mut mailbox = lock(&self.mailbox);
+        let inspects = mailbox.discovery.inspection.selected;
         let panel = &mut mailbox.player_trade;
         if !same_presentation(panel, expected) || !trade_action_enabled(panel, action) {
             return false;
         }
         if let TradeAction::Inspect { counter, index } = action {
-            if !mailbox.discovery.inspection.selected {
+            if !inspects {
                 panel.feedback = Some(tr!("Unavailable in this session"));
                 return false;
             }

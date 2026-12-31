@@ -5,7 +5,7 @@ impl crate::play::PlayLink {
     #[cfg(bevy_shell)]
     pub fn item_notices(&self) -> [Option<String>; 5] {
         use oteryn_client_ui::localization::tr;
-        const SILENT: [&str; 7] = [
+        const SILENT: [&str; 8] = [
             "Item moved",
             "Moving container contents; stops at the first refusal",
             "Sort accepted",
@@ -13,7 +13,6 @@ impl crate::play::PlayLink {
             "Closed",
             "Waiting for server",
             "Container page request refused. Retrying…",
-            "Sort accepted",
             "Waiting for the server",
         ];
         let mailbox = crate::play::mailbox::lock(&self.mailbox);
@@ -38,7 +37,6 @@ impl crate::play::PlayLink {
                     .filter(|panel| panel.selected)
                     .map(|panel| panel.feedback.clone()),
             ),
-            told(Some(mailbox.properties.container_sort.feedback.clone())),
         ]
     }
     pub fn item_movement_status(&self) -> &'static str {

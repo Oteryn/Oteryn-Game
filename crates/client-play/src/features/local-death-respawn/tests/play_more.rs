@@ -213,6 +213,7 @@ mod reply_feedback;
 #[path = "refused_logout.rs"]
 mod refused_logout;
 
+#[cfg(bevy_shell)]
 #[test]
 fn death_discards_a_queued_stow_of_a_whole_container() -> Result<(), String> {
     use crate::play::mailbox::lock;

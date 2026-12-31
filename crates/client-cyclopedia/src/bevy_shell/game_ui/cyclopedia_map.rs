@@ -335,8 +335,8 @@ fn pressed(
     match *control {
         Control::Mark(id) => state.marks ^= 1 << id,
         Control::Rose(x, y) => {
-            // `minimap:move`: one tile, or two when a pixel shows two.
-            let tiles = if state.zoom < 0 { 2 } else { 1 };
+            // `Cyclopedia.moveMap`: five tiles, or ten when a pixel shows two.
+            let tiles = if state.zoom < 0 { 10 } else { 5 };
             let (camera_x, camera_y) = state.camera;
             state.look_at((camera_x + x * tiles, camera_y + y * tiles));
         }

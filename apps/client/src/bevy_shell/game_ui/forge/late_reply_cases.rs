@@ -171,6 +171,53 @@ fn lane03_forge_effects_button_queries_selected_receiver() -> Result<(), Error> 
     Ok(())
 }
 
+/// A character without a backpack: the item list is refused, but the dust limit can be raised.
+#[test]
+fn a_refused_item_list_still_sells_the_dust_limit() -> Result<(), Error> {
+    let mut p = panel()?;
+    p.open = true;
+    (p.first_item, p.second_item) = (0, 0);
+    p.preview.items.clear();
+    p.preview.quote = None;
+    p.preview.refresh = true;
+    let (mut app, mut commands, outbox) = fixture(p)?;
+    let PlayCommand::Feature(browse) = commands.try_recv()? else {
+        return Err("item read".into());
+    };
+    outbox.bevy_forge_test_preview_result(
+        &browse,
+        &oteryn_client_runtime::raw_feature::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Rejected,
+            payload: Vec::new(),
+        },
+    );
+    app.update();
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::ServerMechanic(c)
+            if c.command_type == oteryn_client_runtime::cui3::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY
+    ));
+    outbox.bevy_forge_test_result(&ServerMechanicResponse {
+        command_id: 2,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: br#"{"current_dust":100,"dust_limit":100}"#.to_vec(),
+    });
+    app.update();
+    open(&mut app, Tab::Conversion)?;
+    click(&mut app, Kind::Convert(Operation::DustLimit))?;
+    let PlayCommand::ServerMechanic(raise) = commands.try_recv()? else {
+        return Err("the raise".into());
+    };
+    assert_eq!(
+        Request::decode(&raise.payload).ok_or("request")?.operation,
+        Operation::DustLimit
+    );
+    Ok(())
+}
+
 fn answered(status: CommandStatus, payload: &[u8]) -> ServerMechanicResponse {
     ServerMechanicResponse {
         command_id: 1,

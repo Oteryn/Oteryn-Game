@@ -55,6 +55,11 @@ fn a_player_is_picked_from_the_list_and_removed() -> TestResult {
                 button(app, Some(3))
                     .is_some_and(|row| app.world().get::<bevy::ui::Checked>(row).is_some())
             })?;
+            // The chosen radio row stays chosen; the next change is the first thing sent.
+            client.drain();
+            client.option_press("everyone", |app| button(app, Some(3)))?;
+            press(&mut client, "Allow own party")?;
+            assert_eq!(sent(&mut client)?, vec![0, 3 ^ 8]);
             press(&mut client, "Close")?;
             client.wait("closed", |app| window(app).is_none())?;
         }

@@ -286,7 +286,7 @@ fn project(
     let Some(panel) = &state.seen else {
         return;
     };
-    let panes = layout::panes(&mut commands, &skins);
+    let panes = layout::panes(&mut commands, &skins, state.tab);
     layout::tabs(&mut commands, &skins, panes.tabs, &state);
     extras::questions(&mut commands, &skins, panes.head, &state, panel);
     extras::search_controls(
@@ -499,8 +499,7 @@ pub fn activate(
             state.dirty = true;
         }
         Kind::Refresh if state.tab == Tab::Soulseals => {
-            state.fight_cursor = 0;
-            play.link.soulseal_catalogue_request(0);
+            extras::reload_fights(&play.link, &panel, &mut state);
         }
         _ => {
             state.extra = None;

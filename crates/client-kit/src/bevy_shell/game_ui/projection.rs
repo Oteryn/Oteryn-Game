@@ -394,7 +394,18 @@ mod tests {
             v1 * atlas.height() as f32,
         );
         let mut owner = HostOwner::new(None)?;
-        let (link, _, _) = crate::play::play_channel();
+        let (link, _commands, outbox) = crate::play::play_channel();
+        // The price of an item goes to the server only for what the character has.
+        crate::play::PlayLink::bevy_items_fixture(
+            &outbox,
+            Some(oteryn_session::CharacterInventory {
+                entries: vec![item.clone()],
+                ..default()
+            }),
+            None,
+            true,
+            false,
+        );
         owner.play = Some(ActivePlay { view, link });
         let mut app = App::new();
         app.insert_non_send(owner)

@@ -110,7 +110,9 @@ fn quest_log_recorded_domain_16_frames_reach_the_play_panel() -> Result<(), Erro
         // A refusal leaves the revision as it is.
         tokio::time::timeout(Duration::from_secs(3), async {
             while link.quest_panel().state.refusal.is_none() {
-                tokio::task::yield_now().await;
+                // A click beyond the budget waits for a frame that may send it.
+                link.quest_tracker_tick(std::time::Instant::now());
+                tokio::time::sleep(Duration::from_millis(5)).await;
             }
         })
         .await?;

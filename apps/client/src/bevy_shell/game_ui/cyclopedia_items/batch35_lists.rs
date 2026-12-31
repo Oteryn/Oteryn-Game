@@ -1,0 +1,73 @@
+//! A refused search and a list with more items than the window keeps.
+use super::*;
+
+/// A page of ten swords up to this one; more of them follow.
+fn blades(last: u32) -> Vec<wire::InspectedItem> {
+    let mut blades: Vec<_> = (last - 9..=last)
+        .map(|id| item(id, &format!("Blade {id}"), &[("Category", "Swords")]))
+        .collect();
+    if let Some(first) = blades.first_mut() {
+        let next = ("Catalogue next".into(), last.to_string());
+        first.attributes.push(next);
+    }
+    blades
+}
+
+#[test]
+fn a_refused_search_goes_back_to_the_name_whose_items_are_listed() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = tab(size)?;
+            search_for(&mut client, "bl")?;
+            assert_eq!(request(&mut client, "search")?, browse(0, 0, "bl")?);
+            page(&client, blades(10))?;
+            assert_eq!(request(&mut client, "details")?, Request::Catalogue(1));
+            reply(&client, vec![item(1, "Blade 1", &[("Attack", "35")])])?;
+            request(&mut client, "drops")?;
+            reply(&client, vec![item(1, "Blade 1", &[])])?;
+            client.wait("the blade", |app| visible(app).contains("Attack: 35"))?;
+
+            search_for(&mut client, "plate")?;
+            assert_eq!(request(&mut client, "search")?, browse(0, 0, "plate")?);
+            respond(&client, CommandStatus::Rejected, Vec::new())?;
+            client.wait("the refusal and the list before it", |app| {
+                let field = named(app, SEARCH)
+                    .and_then(|field| app.world().get::<EditableText>(field))
+                    .map(|field| field.value().to_string());
+                !reads(app, NOTICE).is_empty()
+                    && row(app, "Blade 1").is_some()
+                    && field.as_deref() == Some("bl")
+            })?;
+            for _ in 0..60 {
+                if row(&mut client.app, "Blade 10").is_some() {
+                    break;
+                }
+                let list = |app: &mut App| named(app, "cyclopedia.items.list");
+                client.wheel_over("the item list", list, -1.)?;
+            }
+            assert_eq!(request(&mut client, "next page")?, browse(10, 0, "bl")?);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_list_with_too_many_items_says_that_there_are_more() -> TestResult {
+    scenario(|| {
+        let mut client = tab(SIZES[0])?;
+        client.click("Swords", |app| row(app, "Swords"))?;
+        assert_eq!(request(&mut client, "swords")?, browse(0, 2, "")?);
+        page(&client, blades(10))?;
+        let full = "The list is full. Type more of the name to see the other items";
+        client.wait("the page", |app| row(app, "Blade 1").is_some())?;
+        assert_ne!(reads(&mut client.app, NOTICE), full);
+        // The player scrolls through every page.
+        for last in (20..=2050).step_by(10) {
+            client.link()?.item_catalogue_request(1);
+            page(&client, blades(last))?;
+        }
+        client.wait("the end of the list", |app| {
+            app.world().resource::<State>().rows.len() == 2050 && reads(app, NOTICE) == full
+        })
+    })
+}

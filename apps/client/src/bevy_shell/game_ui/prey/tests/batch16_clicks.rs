@@ -231,7 +231,7 @@ fn slot_two_rerolls_its_bonus_and_list_and_switches_auto_and_lock() -> TestResul
         let id = confirmed(
             &mut live,
             &Kind::Reroll(2),
-            "Reroll the creature list in slot 2? Free list reroll available.",
+            "Reroll the creature list in slot 2? Free list reroll available. The current hunt ends and the bonus stays.",
             &Kind::Confirm,
             &Request::ListReroll { slot: 2 },
         )?;
