@@ -27,10 +27,10 @@ const CELL: Vec2 = Vec2::new(162., 113.);
 const WIDE: f32 = 132.;
 const NARROW: f32 = 120.;
 /// The gems of one quality at hand, their price, and what keeps the player from revealing one.
-type Kind = (Option<u64>, Option<u64>, bool, Vec<String>);
+type ShownKind = (Option<u64>, Option<u64>, bool, Vec<String>);
 #[derive(PartialEq)]
 struct Unrevealed {
-    kinds: Vec<Kind>,
+    kinds: Vec<ShownKind>,
     ready: bool,
     /// Whether the last answer of the server found the player outside a temple.
     outside: bool,
