@@ -15,7 +15,10 @@ pub fn press(
     mut nodes: Query<&mut DragState>,
     mut owner: NonSendMut<HostOwner>,
 ) {
-    if let Ok(mut state) = nodes.get_mut(event.entity) {
+    // Another button pressed during a pan leaves it a pan, so its release walks nowhere.
+    if button_role(&owner, event.button) == PointerButton::Primary
+        && let Ok(mut state) = nodes.get_mut(event.entity)
+    {
         *state = DragState::default();
         hold(&mut owner, false);
     }
@@ -25,8 +28,10 @@ fn hold(owner: &mut HostOwner, dragging: bool) {
         play.view.set_minimap_dragging(dragging);
     }
 }
-pub(super) fn drag_end(_: On<PointerDragEnd>, mut owner: NonSendMut<HostOwner>) {
-    hold(&mut owner, false);
+pub(super) fn drag_end(event: On<PointerDragEnd>, mut owner: NonSendMut<HostOwner>) {
+    if button_role(&owner, event.button) == PointerButton::Primary {
+        hold(&mut owner, false);
+    }
 }
 pub fn cancel(_: On<bevy::picking::events::PointerCancel>, mut owner: NonSendMut<HostOwner>) {
     hold(&mut owner, false);
@@ -38,7 +43,9 @@ pub(super) fn drag(
     mut owner: NonSendMut<HostOwner>,
     guard: super::super::modal::ModalGuard,
 ) {
-    if owner.modal_active() || !guard.allows(event.entity) || event.button != PointerButton::Primary
+    if owner.modal_active()
+        || !guard.allows(event.entity)
+        || button_role(&owner, event.button) != PointerButton::Primary
     {
         return;
     }

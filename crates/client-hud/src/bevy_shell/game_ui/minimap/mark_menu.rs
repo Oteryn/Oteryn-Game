@@ -26,7 +26,7 @@ pub fn open(
     scale: Option<Res<UiScale>>,
     mut commands: Commands,
 ) {
-    if event.button != bevy::picking::pointer::PointerButton::Secondary
+    if button_role(&owner, event.button) != bevy::picking::pointer::PointerButton::Secondary
         || owner.modal_active()
         || !guard.allows(event.entity)
     {

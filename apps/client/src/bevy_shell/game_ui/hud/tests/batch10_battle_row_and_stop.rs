@@ -127,3 +127,45 @@ fn enter_on_a_focused_battle_row_attacks_and_leaves_the_chat_off() -> TestResult
         client.enter_opens_chat()
     })
 }
+
+#[test]
+fn space_on_a_focused_battle_row_attacks_it_and_runs_no_hotkey() -> TestResult {
+    use crate::{
+        bevy_shell::click_harness::player_keys::PlayerKey,
+        play::{CustomAction, SpecialAction},
+    };
+    scenario(|| {
+        let mut client = meet(EntityKind::Creature, SIZES[0])?;
+        {
+            let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+            let mut preferences = owner.settings.preferences.clone();
+            preferences.assign_custom_hotkey(
+                "SPACE",
+                CustomAction::Special {
+                    action: SpecialAction::AttackNext,
+                },
+            )?;
+            owner.settings.apply(preferences);
+        }
+        client
+            .link()?
+            .chat_set_mode(oteryn_client_ui::chat::ComposerMode::Off);
+        client.wait("the second battle row", |app| {
+            attack_control(app, WANTED).is_some()
+        })?;
+        let row = attack_control(&mut client.app, WANTED).ok_or("row")?;
+        client
+            .app
+            .world_mut()
+            .resource_mut::<bevy::input_focus::InputFocus>()
+            .set(row, bevy::input_focus::FocusCause::Navigated);
+        client.drain();
+        client.player_key(PlayerKey::SPACE)?;
+        let target = client.command("attack", |command| match command {
+            PlayCommand::Battle(CombatCommand::Attack(target)) => Some(target),
+            _ => None,
+        })?;
+        assert_eq!(target, WANTED, "the hotkey attacked the next creature");
+        Ok(())
+    })
+}

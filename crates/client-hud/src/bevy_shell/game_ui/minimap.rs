@@ -301,7 +301,7 @@ pub fn click(
     mut focus: ResMut<bevy::input_focus::InputFocus>,
     guard: super::modal::ModalGuard,
 ) {
-    if event.button != bevy::picking::pointer::PointerButton::Primary
+    if button_role(&owner, event.button) != bevy::picking::pointer::PointerButton::Primary
         || owner.modal_active()
         || !guard.allows(event.entity)
     {
@@ -342,7 +342,7 @@ struct NavigationControl {
     action: crate::play::MinimapNavigation,
 }
 /// OTClient game_minimap/minimap.otui. See OTCLIENT-LICENSE.txt.
-use super::otui;
+use super::{hud::vip::menu::button_role, otui};
 const VIEWPORT: Vec2 = Vec2::new(otui::MAP_W, otui::MAP_H);
 const ROSE: f32 = otui::ROSE;
 pub const TRACK: f32 = otui::TRACK_H;

@@ -6,10 +6,16 @@ use bevy::{
         pointer::{PointerId, PointerLocation},
     },
     prelude::*,
-    ui_widgets::{Button, Checkbox, TextInput},
+    ui_widgets::{Button, Checkbox, ScrollArea, TextInput},
     window::PrimaryWindow,
 };
-pub type UiControls = Or<(With<Button>, With<Checkbox>, With<TextInput>)>;
+/// What takes the pointer inside the world region; a text the player scrolls does so as well.
+pub type UiControls = Or<(
+    With<Button>,
+    With<Checkbox>,
+    With<TextInput>,
+    With<ScrollArea>,
+)>;
 
 type TouchGeometry = (
     &'static ComputedNode,
