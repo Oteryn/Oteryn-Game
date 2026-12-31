@@ -37,6 +37,21 @@ impl PendingCallbacks {
         })
     }
 
+    /// The visit owns its defender until the claim ends, also while the visitor
+    /// stands outside the room without having walked out of it.
+    pub fn native_defender_claimed(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        defender: ExactActorRef,
+    ) -> bool {
+        self.encounters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .native
+            .as_ref()
+            .is_some_and(|visit| visit.defender == defender && visit.owner.holds(runtime))
+    }
+
     pub fn leave_native_visit(
         &self,
         runtime: &mut ChannelRuntimeV1,
