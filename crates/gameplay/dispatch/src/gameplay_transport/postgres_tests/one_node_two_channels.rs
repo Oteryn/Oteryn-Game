@@ -370,7 +370,7 @@ async fn live_channels(h: &Harness, case: Case) -> TestResult {
             assert!(!prove(&first_owner).await?, "Channel 43 has no successor");
             assert!(!first_owner.states.owner_copies.holds());
             assert!(step(&mut first_owner, &first, West).await);
-            assert_eq!(first_owner.write_due_last_positions(true).await, 0);
+            save_positions(&first_owner).await?;
             let after = stored(&first_owner, first_fence).await?;
             assert_eq!(after.record.cell.x, 3);
             assert!(after.key > first_saved.key);
@@ -458,7 +458,7 @@ async fn step_and_save(
         position(owner, deps.actor).await?,
         MovementLocalPosition { x, y: 0, floor: 8 }
     );
-    assert_eq!(owner.write_due_last_positions(true).await, 0);
+    save_positions(owner).await?;
     let saved = stored(owner, fence).await?;
     assert_eq!((saved.record.cell.x, saved.record.cell.y), (x, 0));
     assert_eq!(
@@ -466,6 +466,17 @@ async fn step_and_save(
         fence.character_lease_generation
     );
     Ok(saved)
+}
+
+/// The periodic writer leaves a cell due while another pass holds the root and tries again.
+async fn save_positions(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while owner.write_due_last_positions(true).await != 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await?;
+    Ok(())
 }
 
 async fn stored(

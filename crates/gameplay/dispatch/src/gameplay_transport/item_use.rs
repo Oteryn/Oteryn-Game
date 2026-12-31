@@ -643,7 +643,7 @@ mod action_bar_cooldown_tests {
             floor: 7,
         };
         runtime
-            .initialize_movement_test_position(actor, at)
+            .initialize_pinned_test_position(actor, at)
             .map_err(|error| format!("{error:?}"))?;
         let mut states = ChannelSpellStates::default();
         states

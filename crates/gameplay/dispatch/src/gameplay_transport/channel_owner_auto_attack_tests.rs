@@ -669,7 +669,10 @@ fn an_npc_in_view_is_refused_as_not_a_creature_and_keeps_the_held_target() {
     let npc_at = |owner: &Owner, x: i32| {
         let npcs = owner.runtime.visible_entities().npcs;
         let npc = npcs.iter().find(|npc| {
-            let at = owner.runtime.read_actor_position(npc.actor).unwrap();
+            let at = owner
+                .runtime
+                .read_movement_actor_position(npc.actor)
+                .unwrap();
             at.position().x == x
         });
         let npc = npc.unwrap();
