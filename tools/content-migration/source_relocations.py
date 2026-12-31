@@ -96,12 +96,12 @@ RELOCATIONS = {
     # S2 port D: the Crystal placed ground changes only world-owner fingerprints.
     ("docs/agents/evidence/OTV2-20261002-item-name-promotion-v1.json", "1998d7e3fc88697182a9f813de4152ebb3271da486b8066de9790b4c0787e09f"): (
         "docs/agents/evidence/OTV2-20261002-item-name-promotion-v1.json",
-        "f56f68dfa8a2cf529f63224b8db62b58a7f47ab47eea017b7637742a2ecc4d47",
+        "610de33ec49473420738b0811e9e15d5504a60f0f62c4e33e9e8dd44dade013a",
     ),
     # S2 port D: the Crystal placed ground changes only world-owner fingerprints.
     ("crates/gameplay/content-promotion/src/content/item_name_promotion.rs", "6785e2324fe2b3024eb8f31fa5e87a8254958bf808e1a3f20bb99a8fe97c8739"): (
         "crates/gameplay/content-promotion/src/content/item_name_promotion.rs",
-        "54b5c4aa4853ce63a7bc630d68673b07ea612db835901967dd3cc2878aa2028d",
+        "6c91a5a841c208d170cbc8b1f61ae298a37264f90b55a2be91314139496d4125",
     ),
     # S2 port D admits the Crystal placed ground (terrain-09000-09471).
     ("content/world/terrain/index.json", "68313d81cdc405cfd181cc032f5d71f6d7f9716114c8374ed5f0e3dcebb72592"): (
@@ -241,14 +241,14 @@ RELOCATIONS = {
         "82cd7cc71421911cfb85f0fac5375bf9a225706793dd5debca91b147b91215ba",
     ): (
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
-        "f1acb4a7e5cca952cbe8c3ec8c453da8f3f310c2d6b7cedb3b89df54607a6b62",
+        "a315724d487b034d176fd210f1f10f7c9666bdac34587db715945684ee4b671b",
     ),
     (
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
         "f7e73f663dcafae8d757300cd324d7b1f3f1691b0dbc2b11b068f7f861b92684",
     ): (
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
-        "f1acb4a7e5cca952cbe8c3ec8c453da8f3f310c2d6b7cedb3b89df54607a6b62",
+        "a315724d487b034d176fd210f1f10f7c9666bdac34587db715945684ee4b671b",
     ),
     # Numeric17 reuses the Mantra/Bond compiler's source readers. Their behavior
     # is unchanged by the exact Global overlay check on live Mantra/Bond rows.
@@ -270,21 +270,21 @@ RELOCATIONS = {
         "a3c59faa4b6ccab7e0b4029004c0a1bbe22a8e246c6029ae479d63029972d0f9",
     ): (
         "docs/agents/evidence/OTV2-20261002-item-name-promotion-v1.json",
-        "f56f68dfa8a2cf529f63224b8db62b58a7f47ab47eea017b7637742a2ecc4d47",
+        "610de33ec49473420738b0811e9e15d5504a60f0f62c4e33e9e8dd44dade013a",
     ),
     (
         "crates/gameplay/content/src/content/item_name_promotion.rs",
         "36b822f96bab04e4ac6566a5742ee29f8616d6c283fb67e92f1528ee8e8eee0d",
     ): (
         "crates/gameplay/content-promotion/src/content/item_name_promotion.rs",
-        "54b5c4aa4853ce63a7bc630d68673b07ea612db835901967dd3cc2878aa2028d",
+        "6c91a5a841c208d170cbc8b1f61ae298a37264f90b55a2be91314139496d4125",
     ),
     (
         "crates/gameplay/content-promotion/src/content/item_name_promotion.rs",
         "36b822f96bab04e4ac6566a5742ee29f8616d6c283fb67e92f1528ee8e8eee0d",
     ): (
         "crates/gameplay/content-promotion/src/content/item_name_promotion.rs",
-        "54b5c4aa4853ce63a7bc630d68673b07ea612db835901967dd3cc2878aa2028d",
+        "6c91a5a841c208d170cbc8b1f61ae298a37264f90b55a2be91314139496d4125",
     ),
     # QMINT3's tree-first reference view changes only the Forge289 compiler and
     # mapper fingerprints. All454 binding rows and289 literal promotions are

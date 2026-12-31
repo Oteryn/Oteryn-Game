@@ -537,7 +537,7 @@ async fn play(h: &Harness) -> TestResult {
             .map_err(debug)?;
     }
     assert_eq!(
-        super::engworldchg_journals_fixtures::value(h, &hunt.track).await?,
+        super::engworldchg_journals_fixtures::value(h, hunt.track).await?,
         hunt.maximum
     );
     seat(&owner, &admitted, east(drawer)).await?;

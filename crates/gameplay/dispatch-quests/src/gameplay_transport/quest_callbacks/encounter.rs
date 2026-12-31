@@ -1700,7 +1700,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         .get(&member_session)
                         .and_then(|session| session.copy.as_ref())
                         .and_then(|copy| copy.read_tracks(self.quest_catalogue.as_deref()?))
-                        .is_some_and(|tracks| oteryn_gameplay_quests::quest::grave_danger::cobra_access(&tracks))
+                        .is_some_and(|tracks| {
+                            oteryn_gameplay_quests::quest::grave_danger::cobra_access(&tracks)
+                        })
                 })
             {
                 return UseDisposition::Rejected;

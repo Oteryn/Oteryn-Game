@@ -285,6 +285,11 @@ CHECKS = (
     ],
     [
         "python3",
+        "tools/content-schema/world-object-authoring/quest_transform_ground.py",
+        "--check",
+    ],
+    [
+        "python3",
         "tools/content-schema/world-object-authoring/feroxa_static.py",
         "--check",
     ],
@@ -1382,6 +1387,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/world-object-authoring/alawar_static.py"])
     run(["python3", "tools/content-schema/world-object-authoring/blood_vestibule_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/cradle_arena_ground.py"])
+    run(["python3", "tools/content-schema/world-object-authoring/quest_transform_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/crystal_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/activity_static.py"])
     run(["python3", "tools/content-schema/world-authoring/quest_startup_bindings.py", "--apply"])

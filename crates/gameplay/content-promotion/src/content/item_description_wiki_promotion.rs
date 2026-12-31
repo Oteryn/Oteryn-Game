@@ -4,7 +4,7 @@ pub const ITEM_DESCRIPTION_WIKI_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261002-item-description-wiki-promotion-v1.json"
 );
 pub const ITEM_DESCRIPTION_WIKI_PACKET_SHA256: &str =
-    "a54c2f9cefed3b70de4d0bde87a69c6fcf4fba625bf219eb100158c6b70dbac8";
+    "84169b648eabe2b547ba32d8dc650fad690185607ca6159edb8454bb8ba542d7";
 pub fn apply_item_description_wiki_promotion_v1(
     draft: &mut ProjectV2Draft,
 ) -> Result<usize, String> {

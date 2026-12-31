@@ -1790,83 +1790,85 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     }
                 });
             let flame = pending.flame.clone();
-            let launches_fryclops =
-                pending.callback == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS.fire_catapult;
-            let outcome =
-                if pending.callback == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
-                    let Some(callback) = self
-                        .host
-                        .callback_content()
-                        .iter()
-                        .find(|c| c.key == pending.callback)
-                    else {
-                        return false;
-                    };
-                    let Ok(receipt) = self
-                        .root
-                        .reconcile_tomb_entry(
-                            self.character,
-                            fence.character_id,
-                            command,
-                            callback,
-                            &context,
-                        )
-                        .await
-                    else {
-                        return false;
-                    };
-                    let Some(ground_actors) = &pending.ground_actors else {
-                        return false;
-                    };
-                    {
-                        let mut runtime = self.runtime.lock().await;
-                        ground_actors.release(&mut runtime);
-                        if receipt.is_none() {
-                            // The admission never committed, so nobody owns the defender.
-                            crate::gameplay_transport::quest_callbacks::encounter::visit::release_refused(
+            let launches_fryclops = pending.callback
+                == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS
+                    .fire_catapult;
+            let outcome = if pending.callback
+                == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY
+            {
+                let Some(callback) = self
+                    .host
+                    .callback_content()
+                    .iter()
+                    .find(|c| c.key == pending.callback)
+                else {
+                    return false;
+                };
+                let Ok(receipt) = self
+                    .root
+                    .reconcile_tomb_entry(
+                        self.character,
+                        fence.character_id,
+                        command,
+                        callback,
+                        &context,
+                    )
+                    .await
+                else {
+                    return false;
+                };
+                let Some(ground_actors) = &pending.ground_actors else {
+                    return false;
+                };
+                {
+                    let mut runtime = self.runtime.lock().await;
+                    ground_actors.release(&mut runtime);
+                    if receipt.is_none() {
+                        // The admission never committed, so nobody owns the defender.
+                        crate::gameplay_transport::quest_callbacks::encounter::visit::release_refused(
                                 &self.states.quest_callbacks,
                                 &mut runtime,
                                 callback,
                             );
-                        }
                     }
-                    match receipt {
-                        Some(receipt) => Ok(QuestTransitionOutcome::AlreadyCommitted(receipt)),
-                        None => Ok(QuestTransitionOutcome::Refused(
-                            oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch,
-                        )),
-                    }
-                } else if let Some(input) = pending.flame {
-                    slot.commit_rotten_flame_use(
-                        self.root,
-                        self.character,
-                        self.holder,
-                        fence,
-                        input,
-                        std::sync::Arc::clone(catalogue),
-                        &permit,
-                    )
-                    .await
-                } else {
-                    slot.commit_world_callback_with_items_selected(
-                        self.root,
-                        self.character,
-                        self.holder,
-                        fence,
-                        QuestTransitionRequest {
-                            transition_key: pending.callback.clone(),
-                            cause: pending.cause,
-                        },
-                        std::sync::Arc::clone(catalogue),
-                        &permit,
-                        context,
-                        self.active_generation
-                            .and_then(|generation| generation.native_gameplay()),
-                        admission,
-                        &self.premium_coordinator,
-                    )
-                    .await
-                };
+                }
+                match receipt {
+                    Some(receipt) => Ok(QuestTransitionOutcome::AlreadyCommitted(receipt)),
+                    None => Ok(QuestTransitionOutcome::Refused(
+                        oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch,
+                    )),
+                }
+            } else if let Some(input) = pending.flame {
+                slot.commit_rotten_flame_use(
+                    self.root,
+                    self.character,
+                    self.holder,
+                    fence,
+                    input,
+                    std::sync::Arc::clone(catalogue),
+                    &permit,
+                )
+                .await
+            } else {
+                slot.commit_world_callback_with_items_selected(
+                    self.root,
+                    self.character,
+                    self.holder,
+                    fence,
+                    QuestTransitionRequest {
+                        transition_key: pending.callback.clone(),
+                        cause: pending.cause,
+                    },
+                    std::sync::Arc::clone(catalogue),
+                    &permit,
+                    context,
+                    self.active_generation
+                        .and_then(|generation| generation.native_gameplay()),
+                    admission,
+                    &self.premium_coordinator,
+                )
+                .await
+            };
             let disposition = match outcome {
 
                 Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => UseDisposition::Committed,
@@ -2315,7 +2317,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 command,
                 map,
                 &resolved,
-                selected_tool.as_ref().map(|(item, _)| *item).zip(tool_definition),
+                selected_tool
+                    .as_ref()
+                    .map(|(item, _)| *item)
+                    .zip(tool_definition),
             )
             .await
         {
@@ -3574,9 +3579,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let selected_position = if trigger == Trigger::StepOut {
             origin.position()
-        } else if let Some((callback,_)) = binding
+        } else if let Some((callback, _)) = binding
             && entered == origin
-            && let Some(at) = self.timed_exit_source(callback,(actor,session),entered)
+            && let Some(at) = self.timed_exit_source(callback, (actor, session), entered)
         {
             local(at)
         } else {

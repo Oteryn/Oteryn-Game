@@ -428,7 +428,8 @@ pub async fn prepare(
     let mut retained = None;
     if facts.first_magic_field.is_none()
         && rune.and_then(|r| r.target_item).is_none()
-        && profile.spell()["execution"]["native_behavior"]["parameters"]["operation"] == "remove_field"
+        && profile.spell()["execution"]["native_behavior"]["parameters"]["operation"]
+            == "remove_field"
         && let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
             room.movement_cells().index()
     {

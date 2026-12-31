@@ -5753,7 +5753,6 @@
       ],
       "topic": 0,
       "next_topic": 1,
-      "requires_premium": true,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_8/knight_outfits/addon_helmet",
@@ -5770,7 +5769,8 @@
       ],
       "reply": [
         "You mean you would like to prove that you deserve to wear such a helmet?"
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "npc": "oteryn:npc.gregor",

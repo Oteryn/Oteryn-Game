@@ -4,6 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
+import callback_amendments
+
 ROOT = Path(__file__).resolve().parents[3]
 OUTPUT = "content/quests/world-callbacks/qready1-clocks.json"
 LANDMARK = "tools/content-schema/world-authoring/samples/qready1-clock-landmarks.json"
@@ -278,7 +280,7 @@ def build(root=ROOT):
     }
     offers = [contribution(item, points, cauldron["selector"])
               for item, _, points in [*INGREDIENTS, (FIREWOOD, "firewood", 1)]]
-    return {
+    documents = {
         OUTPUT: {
             "schema": 1,
             "callbacks": [captain, cauldron, herb, *offers],
@@ -287,6 +289,10 @@ def build(root=ROOT):
         LANDMARK: landmark,
         REWARDS: rewards(),
         ROUNDS: rounds,
+    }
+    return {
+        path: callback_amendments.amend(path, document, root)
+        for path, document in documents.items()
     }
 
 

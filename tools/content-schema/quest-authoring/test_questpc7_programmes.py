@@ -364,6 +364,8 @@ class QuestPc7QuestRewards(unittest.TestCase):
                     tracks = {
                         programme.TRACK: 1,
                         programme.VISITS: 12,
+                        # An absent questline reads its declared start.
+                        "oteryn:quest-progress/quest/u12_20/grave_danger/questline": 0,
                         programme.PASSAGES: stage,
                         **{programme.counter(i): d for i, d in zip(members, dead)},
                     }
@@ -391,7 +393,11 @@ class QuestPc7QuestRewards(unittest.TestCase):
                         self.assertNotIn("state_ops", row)
                         self.assertFalse(row.get("completes"))
         for index, (_, grave, *_) in enumerate(programme.GRAVES):
-            tracks = {programme.TRACK: 1, programme.VISITS: index}
+            tracks = {
+                programme.TRACK: 1,
+                programme.VISITS: index,
+                "oteryn:quest-progress/quest/u12_20/grave_danger/questline": 0,
+            }
             self.assertEqual(matching(grave, tracks), [f"survey-{index}"])
 
     def test_hero_selected_bindings_exist_in_unchanged_source_map(self):
@@ -447,7 +453,7 @@ class QuestPc7QuestRewards(unittest.TestCase):
             (construct["counter"], construct["required"]),
         )
 
-    def test_maxxen_chest_reserves_five_backpack_slots_for_crystal_rewards(self):
+    def test_maxxen_chest_hands_out_one_filled_bag(self):
         callbacks = json.loads(
             self.outputs["content/quests/questpc7-world-callbacks.json"]
         )["callbacks"]
@@ -456,19 +462,20 @@ class QuestPc7QuestRewards(unittest.TestCase):
             for row in callbacks
             if row["key"] == "oteryn:quest-callback/questpc7-hero-reward"
         )
-        # The mint reserves one slot for the root and one per direct output.
-        outputs = [(reward["item"], reward["count"])] + [
-            (row["item"], row["count"]) for row in reward["backpack_outputs"]
-        ]
+        self.assertNotIn("backpack_outputs", reward)
+        self.assertEqual(reward["item"], "oteryn:item.tibia.i2853")
+        outputs = [(row["item"], row["count"]) for row in reward["contents"]]
         self.assertEqual(
             outputs,
             [
                 (f"oteryn:item.tibia.i{item}", count)
                 for item, count in [
                     (21897, 1),
-                    (21203, 5),
-                    (3035, 4),
-                    (9058, 1),
+                    (21203, 1),
+                    (21203, 1),
+                    (21203, 1),
+                    (21203, 1),
+                    (3035, 5),
                     (836, 1),
                 ]
             ],
@@ -771,6 +778,10 @@ class QuestPc7QuestRewards(unittest.TestCase):
             )
             for callback in rows:
                 position = callback["selector"]["position"]
+                # The bone pile of the hoist plan lies one region further south.
+                if position["y"] >> 8 != 121:
+                    self.assertEqual(callback["selector"]["appearance"], 4285)
+                    continue
                 if position["floor"] == -floor:
                     self.assertIn(
                         callback["selector"]["appearance"],

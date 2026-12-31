@@ -377,9 +377,8 @@ async fn journey(h: &Harness, traded: bool) -> TestResult {
         &mut admitted,
         binding,
         [chester, elathriel],
-        start,
+        (start, &loot),
         h,
-        &loot,
         traded,
     )
     .await
@@ -390,9 +389,8 @@ async fn exercise(
     admitted: &mut AdmittedSession,
     binding: &BoundQuest,
     [chester, elathriel]: [EntityRef; 2],
-    start: Position,
+    (start, loot): (Position, &[(Position, u16)]),
     h: &Harness,
-    loot: &[(Position, u16)],
     traded: bool,
 ) -> TestResult {
     let doors = mission_doors(&binding.quest)?;

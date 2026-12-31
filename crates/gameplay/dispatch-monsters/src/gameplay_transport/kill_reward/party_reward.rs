@@ -154,8 +154,8 @@ mod tests {
             (id[0], id[6], id[8], id[15]) = (1, 0x70, 0x80, last);
             id
         };
-        let session = |last| GameSessionId::from_bytes(uuid(last)).map_err(|e| format!("{e:?}"));
-        let character = |last| CharacterId::from_bytes(uuid(last)).map_err(|e| format!("{e:?}"));
+        let session = |last| GameSessionId::decode(&uuid(last)).map_err(|e| format!("{e:?}"));
+        let character = |last| CharacterId::decode(&uuid(last)).map_err(|e| format!("{e:?}"));
         let fighter = |c, s, damage_dealt| -> Result<_, String> {
             Ok(FrozenBossParticipant {
                 character: character(c)?,

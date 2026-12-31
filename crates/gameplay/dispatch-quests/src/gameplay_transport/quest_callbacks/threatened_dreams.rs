@@ -143,10 +143,7 @@ pub fn admits_light(
     matches_light(owner, expect_night)
 }
 
-fn matches_light(
-    owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,
-    expect_night: bool,
-) -> bool {
+fn matches_light(owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>, expect_night: bool) -> bool {
     #[cfg(any(test, feature = "test-support"))]
     let now = LIGHT_TEST_TIME.try_with(|now| *now).ok();
     #[cfg(not(any(test, feature = "test-support")))]

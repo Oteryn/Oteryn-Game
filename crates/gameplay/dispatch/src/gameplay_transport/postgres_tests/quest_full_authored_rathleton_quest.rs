@@ -660,7 +660,7 @@ impl Sale {
             NpcTradeSide::Sell,
         )
         .await?;
-        assert_eq!(i64::try_from(intent.expected_unit_price)?, self.price);
+        assert_eq!(i64::from(intent.expected_unit_price), self.price);
         let number = commands.next().ok_or("sale command")?;
         if !unlocked {
             use crate::gameplay_transport::npc_trade_command::NpcTradeStep;

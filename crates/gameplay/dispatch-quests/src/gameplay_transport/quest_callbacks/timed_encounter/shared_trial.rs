@@ -190,7 +190,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .groups
                 .get(group)
                 .and_then(|group| group.run.as_ref())
-                .is_some_and(|run| run.exit_ready(player, now)) {
+                .is_some_and(|run| run.exit_ready(player, now))
+            {
                 None
             } else {
                 rejected
