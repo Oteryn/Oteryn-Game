@@ -1,15 +1,102 @@
 //! Bevy 0.20.1 walks every descendant twice even for a fully static HUD.
 //! Check the layout inputs after Content (including font and image measurement).
+//! The order and the clipping of the nodes are walked in full every frame as well, and here only
+//! after something they are made from changed.
 use bevy::{
+    ecs::schedule::{ScheduleCleanupPolicy, ScheduleError},
     prelude::*,
     text::{EmSize, RemSize},
     ui::{
-        ComputedUiRenderTargetInfo, ContentSize, FixedNode, IgnoreScroll, LayoutConfig, UiSystems,
+        ComputedNode, ComputedUiRenderTargetInfo, ContentSize, FixedNode, IgnoreScroll,
+        LayoutConfig, OverrideClip, UiGlobalTransform, UiSystems, update::update_clipping_system,
     },
 };
 
 pub(super) fn install(app: &mut App) {
-    app.configure_sets(PostUpdate, UiSystems::Layout.run_if(layout_dirty));
+    app.configure_sets(
+        PostUpdate,
+        (
+            UiSystems::Layout.run_if(layout_dirty),
+            UiSystems::Stack.run_if(order_dirty),
+        ),
+    );
+    // A condition cannot be put on a system that is already there, only on a new one.
+    let taken = app
+        .world_mut()
+        .try_schedule_scope(PostUpdate, |world, schedule| {
+            schedule.remove_systems_in_set(
+                update_clipping_system,
+                world,
+                ScheduleCleanupPolicy::RemoveSystemsOnly,
+            )
+        });
+    match taken {
+        Ok(Ok(1..)) => {
+            app.add_systems(
+                PostUpdate,
+                update_clipping_system
+                    .in_set(UiSystems::PostLayout)
+                    .run_if(clip_dirty),
+            );
+        }
+        // An application without the interface of Bevy, as in some tests.
+        Ok(Ok(0) | Err(ScheduleError::SetNotFound)) | Err(_) => {}
+        Ok(Err(error)) => warn!("the clipping of the interface runs every frame: {error}"),
+    }
+}
+
+type OrderChanges = (
+    With<Node>,
+    Or<(
+        Added<Node>,
+        Changed<ZIndex>,
+        Changed<GlobalZIndex>,
+        Changed<Children>,
+        Changed<ChildOf>,
+    )>,
+);
+
+fn order_dirty(
+    nodes: Query<(), OrderChanges>,
+    mut node: RemovedComponents<Node>,
+    mut z: RemovedComponents<ZIndex>,
+    mut global_z: RemovedComponents<GlobalZIndex>,
+    mut children: RemovedComponents<Children>,
+    mut parent: RemovedComponents<ChildOf>,
+) -> bool {
+    let gone = removed(&mut node)
+        | removed(&mut z)
+        | removed(&mut global_z)
+        | removed(&mut children)
+        | removed(&mut parent);
+    gone || !nodes.is_empty()
+}
+
+type ClipChanges = (
+    With<Node>,
+    Or<(
+        Changed<Node>,
+        Changed<ComputedNode>,
+        Changed<UiGlobalTransform>,
+        Changed<Children>,
+        Changed<ChildOf>,
+        Changed<OverrideClip>,
+        Changed<FixedNode>,
+    )>,
+);
+
+fn clip_dirty(
+    nodes: Query<(), ClipChanges>,
+    mut children: RemovedComponents<Children>,
+    mut parent: RemovedComponents<ChildOf>,
+    mut unclipped: RemovedComponents<OverrideClip>,
+    mut fixed: RemovedComponents<FixedNode>,
+) -> bool {
+    let gone = removed(&mut children)
+        | removed(&mut parent)
+        | removed(&mut unclipped)
+        | removed(&mut fixed);
+    gone || !nodes.is_empty()
 }
 
 type LayoutChanges = (
@@ -136,5 +223,49 @@ mod tests {
             app.update();
             assert_eq!(app.world().resource::<Passes>().0, passes);
         }
+    }
+
+    #[test]
+    fn the_order_and_the_clipping_follow_a_change_and_rest_without_one() {
+        use bevy::ui::CalculatedClip;
+        let mut app = App::new();
+        app.init_resource::<RemSize>().init_resource::<Passes>();
+        app.add_systems(
+            PostUpdate,
+            (
+                update_clipping_system.in_set(UiSystems::PostLayout),
+                (|mut passes: ResMut<Passes>| passes.0 += 1).in_set(UiSystems::Stack),
+            ),
+        );
+        install(&mut app);
+        let parent = app.world_mut().spawn(Node::default()).id();
+        let child = app
+            .world_mut()
+            .spawn((Node::default(), ChildOf(parent)))
+            .id();
+        let clipped = |app: &App| app.world().get::<CalculatedClip>(child).is_some();
+        let orders = |app: &App| app.world().resource::<Passes>().0;
+        app.update();
+        app.update();
+        assert!(!clipped(&app));
+        assert_eq!(orders(&app), 1);
+
+        app.world_mut().entity_mut(parent).insert(Node {
+            overflow: Overflow::clip(),
+            ..default()
+        });
+        app.update();
+        assert!(clipped(&app), "a changed node is clipped anew");
+        assert_eq!(orders(&app), 1, "and keeps its place in the order");
+        app.world_mut().entity_mut(child).remove::<CalculatedClip>();
+        app.update();
+        assert!(!clipped(&app), "nothing is walked while nothing changed");
+
+        app.world_mut().entity_mut(child).insert(ZIndex(3));
+        app.update();
+        assert_eq!(orders(&app), 2);
+        app.world_mut().entity_mut(child).remove::<ZIndex>();
+        app.update();
+        assert_eq!(orders(&app), 3);
     }
 }

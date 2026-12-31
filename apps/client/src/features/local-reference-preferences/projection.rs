@@ -71,6 +71,13 @@ impl PlayView {
         if viewport.contains(&0) || self.local.viewport == viewport {
             return Ok(());
         }
+        // A wider dock gap often leaves the limiting axis unchanged. Remember
+        // the new bounds for the next zoom without cloning the whole play view.
+        let prefs = self.preferences();
+        if prefs.graphics.tile_pixels(prefs.ui_scale, viewport) == self.scene.view().tile_px() {
+            self.local.viewport = viewport;
+            return Ok(());
+        }
         let mut candidate = self.clone();
         candidate.local.viewport = viewport;
         candidate

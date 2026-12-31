@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use tools::project_tools;
 
 #[derive(Component)]
-struct OtuiDialog;
+pub(super) struct OtuiDialog;
 
 pub(in crate::bevy_shell) fn dialog_frame(fallback: Handle<Image>) -> impl Bundle {
     (

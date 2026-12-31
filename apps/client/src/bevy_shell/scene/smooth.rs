@@ -1,4 +1,5 @@
-//! Bounded 8-pixel light sampling with GPU interpolation, batched by camera layer.
+//! Light sampled four times a tile, which is 8 pixels of a sprite, with GPU interpolation,
+//! batched by camera layer.
 use super::*;
 use bevy::{ecs::system::SystemParam, mesh::PrimitiveTopology};
 use oteryn_renderer::lighting::SceneLighting;
@@ -156,7 +157,8 @@ impl Cache {
                 let start = origin.max(Vec2::ZERO);
                 let end = (origin + Vec2::from(input.quad.size)).min(viewport.clip_size);
                 let size = end - start;
-                if !size.cmpgt(Vec2::ZERO).all() {
+                // A floor that faded away has nothing to draw.
+                if input.fade <= 0. || !size.cmpgt(Vec2::ZERO).all() {
                     continue;
                 }
                 let [u, v, s, t] = input.quad.uv;
@@ -268,6 +270,15 @@ impl Samples {
     }
 }
 
+/// The light is known once a tile and smoothed between; four samples a tile show its curve at
+/// every zoom. Samples closer than this only cost vertices.
+fn light_step(lighting: &SceneLighting) -> f32 {
+    lighting
+        .world_tile_px
+        .filter(|tile| tile.is_finite())
+        .map_or(8., |tile| (tile / 4.).max(8.))
+}
+
 #[derive(Default)]
 pub(in crate::bevy_shell) struct Vertices {
     positions: Vec<[f32; 3]>,
@@ -351,7 +362,11 @@ impl Vertices {
         let (columns, rows) = if constant.is_some() {
             (1, 1)
         } else {
-            ((size.x / 8.).ceil() as usize, (size.y / 8.).ceil() as usize)
+            let step = light_step(lighting);
+            (
+                (size.x / step).ceil() as usize,
+                (size.y / step).ceil() as usize,
+            )
         };
         // Crop UVs with screen geometry; constant palette UVs stay constant.
         let uv_start = Vec2::from_slice(&quad.uv[..2]);

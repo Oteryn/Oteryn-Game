@@ -8,6 +8,8 @@ mod automation;
 mod click_harness;
 mod controls;
 mod creature_bars;
+#[cfg(feature = "dev-tools")]
+mod dev_tools;
 pub(crate) mod diagnostics;
 mod entry_footer;
 mod exit;
@@ -44,6 +46,7 @@ mod text_messages;
 mod ui;
 #[cfg(feature = "system-profile")]
 mod ui_churn;
+mod ui_root;
 pub(crate) use ui::{BuiltInFont, install_font_fallback, ui_font};
 mod updater;
 mod window_drag;
@@ -145,7 +148,7 @@ impl Options {
             .or_else(|| {
                 std::env::current_exe()
                     .ok()
-                    .and_then(|exe| exe.parent().map(|directory| directory.join("ui-assets")))
+                    .and_then(|exe| exe.parent().map(ui_root::default_ui_root))
             })
             .ok_or("Pass --ui-assets <directory>; no packaged UI root was found")?;
         // A packaging smoke run starts without the external skins when none are installed.

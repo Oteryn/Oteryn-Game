@@ -23,11 +23,8 @@ pub fn font(bold_face: Handle<Font>, small: bool) -> TextFont {
     TextFont {
         font: bold_face.into(),
         font_size: FontSize::Px(if small { 8. } else { 11. }),
-        font_smoothing: if small {
-            FontSmoothing::AntiAliased
-        } else {
-            FontSmoothing::None
-        },
+        weight: bevy::text::FontWeight::BOLD,
+        font_smoothing: FontSmoothing::AntiAliased,
         ..default()
     }
 }
@@ -36,11 +33,21 @@ pub fn font(bold_face: Handle<Font>, small: bool) -> TextFont {
 #[derive(Component)]
 struct UiFace(bool);
 
-#[derive(Resource, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Resource, Clone, Copy, PartialEq, Eq)]
 pub struct Typography {
     pub delta: i8,
     pub smooth: bool,
     pub bright: bool,
+}
+
+impl Default for Typography {
+    fn default() -> Self {
+        Self {
+            delta: 0,
+            smooth: true,
+            bright: false,
+        }
+    }
 }
 
 fn apply_face(font: &mut TextFont, small: bool, look: Typography) {

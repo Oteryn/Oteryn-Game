@@ -285,3 +285,24 @@ fn fullscreen_map_zoom_keeps_square_tiles_inside_the_hud() {
     graphics.integer_scaling = true;
     assert_eq!(graphics.tile_pixels(100, [3200, 330]), 30);
 }
+
+#[test]
+fn fitted_map_uses_the_largest_square_tiles_after_resize() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::scene::{SCENE_COLUMNS, SCENE_ROWS};
+    let mut play = view()?;
+    for [width, height] in [
+        [1280, 720],
+        [1920, 1080],
+        [2560, 1440],
+        [3440, 1440],
+        [3840, 2160],
+        [900, 1080],
+    ] {
+        play.set_world_viewport([width, height])?;
+        let tile = play.scene().view().tile_px();
+        assert!(tile * SCENE_COLUMNS <= width && tile * SCENE_ROWS <= height);
+        assert!((tile + 1) * SCENE_COLUMNS > width || (tile + 1) * SCENE_ROWS > height);
+    }
+    Ok(())
+}

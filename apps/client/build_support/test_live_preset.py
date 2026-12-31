@@ -10,6 +10,66 @@ BAR = (b"id: options\r\nlayout:\r\n  type: grid\r\n  cell-size: 20 20\r\n"
 
 
 class LivePreset(unittest.TestCase):
+    def test_scale_change_fits_vip_and_restores_without_editing_preset(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            preset = root / "hud-preset.json"
+            original = Path(__file__).with_name(preset.name).read_bytes()
+            preset.write_bytes(original)
+            bar = root / "ui.otui"
+            bar.write_bytes(BAR)
+            sheet = root / "widget-styles.json"
+            sheet.write_text("{}")
+            scale = root / "hud.scale"
+            scale.write_text("122")
+            heights = []
+
+            def advance(_):
+                styles = json.loads(sheet.read_bytes())
+                heights.append(styles["imbuement_tracker.window"]["height"])
+                self.assertEqual(styles["VIP"]["height"], 172)
+                if len(heights) == 3:
+                    raise KeyboardInterrupt
+                scale.write_text("130" if len(heights) == 1 else "122")
+
+            with mock.patch("live_preset.time.sleep", side_effect=advance):
+                with self.assertRaises(KeyboardInterrupt):
+                    run(preset, bar, True, preview_height=1205)
+            self.assertEqual(heights, [204, 163, 204])
+            self.assertEqual(preset.read_bytes(), original)
+
+    def test_watcher_reloads_filter_file_and_restores_original_geometry(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "modules/game_battle/battle.otui"
+            source.parent.mkdir(parents=True)
+            original = ("MiniWindow\n  id: battleWindow\n  Panel\n    id: filterPanel\n"
+                        "    margin-top: 20\n    layout:\n      type: grid\n"
+                        "      num-columns: 6\n      cell-spacing: 2\n      cell-size: 20 20\n")
+            source.write_text(original)
+            sheet, bar, preset = (root / f for f in ("widget-styles.json", "ui.otui", "preset.json"))
+            sheet.write_text("{}")
+            bar.write_bytes(BAR)
+            preset.write_text('{"rules":[{"names":["Skills"],"style":{"height":348}}]}')
+            widths = []
+
+            def advance(_):
+                styles = json.loads(sheet.read_bytes())
+                widths.append(styles["battle.filters.row"]["width"])
+                self.assertEqual(styles["Skills"]["height"], 348)
+                if len(widths) == 1:
+                    source.write_text(original.replace("20 20", "18 18") + "\n")
+                elif len(widths) == 2:
+                    source.write_text(original)
+                else:
+                    raise KeyboardInterrupt
+
+            with mock.patch("live_preset.time.sleep", side_effect=advance):
+                with self.assertRaises(KeyboardInterrupt):
+                    run(preset, bar, True, root)
+            self.assertEqual(widths, [130, 118, 130])
+            self.assertEqual(bar.read_bytes(), BAR)
+
     def test_imported_filter_geometry(self):
         from battle_grid import imported_grid
         from import_otui import parse

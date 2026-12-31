@@ -12,7 +12,6 @@ mod manager;
 #[cfg(test)]
 mod pointer_tests;
 mod shortcuts;
-#[cfg(feature = "live-ui")]
 pub(in crate::bevy_shell) mod widget_styles;
 pub(super) use closing::close_behind_dimmed;
 pub(super) use manager::Manager;
