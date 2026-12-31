@@ -6,6 +6,15 @@ impl PlayLink {
     pub fn party_panel(&self) -> PartyPanel {
         lock(&self.mailbox).party.clone()
     }
+
+    /// The title of the client window while this character plays.
+    #[cfg(bevy_shell)]
+    pub(crate) fn window_title(&self) -> String {
+        match lock(&self.mailbox).party.own_character_name.as_str() {
+            "" => "Oteryn".into(),
+            name => format!("Oteryn - {name}"),
+        }
+    }
 }
 
 #[cfg(bevy_shell)]
