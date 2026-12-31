@@ -7,6 +7,7 @@ use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
 use bevy::{clipboard::Clipboard, input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::inspection::{InspectedItem, Panel, Request};
 use oteryn_session::EntityRef;
+use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Key {
     pub generation: u64,
@@ -20,6 +21,7 @@ pub enum Kind {
     Requests,
     Grant(EntityRef),
     Deny(EntityRef),
+    Revoke(EntityRef),
     Copy,
     Cyclopedia,
     Proficiency,
@@ -45,6 +47,8 @@ pub struct State {
     selected_index: usize,
     selection_dirty: bool,
     outfit: bool,
+    /// The names of the players in the permission rows, learned while they are in view.
+    names: BTreeMap<EntityRef, String>,
 }
 pub fn install(app: &mut App) {
     app.init_resource::<State>()
@@ -84,6 +88,7 @@ fn project(
         }
         state.snapshot = None;
         state.outfit = false;
+        state.names.clear();
         return;
     };
     let selection = play
@@ -91,7 +96,22 @@ fn project(
         .inventory_panel()
         .selected_item()
         .map(|item| item.handle);
-    if !state.selection_dirty
+    let mut named = false;
+    for target in model
+        .permission_requests
+        .iter()
+        .flatten()
+        .chain(&model.confirmed_grants)
+    {
+        if !state.names.contains_key(target)
+            && let Some(name) = play.view.inspection_requester_name(*target)
+        {
+            state.names.insert(*target, name.to_owned());
+            named = true;
+        }
+    }
+    if !named
+        && !state.selection_dirty
         && state
             .snapshot
             .as_ref()
@@ -130,6 +150,7 @@ fn project(
     }
     let selected_index = state.selected_index;
     let outfit = state.outfit;
+    let names = state.names.clone();
     let widgets = state
         .widgets
         .get_or_insert_with(|| widgets::build(&mut commands, &skin));
@@ -144,7 +165,7 @@ fn project(
         &skin,
         widgets,
         key,
-        (&model, &play.view),
+        (&model, &names),
         selection.is_some(),
         (selected_index, outfit),
     );
@@ -185,7 +206,7 @@ fn inside(mut entity: Option<Entity>, ancestor: Entity, parents: &Query<&ChildOf
     false
 }
 pub fn current(owner: &HostOwner, state: &State, key: Key) -> bool {
-    !owner.modal_active()
+    !owner.input_locked()
         && key.generation == owner.generation()
         && state
             .snapshot
@@ -279,6 +300,12 @@ fn perform(owner: &HostOwner, state: &mut State, clipboard: &mut Clipboard, cont
                 });
             }
         }
+        Kind::Revoke(target) => {
+            play.link.inspect(Request::Permission {
+                action: 3,
+                target: Some(target),
+            });
+        }
         Kind::Cyclopedia | Kind::Proficiency => {
             if play.link.inspected_item_related(
                 &panel,
@@ -286,10 +313,12 @@ fn perform(owner: &HostOwner, state: &mut State, clipboard: &mut Clipboard, cont
                 control.kind == Kind::Proficiency,
             ) {
                 state.snapshot = None;
+            } else {
+                state.clipboard_feedback = caption("Not available now", "Teraz niedostępne").into();
             }
         }
         Kind::Copy => {
-            if let Some(text) = copy_text(&panel) {
+            if let Some(text) = copy_text(&panel, state.selected_index) {
                 state.clipboard_feedback = if clipboard.set_text(text).is_ok() {
                     caption("Copied to clipboard", "Skopiowano do schowka")
                 } else {
@@ -354,7 +383,7 @@ pub fn keyboard(
         events.clear();
         return;
     };
-    if !guard.allows(panel) || owner.modal_active() {
+    if !guard.allows(panel) || owner.input_locked() {
         events.clear();
         return;
     }
@@ -407,17 +436,13 @@ fn item_text(item: &oteryn_client_ui::inspection::InspectedItem) -> String {
     );
     lines.join("\n")
 }
-pub fn copy_text(panel: &Panel) -> Option<String> {
-    let reply = panel
+/// The item the window shows, as text to paste elsewhere.
+pub fn copy_text(panel: &Panel, selected: usize) -> Option<String> {
+    panel
         .reply
         .as_ref()
-        .filter(|reply| reply.status == 1 && !reply.items.is_empty())?;
-    Some(
-        reply
-            .items
-            .iter()
-            .map(|item| format!("{}\n{}", item.name, item_text(item)))
-            .collect::<Vec<_>>()
-            .join("\n\n"),
-    )
+        .filter(|reply| reply.status == 1)?
+        .items
+        .get(selected)
+        .map(|item| format!("{}\n{}", item.name, item_text(item)))
 }

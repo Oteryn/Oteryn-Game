@@ -29,12 +29,19 @@ pub fn spawn(
         .spawn((
             Unavailable,
             oteryn_client_ui_bevy::text(
-                "Outfit unavailable",
+                status_text(false),
                 oteryn_client_ui_bevy::font(skin.font.clone(), false),
             ),
         ))
         .id();
     commands.entity(parent).add_children(&[image, status]);
+}
+fn status_text(loading: bool) -> &'static str {
+    if loading {
+        caption("Loading outfit…", "Wczytywanie stroju…")
+    } else {
+        caption("Outfit unavailable", "Strój niedostępny")
+    }
 }
 pub type Artwork = super::super::outfit_preview::Assets;
 type RenderTask = bevy_tasks::Task<(Option<Artwork>, Option<Image>)>;
@@ -80,7 +87,7 @@ pub(super) fn project(
     mut cache: ResMut<Cache>,
     mut images: ResMut<Assets<Image>>,
     mut portraits: Query<(Entity, &Portrait, &mut ImageNode)>,
-    mut status: Query<&mut Node, With<Unavailable>>,
+    mut status: Query<(&mut Node, &mut Text), With<Unavailable>>,
 ) {
     let completed = cache
         .task
@@ -102,16 +109,18 @@ pub(super) fn project(
     if requested == cache.requested {
         if let Some(Some(image)) = completed {
             *node = ImageNode::new(images.add(image));
-            for mut status in &mut status {
+            for (mut status, _) in &mut status {
                 status.display = Display::None;
             }
         }
+        tell(&mut status, requested.is_some() && cache.task.is_some());
         return;
     }
     node.color = Color::NONE;
-    for mut status in &mut status {
+    for (mut status, _) in &mut status {
         status.display = Display::Flex;
     }
+    let wanted = requested.is_some();
     if cache.task.is_none() {
         if let Some((_, look)) = &requested {
             let look = look.clone();
@@ -120,5 +129,13 @@ pub(super) fn project(
                 Some(bevy_tasks::IoTaskPool::get().spawn(async move { render(artwork, look) }));
         }
         cache.requested = requested;
+    }
+    tell(&mut status, wanted && cache.task.is_some());
+}
+fn tell(status: &mut Query<(&mut Node, &mut Text), With<Unavailable>>, loading: bool) {
+    for (_, mut text) in status {
+        if text.0 != status_text(loading) {
+            text.0 = status_text(loading).into();
+        }
     }
 }
