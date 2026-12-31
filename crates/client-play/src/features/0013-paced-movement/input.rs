@@ -120,6 +120,7 @@ impl PlayView {
             return;
         }
         self.steps.wanted = Some(direction);
+        self.steps.repeated = false;
         self.steps.long_walk = None;
         self.inputs
             .retain(|input| !matches!(input, crate::play::Input::TargetWalk(_)));
@@ -253,6 +254,7 @@ impl PlayView {
             } else if !self.step_waits() && self.steps.held.repeats(Instant::now()) {
                 // Only a step that goes now: one that waited would go after the key is up.
                 self.arrow(direction);
+                self.steps.repeated = true;
             }
         }
         if let Some(direction) = self.send_step()? {
@@ -261,7 +263,10 @@ impl PlayView {
                 self.chase_cancelled = false;
             } else {
                 self.cancel_logout_step()?;
-                self.steps.wanted = Some(direction);
+                // A held key asks again by itself while it is down.
+                if !self.steps.repeated {
+                    self.steps.wanted = Some(direction);
+                }
             }
         }
         Ok(())

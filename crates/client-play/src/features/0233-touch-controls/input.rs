@@ -105,6 +105,7 @@ impl PlayView {
             && let Some(direction) = self.touch.next_direction(diagonals)
         {
             self.arrow(direction);
+            self.steps.repeated = true;
         }
     }
 

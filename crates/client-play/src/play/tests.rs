@@ -652,6 +652,83 @@ impl Stepper for ScopePeer {
     }
 }
 
+/// The destination with one creature, which leaves before the next ordinary publication.
+struct LeavingCreaturePeer {
+    scope: ScopePeer,
+    others: Vec<oteryn_session::WorldSpatialEntity>,
+}
+
+impl Stepper for LeavingCreaturePeer {
+    fn game_session_id(&self) -> Option<[u8; 16]> {
+        self.scope.game_session_id()
+    }
+    fn entities_changed(
+        &self,
+        held: &[oteryn_session::WorldSpatialEntity],
+    ) -> Option<Vec<oteryn_session::WorldSpatialEntity>> {
+        (self.others != held).then(|| self.others.clone())
+    }
+    async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
+        self.scope.serve(duration).await
+    }
+    async fn step(&mut self, direction: StepDirection) -> Result<StepOutcome, SessionError> {
+        self.scope.step(direction).await
+    }
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        Vec::new()
+    }
+    async fn combat(&mut self, command: CombatCommand) -> Result<CombatReport, SessionError> {
+        self.scope.combat(command).await
+    }
+    async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+        self.scope.logout().await
+    }
+}
+
+#[test]
+fn the_last_creature_that_leaves_during_a_handoff_leaves_the_client_too() {
+    let (_link, _commands, outbox) = play_channel();
+    let mut peer = LeavingCreaturePeer {
+        scope: ScopePeer { session: [1; 16] },
+        others: Vec::new(),
+    };
+    let mut held = Vec::new();
+    session_stepper::publish(&mut peer, &outbox, &mut held);
+    peer.scope.session = [2; 16];
+    peer.others.push(oteryn_session::WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        kind: oteryn_session::EntityKind::Creature,
+        entity: EntityRef {
+            identity: [9; 16],
+            generation: 1,
+        },
+        position: ActorPosition {
+            x: 101,
+            y: 200,
+            floor: 0,
+        },
+        detail: oteryn_session::EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+    });
+    let shown = || {
+        super::mailbox::lock(&outbox.0)
+            .pushed
+            .entities
+            .as_ref()
+            .map(Vec::len)
+    };
+    assert!(session_stepper::publish(&mut peer, &outbox, &mut held));
+    assert_eq!(shown(), Some(1));
+    super::mailbox::lock(&outbox.0).scope_pending = false;
+    peer.others.clear();
+    assert!(!session_stepper::publish(&mut peer, &outbox, &mut held));
+    assert_eq!(shown(), Some(0));
+}
+
 #[test]
 fn legacy_house_handoff_keeps_the_negotiated_spell_parameters_flag() {
     let (_link, _commands, outbox) = play_channel();

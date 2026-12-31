@@ -5,7 +5,10 @@ use super::lock;
 use super::{Mailbox, logout::ExchangeSlot};
 use crate::{
     combat_input::PlayCommand,
-    play::feature_0004_item_view_move::protocol::{Feedback, register_move},
+    play::{
+        feature_0004_item_view_move::protocol::{Feedback, register_move},
+        feature_0014_container_tree::input::bulk,
+    },
 };
 use oteryn_client_runtime::inventory::MoveRequest;
 use std::collections::VecDeque;
@@ -17,6 +20,8 @@ const LIMIT: usize = 64;
 #[derive(Debug)]
 enum Queued {
     Move(MoveRequest),
+    /// The contents of a container.
+    Bulk(Vec<MoveRequest>),
     Command(PlayCommand),
 }
 #[derive(Debug, Default)]
@@ -40,12 +45,31 @@ impl Mailbox {
     ) {
         if self.action_queue.0.is_empty() && !self.move_in_flight() {
             self.item_movement.pending = false;
+            self.item_movement.feedback = None;
             register_move(self, commands, request, Feedback::Item);
         } else if self.action_queue.0.len() < LIMIT {
             self.action_queue.0.push_back(Queued::Move(request));
         } else {
             self.item_movement.feedback = Some(tr!("Not sent. Try again."));
         }
+    }
+
+    /// Moves the contents of a container, after the step or move that is still unanswered.
+    pub(in crate::play) fn send_bulk_in_order(
+        &mut self,
+        commands: &UnboundedSender<PlayCommand>,
+        requests: Vec<MoveRequest>,
+    ) -> bool {
+        if self.action_queue.0.is_empty() && !self.move_in_flight() && !self.paced_in_flight() {
+            return bulk::register(self, commands, requests);
+        }
+        let room = self.action_queue.0.len() < LIMIT;
+        if room {
+            self.action_queue.0.push_back(Queued::Bulk(requests));
+        } else {
+            self.item_movement.feedback = Some(tr!("Not sent. Try again."));
+        }
+        room
     }
 
     /// Asks for a container after the actions before it; the answers come back in that order.
@@ -85,6 +109,7 @@ impl Mailbox {
     pub(in crate::play::mailbox) fn drop_queued_actions(&mut self) {
         for queued in std::mem::take(&mut self.action_queue.0) {
             match queued {
+                Queued::Bulk(_) => {}
                 Queued::Move(_) if self.move_in_flight() => {}
                 Queued::Move(_) => self.item_movement.pending = false,
                 Queued::Command(command) if self.scope_pending => {
@@ -108,13 +133,21 @@ impl Mailbox {
             return;
         }
         while let Some(front) = self.action_queue.0.front() {
-            if matches!(front, Queued::Move(_)) && self.move_in_flight() {
+            let waits = match front {
+                Queued::Move(_) => self.move_in_flight(),
+                Queued::Bulk(_) => self.move_in_flight() || self.paced_in_flight(),
+                Queued::Command(_) => false,
+            };
+            if waits {
                 return;
             }
             match self.action_queue.0.pop_front() {
                 Some(Queued::Move(request)) => {
                     self.item_movement.pending = false;
                     register_move(self, commands, request, Feedback::Item);
+                }
+                Some(Queued::Bulk(requests)) => {
+                    bulk::register(self, commands, requests);
                 }
                 Some(Queued::Command(command)) => {
                     if commands.send(command).is_err() {

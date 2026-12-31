@@ -5,6 +5,7 @@ impl PlayView {
     pub fn logout(&mut self, link: &PlayLink) {
         self.inputs.clear();
         self.steps.wanted = None;
+        self.steps.long_walk = None;
         self.cancel_touch_controls();
         link.request_logout();
     }

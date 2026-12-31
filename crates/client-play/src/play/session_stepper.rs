@@ -33,7 +33,7 @@ fn publish_parts<T: Stepper>(
     held: &mut Vec<WorldSpatialEntity>,
 ) -> bool {
     if outbox.scope_publish(session) {
-        held.clear();
+        *held = session.entities_changed(&[]).unwrap_or_default();
         return true;
     }
     outbox.own_identity(session.own_identity());

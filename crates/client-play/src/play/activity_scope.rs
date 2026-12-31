@@ -210,9 +210,8 @@ impl Outbox {
         mailbox.push_events(session.drain());
         mailbox.own_identity(session.own_identity());
         mailbox.appearances(session.visible_appearances());
-        if let Some(entities) = session.entities_changed(&[]) {
-            mailbox.entities(entities);
-        }
+        // An empty world counts too: the last creature may leave before the destination shows.
+        mailbox.entities(session.entities_changed(&[]).unwrap_or_default());
         if reset {
             #[cfg(any(test, feature = "test-support"))]
             BEFORE_SCOPE_MARKER.with(|hook| {
@@ -372,6 +371,7 @@ impl PlayView {
         self.inputs.clear();
         self.steps.long_walk = None;
         self.steps.wanted = None;
+        self.cancel_touch_controls();
         self.in_flight = false;
         self.cursor_spell = None;
         self.creature_drag = Default::default();

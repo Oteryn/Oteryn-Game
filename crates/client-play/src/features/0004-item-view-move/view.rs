@@ -5,8 +5,9 @@ impl crate::play::PlayLink {
     #[cfg(bevy_shell)]
     pub fn item_notices(&self) -> [Option<String>; 4] {
         use oteryn_client_ui::localization::tr;
-        const SILENT: [&str; 5] = [
+        const SILENT: [&str; 6] = [
             "Item moved",
+            "Moving container contents; stops at the first refusal",
             "Opened",
             "Closed",
             "Waiting for server",
@@ -24,13 +25,8 @@ impl crate::play::PlayLink {
         };
         [
             told(mailbox.containers.feedback.map(str::to_owned)),
-            told(
-                mailbox
-                    .item_movement
-                    .feedback
-                    .filter(|_| !mailbox.item_movement.pending)
-                    .map(str::to_owned),
-            ),
+            // A queued move that is on its way does not hide why the one before it failed.
+            told(mailbox.item_movement.feedback.map(str::to_owned)),
             told(mailbox.browse_field.feedback.clone()),
             told(mailbox.world_context.feedback(std::time::Instant::now())),
         ]

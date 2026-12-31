@@ -300,6 +300,7 @@ impl PlayView {
             self.inputs.clear();
             self.steps.long_walk = None;
             self.steps.wanted = None;
+            self.cancel_touch_controls();
             self.cursor_spell = None;
             self.in_flight = false;
             self.scene.clear_target()?;

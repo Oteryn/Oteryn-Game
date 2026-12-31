@@ -366,3 +366,27 @@ fn a_follow_tap_on_empty_ground_follows_nobody() -> Result<(), Box<dyn std::erro
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn a_gesture_of_the_old_world_does_nothing_in_the_next_one() -> Result<(), BatchError> {
+    let (link, _commands, _outbox) = play_channel();
+    let mut view = view()?;
+    let layout = Layout::new(view.scene().view());
+    touch(&mut view, &link, 1, Phase::Started, layout.center);
+    let tile = view
+        .scene()
+        .view()
+        .tile_to_screen(TileCoord::new(102, 200))
+        .map(|at| f64::from(at) + 2.0);
+    touch(&mut view, &link, 2, Phase::Started, tile);
+    assert!(view.touch.tap.is_some() && view.touch.joystick.is_some());
+    view.apply_pushed(&Pushed {
+        scope_changed: true,
+        ..Pushed::default()
+    })?;
+    touch(&mut view, &link, 2, Phase::Ended, tile);
+    assert!(view.inputs.is_empty());
+    assert_eq!(view.touch.joystick, None);
+    assert_eq!(view.touch.direction, None);
+    Ok(())
+}
