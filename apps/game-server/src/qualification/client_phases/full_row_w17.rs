@@ -488,11 +488,19 @@ async fn svargrond(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResu
         &[EquipmentSlot::RightHand, EquipmentSlot::LeftHand],
     )
     .await?;
-    full_row_w02::grant_armour(&seed).await?;
+    // Pieces a level 250 knight may wear, with the grants in ascending order.
+    let armour = [
+        (3366, EquipmentSlot::Armor),
+        (4033, EquipmentSlot::Feet),
+        (13999, EquipmentSlot::Legs),
+        (31577, EquipmentSlot::Head),
+        (32616, EquipmentSlot::RightHand),
+    ];
+    full_row_w02::grant_armour(&seed, &armour).await?;
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     let mut seed = connect_character(clients, 0xb9, FIGHTER).await?;
-    full_row_w02::wear_armour(&mut seed).await?;
+    full_row_w02::wear_armour(&mut seed, &armour).await?;
     let earlier = carried(&seed)?;
     character_prep::grant_items(&seed, &[(PLATINUM, FEE_IN_PLATINUM)]).await?;
     harness_support::seed_logout(&mut seed).await?;

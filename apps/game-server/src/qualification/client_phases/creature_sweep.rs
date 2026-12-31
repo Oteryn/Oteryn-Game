@@ -461,6 +461,7 @@ pub(super) async fn run(
         built: false,
         grounds: hunting_grounds(world),
         next: 0,
+        fighting: None,
     };
     evidence(&format!(
         "creature_sweep grounds={} first={:?}",
@@ -524,7 +525,7 @@ pub(super) async fn run(
             // The watchdog dropped the row before it could count itself, possibly
             // inside a command: the next species needs a fresh admission.
             tally.fail += 1;
-            drop(hunter.session.take());
+            hunter.abandon().await;
         }
         seconds.push(started.elapsed().as_secs_f64());
     }
@@ -574,8 +575,9 @@ async fn sweep_species(
         rows.fail(stop.step, stop.cause, &stop.detail);
         rows.block_rest(stop.step);
         // A hunt can stop mid-fight or mid-command: the next species needs a fresh admission.
-        hunter.session = None;
+        hunter.abandon().await;
     }
+    hunter.fighting = None;
     rows.finish(started, tally, evidence)
 }
 
@@ -620,6 +622,27 @@ struct Hunter {
     built: bool,
     grounds: Vec<TilePos>,
     next: usize,
+    /// The session and the creature of the hunt under way.
+    fighting: Option<(String, oteryn_dev_client::EntityRef)>,
+}
+
+impl Hunter {
+    /// End a failed hunt. Its creature may still attack: a character in a fight is not released,
+    /// so the creature leaves the world before the connection drops.
+    async fn abandon(&mut self) {
+        if let Some((session, creature)) = self.fighting.take() {
+            let identity: String = creature
+                .identity
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            let target = format!("{identity} {}", creature.generation);
+            let answer = request_fixture_control(session, "--dismiss", target).await;
+            // A creature that died or left is refused.
+            evidence(&format!("creature_sweep dismiss answer={answer:?}"));
+        }
+        self.session = None;
+    }
 }
 
 /// Open ground around the town, nearest first and out of sight of each other: no protection
@@ -737,10 +760,10 @@ pub(super) async fn restore_fixture_health(client: &mut DevClientSession) -> Tes
     let words = match profile.as_str() {
         "knight" | "explorer" => "exura infir ico",
         // The sweep hunter is a knight whatever the profile of the run: only a knight has far
-        // more health than mana.
-        _ if client
-            .actor_vitals()
-            .is_some_and(|vitals| vitals.max_health > vitals.max_mana.saturating_mul(2)) =>
+        // more health than mana; a level 8 sorcerer has 185 health and 90 mana.
+        _ if client.actor_vitals().is_some_and(|vitals| {
+            vitals.max_health > 1_000 && vitals.max_health > vitals.max_mana.saturating_mul(2)
+        }) =>
         {
             "exura ico"
         }
@@ -1048,11 +1071,12 @@ async fn hunt(
         .map(|entry| entry.entity)
         .collect();
     let session_id = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let answer = request_spawn(session_id, species.key.clone())
+    let answer = request_spawn(session_id.clone(), species.key.clone())
         .await
         .map_err(|reason| failure("spawn", "precondition", format!("rejected:{reason}")))?;
     let expected =
         parse_spawned_entity(&answer).map_err(|error| failure("spawn", "protocol", error))?;
+    hunter.fighting = Some((session_id, expected));
     let visible_deadline = tokio::time::Instant::now() + Duration::from_secs(VISIBLE_SECONDS);
     let target = loop {
         client

@@ -508,6 +508,44 @@ pub(super) async fn inspect_damage(
     Some(format!("damage {total} {corpse}"))
 }
 
+/// Take one creature out of the world without a death, a corpse or a reward. A living monster beside
+/// a disconnected character keeps that character in the fight, so it is never released.
+#[cfg(any(test, feature = "qualification-spawn"))]
+pub(super) async fn dismiss(
+    config: &NodeConfig,
+    owners: Option<SpawnOwners<'_>>,
+    request: &[u8],
+) -> Option<String> {
+    if !config.qualification_fixture {
+        return None;
+    }
+    let text = std::str::from_utf8(request).ok()?.strip_suffix('\n')?;
+    let mut fields = text.strip_prefix("dismiss ")?.split(' ');
+    parse_operation_id(fields.next()?.as_bytes())?;
+    let identity = super::super::operator_files::hex_bytes::<16>(fields.next()?).ok()?;
+    let generation = fields.next()?.parse::<std::num::NonZeroU64>().ok()?.get();
+    if fields.next().is_some() {
+        return None;
+    }
+    let mut runtime = owners?.runtime.lock().await;
+    let actor = runtime
+        .positioned_actor_census()
+        .ok()?
+        .into_iter()
+        .find(|(actor, _, session)| {
+            session.is_none()
+                && actor.actor_local_generation() == generation
+                && actor.placement_identity() == identity
+        })?
+        .0;
+    let key = runtime.current_live_creature_identity(actor).ok()?;
+    let key = std::str::from_utf8(key).ok()?.to_owned();
+    runtime
+        .remove_quest_capture_subject(actor, &key, true)
+        .ok()?;
+    Some("dismissed".to_owned())
+}
+
 #[cfg(any(test, feature = "qualification-spawn"))]
 async fn spawn_placed(
     root: &DurabilityRoot,

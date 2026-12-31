@@ -1209,8 +1209,9 @@ pub(super) async fn conditions(
                 }
             };
             cases
-                .chunks_exact(2)
-                .nth(index)
+                .as_chunks::<2>()
+                .0
+                .get(index)
                 .ok_or_else(|| format!("condition batch expected 0..3, saw {index}").into())
         })
         .await

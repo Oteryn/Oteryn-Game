@@ -130,6 +130,39 @@ pub(super) fn earned_group<'a>(
     })
 }
 
+/// The knight comes from the fight with a backpack full of potion stacks. A player drops some of
+/// them before opening the chest; the reward has at most ten things.
+async fn make_room(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::{ItemMoveOutcome, WorldTilePosition};
+    const KEPT_STACKS: usize = 6;
+    let at = client.world_spatial().actor_position;
+    let stacks: Vec<_> = client
+        .inventory()
+        .ok_or("step=make-room observed=no-inventory")?
+        .entries
+        .iter()
+        .skip(KEPT_STACKS)
+        .map(|entry| entry.handle)
+        .collect();
+    for source in &stacks {
+        let intent = oteryn_dev_client::ItemMoveIntent {
+            source: *source,
+            destination: oteryn_dev_client::ItemMoveDestination::Ground(WorldTilePosition {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            }),
+        };
+        let (moved, ..) = character_prep::move_item_unless_busy(client, &intent).await?;
+        if moved.outcome != ItemMoveOutcome::Moved {
+            return Err(format!("step=make-room observed={moved:?}").into());
+        }
+        client.take_events();
+    }
+    evidence(&format!("W03_ROOM dropped={}", stacks.len()));
+    Ok(())
+}
+
 pub(super) async fn approach_chest(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
@@ -446,6 +479,7 @@ async fn journey(
 
     // COLLECT_ALL is also a real mechanic attempt, not a source-derived probe. With no nearby
     // physical chest the expected runtime observation is OutOfReach and no mint.
+    make_room(&mut client).await?;
     let inventory_before = inventory_quantities(&client)?;
     let collect = boss_rewards::send(
         client.session_mut(),

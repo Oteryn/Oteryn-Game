@@ -1284,11 +1284,11 @@ async fn reward(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         &[EquipmentSlot::RightHand, EquipmentSlot::LeftHand],
     )
     .await?;
-    full_row_w02::grant_armour(&seed).await?;
+    full_row_w02::grant_armour(&seed, &full_row_w02::ARMOUR).await?;
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     let mut seed = connect_world(clients, 0xa4).await?;
-    full_row_w02::wear_armour(&mut seed).await?;
+    full_row_w02::wear_armour(&mut seed, &full_row_w02::ARMOUR).await?;
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     // Each admission grants at most one stack.

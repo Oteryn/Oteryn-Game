@@ -131,14 +131,14 @@ async fn cooldowns(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
 
 /// The boss-room knight with the potions that any player brings to a boss.
 /// Hand the armour out; it is worn in the next session ([`wear_armour`]).
-pub(super) async fn grant_armour(seed: &DevClientSession) -> TestResult {
-    character_prep::grant_items(seed, &ARMOUR.map(|(id, _)| (id, 1))).await?;
+pub(super) async fn grant_armour(seed: &DevClientSession, armour: &Armour) -> TestResult {
+    character_prep::grant_items(seed, &armour.map(|(id, _)| (id, 1))).await?;
     Ok(())
 }
 
-pub(super) async fn wear_armour(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn wear_armour(client: &mut DevClientSession, armour: &Armour) -> TestResult {
     let index = provisioning::item_index()?;
-    for (id, slot) in ARMOUR {
+    for &(id, slot) in armour {
         let key = provisioning::item_reference(&index, id)?;
         full_row_c02::equip(client, key, slot).await?;
     }
@@ -153,14 +153,14 @@ pub(super) async fn supplied_knight(clients: &SeamClients<'_>) -> TestResult<Dev
         &[EquipmentSlot::RightHand, EquipmentSlot::LeftHand],
     )
     .await?;
-    grant_armour(&seed).await?;
+    grant_armour(&seed, &ARMOUR).await?;
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     for tag in [0xb3, 0xb4] {
         let mut seed = connect_world(clients, tag).await?;
         // The worn pieces leave the backpack before the potions need its slots.
         if tag == 0xb3 {
-            wear_armour(&mut seed).await?;
+            wear_armour(&mut seed, &ARMOUR).await?;
         }
         let held = seed
             .inventory()
@@ -355,9 +355,11 @@ const POTIONS: [u32; 4] = [MANA_POTION, 239, 7643, 23375];
 const MANA_POTION: u32 = 237;
 /// Slots of the starter main backpack.
 const BACKPACK_SLOTS: usize = 20;
+pub(super) type Armour = [(u32, oteryn_protocol_oteryn::item_view::EquipmentSlot); 5];
+
 /// Knight armour against the fire, death and physical blows of the boss; it also raises the axe
 /// skill.
-pub(super) const ARMOUR: [(u32, oteryn_protocol_oteryn::item_view::EquipmentSlot); 5] = [
+pub(super) const ARMOUR: Armour = [
     (4033, oteryn_protocol_oteryn::item_view::EquipmentSlot::Feet),
     // The boss resists physical damage. Burster Spectres ignore it entirely.
     (
