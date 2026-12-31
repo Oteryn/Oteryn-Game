@@ -1,7 +1,7 @@
 use super::*;
 
-impl crate::play::PlayLink {
-    pub(crate) fn test_proficiency_close_recovery_head(
+impl crate::window_tests::ProficiencyCloseFixture for crate::play::PlayLink {
+    fn test_proficiency_close_recovery_head(
         self,
         first: &str,
         second: &str,
@@ -290,14 +290,15 @@ fn proficiency_recovery_logout_cancels_paced_arrow() -> Result {
 
 #[test]
 fn proficiency_deferred_close_acknowledges_requested_head() -> Result {
+    crate::window_tests::install();
     for control in ["Close", "Escape", "Save draft and close"] {
         crate::play::PlayLink::test_proficiency_recovered_pair(control)?;
     }
     Ok(())
 }
 
-impl crate::play::PlayLink {
-    pub(crate) fn test_proficiency_deferred_close(
+impl crate::window_tests::ProficiencyDeferredCloseFixture for crate::play::PlayLink {
+    fn test_proficiency_deferred_close(
         self,
         mut commands: tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
         outbox: &crate::play::Outbox,
@@ -533,8 +534,8 @@ fn proficiency_recovery_dismiss_r60_german_and_other_locales() -> Result {
     Ok(())
 }
 
-impl crate::play::PlayLink {
-    pub(crate) async fn test_proficiency_render_reconnect_instruction(
+impl crate::window_tests::ProficiencyReconnectFixture for crate::play::PlayLink {
+    async fn test_proficiency_render_reconnect_instruction(
         self,
     ) -> std::result::Result<(), String> {
         let scenario = async move {
@@ -559,8 +560,8 @@ impl crate::play::PlayLink {
     }
 }
 
-impl crate::play::PlayLink {
-    pub(crate) async fn test_proficiency_forget_guidance(
+impl crate::window_tests::ProficiencyGuidanceFixture for crate::play::PlayLink {
+    async fn test_proficiency_forget_guidance(
         self,
         remember: bool,
         marker_failure: bool,
@@ -617,8 +618,8 @@ impl crate::play::PlayLink {
     }
 }
 
-impl crate::play::PlayLink {
-    pub(crate) async fn test_proficiency_forget_while_writing(
+impl crate::window_tests::ProficiencyWriteFixture for crate::play::PlayLink {
+    async fn test_proficiency_forget_while_writing(
         self,
         operation: oteryn_client_runtime::weapon_proficiency::ModificationOperation,
         started: tokio::sync::oneshot::Receiver<()>,

@@ -16,7 +16,7 @@
     9
   ],
   "not_applicable": {
-    "view": "Native slot controls live in apps/client/src/features/0012-item-equip-drop/native.rs.",
+    "view": "Native slot controls live in crates/client-play/src/features/0012-item-equip-drop/native.rs.",
     "input": "The production drag bridge emits command 9 through the shared item movement route.",
     "settings": "Equipment and selection are session state; no persistent settings."
   }

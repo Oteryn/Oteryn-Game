@@ -3,7 +3,6 @@ use bevy::{
     camera::NormalizedRenderTarget,
     picking::{
         backend::HitData,
-        events::*,
         pointer::{Location, PointerButton, PointerId},
     },
     window::{PrimaryWindow, WindowRef},

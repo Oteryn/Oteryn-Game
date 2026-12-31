@@ -1,48 +1,7 @@
 //! Retained admission news and calendar, independent of the connection form lifecycle.
-use super::*;
+use super::{login_state::Bulletin as State, *};
 use bevy::ui_widgets::ScrollArea;
 
-#[derive(Default)]
-pub(in crate::bevy_shell) struct State {
-    browser: Option<crate::bulletin::Browser>,
-    pub visible: bool,
-    calendar: bool,
-    body: String,
-    news_day: Option<u64>,
-}
-impl State {
-    pub fn receive(&mut self, document: &str) -> Result<(), String> {
-        let mut browser = crate::bulletin::Browser::default();
-        browser.replace(document)?;
-        self.browser = Some(browser);
-        self.calendar = false;
-        self.visible = true;
-        self.refresh();
-        Ok(())
-    }
-    fn text(&self) -> &str {
-        if self.body.is_empty() {
-            if self.calendar {
-                "Zaloguj się, aby zobaczyć kalendarz wydarzeń."
-            } else {
-                "Zaloguj się, aby zobaczyć aktualności i zapowiedzi wydarzeń."
-            }
-        } else {
-            &self.body
-        }
-    }
-    fn refresh(&mut self) {
-        if let Some(browser) = &self.browser {
-            let now = std::time::SystemTime::now();
-            self.news_day = Some(day_number(now));
-            self.body = if self.calendar {
-                browser.month_pl()
-            } else {
-                browser.admission_news_pl(now)
-            };
-        }
-    }
-}
 #[derive(Component)]
 struct Dialog;
 #[derive(Component)]
@@ -365,12 +324,6 @@ fn keyboard(
         keys.clear();
     }
 }
-fn day_number(now: std::time::SystemTime) -> u64 {
-    now.duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-        / 86400
-}
 #[allow(clippy::too_many_arguments)] // Dialog, navigation, body and scroll of one bulletin are separate queries.
 fn project(
     mut owner: NonSendMut<HostOwner>,
@@ -407,7 +360,7 @@ fn project(
         }
         if !state.calendar
             && state.browser.is_some()
-            && state.news_day != Some(day_number(std::time::SystemTime::now()))
+            && state.news_day != Some(login_state::day_number(std::time::SystemTime::now()))
         {
             state.refresh();
         }

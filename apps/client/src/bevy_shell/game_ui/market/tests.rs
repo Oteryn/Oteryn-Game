@@ -1,3 +1,4 @@
+use super::super::open::open_market as open;
 use super::*;
 use crate::{
     combat_input::PlayCommand,

@@ -1,172 +1,88 @@
 //! Shared in-game regions. Modules project the retained client owners into these anchors.
-pub(in crate::bevy_shell) mod otui {
-    include!(concat!(env!("OUT_DIR"), "/sidebar.rs"));
-}
-mod actions;
-mod amount_slider;
-mod analyser;
-mod bestiary;
-mod bosstiary;
-mod bug_report;
-mod chat;
+// Windows and shared parts live in packages of their own; their modules keep their paths here.
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::{cyclopedia, cyclopedia_navigation};
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::store_inbox;
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::game_ui::*;
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_options::bevy_shell::game_ui::hotkeys;
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_trade::bevy_shell::game_ui::coin_market;
+
+pub(crate) mod actions;
+pub(crate) mod analyser;
+pub(crate) mod art;
+pub(crate) mod bestiary;
+pub(crate) mod bosstiary;
+pub(crate) mod bug_report;
+pub(crate) mod chat;
 #[cfg(test)]
 pub(super) use chat::fixture_transcript_text;
-mod clipboard_writer;
-mod coin_market;
-mod cyclopedia;
-mod cyclopedia_frame;
-mod cyclopedia_items;
-mod cyclopedia_map;
-mod cyclopedia_navigation;
+pub(crate) mod container_tools;
+pub(crate) mod cyclopedia_frame;
+pub(crate) mod cyclopedia_items;
+pub(crate) mod cyclopedia_map;
 #[cfg(test)]
 #[path = "cyclopedia/tests.rs"]
 mod cyclopedia_tests;
-mod cyclopedia_tracker;
-pub(super) use cyclopedia_tracker::toggle as toggle_cyclopedia_tracker;
-#[path = "hud/art.rs"]
-pub(in crate::bevy_shell) mod art;
-mod depot;
-mod feature_dialogs;
-mod feature_forms;
-mod forge;
-pub(super) mod highscores;
-mod hotkeys;
-mod hud;
-pub(in crate::bevy_shell) mod hud_panes;
-mod imbuement_tracker;
-mod imbuing;
+pub(crate) mod cyclopedia_tracker;
+pub(crate) mod depot;
+pub(crate) mod feature_dialogs;
+pub(crate) mod feature_forms;
+pub(crate) mod forge;
+pub(crate) mod highscores;
+pub(crate) mod hud;
+pub(crate) mod hud_panes;
+pub(crate) mod imbuement_tracker;
+pub(crate) mod imbuing;
 mod install;
-pub(super) use install::{dialog_frame, install};
-mod inventory;
+pub(super) use install::install;
+pub(crate) mod inventory;
 pub(super) use inventory::ItemPointerCapture;
 #[cfg(test)]
 pub(super) use inventory::initialize_item_pointer_test_state;
-pub(super) mod item_details;
-mod item_facts;
-mod journal;
-pub(super) mod layout;
+pub(crate) mod item_details;
+pub(crate) mod journal;
+pub(crate) mod layout;
 #[cfg(test)]
 pub(super) mod live_client_tests;
-mod map_zoom;
-mod market;
-pub(super) mod minimap;
-pub(super) mod modal;
-mod npc_shop;
-pub(super) mod options;
-mod outfit;
-pub(super) use outfit::cancel_outfit;
-pub(super) mod party;
-// The large windows that use every part follow this change.
-#[allow(dead_code, unused_imports)]
-mod parts;
-mod prey;
-pub(in crate::bevy_shell) use prey::PreyTracker;
-mod proficiency;
-mod projection;
-pub(super) use projection::project;
-mod quick_loot;
-pub(super) use quick_loot::LootPick;
+pub(crate) mod map_zoom;
+pub(crate) mod market;
+pub(crate) mod minimap;
+pub(crate) mod npc_shop;
+pub(crate) mod options;
+pub(crate) mod outfit;
+pub(crate) mod parts;
+pub(crate) mod party;
+pub(crate) mod prey;
+pub(crate) mod proficiency;
+pub(crate) mod quick_loot;
 #[cfg(test)]
 mod refusal_tests;
-mod reward_wall;
-mod row_menu;
-pub(super) mod rule_violation;
-pub(super) mod satellite_map;
-mod spell_art;
-pub(in crate::bevy_shell) mod spell_dock;
-mod stash;
-mod store;
-mod store_inbox;
-mod task_board;
-mod task_tracker;
-mod team_finder;
-mod trade;
-mod tutorial;
-pub(super) mod unjustified_points;
-pub(super) mod viewport;
-mod wheel;
-pub(in crate::bevy_shell) mod window_focus;
-use super::{owner::HostOwner, ui::Skins};
+pub(crate) mod reward_wall;
+pub(crate) mod rule_violation;
+pub(crate) mod satellite_map;
+pub(crate) mod spell_dock;
+pub(crate) mod stash;
+pub(crate) mod store;
+pub(crate) mod task_board;
+pub(crate) mod task_tracker;
+pub(crate) mod team_finder;
+pub(crate) mod trade;
+pub(crate) mod tutorial;
+pub(crate) mod unjustified_points;
+pub(crate) mod wheel;
+#[cfg(test)]
 use bevy::prelude::*;
+#[cfg(test)]
 use oteryn_client_ui_bevy as source;
 
-#[derive(Resource)]
-pub(super) struct GameRegions {
-    pub vitals: Entity,
-    pub minimap: Entity,
-    pub equipment: Entity,
-    pub containers: Entity,
-    pub battle: Entity,
-    pub skills: Entity,
-    pub vip: Entity,
-    pub analyzers: Entity,
-    pub chat: Entity,
-    pub bars: Entity,
-    pub world: Entity,
-}
-/// The centre-column region over the game window that holds the Tibia status bar.
-#[derive(Resource, Clone, Copy)]
-pub(super) struct StatusBar(pub Entity);
-#[derive(Component)]
-pub(super) struct GameModal;
-/// An ordinary window that takes the whole input for now, such as during a key capture.
-#[derive(Component)]
-pub(in crate::bevy_shell) struct LocksInput;
-#[derive(Component, Clone, Copy)]
-pub(super) struct ItemDragSource {
-    pub generation: u64,
-    pub item: oteryn_session::ItemEntry,
-}
-#[derive(Component)]
-pub(super) struct ItemIcon(pub oteryn_session::ItemEntry);
-#[derive(Component)]
-pub(super) struct GameRoot;
-#[derive(Component)]
-pub(super) struct WorldRegion;
-#[derive(Component)]
-pub(in crate::bevy_shell) struct ToolbarRegion;
-
-/// The sidebar columns and panes the widget chrome docks into.
-#[derive(Resource, Clone, Copy)]
-pub(super) struct Sidebar {
-    /// The optional left sidebar and the optional second right sidebar (hidden by default).
-    pub left: Entity,
-    pub extra: Entity,
-    /// The dockable widget pane of each column, top to bottom, ending in a fill pane.
-    pub left_widgets: Entity,
-    pub extra_widgets: Entity,
-    pub right_widgets: Entity,
-    /// The content of the analytics selector widget.
-    pub analytics: Entity,
-}
-/// Tibia Global sidebar width; the sidebar cannot be resized.
-pub(super) const SIDEBAR_WIDTH: f32 = 176.;
-/// Tibia Global panel pane margins (PanelPane.qml): horizontal 6, vertical 4.
-pub(super) const PANEL_MARGIN: [f32; 2] = [6., 4.];
-
-mod regions;
-pub(super) use regions::setup;
+pub(crate) mod regions;
 
 #[cfg(test)]
 mod native_tests;
-
-pub(super) fn open_quests(owner: &mut HostOwner) {
-    journal::open_quests(owner);
-}
-pub(super) fn open_spells(owner: &mut HostOwner) {
-    journal::open_spells(owner);
-}
-
-pub(super) fn open_market(owner: &mut HostOwner) {
-    market::open(owner);
-}
-pub(super) fn open_party(owner: &mut HostOwner) {
-    if !owner.modal_active()
-        && let Some(play) = &owner.play
-    {
-        play.link.open_party();
-    }
-}
 
 #[cfg(test)]
 #[path = "native_tests/pointer_layout.rs"]
@@ -207,7 +123,7 @@ pub(crate) fn lifecycle_app(
 
 #[cfg(test)]
 pub(crate) fn lifecycle_open_journal(app: &mut App) {
-    journal::open_spells(&mut app.world_mut().non_send_mut::<super::owner::HostOwner>());
+    open_spells(&mut app.world_mut().non_send_mut::<super::owner::HostOwner>());
     app.update();
 }
 

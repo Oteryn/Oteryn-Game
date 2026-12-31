@@ -1,6 +1,6 @@
 //! Account roster and the selected character's heraldic card. The account API
 //! supplies no vocation or portrait. The same Oteryn crest identifies the game.
-use super::bridge::SelectionRequest;
+use super::super::selection_bridge::SelectionRequest;
 use super::*;
 use crate::bevy_shell::login::EntryArt;
 use oteryn_client_ui_bevy as source;

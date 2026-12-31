@@ -21,7 +21,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio_rustls::TlsAcceptor;
 use url::Url;
 
-#[path = "../src/native_entry/test_support/admitted.rs"]
+#[path = "../../../crates/client-play/src/native_entry/test_support/admitted.rs"]
 mod recorded_join;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;

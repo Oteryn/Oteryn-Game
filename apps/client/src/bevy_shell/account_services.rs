@@ -1,10 +1,10 @@
 //! Pre-admission account menu and Premium overview over the authenticated controllers.
 #[cfg(test)]
 mod batch26_mouse;
-mod bridge;
 mod commerce;
 #[cfg(test)]
 mod tests;
+use super::account_bridge::{Action, Screen};
 use super::{
     game_ui::{GameModal, modal::ModalGuard},
     owner::HostOwner,
@@ -15,8 +15,6 @@ use bevy::{
     prelude::*,
     ui_widgets::{Activate, ScrollArea},
 };
-pub(super) use bridge::Services;
-use bridge::{Action, Screen};
 use oteryn_client_ui_bevy as source;
 
 #[derive(Component)]

@@ -582,7 +582,7 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
     .init_asset::<Image>()
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<ButtonInput<MouseButton>>()
-    .init_resource::<super::super::hud::EquipmentWidget>()
+    .init_resource::<super::super::shared::EquipmentWidget>()
     .insert_non_send(host(link)?)
     .add_systems(
         Startup,
@@ -689,7 +689,7 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
         .trigger(bevy::ui_widgets::Activate { entity: blessings });
     assert!(
         app.world()
-            .resource::<super::super::hud::EquipmentWidget>()
+            .resource::<super::super::shared::EquipmentWidget>()
             .blessings
     );
     let minimise = button(&mut app, super::view::WidgetButton::Minimise)?;

@@ -1,7 +1,7 @@
 use super::*;
 
-impl crate::play::PlayLink {
-    pub(crate) fn test_proficiency_after_houses_world_edit(
+impl crate::window_tests::ProficiencyHousesFixture for crate::play::PlayLink {
+    fn test_proficiency_after_houses_world_edit(
         &self,
         world: &str,
         action: &str,

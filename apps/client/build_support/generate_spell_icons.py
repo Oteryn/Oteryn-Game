@@ -177,7 +177,7 @@ if __name__ == "__main__":
     parser.add_argument("spell_index", type=Path)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    output = CLIENT / "src/spell/icon_cells.rs"
+    output = ROOT / "crates/client-play/src/spell/icon_cells.rs"
     generated = generate(args.spell_index)
     if args.check:
         if output.read_text() != generated:

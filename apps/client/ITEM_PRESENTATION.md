@@ -53,8 +53,8 @@ Source evidence at base `9306b4eadb1209754d65ebd33c31c12291cce1fd`:
 - `crates/protocol-oteryn/src/world_map.rs:125`: per-placement appearance.
 - `crates/session/src/appearance_state/item_dictionary.rs:7`: reference membership,
   with no appearance object mapping.
-- `apps/client/src/bevy_shell/game_ui/projection.rs:20`: unresolved artwork.
-- `apps/client/src/bevy_shell/game_ui/inventory/view.rs:340`: real stack overlay.
+- `crates/client-kit/src/bevy_shell/game_ui/projection.rs:20`: unresolved artwork.
+- `crates/client-items/src/bevy_shell/game_ui/inventory/view.rs:340`: real stack overlay.
 
 Existing guard test (unchanged):
 `bevy_shell::game_ui::projection::tests::unavailable_item_appearance_builds_one_visible_source_label`.

@@ -440,7 +440,7 @@ fn double_play_and_abandoned_picker_cannot_publish_an_obsolete_selection() -> Te
     })
 }
 
-#[path = "../src/native_entry/test_support/admitted.rs"]
+#[path = "../../../crates/client-play/src/native_entry/test_support/admitted.rs"]
 mod admission_fixture;
 
 #[test]

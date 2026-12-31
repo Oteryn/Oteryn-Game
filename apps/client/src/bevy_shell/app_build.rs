@@ -98,9 +98,10 @@ pub(super) fn build_app(
         PostUpdate,
         audit::capture_on_key.after(game_ui::viewport::project),
     );
-    app.init_non_send::<input::NativeInput>().add_systems(
+    app.init_non_send::<input_route::NativeInput>().add_systems(
         Update,
-        input::route
+        input_route::route
+            .in_set(input::RouteInput)
             .before(login::keyboard)
             .before(selection::keyboard)
             .before(ui::keyboard)
@@ -133,6 +134,7 @@ pub(super) fn build_app(
     hints::install(&mut app);
     local_art::skin::install(&mut app);
     login::install(&mut app);
+    crate::play::set_npc_mark(local_art::npc_talk_mark);
     scene::picture::install(&mut app);
     scene::smooth::install(&mut app);
     scene::upload::install(&mut app);
@@ -168,26 +170,5 @@ pub(super) fn smoke_exit(mut frames: Local<u8>, mut exit: MessageWriter<AppExit>
     *frames = frames.saturating_add(1);
     if *frames == 3 {
         exit.write(AppExit::Success);
-    }
-}
-
-pub(super) fn poll_owner(
-    mut owner: NonSendMut<HostOwner>,
-    window: Query<&Window, With<PrimaryWindow>>,
-    viewport: Res<game_ui::viewport::WorldViewport>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    if owner.phase != owner::Phase::Closed
-        && let Ok(window) = window.single()
-    {
-        let size = if viewport.size.x > 0 && viewport.size.y > 0 {
-            viewport.size.to_array()
-        } else {
-            [window.physical_width(), window.physical_height()]
-        };
-        owner.poll(size);
-        if owner.phase == owner::Phase::Closed {
-            exit.write(AppExit::Success);
-        }
     }
 }

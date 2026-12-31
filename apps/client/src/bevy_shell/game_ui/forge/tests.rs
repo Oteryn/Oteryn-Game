@@ -89,7 +89,7 @@ fn fixture(p: Panel) -> Result<Fixture, Error> {
         .insert_non_send(owner)
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
-    super::super::install::install_scroll_memory(&mut app);
+    super::super::dialog::install_scroll_memory(&mut app);
     install(&mut app);
     app.update();
     Ok((app, commands, outbox))

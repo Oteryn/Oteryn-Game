@@ -90,7 +90,7 @@ class RoutingTests(unittest.TestCase):
         path = Path(os.environ.get('OTERYN_PG_REPLAY_TEST_WORKFLOW',
                     str(Path(__file__).resolve().parents[2] / '.github/workflows/pr-postgres-harness.yml')))
         text = path.read_text()
-        self.assertTrue('nextest archive --locked -p oteryn-client --lib' in text, "missing checked-in route: " + 'nextest archive --locked -p oteryn-client --lib')
+        self.assertTrue('nextest archive --locked -p oteryn-client-play --lib' in text, "missing checked-in route: " + 'nextest archive --locked -p oteryn-client-play --lib')
         self.assertTrue('pg_client_capture_replays.py plan' in text, "missing checked-in route: " + 'pg_client_capture_replays.py plan')
         self.assertTrue('pg_client_capture_replays.py run' in text, "missing checked-in route: " + 'pg_client_capture_replays.py run')
         self.assertTrue('needs.build.outputs.client_replay_sha256' in text, "missing checked-in route: " + 'needs.build.outputs.client_replay_sha256')

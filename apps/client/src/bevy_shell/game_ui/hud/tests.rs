@@ -201,7 +201,7 @@ fn stale_or_modal_battle_actions_do_not_reach_current_session() -> TestResult {
 #[cfg(feature = "live-ui")]
 #[test]
 fn offline_preview_fills_both_bars_only_while_active() -> TestResult {
-    use crate::bevy_shell::hud_preview::Preview;
+    use crate::bevy_shell::preview_mode::Preview;
     let (mut app, _commands, _outbox) = app_with_vitals(None)?;
     app.insert_resource(Preview);
     app.update();
@@ -632,7 +632,7 @@ fn combat_column_follows_the_reference_order() -> TestResult {
 #[cfg(feature = "live-ui")]
 #[test]
 fn offline_filters_reflow_without_losing_actions() -> TestResult {
-    use crate::bevy_shell::hud_preview::Preview;
+    use crate::bevy_shell::preview_mode::Preview;
     let (mut app, _, _) = app()?;
     let filters = |app: &mut App| {
         app.world_mut()
@@ -664,7 +664,7 @@ fn offline_filters_reflow_without_losing_actions() -> TestResult {
 #[cfg(feature = "live-ui")]
 #[test]
 fn offline_combat_expander_shows_disabled_pvp_controls() -> TestResult {
-    use crate::bevy_shell::hud_preview::Preview;
+    use crate::bevy_shell::preview_mode::Preview;
     let (mut app, mut commands, _) = app()?;
     app.insert_resource(Preview);
     app.update();

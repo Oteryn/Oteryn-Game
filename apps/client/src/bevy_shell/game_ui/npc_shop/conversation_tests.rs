@@ -304,9 +304,9 @@ fn retained_reply_boundary_rejects_changed_actor_or_server_context_before_mutati
     Ok(())
 }
 
-impl crate::play::PlayLink {
+impl crate::window_tests::AldoRepairFixture for crate::play::PlayLink {
     /// Runs both native clicks against the link owned by the wire-backed repair scenario.
-    pub(crate) fn click_bevy_aldo_repair(self) -> Result {
+    fn click_bevy_aldo_repair(self) -> Result {
         let mut host = HostOwner::new(None)?;
         self.use_shared_frontend();
         let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;

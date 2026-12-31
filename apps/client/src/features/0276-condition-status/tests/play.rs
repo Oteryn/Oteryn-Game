@@ -1,10 +1,8 @@
 #[cfg(bevy_shell)]
 #[test]
 fn conditions_shortcut_opens_detail_window_with_refresh()
--> Result<(), crate::play::feature_0276_condition_status::protocol::test_support::Error> {
-    use crate::play::feature_0276_condition_status::protocol::test_support::{
-        StatusWindowTest, scenario,
-    };
+-> Result<(), crate::window_tests::status_support::Error> {
+    use crate::window_tests::status_support::{StatusWindowTest, scenario};
     use oteryn_session::{
         CommandStatus,
         condition_status::{ActiveCondition, ConditionStatus},
@@ -46,8 +44,9 @@ fn conditions_shortcut_opens_detail_window_with_refresh()
         fixture.wait_for(|app| StatusWindowTest::tells(app, &["Poison | 3s"]))?;
         fixture.click("Refresh")?;
         fixture.reply(492, 3, CommandStatus::Rejected, &[])?;
-        fixture
-            .wait_for(|app| StatusWindowTest::tells(app, &["Conditions could not be refreshed. Try Refresh."]))?;
+        fixture.wait_for(|app| {
+            StatusWindowTest::tells(app, &["Conditions could not be refreshed. Try Refresh."])
+        })?;
         fixture.click("Close")?;
         assert!(!StatusWindowTest::tells(&fixture.app, &["Conditions"]));
         Ok(())

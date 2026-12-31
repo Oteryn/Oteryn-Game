@@ -456,7 +456,7 @@ fn quick_loot_can_add_carried_item_and_remove_confirmed_filter_entry() -> TestRe
             },
         },
     )]);
-    super::super::install::install_scroll_memory(&mut app);
+    super::super::dialog::install_scroll_memory(&mut app);
     open(&mut app)?;
     fn named(app: &mut App, name: &str) -> Result<Entity, Box<dyn std::error::Error>> {
         app.world_mut()

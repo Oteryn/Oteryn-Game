@@ -8,8 +8,9 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
-const CAPTURE: &str =
-    include_str!("../src/features/0179-hotkey-equip/tests/carried_equip_capture.txt");
+const CAPTURE: &str = include_str!(
+    "../../../crates/client-play/src/features/0179-hotkey-equip/tests/carried_equip_capture.txt"
+);
 
 #[test]
 fn q02_native_replays_nested_carried_equip() -> Result<(), Error> {

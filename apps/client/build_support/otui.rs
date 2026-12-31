@@ -463,7 +463,7 @@ fn compile(source: &str) -> Result<String, String> {
             "openCyclopediaMap()" => "None",
             other => return Err(format!("OTUI unsupported action {other}")),
         };
-        out.push_str(&format!("pub(super) const {name}_BUTTON: (Option<crate::play::MinimapNavigation>,f32,f32) = ({action},{w}.0,{h}.0);\n"));
+        out.push_str(&format!("pub const {name}_BUTTON: (Option<crate::play::MinimapNavigation>,f32,f32) = ({action},{w}.0,{h}.0);\n"));
     }
     for id in [
         "quickLoot",
@@ -575,7 +575,7 @@ fn action_layout(source: &str, side: bool) -> Result<String, String> {
 fn action_styles() -> Result<String, String> {
     let mut output = String::new();
     for (side, file) in [(false, "actionbar.otui"), (true, "sideactionbar.otui")] {
-        let local = std::path::Path::new("build_support/otclient").join(file);
+        let local = std::path::Path::new("../../apps/client/build_support/otclient").join(file);
         let path = std::env::var_os("OTERYN_OTUI_ROOT")
             .map(|r| {
                 std::path::PathBuf::from(r)
@@ -597,18 +597,20 @@ fn action_styles() -> Result<String, String> {
 }
 
 pub fn emit() -> Result<(), String> {
-    let path = "src/bevy_shell/game_ui/sidebar.otui";
+    let path = "../../apps/client/src/bevy_shell/game_ui/sidebar.otui";
     println!("cargo:rerun-if-changed={path}");
-    println!("cargo:rerun-if-changed=src/bevy_shell/game_ui/cyclopedia_strip.otui");
-    println!("cargo:rerun-if-changed=build_support/otui.rs");
+    println!(
+        "cargo:rerun-if-changed=../../apps/client/src/bevy_shell/game_ui/cyclopedia_strip.otui"
+    );
+    println!("cargo:rerun-if-changed=../../apps/client/build_support/otui.rs");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?);
     println!("cargo:rerun-if-env-changed=OTERYN_OTUI_ROOT");
     let source_path = if let Some(root) = std::env::var_os("OTERYN_OTUI_ROOT") {
         let root = std::path::PathBuf::from(root);
-        let importer = "build_support/import_otui.py";
+        let importer = "../../apps/client/build_support/import_otui.py";
         let target = out.join("otui-import");
         println!("cargo:rerun-if-changed={importer}");
-        println!("cargo:rerun-if-changed=build_support/otui_anchors.py");
+        println!("cargo:rerun-if-changed=../../apps/client/build_support/otui_anchors.py");
         for dir in ["modules", "data/styles"] {
             println!("cargo:rerun-if-changed={}", root.join(dir).display());
         }

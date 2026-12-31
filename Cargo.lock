@@ -5431,9 +5431,17 @@ dependencies = [
  "bevy_utils",
  "fs2",
  "oteryn-client-assets",
+ "oteryn-client-character",
+ "oteryn-client-cyclopedia",
  "oteryn-client-domain",
+ "oteryn-client-hud",
+ "oteryn-client-items",
+ "oteryn-client-kit",
+ "oteryn-client-options",
+ "oteryn-client-play",
  "oteryn-client-runtime",
  "oteryn-client-simulation",
+ "oteryn-client-trade",
  "oteryn-client-ui",
  "oteryn-client-ui-bevy",
  "oteryn-diagnostics",
@@ -5484,10 +5492,181 @@ dependencies = [
 ]
 
 [[package]]
+name = "oteryn-client-character"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_tasks",
+ "oteryn-client-kit",
+ "oteryn-client-play",
+ "oteryn-client-runtime",
+ "oteryn-client-ui",
+ "oteryn-client-ui-bevy",
+ "oteryn-foundation",
+ "oteryn-input-actions",
+ "oteryn-platform-client",
+ "oteryn-protocol-oteryn",
+ "oteryn-renderer",
+ "oteryn-session",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "oteryn-client-cyclopedia"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "oteryn-client-assets",
+ "oteryn-client-kit",
+ "oteryn-client-play",
+ "oteryn-client-runtime",
+ "oteryn-client-ui",
+ "oteryn-client-ui-bevy",
+ "oteryn-protocol-oteryn",
+ "oteryn-renderer",
+ "oteryn-session",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "oteryn-client-domain"
 version = "0.1.0"
 dependencies = [
  "oteryn-foundation",
+]
+
+[[package]]
+name = "oteryn-client-hud"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_tasks",
+ "fs2",
+ "oteryn-client-assets",
+ "oteryn-client-domain",
+ "oteryn-client-kit",
+ "oteryn-client-play",
+ "oteryn-client-runtime",
+ "oteryn-client-ui",
+ "oteryn-client-ui-bevy",
+ "oteryn-renderer",
+ "oteryn-session",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "oteryn-client-items"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_tasks",
+ "oteryn-client-kit",
+ "oteryn-client-play",
+ "oteryn-client-runtime",
+ "oteryn-client-ui",
+ "oteryn-client-ui-bevy",
+ "oteryn-input-actions",
+ "oteryn-renderer",
+ "oteryn-session",
+ "tokio",
+]
+
+[[package]]
+name = "oteryn-client-kit"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_ecs",
+ "bevy_tasks",
+ "oteryn-client-assets",
+ "oteryn-client-domain",
+ "oteryn-client-play",
+ "oteryn-client-runtime",
+ "oteryn-client-ui",
+ "oteryn-client-ui-bevy",
+ "oteryn-foundation",
+ "oteryn-input-actions",
+ "oteryn-platform-client",
+ "oteryn-platform-contracts",
+ "oteryn-protocol-oteryn",
+ "oteryn-renderer",
+ "oteryn-session",
+ "rcgen",
+ "rodio 0.21.1",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "oteryn-client-options"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_ecs",
+ "bevy_tasks",
+ "oteryn-client-assets",
+ "oteryn-client-kit",
+ "oteryn-client-play",
+ "oteryn-client-runtime",
+ "oteryn-client-ui",
+ "oteryn-client-ui-bevy",
+ "oteryn-input-actions",
+ "oteryn-renderer",
+ "oteryn-session",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "windows-sys 0.61.2",
+ "zip",
+]
+
+[[package]]
+name = "oteryn-client-play"
+version = "0.1.0"
+dependencies = [
+ "bevy_tasks",
+ "oteryn-client-assets",
+ "oteryn-client-domain",
+ "oteryn-client-runtime",
+ "oteryn-client-simulation",
+ "oteryn-client-ui",
+ "oteryn-error-codes",
+ "oteryn-foundation",
+ "oteryn-identity",
+ "oteryn-input-actions",
+ "oteryn-input-platform",
+ "oteryn-platform-client",
+ "oteryn-platform-contracts",
+ "oteryn-protocol-oteryn",
+ "oteryn-renderer",
+ "oteryn-session",
+ "oteryn-session-tcp",
+ "proptest",
+ "rcgen",
+ "rodio 0.21.1",
+ "rustix 1.1.7",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5505,6 +5684,25 @@ version = "0.1.0"
 dependencies = [
  "oteryn-client-domain",
  "oteryn-foundation",
+]
+
+[[package]]
+name = "oteryn-client-trade"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_tasks",
+ "oteryn-client-kit",
+ "oteryn-client-play",
+ "oteryn-client-runtime",
+ "oteryn-client-ui",
+ "oteryn-client-ui-bevy",
+ "oteryn-input-actions",
+ "oteryn-renderer",
+ "oteryn-session",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

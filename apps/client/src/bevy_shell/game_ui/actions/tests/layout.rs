@@ -100,7 +100,10 @@ fn action_bar_hide_in_three_rows_updates_the_hud_and_survives_reload() -> TestRe
         {
             let mut owner = app.world_mut().non_send_mut::<HostOwner>();
             let owner = &mut *owner;
-            owner.settings.apply_three_rows_checkbox_for_test(enabled)?;
+            crate::window_tests::ThreeRowsFixture::apply_three_rows_checkbox_for_test(
+                &mut owner.settings,
+                enabled,
+            )?;
             assert_eq!(owner.settings.preferences.action_bar.three_rows, enabled);
             let link = &owner.play.as_ref().ok_or("play")?.link;
             owner.settings.sync_bar_actions(link);

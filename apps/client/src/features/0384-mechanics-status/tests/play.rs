@@ -1,10 +1,8 @@
 #[cfg(bevy_shell)]
 #[test]
 fn mechanics_shortcut_opens_character_effects()
--> Result<(), crate::play::feature_0276_condition_status::protocol::test_support::Error> {
-    use crate::play::feature_0276_condition_status::protocol::test_support::{
-        StatusWindowTest, scenario,
-    };
+-> Result<(), crate::window_tests::status_support::Error> {
+    use crate::window_tests::status_support::{StatusWindowTest, scenario};
     use oteryn_session::{
         CommandStatus,
         condition_status::ConditionStatus,

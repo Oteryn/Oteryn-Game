@@ -1,6 +1,9 @@
 //! Optional diagnostics for interactive dev-tools builds only.
 //! Ctrl+Shift+F9 toggles the local inspector. OTERYN_DEV_REMOTE=1 opts in
-//! to read-only UI counters via JSON-RPC method oteryn/ui on localhost:15702.
+//! to JSON-RPC on localhost:15702: UI counters by method oteryn/ui, and the
+//! interface nodes of the game screen by the methods in `nodes`.
+
+mod nodes;
 
 use bevy::prelude::*;
 use bevy_inspector_egui::{
@@ -23,14 +26,19 @@ pub(super) fn install(app: &mut App) {
     .add_plugins(WorldInspectorPlugin::new().run_if(inspector_visible))
     .add_systems(Startup, attach_inspector.after(super::ui::setup));
 
-    if std::env::var("OTERYN_DEV_REMOTE").as_deref() == Ok("1") {
-        install_metrics(app);
-        app.add_plugins(
-            RemoteHttpPlugin::default()
-                .with_address(Ipv4Addr::LOCALHOST)
-                .with_port(15702),
-        );
+    install_remote(app, std::env::var("OTERYN_DEV_REMOTE").ok().as_deref());
+}
+
+fn install_remote(app: &mut App, switch: Option<&str>) {
+    if switch != Some("1") {
+        return;
     }
+    install_methods(app);
+    app.add_plugins(
+        RemoteHttpPlugin::default()
+            .with_address(Ipv4Addr::LOCALHOST)
+            .with_port(15702),
+    );
 }
 
 fn attach_inspector(mut commands: Commands, camera: Single<Entity, With<IsDefaultUiCamera>>) {
@@ -47,15 +55,16 @@ fn inspector_visible(keys: Res<ButtonInput<KeyCode>>, mut visible: Local<bool>) 
     *visible
 }
 
-fn install_metrics(app: &mut App) {
+fn install_methods(app: &mut App) {
     app.add_plugins(RemotePlugin::default());
     // Replace BRP's built-ins *before* installing the HTTP transport. Neither
-    // writes nor arbitrary component/resource reads should reach the client.
+    // arbitrary component writes and reads nor resources should reach the client.
     let mut methods = RemoteMethods::new();
     methods.insert(
         "oteryn/ui",
         RemoteMethodSystemId::Instant(app.world_mut().register_system(ui_metrics)),
     );
+    nodes::install(app, &mut methods);
     app.insert_resource(methods);
 }
 
@@ -78,12 +87,35 @@ fn ui_metrics(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_remote::http::{HostAddress, HostPort};
 
     #[test]
-    fn only_aggregate_ui_metrics_are_exposed() {
+    fn only_ui_metrics_and_interface_nodes_are_exposed() {
         let mut app = App::new();
-        install_metrics(&mut app);
-        let methods = app.world().resource::<RemoteMethods>();
-        assert_eq!(methods.methods(), ["oteryn/ui"]);
+        install_remote(&mut app, Some("1"));
+        let mut methods = app.world().resource::<RemoteMethods>().methods();
+        methods.sort();
+        assert_eq!(
+            methods,
+            [
+                "oteryn/ui",
+                "world.get_components",
+                "world.list_components",
+                "world.mutate_components",
+                "world.query"
+            ]
+        );
+        assert!(app.world().resource::<HostAddress>().0.is_loopback());
+        assert_eq!(app.world().resource::<HostPort>().0, 15702);
+    }
+
+    #[test]
+    fn nothing_listens_without_the_switch() {
+        for switch in [None, Some(""), Some("0"), Some("15702")] {
+            let mut app = App::new();
+            install_remote(&mut app, switch);
+            assert!(!app.is_plugin_added::<RemotePlugin>(), "{switch:?}");
+            assert!(!app.is_plugin_added::<RemoteHttpPlugin>(), "{switch:?}");
+        }
     }
 }

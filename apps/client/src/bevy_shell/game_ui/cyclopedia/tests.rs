@@ -635,7 +635,7 @@ fn character_stat_shortcuts_open_wheel_and_blessings() -> TestResult {
     let owner = app.world().non_send::<HostOwner>();
     assert!(owner.play.as_ref().ok_or("play")?.link.wheel_panel().open);
     let (mut app, mut commands, outbox) = fixture()?;
-    app.init_resource::<super::hud::EquipmentWidget>();
+    app.init_resource::<super::shared::EquipmentWidget>();
     command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
@@ -646,7 +646,7 @@ fn character_stat_shortcuts_open_wheel_and_blessings() -> TestResult {
     click(&mut app, Kind::Blessings)?;
     assert!(
         app.world()
-            .resource::<super::hud::EquipmentWidget>()
+            .resource::<super::shared::EquipmentWidget>()
             .blessings
     );
     Ok(())

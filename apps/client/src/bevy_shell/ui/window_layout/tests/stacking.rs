@@ -446,7 +446,7 @@ fn character_frame_menu_is_above_the_picker() -> TestResult {
     app.update();
     let overlay = app
         .world_mut()
-        .query_filtered::<Entity, With<crate::bevy_shell::selection::Picker>>()
+        .query_filtered::<Entity, With<crate::bevy_shell::game_ui::CharacterPicker>>()
         .single(app.world())?;
     show(&mut app, overlay)?;
     let panel = app

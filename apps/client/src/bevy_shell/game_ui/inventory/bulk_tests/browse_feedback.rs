@@ -81,7 +81,7 @@ fn text_control(app: &mut App, name: &str) -> Result<Entity> {
 fn tool(clicked: bool) -> Result<(Fixture, WorldTilePosition)> {
     let (mut app, commands, outbox) = app()?;
     outbox.bevy_browse_field_supported();
-    crate::bevy_shell::game_ui::install::install_container_tools(&mut app);
+    crate::bevy_shell::game_ui::container_tools::install(&mut app);
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
     let (x, y, floor) = owner.play.as_ref().ok_or("play")?.view.satellite_player();
     let position = WorldTilePosition {

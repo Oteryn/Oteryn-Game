@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     bevy_shell::{
         click_harness::{Client, SIZES, TestResult, scenario},
-        game_ui::{hud::EquipmentWidget, inventory::view::WidgetButton},
+        game_ui::{inventory::view::WidgetButton, shared::EquipmentWidget},
     },
     combat_input::PlayCommand,
 };
