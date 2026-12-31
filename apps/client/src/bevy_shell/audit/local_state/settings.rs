@@ -68,7 +68,6 @@ pub(super) fn read(p: &ReferencePreferences) -> Value {
             "hud_health": p.hud_health,
             "hud_mana": p.hud_mana,
             "hud_marks_other": p.hud_marks_other,
-            "minimap_zoom": p.minimap_zoom,
             "hud_marks_own": p.hud_marks_own,
             "hud_names": p.hud_names,
             "hud_npc_icons": p.hud_npc_icons,
@@ -126,6 +125,7 @@ pub(super) fn read(p: &ReferencePreferences) -> Value {
             "reward_chest": p.screenshots.reward_chest,
         },
     });
+    settings["hud"]["minimap_zoom"] = json!(p.minimap_zoom);
     settings["confirm_store_purchase"] = p.confirm_store_purchase.into();
     settings
 }
