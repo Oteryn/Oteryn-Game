@@ -94,7 +94,7 @@ pub fn activate(owner: &mut HostOwner, state: &mut State, action: &Control, inpu
     state.dirty = true;
     let mut prefs = owner.settings.preferences.clone();
     let familiars = &mut prefs.outfit_familiars;
-    let familiar = state.familiar.draft().map(str::to_owned);
+    let familiar = state.familiar.kept().map(str::to_owned);
     let presets = &mut prefs.outfit_presets;
     let draft = (
         std::array::from_fn(|index| panel.fields[index].clone()),
@@ -146,7 +146,10 @@ pub fn activate(owner: &mut HostOwner, state: &mut State, action: &Control, inpu
                 }
                 Control::Update if panel.preview().is_some() => {
                     presets.insert(name.clone(), draft);
-                    keep_familiar(familiars, name, familiar);
+                    // Without the owned familiars the player cannot have chosen another one.
+                    if familiar.is_some() || state.familiar.known() {
+                        keep_familiar(familiars, name, familiar);
+                    }
                 }
                 Control::Rename => {
                     let next = input.trim();

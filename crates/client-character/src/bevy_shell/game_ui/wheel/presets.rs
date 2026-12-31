@@ -34,6 +34,8 @@ enum Task {
     Rename,
     Export,
 }
+/// The name, source and code of a new preset.
+type Accepted = (String, usize, String);
 pub struct Dialog {
     pub root: Entity,
     task: Task,
@@ -47,13 +49,17 @@ pub struct Dialog {
     /// The lines of the export dialog.
     codes: Vec<String>,
     /// The accepted preset is on its way to the file.
-    saving: bool,
+    saving: Option<Accepted>,
     /// Why it did not get there.
     failed: String,
     buttons: Region<bool>,
     hint: Region<String>,
 }
 
+fn entered(dialog: &Dialog) -> Accepted {
+    let name = dialog.name.trim().to_owned();
+    (name, dialog.source, dialog.code.clone())
+}
 fn copied(dialog: &Dialog) -> NewWheelPreset {
     match dialog.source {
         COPY => NewWheelPreset::Copy(dialog.current.clone()),
@@ -66,7 +72,7 @@ fn refusal(dialog: &Dialog, link: &PlayLink, panel: &WheelPanel) -> Option<&'sta
     if dialog.task == Task::Export {
         return None;
     }
-    if dialog.saving {
+    if dialog.saving.is_some() {
         return Some("");
     }
     if dialog.task == Task::New && panel.preset_book.is_full() {
@@ -165,9 +171,11 @@ pub fn act(
             let done = match dialog.task {
                 Task::New => {
                     let source = copied(dialog);
-                    dialog.saving = link.wheel_new_preset(name, &source);
+                    dialog.saving = link
+                        .wheel_new_preset(name, &source)
+                        .then(|| entered(dialog));
                     let feedback = link.wheel_panel().preset_feedback;
-                    if !dialog.saving && feedback != panel.preset_feedback {
+                    if dialog.saving.is_none() && feedback != panel.preset_feedback {
                         dialog.failed = feedback;
                     }
                     // The dialog closes when the preset is in the file.
@@ -359,7 +367,7 @@ fn open(
         choices,
         field,
         codes,
-        saving: false,
+        saving: None,
         failed: String::new(),
         buttons: Region::new(buttons),
         hint: Region::new(hint),
@@ -421,15 +429,20 @@ pub(super) fn project_dialog(
             }
         }
     }
-    let saved = dialog.saving && !play.link.wheel_presets_saving();
+    let saved = if play.link.wheel_presets_saving() {
+        None
+    } else {
+        dialog.saving.take()
+    };
     let panel = play.link.wheel_panel();
-    if saved {
-        dialog.saving = false;
-        if panel.preset_book.0.contains_key(dialog.name.trim()) {
+    if let Some(accepted) = saved {
+        if !panel.preset_book.0.contains_key(&accepted.0) {
+            dialog.failed.clone_from(&panel.preset_feedback);
+        } else if entered(dialog) == accepted {
             close(&mut commands, state.bypass_change_detection());
             return;
         }
-        dialog.failed.clone_from(&panel.preset_feedback);
+        // What the player entered since then is another preset.
     }
     let refused = refusal(dialog, &play.link, &panel);
     let export = dialog.task == Task::Export;

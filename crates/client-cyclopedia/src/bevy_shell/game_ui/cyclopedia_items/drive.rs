@@ -123,21 +123,33 @@ fn browse(state: &mut State, panel: &Panel, link: &crate::play::PlayLink) -> boo
         link.item_catalogue_request(0);
         return true;
     }
-    if state.want.is_empty() || loaded(panel).is_some_and(|loaded| loaded == state.want) {
+    let listed = loaded(panel);
+    if state.want.is_empty() || listed.as_ref() == Some(&state.want) {
+        // Back at the list whose next page a request in between took away.
+        if let Some((list, next)) = state.left.take()
+            && listed.as_ref() == Some(&list)
+        {
+            link.item_catalogue_restore(&list.search, &list.category, next);
+        }
         return false;
     }
     if state.asked.as_ref() == Some(&state.want) {
         // Refused: the list stays as it was, and a new click asks again.
         refused(&mut state.notice, panel);
-        state.want = loaded(panel).unwrap_or_default();
+        state.want = listed.unwrap_or_default();
         state.asked = None;
         state.choose_first = false;
+        let next = state.left.take().and_then(|(_, next)| next);
         let list = &state.want;
-        link.item_catalogue_restore(&list.search, &list.category, state.left_next);
+        link.item_catalogue_restore(&list.search, &list.category, next);
         return false;
     }
     state.asked = Some(state.want.clone());
-    state.left_next = panel.catalogue_next;
+    // A second request before the first one was answered leaves the same list behind, whose next
+    // page the first one already took away.
+    if state.left.as_ref().map(|(list, _)| list) != listed.as_ref() {
+        state.left = listed.map(|list| (list, panel.catalogue_next));
+    }
     link.item_catalogue_filter(&state.want.search, &state.want.category);
     link.item_catalogue_request(0);
     true

@@ -2,8 +2,9 @@
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
     game_ui::live_client_tests::{Live, batch17_script::visible_texts},
+    owner::HostOwner,
 };
-use bevy::prelude::App;
+use bevy::prelude::{App, Entity};
 use oteryn_protocol_oteryn::appearance::{
     Binding, CAPABILITY_APPEARANCE_V1, COMMAND_TYPE_APPEARANCE_CHANGE, Catalogue,
     Change as OutfitChange, Context, EntityRef, Look, OutfitOption, SNAPSHOT_TYPE_APPEARANCE,
@@ -291,6 +292,120 @@ fn a_preset_brings_its_familiar_back() -> TestResult {
         })?;
         live.shows(CHOSEN)?;
         save(&mut live)?;
+        Ok(())
+    })
+}
+
+/// The outfit window before the server has named the owned familiars, with a preset of the
+/// second one. The number is the open question's.
+fn preset_before_the_familiars() -> TestResult<(Live, u64)> {
+    let looks = looks(Some(Selected {
+        selection: Selection {
+            outfit_key: "knight".into(),
+            colours: [0; 4],
+            addons: 0,
+            mount_key: None,
+        },
+        revision: 1,
+        provenance: "content-1".into(),
+    }))?;
+    let mut live = Live::new(
+        SIZES[0],
+        &[
+            6,
+            CAPABILITY_APPEARANCE_V1,
+            CAPABILITY_FAMILIAR_APPEARANCE_V1,
+        ],
+        &[DomainSnapshot {
+            domain_id: STATE_DOMAIN_APPEARANCE,
+            revision: 1,
+            snapshot_type: SNAPSHOT_TYPE_APPEARANCE,
+            payload: &looks,
+        }],
+    )?;
+    live.client.press_chord("Ctrl+Alt+A")?;
+    let (id, _) = live.request(QUERY)?;
+    live.client.link()?.appearance_edit(4, "content-1".into());
+    press(&mut live, "Create preset")?;
+    live.client
+        .wait("the preset", |app| preset(app).is_some())?;
+    let mut owner = live.client.app.world_mut().non_send_mut::<HostOwner>();
+    let familiars = &mut owner.settings.preferences.outfit_familiars;
+    familiars.insert(PRESET.into(), KEYS[1].0.into());
+    live.client.click_scrolled("the preset", preset)?;
+    Ok((live, id))
+}
+
+/// The name of the first preset.
+const PRESET: &str = "New Preset";
+
+fn preset(app: &mut App) -> Option<Entity> {
+    use super::{Action, Kind, presets::Control};
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Action)>()
+        .iter(world)
+        .find_map(|(entity, action)| {
+            matches!(action.kind, Kind::Preset(Control::Apply(_))).then_some(entity)
+        })
+}
+
+/// OK right after a preset: its familiar goes out as soon as the owned ones are known, and the
+/// outfit after it.
+#[test]
+fn ok_waits_for_the_familiar_of_a_preset() -> TestResult {
+    scenario(|| {
+        for refused in [false, true] {
+            let (mut live, mut id) = preset_before_the_familiars()?;
+            if refused {
+                live.reply(id, CommandStatus::Rejected, &[])?;
+                live.client.wait("the refusal", |app| {
+                    visible_texts(app)
+                        .iter()
+                        .any(|text| text.contains("Owned familiars are unavailable"))
+                })?;
+            }
+            press(&mut live, "OK")?;
+            if refused {
+                (id, _) = live.request(QUERY)?;
+            }
+            // Any other command before this one fails the test.
+            live.reply(id, CommandStatus::Accepted, &view(4, 0)?)?;
+            let (id, payload) = live.request(CHANGE)?;
+            let change = Change {
+                root_revision: 4,
+                key: KEYS[1].0.into(),
+            };
+            assert_eq!(Change::decode(&payload), Some(change));
+            live.reply(id, CommandStatus::Accepted, &view(5, 1)?)?;
+            live.request(COMMAND_TYPE_APPEARANCE_CHANGE)?;
+        }
+        Ok(())
+    })
+}
+
+/// A preset saved again before the owned familiars are known keeps its familiar.
+#[test]
+fn an_updated_preset_keeps_its_familiar_while_the_owned_ones_are_unknown() -> TestResult {
+    scenario(|| {
+        for refused in [false, true] {
+            let (mut live, id) = preset_before_the_familiars()?;
+            if refused {
+                live.reply(id, CommandStatus::Rejected, &[])?;
+                live.client.wait("the refusal", |app| {
+                    visible_texts(app)
+                        .iter()
+                        .any(|text| text.contains("Owned familiars are unavailable"))
+                })?;
+            }
+            press(&mut live, "Update preset")?;
+            for _ in 0..5 {
+                live.client.app.update();
+            }
+            let owner = live.client.app.world().non_send::<HostOwner>();
+            let familiars = &owner.settings.preferences.outfit_familiars;
+            assert_eq!(familiars.get(PRESET).map(String::as_str), Some(KEYS[1].0));
+        }
         Ok(())
     })
 }

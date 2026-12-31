@@ -46,7 +46,8 @@ impl Finding {
 struct Actors {
     /// Where each actor in view stands, and since when.
     last: BTreeMap<EntityRef, (ActorPosition, Instant)>,
-    still: BTreeSet<EntityRef>,
+    /// The most actors that stood long at the same time.
+    still: usize,
     seen: BTreeSet<EntityRef>,
     moved: BTreeSet<EntityRef>,
     faced: u32,
@@ -56,6 +57,7 @@ struct Actors {
 impl Actors {
     fn observe<'a>(&mut self, rows: impl Iterator<Item = &'a WorldSpatialEntity>, now: Instant) {
         let mut current = BTreeMap::new();
+        let mut still = 0;
         for row in rows {
             self.seen.insert(row.entity);
             let last = self.last.get(&row.entity);
@@ -64,7 +66,7 @@ impl Actors {
                 .map_or(now, |(_, since)| *since);
             current.insert(row.entity, (row.position, since));
             if now.duration_since(since) >= STILL {
-                self.still.insert(row.entity);
+                still += 1;
             }
             let Some((before, _)) = last else {
                 continue;
@@ -87,6 +89,7 @@ impl Actors {
                 None => {}
             }
         }
+        self.still = self.still.max(still);
         // An actor that left the view and came back elsewhere has not been seen walking.
         self.last = current;
     }
@@ -94,7 +97,7 @@ impl Actors {
     /// `walkers`: so many standing actors, none of them seen walking, are a fault.
     fn judge(&self, name: &str, walkers: Option<usize>) -> [Finding; 2] {
         let (seen, moved) = (self.seen.len(), self.moved.len());
-        let still = self.still.len();
+        let still = self.still;
         let walking = if moved > 0 {
             Verdict::Works
         } else if walkers.is_some_and(|walkers| still >= walkers) {
@@ -237,6 +240,19 @@ mod tests {
         assert_eq!(standing(2, 9, STILL), (untested, untested));
         assert_eq!(standing(3, 9, STILL / 2), (untested, untested));
         assert_eq!(standing(0, 0, STILL), (untested, untested));
+    }
+
+    #[test]
+    fn monsters_that_stand_one_after_another_are_not_broken() {
+        let start = Instant::now();
+        let mut motion = Motion::default();
+        for id in 0..3_u8 {
+            let rows = [actor(id, EntityKind::Creature, 5, 5, StepDirection::South)];
+            let met = start + STILL * 2 * u32::from(id);
+            motion.observe(&rows, met);
+            motion.observe(&rows, met + STILL);
+        }
+        assert_eq!(verdicts(&motion)[0], Verdict::NotTested);
     }
 
     #[test]

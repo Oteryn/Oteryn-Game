@@ -18,7 +18,9 @@ use oteryn_client_ui::{
     world_interaction::menu::{Menu, Target},
 };
 use oteryn_renderer::TileCoord;
-use oteryn_session::{ActorPosition, ChatLine, EntityRef, ItemEntry, ItemMoveDestination};
+use oteryn_session::{
+    ActorPosition, ChatLine, ChatSpeechMode, EntityRef, ItemEntry, ItemMoveDestination,
+};
 use std::{
     num::NonZeroU32,
     time::{Duration, Instant},
@@ -26,6 +28,9 @@ use std::{
 
 /// How long the server gets to answer one deed.
 const ANSWER: Duration = Duration::from_secs(6);
+/// How long it gets to move a worn item. The client waits ten seconds for such an answer, and an
+/// item that comes off late still has to go back on.
+const ITEM_ANSWER: Duration = Duration::from_secs(12);
 /// How long the character may stand still on its way to an NPC before it tries another tile.
 const STUCK: Duration = Duration::from_secs(4);
 const TILES_PER_NPC: usize = 4;
@@ -51,8 +56,8 @@ enum Stage {
     Use(usize),
     TakeOff,
     NextNpc,
-    /// How many such lines the chat held before the speech, and the player's own chat mode.
-    Said(usize, ComposerMode),
+    /// The chat before the speech, and the player's own chat mode.
+    Said(Vec<ChatLine>, ComposerMode),
     Casting {
         name: String,
         mana: u32,
@@ -139,11 +144,20 @@ fn packed(now: &[ItemEntry], before: &[ItemEntry], item: ItemEntry) -> Option<It
         .copied()
 }
 
-fn own_lines(lines: &[ChatLine]) -> usize {
-    lines
-        .iter()
-        .filter(|line| matches!(line, ChatLine::Local { text, .. } if text == SPEECH))
-        .count()
+/// Whether `own` said the speech after the chat read `before`. A full chat drops its oldest
+/// line for each new one, so the lines are compared and not counted.
+fn spoke(before: &[ChatLine], now: &[ChatLine], own: [u8; 16]) -> bool {
+    let kept = (0..=before.len().min(now.len()))
+        .rev()
+        .find(|kept| before[before.len() - kept..] == now[..*kept])
+        .unwrap_or(0);
+    now[kept..].iter().any(|line| {
+        matches!(
+            line,
+            ChatLine::Local { speaker, mode: ChatSpeechMode::Say, text, .. }
+                if speaker.identity == own && text == SPEECH
+        )
+    })
 }
 
 fn move_item(
@@ -189,11 +203,16 @@ impl Deeds {
         Some(rows.iter().find(|row| row.entity == npc)?.position)
     }
 
+    /// The server had its time to answer the current deed.
+    fn late(&self, now: Instant) -> bool {
+        let answer = if self.item_off() { ITEM_ANSWER } else { ANSWER };
+        self.since
+            .is_some_and(|since| now.duration_since(since) >= answer)
+    }
+
     /// Goes on with the current deed; `true` when all of them are over.
     pub fn advance(&mut self, now: Instant, play: &ActivePlay) -> bool {
-        let late = self
-            .since
-            .is_some_and(|since| now.duration_since(since) >= ANSWER);
+        let late = self.late(now);
         match &self.stage {
             Stage::Say => {
                 // A player who has the chat switched off turns it on first.
@@ -201,14 +220,16 @@ impl Deeds {
                 play.link.chat_set_mode(ComposerMode::On);
                 play.link.chat_console_tab(ConsoleTab::All);
                 play.link.open_chat();
-                let before = own_lines(&play.link.chat_panel().lines);
+                let before = play.link.chat_panel().lines;
                 play.link.chat_text(SPEECH.into());
                 play.link.chat_request(Mode::Say, "");
                 self.enter(now, Stage::Said(before, mode));
             }
-            &Stage::Said(before, mode) => {
+            Stage::Said(before, mode) => {
+                let mode = *mode;
                 let chat = play.link.chat_panel();
-                if own_lines(&chat.lines) > before {
+                let own = play.view.scene().own_identity();
+                if own.is_some_and(|own| spoke(before, &chat.lines, own)) {
                     self.found("chat_say", Verdict::Works, "the own line came back");
                     play.link.chat_set_mode(mode);
                     self.stage = Stage::Cast;
@@ -594,6 +615,7 @@ impl Deeds {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oteryn_session::ChatSpeaker;
 
     #[test]
     fn a_survey_cut_off_with_an_item_off_is_broken() -> Result<(), Box<dyn std::error::Error>> {
@@ -627,7 +649,7 @@ mod tests {
         assert_eq!(put_on(Stage::PuttingOn { slot, item }), broken);
         let untouched = Some(Verdict::NotTested);
         assert_eq!(put_on(Stage::NextNpc), (false, untouched));
-        let speaking = Stage::Said(0, ComposerMode::Off);
+        let speaking = Stage::Said(Vec::new(), ComposerMode::Off);
         assert_eq!(put_on(speaking), (true, untouched));
         Ok(())
     }
@@ -640,6 +662,71 @@ mod tests {
             count: NonZeroU32::MIN,
             sub_type: 0,
         })
+    }
+
+    #[test]
+    fn only_a_new_line_of_the_character_itself_shows_that_it_spoke()
+    -> Result<(), Box<dyn std::error::Error>> {
+        const OWN: [u8; 16] = [1; 16];
+        let line = |identity, mode, text: &str| -> Result<_, Box<dyn std::error::Error>> {
+            Ok(ChatLine::Local {
+                speaker: ChatSpeaker {
+                    identity,
+                    generation: 1_u64.try_into()?,
+                },
+                speaker_name: "Someone".into(),
+                mode,
+                text: text.into(),
+                position: ActorPosition {
+                    x: 100,
+                    y: 100,
+                    floor: 7,
+                },
+            })
+        };
+        let said = line(OWN, ChatSpeechMode::Say, SPEECH)?;
+        let before = [said.clone(), line([2; 16], ChatSpeechMode::Say, "hi")?];
+        let after = |new: ChatLine| [before[0].clone(), before[1].clone(), new];
+        assert!(!spoke(&before, &before, OWN));
+        assert!(spoke(&before, &after(said.clone()), OWN));
+        for (identity, mode) in [
+            ([2; 16], ChatSpeechMode::Say),
+            (OWN, ChatSpeechMode::Whisper),
+            (OWN, ChatSpeechMode::Yell),
+        ] {
+            assert!(!spoke(&before, &after(line(identity, mode, SPEECH)?), OWN));
+        }
+        // A full chat drops its first line for the new one: the count stays.
+        assert!(spoke(&before, &[before[1].clone(), said], OWN));
+        Ok(())
+    }
+
+    #[test]
+    fn an_item_that_comes_off_late_is_still_put_back() -> Result<(), Box<dyn std::error::Error>> {
+        let start = Instant::now();
+        let item = item(7)?;
+        let slot = Slot {
+            label: "Head",
+            destination: ItemMoveDestination::MainBackpack,
+            item: Some(item),
+            available: true,
+        };
+        let late = |stage, seconds| {
+            let deeds = Deeds {
+                stage,
+                since: Some(start),
+                ..Deeds::default()
+            };
+            deeds.late(start + Duration::from_secs(seconds))
+        };
+        // The client itself gives an answer up after ten seconds.
+        for seconds in [7, 10] {
+            assert!(!late(Stage::TakingOff { slot, item }, seconds));
+            assert!(!late(Stage::PuttingOn { slot, item }, seconds));
+        }
+        assert!(late(Stage::TakingOff { slot, item }, 12));
+        assert!(late(Stage::Said(Vec::new(), ComposerMode::Off), 7));
+        Ok(())
     }
 
     #[test]

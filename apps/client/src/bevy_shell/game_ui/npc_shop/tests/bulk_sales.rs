@@ -248,3 +248,86 @@ fn sell_all_asks_again_until_every_stack_of_a_type_is_sold() -> Result {
     assert!(next(&mut commands).is_none());
     Ok(())
 }
+
+/// The server sells out of a bag the player has not opened, whose stacks the client cannot see.
+#[test]
+fn sell_all_asks_again_for_the_stacks_in_a_closed_bag() -> Result {
+    const BAG_LOOK: u16 = 77;
+    let (mut host, mut commands, outbox) = fixture()?;
+    let play = host.play.as_mut().ok_or("play")?;
+    play.view.fixture_container(BAG_LOOK);
+    let mut window = play.link.npc_shop_panel().live.window;
+    window.offers = vec![npc_service::NpcOffer {
+        item_definition_ref: 42,
+        count: 1,
+        side: NpcTradeSide::Sell,
+        unit_price: 7,
+    }];
+    let carried = |sequence, base, stacks| -> std::result::Result<_, Box<dyn std::error::Error>> {
+        let mut value = one_type(stacks)?;
+        value.entries.push(oteryn_session::ItemEntry {
+            appearance_id: BAG_LOOK,
+            handle: 50.try_into()?,
+            item_definition_ref: 2.try_into()?,
+            count: 1.try_into()?,
+            sub_type: 0,
+        });
+        Ok(SessionEvent::Inventory(AppliedDelta {
+            server_sequence: sequence,
+            base_revision: base,
+            new_revision: base + 1,
+            value,
+        }))
+    };
+    outbox.push(vec![
+        SessionEvent::NpcTradeWindow(AppliedDelta {
+            server_sequence: 8,
+            base_revision: 7,
+            new_revision: 8,
+            value: window,
+        }),
+        carried(9, 0, 20)?,
+    ]);
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        source::GlobalUiPlugin,
+    ))
+    .init_asset::<Image>()
+    .init_asset::<Font>()
+    .init_resource::<InputFocus>()
+    .insert_non_send(host)
+    .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    app.update();
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Action)>()
+        .iter(app.world())
+        .find_map(|(e, a)| matches!(a.kind, Kind::SellAll).then_some(e))
+        .ok_or("sell all")?;
+    app.world_mut().trigger(Activate { entity: button });
+    assert!(matches!(next(&mut commands), Some(PlayCommand::NpcShop(_))));
+    outbox.bevy_npc_units_sold(20);
+    outbox.push(vec![carried(10, 1, 0)?]);
+    app.update();
+    app.update();
+    // No stack is in sight any more, but the closed bag may hold some.
+    assert!(matches!(
+        next(&mut commands),
+        Some(PlayCommand::NpcShop(request)) if request.0.offer_index == 0
+    ));
+    // It held none: the player still reads what was sold.
+    outbox.bevy_npc_sale_rejected();
+    app.update();
+    app.update();
+    assert!(next(&mut commands).is_none());
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == "Sold 20 units for 140 gold")
+    );
+    Ok(())
+}

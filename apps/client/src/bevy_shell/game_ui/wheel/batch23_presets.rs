@@ -211,6 +211,37 @@ fn apply_build(client: &mut Client) -> TestResult {
     Ok(())
 }
 
+/// The preset "first" is accepted and its dialog takes the name "second" before the file is
+/// written: the dialog stays with the newer name, which makes a preset of its own.
+fn type_on(client: &mut Client) -> TestResult {
+    let accept = |app: &mut App| {
+        button_of(app, Kind::Preset(presets::Action::Accept))
+            .filter(|button| app.world().get::<InteractionDisabled>(*button).is_none())
+    };
+    client.click("Manage Presets", |app| {
+        button_of(app, Kind::Information(false))
+    })?;
+    list_button(client, &presets::Action::New)?;
+    type_name(client, "first")?;
+    client.wait("the name that can be accepted", |app| accept(app).is_some())?;
+    let button = accept(&mut client.app).ok_or("Ok")?;
+    let field = named(&mut client.app, "Preset name").ok_or("the name")?;
+    let world = client.app.world_mut();
+    world.trigger(Activate { entity: button });
+    world.trigger(ValueChange::<String> {
+        source: field,
+        value: "second".into(),
+        is_final: true,
+    });
+    reads(client, "Current Preset: first")?;
+    client.wait("the open dialog", |app| accept(app).is_some())?;
+    client.click("Ok", accept)?;
+    reads(client, "Current Preset: second")?;
+    client.wait("the closed dialog", |app| {
+        named(app, "Preset name").is_none()
+    })
+}
+
 /// The failure with what the Wheel and the preset file held at that moment.
 fn told(who: &str, error: &dyn std::error::Error, client: &Client, presets: &Path) -> String {
     let wheel = client.link().map(|link| {
@@ -279,6 +310,11 @@ fn a_named_build_is_applied_by_the_next_client() -> TestResult {
             let mut client = opened(size).map_err(|error| format!("the next client: {error}"))?;
             apply_build(&mut client)
                 .map_err(|error| told("the next client", &*error, &client, &presets))?;
+            drop(client);
+
+            let mut client = opened(size).map_err(|error| format!("the last client: {error}"))?;
+            type_on(&mut client)
+                .map_err(|error| told("the last client", &*error, &client, &presets))?;
         }
         Ok(())
     })

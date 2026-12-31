@@ -131,7 +131,10 @@ impl HouseWindow {
     /// Opens or closes the tab; it always opens with the player's own houses.
     pub fn navigate(&mut self, open: bool, generation: u64) {
         let ranks = (self.ranks.take()).filter(|_| self.generation == Some(generation));
-        let (sent, activity) = if ranks.is_some() {
+        // The player still learns how a list that is on its way was saved.
+        let saving =
+            self.generation == Some(generation) && matches!(self.sent, Some(Sent::Save(_)));
+        let (sent, activity) = if ranks.is_some() || saving {
             (self.sent.take(), self.activity)
         } else {
             (None, None)

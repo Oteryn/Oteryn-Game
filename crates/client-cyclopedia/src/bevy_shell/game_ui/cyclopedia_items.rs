@@ -89,8 +89,8 @@ pub struct State {
     want: Want,
     /// The last request for a list, so that a refused one is not repeated by itself.
     asked: Option<Want>,
-    /// The next page of the list that request leaves behind.
-    left_next: Option<u32>,
+    /// The list the requests since then leave behind, with its next page.
+    left: Option<(Want, Option<u32>)>,
     asked_categories: bool,
     /// A search chooses its first result, as OTClient does.
     choose_first: bool,
@@ -501,20 +501,18 @@ fn valued(
     event: On<ValueChange<String>>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
-    state: Res<State>,
+    mut state: ResMut<State>,
     mut fields: Query<&mut EditableText>,
 ) {
-    let (Some(play), Some(chosen)) = (&owner.play, &state.chosen) else {
+    let (Some(play), Some(id)) = (&owner.play, state.chosen.as_ref().map(|chosen| chosen.id))
+    else {
         return;
     };
     if !guard.allows(event.source) || owner.phase != Phase::Playing {
         return;
     }
-    let prices = Prices::read(
-        &play.link,
-        chosen.id,
-        state.by_market(&play.link, chosen.id),
-    );
+    let by_market = state.by_market(&play.link, id);
+    let prices = Prices::read(&play.link, id, by_market);
     let digits: String = event.value.chars().filter(char::is_ascii_digit).collect();
     if digits.is_empty() {
         if prices.own.is_some() {
@@ -523,7 +521,7 @@ fn valued(
                 ..prices
             };
             play.link
-                .catalogue_choose_price(chosen.id, prices.source, default.result());
+                .catalogue_choose_price(id, prices.source, default.result());
         }
         return;
     }
@@ -534,8 +532,12 @@ fn valued(
         field.editor_mut().set_text(&value.to_string());
     }
     if prices.own != Some(value) {
+        // The own value replaces the source, which counts again once the field is empty.
+        if by_market && !state.market.contains(&id) {
+            state.market.insert(id);
+        }
         play.link
-            .catalogue_choose_price(chosen.id, PriceSource::Own, Some(value));
+            .catalogue_choose_price(id, PriceSource::Own, Some(value));
     }
 }
 
