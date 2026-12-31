@@ -133,3 +133,55 @@ fn escape_closes_the_mark_window_without_a_mark() -> ClientResult {
         Ok(())
     })
 }
+
+#[test]
+fn a_new_height_in_a_zoomed_map_follows_the_zoom() -> ClientResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |_, _| Ok(()))?;
+        floating(&mut client)?;
+        client
+            .app
+            .world_mut()
+            .resource_mut::<window_layout::WindowLayouts>()
+            .0
+            .get_mut("minimap")
+            .ok_or("the layout of the map")?
+            .zoom = 1.5;
+        for _ in 0..3 {
+            client.app.update();
+        }
+        // As the caption of a quest mark, which gets its height when the text comes.
+        let map = image(&mut client.app).ok_or("map")?;
+        let world = client.app.world_mut();
+        let mut base = world
+            .get_mut::<window_layout::Scaled>(map)
+            .ok_or("base size")?;
+        base.height = Some(40.);
+        for _ in 0..2 {
+            client.app.update();
+        }
+        let node = client.app.world().get::<Node>(map).ok_or("node")?;
+        assert_eq!(node.height, px(60.));
+        Ok(())
+    })
+}
+
+#[test]
+fn the_mark_window_speaks_polish() -> ClientResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+    scenario(|| {
+        with_language(Language::Pl, || -> ClientResult {
+            let root = tempfile::tempdir()?;
+            let mut client = Client::new(SIZES[0], |owner, _| {
+                let play = owner.play.as_mut().ok_or("play")?;
+                play.view.bind_test_minimap(root.path().to_owned());
+                Ok(())
+            })?;
+            client.press_chord("Alt+Shift+M")?;
+            for text in ["Znacznik mapy:", "Ikona:", "Zapisz znacznik", "Anuluj"] {
+                client.option_reads(text)?;
+            }
+            Ok(())
+        })
+    })
+}

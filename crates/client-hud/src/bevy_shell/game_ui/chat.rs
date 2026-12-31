@@ -10,6 +10,7 @@ use bevy::{
     input_focus::{FocusCause, InputFocus},
     prelude::*,
     text::EditableText,
+    ui::InteractionDisabled,
 };
 use oteryn_client_ui::chat::{ChannelEntry, ComposerMode, ConsoleTab, Mode};
 use oteryn_client_ui_bevy as source;
@@ -48,6 +49,8 @@ pub struct ChatState {
     pub npc_target: Option<oteryn_session::EntityRef>,
     /// The NPCs that spoke in this session; one that left the view stays an NPC in the log.
     pub npcs: Vec<oteryn_session::ChatSpeaker>,
+    /// Whether a second pane shows one of the tabs.
+    pub mirroring: bool,
     pub menu: Option<Entity>,
     /// The highlighted entry of the channel dialog. Its row number can change under it.
     pub chosen: Option<ChannelEntry>,
@@ -70,6 +73,7 @@ impl Default for ChatState {
             source: None,
             npc_target: None,
             npcs: Vec::new(),
+            mirroring: false,
             menu: None,
             chosen: None,
         }
@@ -373,6 +377,8 @@ fn mirror(
     let panel = owner
         .play
         .as_ref()
+        // The panel is a copy of the whole transcript.
+        .filter(|_| state.as_ref().is_some_and(|state| state.mirroring))
         .map(|play| play.link.chat_transcript().0)
         .filter(|panel| panel.open);
     let target = panel.as_ref().and_then(|panel| {
@@ -482,9 +488,9 @@ pub fn project(
     mode_buttons: Query<&Children, With<ModeButton>>,
     mut icons: Query<&mut crate::bevy_shell::gameplay_dialogs::art::ArtIcon>,
     chat_mode_buttons: Query<&Children, With<ChatModeButton>>,
-    guard: ModalGuard,
+    (guard, locked): (ModalGuard, Query<(), With<InteractionDisabled>>),
     tabs: Query<Entity, With<Tabs>>,
-    controls: Query<(Entity, &Control, Has<UnreadTab>)>,
+    controls: Query<(Entity, &Control, Has<UnreadTab>, Has<bevy::ui::Checked>)>,
     mut scroll: Query<(&ComputedNode, &mut ScrollPosition), With<HistoryScroll>>,
 ) {
     let Some(play) = &owner.play else {
@@ -540,6 +546,7 @@ pub fn project(
     }
     let (panel, npc_target) = play.link.chat_transcript();
     state.npc_target = npc_target;
+    state.mirroring = panel.open && panel.console.mirror.is_some();
     if state.drafts != panel.console.drafts {
         state.drafts = panel.console.drafts;
         state.pending.take_if(|pending| pending.is_message());
@@ -716,12 +723,16 @@ pub fn project(
     }
     if !rebuilding {
         // Old tab entities are already queued for deletion when the channel list changes.
-        for (entity, control, was_unread) in &controls {
+        for (entity, control, was_unread, was_selected) in &controls {
             if let Action::Tab(tab) = &control.action {
-                if selected(tab) {
-                    commands.entity(entity).try_insert(bevy::ui::Checked);
-                } else {
-                    commands.entity(entity).remove::<bevy::ui::Checked>();
+                match (selected(tab), was_selected) {
+                    (true, false) => {
+                        commands.entity(entity).try_insert(bevy::ui::Checked);
+                    }
+                    (false, true) => {
+                        commands.entity(entity).remove::<bevy::ui::Checked>();
+                    }
+                    _ => {}
                 }
                 match (unread(tab), was_unread) {
                     (true, false) => {
@@ -740,16 +751,14 @@ pub fn project(
             || (*field == Field::Message && !panel.console.accepts_input())
             || (*field == Field::Recipient && !panel.console.dialog.open);
         if disabled {
-            commands
-                .entity(entity)
-                .try_insert(bevy::ui::InteractionDisabled);
+            if !locked.contains(entity) {
+                commands.entity(entity).try_insert(InteractionDisabled);
+            }
             if focus.get() == Some(entity) {
                 focus.clear();
             }
-        } else {
-            commands
-                .entity(entity)
-                .remove::<bevy::ui::InteractionDisabled>();
+        } else if locked.contains(entity) {
+            commands.entity(entity).remove::<InteractionDisabled>();
         }
         if *field == Field::Message {
             let focused = focus.get() == Some(entity) && !disabled && guard.allows(entity);

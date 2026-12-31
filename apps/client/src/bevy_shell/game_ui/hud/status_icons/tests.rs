@@ -620,33 +620,98 @@ fn rest_icons_follow_the_rest_option() -> TestResult {
 #[test]
 fn a_state_icon_tells_its_name_beside_the_pointer() -> TestResult {
     use crate::bevy_shell::click_harness::{Client, SIZES, scenario};
+    use oteryn_client_ui::localization::{Language, with_language};
     scenario(|| {
-        let mut client = Client::new(SIZES[1], |owner, _| {
-            owner.settings.preferences.tooltips_enabled = true;
-            Ok(())
-        })?;
-        client.link()?.bevy_status_fixture(
-            conditions(&[(1, 0), (13, 0)]),
-            default(),
-            default(),
-            default(),
-        );
-        let icon = |name: &'static str| {
-            move |app: &mut App| {
-                let row = row(app).ok()?;
-                let world = app.world();
-                world.get::<Children>(row)?.iter().find(|icon| {
-                    world
-                        .get::<Name>(*icon)
-                        .is_some_and(|shown| shown.as_str() == name)
-                })
-            }
-        };
-        client.wait("the icons", |app| icon("Poison")(app).is_some())?;
-        assert_eq!(
-            client.tooltip_of("the poison icon", icon("Poison"))?,
-            "You are poisoned"
-        );
+        for (language, text) in [
+            (Language::En, "You are poisoned"),
+            (Language::Pl, "Trucizna działa na ciebie"),
+        ] {
+            with_language(language, || -> TestResult {
+                let mut client = Client::new(SIZES[1], |owner, _| {
+                    owner.settings.preferences.tooltips_enabled = true;
+                    Ok(())
+                })?;
+                client.link()?.bevy_status_fixture(
+                    conditions(&[(1, 0), (13, 0)]),
+                    default(),
+                    default(),
+                    default(),
+                );
+                let icon = |name: &'static str| {
+                    move |app: &mut App| {
+                        let row = row(app).ok()?;
+                        let world = app.world();
+                        world.get::<Children>(row)?.iter().find(|icon| {
+                            world
+                                .get::<Name>(*icon)
+                                .is_some_and(|shown| shown.as_str() == name)
+                        })
+                    }
+                };
+                client.wait("the icons", |app| icon("Poison")(app).is_some())?;
+                assert_eq!(client.tooltip_of("the poison icon", icon("Poison"))?, text);
+                Ok(())
+            })?;
+        }
         Ok(())
     })
+}
+
+/// Lost health asks for the conditions again. That took the turns of all the other states.
+#[test]
+fn a_long_fight_leaves_the_other_states_their_turns() -> TestResult {
+    use crate::combat_input::PlayCommand;
+    use std::time::Duration;
+    let (mut app, mut commands, outbox) = super::super::tests::app()?;
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_millis(250),
+    ));
+    while commands.try_recv().is_ok() {}
+    let mut asked = Vec::new();
+    for health in (100..160).rev() {
+        outbox.bevy_hud_fixture(
+            &[],
+            Some(oteryn_session::ActorVitals {
+                health,
+                max_health: 200,
+                ..default()
+            }),
+        );
+        // Every read is answered at once.
+        publish(
+            &app,
+            ConditionStatusPanel {
+                selected: true,
+                ..default()
+            },
+            RestStatusPanel {
+                selected: true,
+                ..default()
+            },
+            BattleInstinctStatusPanel {
+                selected: true,
+                ..default()
+            },
+            MechanicsStatusPanel {
+                selected: true,
+                ..default()
+            },
+        )?;
+        app.update();
+        while let Ok(command) = commands.try_recv() {
+            if let PlayCommand::Feature(feature) = command {
+                asked.push(feature.kind);
+            }
+        }
+    }
+    let count = |kind: u32| asked.iter().filter(|asked| **asked == kind).count();
+    assert!(
+        count(492) > 6,
+        "the fight still asks for the conditions: {asked:?}"
+    );
+    assert!(count(493) > 1, "the resting state is read again: {asked:?}");
+    assert!(count(669) > 1, "the mechanics are read again: {asked:?}");
+    // The play tick reads Battle Instinct again.
+    assert_eq!(count(494), 1, "{asked:?}");
+    Ok(())
 }

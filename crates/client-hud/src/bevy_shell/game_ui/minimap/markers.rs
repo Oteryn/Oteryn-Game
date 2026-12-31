@@ -1,6 +1,8 @@
 //! A local marker editor bound to the exact viewed minimap coordinate.
 use super::*;
-use crate::bevy_shell::game_ui::shared::palette_color;
+use crate::bevy_shell::{
+    game_ui::shared::palette_color, gameplay_dialogs::popup::context_caption as caption,
+};
 use crate::play::feature_local_minimap::state::Marker;
 use bevy::ui::Checked;
 use bevy::{
@@ -125,13 +127,20 @@ fn project(
             crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
         ))
         .id();
-    let caption = commands
+    let title = commands
         .spawn(source::button_caption(
-            format!("Map mark: {}, {}, floor {}", key.1.0, key.1.1, key.1.2),
+            format!(
+                "{} {}, {}, {} {}",
+                caption("Map mark:", "Znacznik mapy:"),
+                key.1.0,
+                key.1.1,
+                caption("floor", "piętro"),
+                key.1.2
+            ),
             skin.font.clone(),
         ))
         .id();
-    commands.entity(root).add_child(caption);
+    commands.entity(root).add_child(title);
     let mut label = String::new();
     let mut existing = false;
     let mut remembered = false;
@@ -174,9 +183,17 @@ fn project(
         icon_choices(&mut commands, &skin, root, key, editor.color);
     }
     for (action, name, label) in [
-        (Action::Save, "Save mark", "Save mark"),
-        (Action::Remove, "Remove mark", "Remove mark"),
-        (Action::Cancel, "Cancel mark", "Cancel"),
+        (
+            Action::Save,
+            "Save mark",
+            caption("Save mark", "Zapisz znacznik"),
+        ),
+        (
+            Action::Remove,
+            "Remove mark",
+            caption("Remove mark", "Usuń znacznik"),
+        ),
+        (Action::Cancel, "Cancel mark", caption("Cancel", "Anuluj")),
     ] {
         if matches!(action, Action::Remove) && !existing {
             continue;
@@ -261,7 +278,11 @@ fn icon_choices(commands: &mut Commands, skin: &Skins, root: Entity, key: Marker
 }
 
 fn icon_label(id: u8) -> String {
-    format!("Icon: {}", Marker::ICONS[usize::from(id)].name)
+    format!(
+        "{} {}",
+        caption("Icon:", "Ikona:"),
+        Marker::ICONS[usize::from(id)].name
+    )
 }
 
 fn project_icon_selection(

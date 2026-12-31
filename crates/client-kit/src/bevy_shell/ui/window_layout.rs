@@ -472,7 +472,7 @@ pub fn project(
         }
     }
     for (entity, base, mut node) in &mut scaled {
-        if changed || base.is_added() {
+        if changed || base.is_changed() {
             let zoom = zoom_of(entity, &parents, &ids, &layouts).unwrap_or(1.);
             base.apply(zoom, &mut node);
         }

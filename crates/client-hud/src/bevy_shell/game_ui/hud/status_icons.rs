@@ -4,10 +4,10 @@ use super::{
     super::condition_icon::{Icon, slot_key},
     HostOwner, Skins, source,
 };
-use crate::bevy_shell::hints::Hint;
+use crate::bevy_shell::{gameplay_dialogs::popup::context_caption, hints::Hint};
 use crate::play::PlayLink;
 use bevy::{picking::hover::Hovered, prelude::*};
-use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key};
+use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key, localization::tr};
 use std::time::Duration;
 
 // Timer key, localized panel source and compact HUD label.
@@ -31,36 +31,45 @@ pub struct HudConditions;
 const ICON: f32 = 9.;
 /// The tooltip of a state, `Icons` in modules/gamelib/player.lua of the reference client.
 fn state_hint(icon: &Icon) -> String {
-    match icon.key.as_str() {
-        "Poison" => "You are poisoned",
-        "Burning" => "You are burning",
-        "Energy" => "You are electrified",
-        "Bleeding" => "You are bleeding",
-        "Agony" => "You are in agony",
-        "Powerless" => "You are powerless",
-        "Rooted" => "You are rooted",
-        "Feared" => "You are feared",
-        "Drunk" => "You are drunk",
-        "Mana Shield" => "You are protected by a magic shield",
-        "Paralysed" => "You are paralysed",
-        "Haste" => "You are hasted",
-        "In Fight" => "You may not logout during a fight",
-        "Drowning" => "You are drowning",
-        "Freezing" => "You are freezing",
-        "Dazzled" => "You are dazzled",
-        "Cursed" => "You are cursed",
-        "Attributes" | "Skill bonus" => "You are strengthened",
-        "Resting Area" => "You are within a resting area",
-        "Hungry" => "You are hungry",
+    let (en, pl) = match icon.key.as_str() {
+        "Poison" => ("You are poisoned", "Trucizna działa na ciebie"),
+        "Burning" => ("You are burning", "Płoniesz"),
+        "Energy" => ("You are electrified", "Razi cię prąd"),
+        "Bleeding" => ("You are bleeding", "Krwawisz"),
+        "Agony" => ("You are in agony", "Cierpisz agonię"),
+        "Powerless" => ("You are powerless", "Nie masz mocy"),
+        "Rooted" => ("You are rooted", "Nie możesz ruszyć się z miejsca"),
+        "Feared" => ("You are feared", "Ogarnia cię strach"),
+        "Drunk" => ("You are drunk", "Alkohol działa na ciebie"),
+        "Mana Shield" => (
+            "You are protected by a magic shield",
+            "Chroni cię magiczna tarcza",
+        ),
+        "Paralysed" => ("You are paralysed", "Paraliż cię spowalnia"),
+        "Haste" => ("You are hasted", "Poruszasz się szybciej"),
+        "In Fight" => (
+            "You may not logout during a fight",
+            "Nie możesz wylogować się podczas walki",
+        ),
+        "Drowning" => ("You are drowning", "Toniesz"),
+        "Freezing" => ("You are freezing", "Zamarzasz"),
+        "Dazzled" => ("You are dazzled", "Oślepia cię światło"),
+        "Cursed" => ("You are cursed", "Ciąży na tobie klątwa"),
+        "Attributes" | "Skill bonus" => ("You are strengthened", "Masz wzmocnienie"),
+        "Resting Area" => (
+            "You are within a resting area",
+            "Jesteś w strefie odpoczynku",
+        ),
+        "Hungry" => ("You are hungry", "Dokucza ci głód"),
         _ => {
             return TIMER_LABELS
                 .iter()
                 .find(|(key, ..)| *key == icon.key)
-                .map_or(icon.label.as_str(), |(_, name, _)| *name)
+                .map_or(icon.label.as_str(), |&(_, name, _)| tr(name))
                 .to_owned();
         }
-    }
-    .to_owned()
+    };
+    context_caption(en, pl).to_owned()
 }
 
 /// The width of the sunken box around the icons, as wide as the equipment.
@@ -197,6 +206,8 @@ enum Read {
 #[derive(Default)]
 pub struct Reads {
     last: Option<(u64, Duration)>,
+    /// The last read of the conditions between two turns.
+    checked: Duration,
     turn: usize,
     vitals: Option<(u32, u32)>,
     changed: bool,
@@ -204,8 +215,10 @@ pub struct Reads {
 
 impl Reads {
     const ALL: [Read; 4] = [Read::Conditions, Read::Rest, Read::Battle, Read::Mechanics];
-    /// Between two reads; each state is so read every ten seconds.
-    const TURN: Duration = Duration::from_millis(2_500);
+    /// The states that take turns. The play tick itself reads Battle Instinct again.
+    const TURNS: [Read; 3] = [Read::Conditions, Read::Rest, Read::Mechanics];
+    /// Between two turns; each state is so read every ten seconds.
+    const TURN: Duration = Duration::from_millis(3_300);
     /// Lost health or spent mana may come with a new condition, and one that ran out has to go:
     /// the conditions are then read this soon.
     const CHANGED: Duration = Duration::from_secs(1);
@@ -218,24 +231,27 @@ impl Reads {
         self.vitals = vitals;
         let Some((_, last)) = self.last.filter(|(session, _)| *session == generation) else {
             self.last = Some((generation, now));
+            self.checked = now;
             return Self::ALL.to_vec();
         };
-        let waited = now.saturating_sub(last);
-        let changed = (self.changed || ran_out) && waited >= Self::CHANGED;
-        if !changed && waited < Self::TURN || !link.quiet_read() {
+        let turn = now.saturating_sub(last) >= Self::TURN;
+        let changed =
+            (self.changed || ran_out) && now.saturating_sub(self.checked) >= Self::CHANGED;
+        if !turn && !changed || !link.quiet_read() {
             return Vec::new();
         }
-        self.last = Some((generation, now));
-        self.changed = false;
-        if changed {
-            return vec![Read::Conditions];
+        // A long fight changes the vitals all the time; the other states keep their turns.
+        let mut read = Read::Conditions;
+        if turn {
+            self.last = Some((generation, now));
+            self.turn = (self.turn + 1) % Self::TURNS.len();
+            read = Self::TURNS[self.turn];
         }
-        self.turn += 1;
-        Self::ALL
-            .get(self.turn % Self::ALL.len())
-            .copied()
-            .into_iter()
-            .collect()
+        if matches!(read, Read::Conditions) {
+            self.checked = now;
+            self.changed = false;
+        }
+        vec![read]
     }
 }
 
