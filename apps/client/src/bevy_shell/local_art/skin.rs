@@ -25,6 +25,12 @@ use bevy::ui_widgets::ScrollbarThumb;
 use bevy::ui_widgets::Slider;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::local_art::skin::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::local_art::skin::{
+    BRIGHT_LINE, Base, ButtonColor, CHECKED, DARK_LINE, Dress, FRAME, INSET, Original, SLIDER,
+    SLIDER_THUMB, STONE, TABS, THUMB, TRACK, base, button, install, points_fill, progress_fill,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui_bevy as source;

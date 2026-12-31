@@ -98,7 +98,10 @@ fn slots_show_present_pictures_with_their_state_and_else_their_text() -> TestRes
     let folder = tempfile::tempdir()?;
     let title = Art::new("images/skin/classic/icon-vip-widget.png", 12, 12);
     write(folder.path(), title)?;
-    for file in up_down!("button-skills") {
+    for file in [
+        "images/button-skills-up.png",
+        "images/button-skills-down.png",
+    ] {
         write(folder.path(), Art::new(file, 20, 20))?;
     }
     // One state alone is no button.

@@ -4,6 +4,11 @@
 use super::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_trade::bevy_shell::game_ui::npc_shop::frame::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_trade::bevy_shell::game_ui::npc_shop::frame::{
+    PODIUM, Place, Portrait, RIBBON, Widgets, build, cut_out, hint, project,
+};
 
 #[cfg(test)]
 mod tests;

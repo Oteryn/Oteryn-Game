@@ -31,6 +31,13 @@ use bevy::text::EditableText;
 use history::SentHistory;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::game_ui::chat::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::game_ui::chat::{
+    Action, ChatModeButton, ChatRoot, ChatState, ComposeRow, Control, Field, HistoryScroll,
+    MirrorPane, MirrorText, ModeButton, Tabs, Transcript, UnreadTab, end, fixture_transcript_text,
+    install, keyboard, project, set_text,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::chat::ChannelEntry;

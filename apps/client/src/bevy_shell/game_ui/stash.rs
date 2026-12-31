@@ -31,6 +31,11 @@ use bevy::ui_widgets::Activate;
 use filters::Combo;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_items::bevy_shell::game_ui::stash::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::stash::{
+    Amount, AmountTarget, Control, Kind, Quantity, Row, Search, State, install, keyboard,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::stash::stash::StashRowAction;

@@ -31,6 +31,13 @@ use bevy::ui_widgets::Activate;
 use bevy::ui_widgets::ValueChange;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_dialogs::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_dialogs::{
+    Action, ActionKind, Focused, Key, NoticeInputForTest, Overlay, State, ValueField, current,
+    install, install_notice_input_for_test, keyboard, paging_sweep_houses, project, remember,
+    setup, submit,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::server_modal::Answer;

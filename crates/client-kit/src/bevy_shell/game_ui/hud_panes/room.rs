@@ -15,7 +15,7 @@ pub struct DockClose;
 pub struct RowCap(pub f32);
 
 /// The windows of a login come up one after another; they were not opened by the player.
-const LOGIN_FRAMES: u8 = 10;
+pub const LOGIN_FRAMES: u8 = 10;
 /// How long a new window is looked after: its content is laid out over the first frames.
 const FRESH_FRAMES: u8 = 4;
 /// How long the layout takes to follow a change: until then the heights are the old ones.

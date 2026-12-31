@@ -4,5 +4,10 @@
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_character::bevy_shell::game_ui::wheel::round::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_character::bevy_shell::game_ui::wheel::round::{
+    Look, SIZE, image, slice_centre,
+};
 
 pub(crate) mod art;

@@ -19,6 +19,11 @@ use crate::play::PlayView;
 use crate::reentry::Reentry;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::owner::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::owner::{
+    ActivePlay, BossTab, Draft, GraphicsDraft, HostOwner, Phase, offline_training_logout_status,
+};
 
 #[cfg(test)]
 #[path = "owner/admission_tests.rs"]

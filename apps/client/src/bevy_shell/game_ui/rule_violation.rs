@@ -28,6 +28,11 @@ use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_character::bevy_shell::game_ui::rule_violation::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_character::bevy_shell::game_ui::rule_violation::{
+    Control, Field, Kind, State, Status, actions, editor, input_node, install, reasons, row, sync,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_runtime::player_report as wire;

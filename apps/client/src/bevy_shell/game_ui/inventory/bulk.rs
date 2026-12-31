@@ -4,6 +4,11 @@
 use super::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_items::bevy_shell::game_ui::inventory::bulk::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::inventory::bulk::{
+    Destination, Open, Picker, Root, Selection, button, entry, install, project,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui_bevy as source;

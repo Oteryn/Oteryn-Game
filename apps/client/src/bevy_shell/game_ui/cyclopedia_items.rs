@@ -19,6 +19,11 @@ use bevy::ui_widgets::ValueChange;
 use captions::caption;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::cyclopedia_items::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::cyclopedia_items::{
+    Check, State, Toggle, install,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::inspection::InspectedItem;

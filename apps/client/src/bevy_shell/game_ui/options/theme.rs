@@ -16,6 +16,12 @@ use bevy::prelude::*;
 use bevy::ui::Checked;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::theme::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::theme::{
+    Drawn, Ink, Paint, Role, Surface, Theme, choices, embedded_fill, frames, inks, install,
+    surfaces,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui_bevy as source;

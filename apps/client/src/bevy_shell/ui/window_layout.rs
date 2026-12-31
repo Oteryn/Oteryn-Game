@@ -25,6 +25,12 @@ use bevy::text::LineHeight;
 use bevy::window::PrimaryWindow;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::ui::window_layout::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::ui::window_layout::{
+    ContentMenu, Geometry, Layout, LayoutReset, MAX_ZOOM, MIN_ZOOM, ResizeCursor, Scaled, WINDOWS,
+    WindowId, WindowLayer, WindowLayouts, WindowStack, install, panel, project, window, zoom,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use std::io;

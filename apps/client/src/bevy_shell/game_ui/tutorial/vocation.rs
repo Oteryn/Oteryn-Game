@@ -5,6 +5,9 @@ use crate::bevy_shell::owner::HostOwner;
 #[allow(unused_imports)]
 #[cfg(test)]
 use bevy::prelude::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_character::bevy_shell::game_ui::tutorial::vocation::Choice;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_character::bevy_shell::game_ui::tutorial::vocation::*;
 

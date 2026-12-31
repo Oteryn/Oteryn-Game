@@ -10,6 +10,11 @@ use crate::bevy_shell::game_ui::parts::Combo;
 use bevy::ui::InteractionDisabled;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::journal::archive::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::journal::archive::{
+    Control, Spell, build, project, read,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_runtime::spell_catalog::spellbook_details::PAGE_SIZE;

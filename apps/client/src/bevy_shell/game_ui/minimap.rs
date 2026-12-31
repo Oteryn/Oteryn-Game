@@ -22,6 +22,11 @@ use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::game_ui::minimap::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::game_ui::minimap::{
+    LayerKnob, MiniImage, State, TRACK, caption, click, install, project, setup,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui_bevy as source;

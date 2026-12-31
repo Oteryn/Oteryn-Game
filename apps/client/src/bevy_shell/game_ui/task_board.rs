@@ -13,6 +13,12 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_trade::bevy_shell::game_ui::task_board::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_trade::bevy_shell::game_ui::task_board::{
+    Action, Choices, Entry, Kind, Root, SearchField, State, Tab, activate, entries, install,
+    intent, keyboard, place, setup, unopened,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::task_board as model;

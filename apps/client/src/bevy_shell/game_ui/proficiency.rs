@@ -40,6 +40,11 @@ use bevy::ui_widgets::Activate;
 use bevy::ui_widgets::ValueChange;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_character::bevy_shell::game_ui::proficiency::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_character::bevy_shell::game_ui::proficiency::{
+    Control, Kind, Overlay, Page, Question, State, install, keyboard, listed, project,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::weapon_proficiency::Intent;

@@ -7,6 +7,11 @@ use super::owner::HostOwner;
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::health_circle::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::health_circle::{
+    ArcLayer, drawn_segments, health_colour, install,
+};
 
 #[cfg(test)]
 #[path = "health_circle/batch14_live_arcs.rs"]

@@ -4,6 +4,11 @@
 use super::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_dialogs::notices::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_dialogs::notices::{
+    Banner, DeathOverlay, DeathText, NoticeOverlay, NoticeText, install, keyboard, project, setup,
+};
 
 #[cfg(test)]
 #[path = "batch27_protection.rs"]

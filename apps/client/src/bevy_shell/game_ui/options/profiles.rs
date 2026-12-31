@@ -10,6 +10,11 @@ use bevy::text::EditableText;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::profiles::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::profiles::{
+    Action, NameField, activate, build,
+};
 
 #[cfg(test)]
 mod tests;

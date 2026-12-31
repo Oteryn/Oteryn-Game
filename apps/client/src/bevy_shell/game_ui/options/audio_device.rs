@@ -7,6 +7,11 @@ use super::*;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::audio_device::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::audio_device::{
+    Device, build, choices, select,
+};
 
 #[cfg(test)]
 mod tests;

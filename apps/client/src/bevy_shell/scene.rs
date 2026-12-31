@@ -19,6 +19,11 @@ use bevy::render::render_resource::TextureFormat;
 use bevy::window::PrimaryWindow;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::scene::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::scene::{
+    QuadViewport, SceneCache, WorldQuad, project, project_quad, void_colour,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_renderer::AtlasImage;

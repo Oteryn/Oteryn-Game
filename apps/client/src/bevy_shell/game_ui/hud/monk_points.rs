@@ -13,6 +13,11 @@ use crate::bevy_shell::local_art::LocalArt;
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::monk_points::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::monk_points::{
+    Mark, POINT, SERENE, attach, project,
+};
 
 #[cfg(test)]
 mod tests;

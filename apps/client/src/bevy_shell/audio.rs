@@ -28,6 +28,9 @@ use driver::Output;
 use driver::Player;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::audio::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::audio::{Playback, install};
 
 #[cfg(test)]
 mod tests;

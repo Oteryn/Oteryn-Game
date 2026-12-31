@@ -31,6 +31,12 @@ use kinds::EditorKind;
 use kinds::ShownFor;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_items::bevy_shell::game_ui::actions::editor::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::actions::editor::{
+    Edit, EditorState, Feedback, Field, Panel, Pending, install, keyboard, project, setup,
+    slot_binding,
+};
 
 pub(crate) mod assign;
 pub(crate) mod capture;

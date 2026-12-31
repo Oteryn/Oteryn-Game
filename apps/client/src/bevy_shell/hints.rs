@@ -13,6 +13,11 @@ use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::hints::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::hints::{
+    Hint, HintRoot, HintState, HintText, LensRoot, install, setup, shown_text,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui_bevy as source;

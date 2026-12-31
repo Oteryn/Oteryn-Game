@@ -34,6 +34,11 @@ use bevy::text::EditableText;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_trade::bevy_shell::game_ui::market::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_trade::bevy_shell::game_ui::market::{
+    Action, Key, Overlay, Search, install, project, setup,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::market::Intent;

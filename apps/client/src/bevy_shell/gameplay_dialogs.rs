@@ -10,6 +10,11 @@ use super::owner::Phase;
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::gameplay_dialogs::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::gameplay_dialogs::{
+    Choice, Content, Reply, Request, install, refresh_house_auction,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::world_interaction::menu::Action;

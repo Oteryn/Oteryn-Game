@@ -10,6 +10,11 @@ use crate::bevy_shell::owner::HostOwner;
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::ui::toolbar::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::ui::toolbar::{
+    Manager, open_toolbar, project_manager, project_toolbar,
+};
 
 #[cfg(feature = "live-ui")]
 pub(crate) mod editor;

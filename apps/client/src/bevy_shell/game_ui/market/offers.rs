@@ -4,5 +4,10 @@
 use super::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_trade::bevy_shell::game_ui::market::offers::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_trade::bevy_shell::game_ui::market::offers::{
+    Preview, Price, install,
+};
 
 pub(crate) mod widgets;

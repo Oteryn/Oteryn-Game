@@ -19,6 +19,11 @@ use bevy::render::render_resource::TextureDimension;
 use bevy::render::render_resource::TextureFormat;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::local_art::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::local_art::{
+    Art, LocalArt, NPC_MARKS, npc_talk_mark, talk_mark,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use std::path::Path;

@@ -13,6 +13,9 @@ use crate::bevy_shell::local_art::LocalArt;
 use bevy::ui::InteractionDisabled;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::game_ui::parts::symbol::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::game_ui::parts::symbol::{Symbol, Words, resolve};
 
 #[cfg(test)]
 mod tests;

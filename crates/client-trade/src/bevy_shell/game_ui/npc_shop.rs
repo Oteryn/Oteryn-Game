@@ -287,7 +287,7 @@ pub fn activate(
 }
 #[cfg(any(test, feature = "test-support"))]
 std::thread_local! {
-    static CATALOGUE_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static CATALOGUE_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn catalogue_rows(

@@ -25,6 +25,11 @@ use bevy::ui_widgets::Activate;
 use communication::communication_caption;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_forms::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_forms::{
+    Control, Field, FormWindow, HirelingPreview, Host, Layout, Shown, Summary, finish, install,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui_bevy as source;

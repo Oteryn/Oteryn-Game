@@ -2,6 +2,9 @@
 #[allow(unused_imports)]
 #[cfg(test)]
 use bevy::prelude::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_trade::bevy_shell::game_ui::imbuement_tracker::install;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_trade::bevy_shell::game_ui::imbuement_tracker::*;
 

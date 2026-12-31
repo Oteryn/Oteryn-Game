@@ -7,6 +7,13 @@ use super::*;
 use crate::play::feature_0017_attack::view::BattleListPreferences;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::battle::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::battle::{
+    Chord, Feedback, Filter, FilterButton, HealthFill, RowCaption, RowRelease, Snapshot,
+    TargetFrame, battle_filters, battle_label, filter_edge, hidden, name, project, pvp_controls,
+    request_pvp,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::localization;

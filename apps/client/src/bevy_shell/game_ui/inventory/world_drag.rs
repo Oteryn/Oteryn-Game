@@ -19,6 +19,11 @@ use crate::play::GroundItem;
 use bevy::diagnostic::FrameCount;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_items::bevy_shell::game_ui::inventory::world_drag::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::inventory::world_drag::{
+    Gesture, ItemPointerCapture, after_press, before, install, setup,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_input_actions::ButtonState;

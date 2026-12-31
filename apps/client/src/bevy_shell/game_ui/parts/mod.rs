@@ -16,6 +16,14 @@ use bevy::prelude::*;
 use bevy::ui_widgets::ValueChange;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::game_ui::parts::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::game_ui::parts::{
+    Amount, AmountSpec, Answer, Cell, Cells, Combo, FillCell, HoverText, List, ListSpec,
+    LocalPicture, Opened, Picture, Progress, SearchSpec, Symbol, TabsSpec, Tile, amount, arrow,
+    ask, check_box, combo, draw_pictures, icon, install, list, mark, over, picture, pictures,
+    progress, search, tabs, tile,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui_bevy as source;

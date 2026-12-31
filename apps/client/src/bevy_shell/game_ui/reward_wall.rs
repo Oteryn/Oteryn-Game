@@ -16,6 +16,11 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_trade::bevy_shell::game_ui::reward_wall::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_trade::bevy_shell::game_ui::reward_wall::{
+    Control, DayCell, Help, Kind, install,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::daily_reward::DailyRewardPanel;

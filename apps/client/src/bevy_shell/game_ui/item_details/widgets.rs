@@ -4,6 +4,11 @@
 use super::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_items::bevy_shell::game_ui::item_details::widgets::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::item_details::widgets::{
+    COPY, Widgets, button, player,
+};
 
 #[cfg(test)]
 mod picture_tests;

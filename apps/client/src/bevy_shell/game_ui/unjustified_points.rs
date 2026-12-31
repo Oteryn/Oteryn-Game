@@ -13,6 +13,11 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::game_ui::unjustified_points::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::game_ui::unjustified_points::{
+    Control, Details, RiskFill, State, Toggle, install, period_color, timer_text,
+};
 
 #[cfg(test)]
 mod tests;

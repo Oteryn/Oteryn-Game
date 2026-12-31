@@ -10,6 +10,11 @@ use super::live::parse;
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::ui::toolbar::editor::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::ui::toolbar::editor::{
+    Editor, Status, install, refresh, theme, toggle,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui_bevy as source;

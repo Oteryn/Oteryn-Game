@@ -4,6 +4,11 @@
 use super::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_items::bevy_shell::game_ui::inventory::actions::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::inventory::actions::{
+    begin_slot, carried_rotate_views, choose, drag_drop, drag_start, drop_slot, select,
+};
 
 #[cfg(test)]
 #[test]

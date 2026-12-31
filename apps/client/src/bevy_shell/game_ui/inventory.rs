@@ -16,6 +16,12 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_items::bevy_shell::game_ui::inventory::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::inventory::{
+    Control, InventoryUi, ItemPointerCapture, Location, Prompt, Slot, activate,
+    initialize_item_pointer_test_state, install, slot_showing,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::inventory::movement::DragItem;

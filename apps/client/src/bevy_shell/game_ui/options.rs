@@ -28,6 +28,12 @@ use metadata::Row;
 use metadata::Value;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::{
+    ChoiceCaption, Control, Indicator, Navigation, OptionsDialog, OptionsState, activate, install,
+    keyboard, slide, toggle,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui_bevy as source;

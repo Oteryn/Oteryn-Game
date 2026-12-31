@@ -4,6 +4,9 @@
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_character::bevy_shell::game_ui::highscores::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_character::bevy_shell::game_ui::highscores::{Action, Kind, install};
 
 #[cfg(test)]
 mod batch23_filters;

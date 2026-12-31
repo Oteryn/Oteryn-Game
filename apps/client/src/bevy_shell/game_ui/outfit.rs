@@ -37,6 +37,11 @@ use labels::caption;
 use labels::outfit_labels;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_character::bevy_shell::game_ui::outfit::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_character::bevy_shell::game_ui::outfit::{
+    Action, Kind, PARTS, State, Window, button, install, outfits, picture,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::appearance::Intent;

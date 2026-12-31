@@ -2,8 +2,10 @@
 // Windows and shared parts live in packages of their own; their modules keep their paths here.
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::*;
+#[allow(unused_imports)]
 pub(crate) use oteryn_client_options::bevy_shell::frame_profile;
 #[cfg(feature = "system-profile")]
+#[allow(unused_imports)]
 pub(crate) use oteryn_client_options::bevy_shell::ui_churn;
 
 mod account_services;

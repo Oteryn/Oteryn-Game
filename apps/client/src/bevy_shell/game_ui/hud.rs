@@ -22,6 +22,13 @@ use bevy::ui_widgets::Activate;
 use layout::setup;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::{
+    CombatControl, Command, DevOverlay, ExpertControls, HarmonyIcon, HudAction, InfoText, MonkRow,
+    VipMetadata, VipNameLabel, VitalFill, VitalLabel, button, install, install_blessings_for_test,
+    project, status_line,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::battle::Action;

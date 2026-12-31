@@ -16,6 +16,12 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::game_ui::analyser::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::game_ui::analyser::{
+    ConfigControl, ConfigField, ConfigKind, Control, Overlay, Refresh, Report, install, keyboard,
+    open, refresh, title,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::analyser::Tool;

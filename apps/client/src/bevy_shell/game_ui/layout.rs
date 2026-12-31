@@ -34,6 +34,11 @@ use bevy::window::WindowPosition;
 use bevy::window::WindowRef;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::game_ui::layout::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::game_ui::layout::{
+    LayoutStore, Splitter, install, remember, spawn,
+};
 
 #[cfg(test)]
 #[path = "layout_tests.rs"]

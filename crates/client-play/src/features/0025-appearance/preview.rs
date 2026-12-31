@@ -71,7 +71,7 @@ impl Assets {
         )?;
         Ok(pixels)
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn draw_panel(
         &mut self,
         panel: &oteryn_client_ui::appearance::Panel,

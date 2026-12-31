@@ -19,6 +19,11 @@ use crate::bevy_shell::ui::window_layout::LayoutReset;
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::game_ui::hud_panes::dock::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::game_ui::hud_panes::dock::{
+    Persistence, SAVE_DELAY, persist, reset, zoom,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use std::io;

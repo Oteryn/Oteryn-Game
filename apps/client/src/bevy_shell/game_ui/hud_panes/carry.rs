@@ -2,6 +2,9 @@
 #[allow(unused_imports)]
 #[cfg(test)]
 use super::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::game_ui::hud_panes::carry::Layout;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::game_ui::hud_panes::carry::*;
 

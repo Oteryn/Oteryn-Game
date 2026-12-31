@@ -4,6 +4,9 @@
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::cyclopedia_tracker::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::cyclopedia_tracker::{Row, install};
 
 #[cfg(test)]
 pub(super) mod window_cases;

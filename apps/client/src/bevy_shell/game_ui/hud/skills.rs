@@ -16,6 +16,17 @@ use crate::play::feature_0274_loyalty_skills::view::SkillsNumbers;
 use bevy::picking::hover::Hovered;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::skills::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::skills::{
+    Base, Fill, HeadRow, HeadTrack, Header, Label, LevelFill, ResourceRow, ResourceValue, Slot,
+    StaminaFill, Track, Value, fit_width, install, progress, resource_text, skill_color,
+};
+#[cfg(all(test, feature = "live-ui"))]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::skills::{
+    preview_panel, preview_resources,
+};
 
 #[cfg(test)]
 #[path = "skills_tests.rs"]

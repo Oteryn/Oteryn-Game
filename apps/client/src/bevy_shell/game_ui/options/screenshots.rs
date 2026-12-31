@@ -10,6 +10,11 @@ use bevy::text::EditableText;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::screenshots::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::screenshots::{
+    Folder, FolderOpener, build, project, use_folder,
+};
 
 #[cfg(test)]
 #[path = "screenshots/automatic_tests.rs"]

@@ -10,6 +10,11 @@ use super::super::parts::Combo;
 use super::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_forms::services::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_forms::services::{
+    Body, Kind, Line, Native, Portrait, Slot, caption, listed, pick,
+};
 
 #[cfg(test)]
 pub(super) mod picks;

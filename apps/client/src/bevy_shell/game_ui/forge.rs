@@ -31,6 +31,11 @@ use oteryn_client_runtime::cui3::item_forge::Request;
 use oteryn_client_runtime::forge_preview as wire;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_trade::bevy_shell::game_ui::forge::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_trade::bevy_shell::game_ui::forge::{
+    Control, Kind, Pending, State, Tab, convergence, install, keyboard, open_tab, perform, timeout,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::item_forge::ItemForgePanel as Panel;

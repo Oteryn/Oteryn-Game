@@ -34,6 +34,12 @@ use oteryn_client_runtime::cui3::store::browse::Category;
 use oteryn_client_runtime::cui3::store::cosmetic_tokens;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_trade::bevy_shell::game_ui::store::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_trade::bevy_shell::game_ui::store::{
+    Action, Dialog, Field, HIRE_OFFER, HIRELING, Key, Kind, NEW_NAME, Overlay, Page, RECIPIENT,
+    SEARCH, SEX, Snapshot, State, install,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::store;

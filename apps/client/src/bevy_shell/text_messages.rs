@@ -19,6 +19,12 @@ use crate::play::feature_local_text_messages::view::LookMessage;
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::text_messages::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::text_messages::{
+    Area, STATUS, ScreenArea, ScreenMessages, TrackedDropAlert, WARNING, bind_alert_dismissals,
+    install, install_test_presenter, project, setup, visible_time,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_session::ServerMessage;

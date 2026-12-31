@@ -4,6 +4,11 @@
 use super::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_dialogs::guide::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_dialogs::guide::{
+    Browse, State, TOPICS, Topic, browse, setup,
+};
 
 #[cfg(test)]
 #[path = "guide_click_tests.rs"]

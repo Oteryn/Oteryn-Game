@@ -10,6 +10,11 @@ use bevy::prelude::*;
 use bevy::text::EditableText;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_dialogs::houses::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::feature_dialogs::houses::{
+    HouseWindow, Kind, install, keyboard, window,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::localization::Language;

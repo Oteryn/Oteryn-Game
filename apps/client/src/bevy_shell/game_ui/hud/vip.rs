@@ -13,6 +13,12 @@ use bevy::text::EditableText;
 use model::Snapshot;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::vip::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::vip::{
+    Action, Control, Dialog, Draft, Field, List, Message, Pending, Row, State, button, current,
+    install,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::vip::Intent;

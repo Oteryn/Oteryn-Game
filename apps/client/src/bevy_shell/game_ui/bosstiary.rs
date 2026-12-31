@@ -58,6 +58,11 @@ use frame::Page;
 use model::Model;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::bosstiary::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::bosstiary::{
+    Action, Kind, Shell, State, TabButton, TrackToggle, View, Window, encounter_icon, install,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::boss_encounter::Intent;

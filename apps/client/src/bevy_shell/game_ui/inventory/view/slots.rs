@@ -4,6 +4,11 @@
 use super::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_items::bevy_shell::game_ui::inventory::view::slots::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::inventory::view::slots::{
+    Mirrored, corpse, grid,
+};
 
 #[cfg(test)]
 #[path = "windows_tests.rs"]

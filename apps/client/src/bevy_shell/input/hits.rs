@@ -17,6 +17,9 @@ use bevy::ui_widgets::Button;
 #[allow(unused_imports)]
 #[cfg(test)]
 use bevy::window::PrimaryWindow;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::input::hits::WorldPointerHits;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::input::hits::*;
 

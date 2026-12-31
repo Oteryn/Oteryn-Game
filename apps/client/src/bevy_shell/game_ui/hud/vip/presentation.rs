@@ -7,6 +7,11 @@ use super::*;
 use crate::bevy_shell::local_art::LocalArt;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::vip::presentation::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::vip::presentation::{
+    GroupHeading, Icon, OWN, Preferences, project, setup,
+};
 
 #[path = "presentation/picture_tests.rs"]
 #[cfg(test)]

@@ -1,10 +1,14 @@
 //! Shared in-game regions. Modules project the retained client owners into these anchors.
 // Windows and shared parts live in packages of their own; their modules keep their paths here.
+#[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::{cyclopedia, cyclopedia_navigation};
+#[allow(unused_imports)]
 pub(crate) use oteryn_client_items::bevy_shell::game_ui::store_inbox;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::game_ui::*;
+#[allow(unused_imports)]
 pub(crate) use oteryn_client_options::bevy_shell::game_ui::hotkeys;
+#[allow(unused_imports)]
 pub(crate) use oteryn_client_trade::bevy_shell::game_ui::coin_market;
 
 pub(crate) mod actions;
@@ -70,7 +74,9 @@ pub(crate) mod trade;
 pub(crate) mod tutorial;
 pub(crate) mod unjustified_points;
 pub(crate) mod wheel;
+#[cfg(test)]
 use bevy::prelude::*;
+#[cfg(test)]
 use oteryn_client_ui_bevy as source;
 
 pub(crate) mod regions;

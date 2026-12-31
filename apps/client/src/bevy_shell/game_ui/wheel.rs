@@ -46,6 +46,12 @@ use bevy::ui::RelativeCursorPosition;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_character::bevy_shell::game_ui::wheel::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_character::bevy_shell::game_ui::wheel::{
+    Control, GEMS, HOLD, Kind, Modifier, Round, State, Step, WHEEL, WORKSHOP, hover, install,
+    keyboard, review, step,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::wheel_allocation as model;

@@ -52,6 +52,13 @@ use menu::Filled;
 use menu::menu_items;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_items::bevy_shell::game_ui::actions::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::actions::{
+    ActionControl, ActionHint, BarCapacities, BarRow, CooldownLine, DockAnchor, Generation,
+    MenuChoice, MenuEntry, SlotCaption, SlotGrey, SlotHotkey, SlotIcon, SlotMenu, SlotSeconds,
+    arrows, button, install, setup,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui_bevy as source;

@@ -10,6 +10,9 @@ use super::super::widgets::line;
 use super::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_trade::bevy_shell::game_ui::market::offers::widgets::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_trade::bevy_shell::game_ui::market::offers::widgets::{COIN, sum};
 
 #[cfg(test)]
 mod picture_tests;

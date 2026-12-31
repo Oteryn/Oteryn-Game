@@ -19,6 +19,11 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_items::bevy_shell::game_ui::item_details::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::item_details::{
+    Control, Key, Kind, Overlay, State, activate, copy_text, current, install, keyboard,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::inspection::InspectedItem;

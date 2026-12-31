@@ -10,6 +10,11 @@ use crate::bevy_shell::ui::window_layout::window;
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::cyclopedia_frame::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::cyclopedia_frame::{
+    Balance, Close, Frame, Purse, balances, comma, escape, frame, panel,
+};
 
 #[cfg(test)]
 pub(super) mod tests;

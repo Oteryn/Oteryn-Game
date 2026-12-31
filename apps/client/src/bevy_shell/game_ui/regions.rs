@@ -4,6 +4,9 @@
 use super::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::game_ui::regions::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::game_ui::regions::{region, setup};
 
 #[cfg(test)]
 mod resize_tests;

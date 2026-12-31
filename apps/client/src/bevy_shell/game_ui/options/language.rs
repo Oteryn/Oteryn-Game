@@ -7,6 +7,11 @@ use super::*;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::language::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::language::{
+    Choice, build, select,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::localization::Language;

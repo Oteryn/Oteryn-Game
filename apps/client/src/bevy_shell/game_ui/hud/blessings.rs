@@ -16,6 +16,12 @@ use bevy::ui_widgets::ScrollArea;
 use bevy::window::PrimaryWindow;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::blessings::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::blessings::{
+    BLESSINGS, Details, Owned, Promotion, PromotionText, Rules, STORE, Slot, ToggleDetails, close,
+    hover, icon, spawn,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use std::time::Duration;

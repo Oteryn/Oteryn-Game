@@ -16,6 +16,12 @@ use crate::bevy_shell::local_art::LocalArt;
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::game_ui::art::own_icons::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::game_ui::art::own_icons::{
+    BOOST, BUTTONS, FLOORS, GREY, PURSE, Pair, Part, SHEETS, SHIELD_STRIP, SIDEBAR, SKULL_STRIP,
+    SMALL_BUTTONS, STATES, SYMBOLS, TIME, WHOLE, fill, mark, slot,
+};
 
 #[cfg(test)]
 mod tests;

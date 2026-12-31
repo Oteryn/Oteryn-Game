@@ -10,6 +10,9 @@ use crate::play::help::Topic;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::guide::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_options::bevy_shell::game_ui::options::guide::{Pick, build, pick};
 
 #[cfg(test)]
 mod tests;

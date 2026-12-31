@@ -43,6 +43,13 @@ use containers::ContainerPanes;
 use drag::resize;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::game_ui::hud_panes::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::game_ui::hud_panes::{
+    BORDER, BattleFilterHost, BattleHeader, Body, Column, Dock, Entry, FillPane, HEADER, Handle,
+    MAX_CONTENT, MIN_CONTENT, MINIMISED, Resize, Side, SidebarArrow, SidebarWidgets, TitleBar,
+    TitleButton, Widget, WidgetFrame, activate, arrows, close, frame, install, shown,
+};
 
 pub(crate) mod carry;
 pub(crate) mod containers;

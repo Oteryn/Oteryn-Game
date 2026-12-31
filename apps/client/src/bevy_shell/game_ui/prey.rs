@@ -31,6 +31,12 @@ use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_character::bevy_shell::game_ui::prey::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_character::bevy_shell::game_ui::prey::{
+    Action, Kind, RerollClock, State, activate, affordable, button, install, resolve, slot_actions,
+    slot_title, wildcards,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::prey::Intent;

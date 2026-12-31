@@ -7,6 +7,11 @@ use super::super::owner::HostOwner;
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::satellite_map::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::satellite_map::{
+    Action, State, install,
+};
 
 #[cfg(test)]
 #[path = "satellite_map_tests.rs"]

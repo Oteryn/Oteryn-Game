@@ -31,6 +31,11 @@ use bevy::ui::Pressed;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_character::bevy_shell::game_ui::team_finder::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_character::bevy_shell::game_ui::team_finder::{
+    Control, Field, Key, Snapshot, State, install, keyboard,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::localization::Language;

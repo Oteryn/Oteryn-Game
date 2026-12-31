@@ -22,6 +22,11 @@ use bevy::ui_widgets::Activate;
 use oteryn_client_runtime::depot::ItemEntry;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_trade::bevy_shell::game_ui::imbuing::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_trade::bevy_shell::game_ui::imbuing::{
+    Control, Kind, Picker, Selection, State, install, offer_rows, perform, slot_label, slot_rows,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::imbue::ImbuePanel;

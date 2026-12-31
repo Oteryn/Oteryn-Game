@@ -34,6 +34,12 @@ use bevy::ui_widgets::Activate;
 use bevy::ui_widgets::ValueChange;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::bestiary::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::bestiary::{
+    Act, CreatureSearch, Does, LootTile, Order, Question, Stage, State, TargetList, TargetSearch,
+    View, install, keyboard, tracking,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::quick_loot;

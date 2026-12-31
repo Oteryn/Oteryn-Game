@@ -7,6 +7,11 @@ use super::HostOwner;
 use bevy::prelude::*;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::status_icons::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::game_ui::hud::status_icons::{
+    TIMER_LABELS, project, setup,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::actor_live_state::view;

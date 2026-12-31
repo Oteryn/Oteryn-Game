@@ -28,6 +28,11 @@ use logic::Speech;
 use logic::Texts;
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_hud::bevy_shell::speech_bubbles::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_hud::bevy_shell::speech_bubbles::{
+    SpeechBubbles, project, unmeasured,
+};
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_renderer::TileCoord;
