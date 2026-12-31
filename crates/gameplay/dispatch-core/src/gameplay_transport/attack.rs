@@ -927,7 +927,7 @@ impl ChannelAttackStates {
         // The named entity comes from anywhere on the Channel.
         let in_view = |other: ExactActorRef| {
             matches!(
-                (runtime.read_actor_position(actor), runtime.read_actor_position(other)),
+                (runtime.read_actor_position(actor), runtime.read_movement_actor_position(other)),
                 (Ok(from), Ok(to)) if sees(from.position(), to.position())
             )
         };
