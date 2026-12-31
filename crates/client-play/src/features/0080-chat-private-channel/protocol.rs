@@ -18,9 +18,41 @@ impl Outbox {
         mailbox.chat.console.sync_private(list.as_ref());
         mailbox.chat.discard_ended_draft();
     }
+    /// Hands the console the chat log and what the chat capabilities add to it. An unchanged
+    /// log is not copied again; only the tabs the player changed meanwhile are settled.
+    pub(in crate::play) fn chat_publish<T: Stepper>(&self, session: &T) {
+        let found = session.chat_stamp().map(|stamp| {
+            let own = lock(&self.0).party.own_character_name.clone();
+            (stamp, own, session.chat_private_state().1)
+        });
+        {
+            let mailbox = &mut *lock(&self.0);
+            if found.is_some() && mailbox.published.chat == found && mailbox.chat.pending_lines == 0
+            {
+                let console = &mut mailbox.chat.console;
+                console.sync_private(mailbox.chat_private.list.as_ref());
+                console.sync_rooms(mailbox.chat_public.rooms);
+                mailbox.chat.discard_ended_draft();
+                return;
+            }
+        }
+        // The public part judges the new lines; the private window leaves refused ones out.
+        let state = session.chat_state();
+        let selected = state.is_some();
+        if let Some((rooms, lines)) = state {
+            self.chat_public_state(rooms, lines);
+        }
+        self.chat_private_publish(session);
+        if selected {
+            self.chat_extras_publish(session);
+        }
+        lock(&self.0).published.chat = found;
+    }
     /// A new session counts its sequences and notices from the start.
     pub(in crate::play) fn chat_extras_reset(&self) {
-        lock(&self.0).chat.console.reset_extensions();
+        let mut mailbox = lock(&self.0);
+        mailbox.chat.console.reset_extensions();
+        mailbox.published.chat = None;
     }
     /// Hands the console the extensions of the chat capabilities the session selected.
     pub(in crate::play) fn chat_extras_publish<T: Stepper>(&self, session: &T) {

@@ -505,6 +505,9 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         self.chat_log()
             .map(|log| (log.rooms(), log.lines().cloned().collect()))
     }
+    fn chat_stamp(&self) -> Option<(u64, usize)> {
+        Session::chat_stamp(self)
+    }
     fn chat_clear_oldest(&mut self) {
         self.clear_oldest_chat_line();
     }

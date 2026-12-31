@@ -132,10 +132,16 @@ impl crate::play::Outbox {
         mailbox.observe_capture_combat(state);
         mailbox.battle.take_state(state);
         let frame = mailbox.wire_frame();
-        let entities = mailbox.native_entities(entities);
-        mailbox
-            .battle
-            .replace_entities(&entities, own_floor.map(|floor| frame.floor_to_native(floor)));
+        let same = mailbox.published.battle.as_ref().is_some_and(|(shown, floor, last)| {
+            *shown == frame && *floor == own_floor && last == entities
+        });
+        if !same {
+            let native = mailbox.native_entities(entities);
+            mailbox
+                .battle
+                .replace_entities(&native, own_floor.map(|floor| frame.floor_to_native(floor)));
+            mailbox.published.battle = Some((frame, own_floor, entities.to_vec()));
+        }
         // A successful attack can already be over when its reply is drained.
         // Consult unfiltered actors, never the player's battle-list preferences.
         if let Some((accepted, caption)) = mailbox.attack_caption {

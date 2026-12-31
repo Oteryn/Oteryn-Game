@@ -325,6 +325,14 @@ impl<S: SessionStream> Session<S> {
         self.chat.as_ref()
     }
 
+    /// The revision of the chat domain and the lines kept: one of them changes with every change
+    /// of [`Self::chat_log`]; `Some` exactly when capability 7 is selected.
+    pub fn chat_stamp(&self) -> Option<(u64, usize)> {
+        self.chat
+            .as_ref()
+            .map(|log| (self.chat_revision, log.len()))
+    }
+
     /// Dismiss the oldest locally retained chat line and its aligned extension data.
     /// This changes no server state, revisions, pending events or liveness bookkeeping.
     pub fn clear_oldest_chat_line(&mut self) -> bool {

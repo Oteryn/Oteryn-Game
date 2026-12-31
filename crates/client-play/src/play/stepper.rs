@@ -416,6 +416,10 @@ super::feature_0014_container_tree::protocol::session_trait! {
         None
     }
     fn chat_clear_oldest(&mut self) {}
+    /// Changes with every change of the chat log; `None` publishes the log on every pass.
+    fn chat_stamp(&self) -> Option<(u64, usize)> {
+        None
+    }
     fn chat_extras(&self) -> oteryn_client_ui::chat::ChatExtras {
         Default::default()
     }

@@ -39,7 +39,7 @@ fn publish_parts<T: Stepper>(
     outbox.own_identity(session.own_identity());
     outbox.hotkey_equip_items(session.hotkey_equip_items());
     outbox.hotkey_own_actor(session.hotkey_own_actor());
-    outbox.chat_private_publish(session);
+    outbox.chat_publish(session);
     outbox.targeting_refresh(session);
     outbox.achievement_notices_publish(session);
     outbox.guild_chat_publish(session);
@@ -60,10 +60,6 @@ fn publish_parts<T: Stepper>(
         outbox.entities(entities);
     }
     outbox.battle_publish(session.battle_state(), session.battle_floor(), held);
-    if let Some((rooms, lines)) = session.chat_state() {
-        outbox.chat_public_state(rooms, lines);
-        outbox.chat_extras_publish(session);
-    }
     false
 }
 
@@ -94,3 +90,7 @@ pub(super) async fn exchange_feature<T: Stepper>(
 
 #[path = "session_adapter.rs"]
 mod session_adapter;
+
+#[cfg(test)]
+#[path = "session_publish_tests.rs"]
+mod session_publish_tests;

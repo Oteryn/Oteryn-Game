@@ -10,6 +10,7 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let own = mailbox.party.own_character_name.clone();
         mailbox.chat_public.selected = selected;
+        mailbox.published.chat = None;
         if let Some((rooms, lines)) = state {
             mailbox
                 .chat

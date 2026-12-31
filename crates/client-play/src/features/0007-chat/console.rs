@@ -633,6 +633,7 @@ impl Mailbox {
                     self.chat.scope = self.chat.scope.wrapping_add(1);
                     self.chat.console.metadata.reset_history();
                     self.chat.console.reset_extensions();
+                    self.published.chat = None;
                 }
                 _ => {}
             }

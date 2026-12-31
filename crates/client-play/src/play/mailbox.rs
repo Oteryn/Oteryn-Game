@@ -79,8 +79,29 @@ pub(super) struct LegacyQuestLookup {
     pub(super) detail_complete: bool,
 }
 
+/// What the session handed over last. A pass that finds the same publishes nothing: the
+/// windows read this state under one lock and the session passes here many times a second.
+#[derive(Debug, Default)]
+pub(super) struct Published {
+    /// The tracker window's choice and the tracker domain.
+    pub(super) tracker: Option<(bool, Vec<u8>)>,
+    pub(super) battle: Option<(
+        super::wire_frame::WireFrame,
+        Option<i16>,
+        Vec<oteryn_session::WorldSpatialEntity>,
+    )>,
+    /// The stamp of the chat log, the own name and the private channels.
+    pub(super) chat: Option<PublishedChat>,
+}
+pub(super) type PublishedChat = (
+    (u64, usize),
+    String,
+    Option<oteryn_session::ChatChannelList>,
+);
+
 #[derive(Debug, Default)]
 pub(super) struct Mailbox {
+    pub(super) published: Published,
     pub(super) capture_player_hits: crate::screenshots::PlayerHits,
     /// Armed at enable, with eligibility recorded when a status request is sent.
     pub(super) capture_pvp_reports: Option<crate::screenshots::PvpCaptureReports>,
