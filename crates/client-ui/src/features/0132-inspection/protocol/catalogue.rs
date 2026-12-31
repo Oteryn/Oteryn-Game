@@ -65,6 +65,7 @@ pub(super) fn apply(panel: &mut Panel, reply: &mut Reply) -> Result<(), &'static
             // A later page joins the rows the player has scrolled through.
             if after == 0 {
                 panel.catalogue.clear();
+                panel.catalogue_cut = false;
                 panel.catalogue_drop_next = None;
                 panel.catalogue_market = None;
                 panel.catalogue_definition = reply
@@ -108,6 +109,10 @@ pub(super) fn apply(panel: &mut Panel, reply: &mut Reply) -> Result<(), &'static
         }
         _ => return Ok(()),
     }
+    let browse = matches!(
+        panel.last_request,
+        Some(Request::CatalogueQuery(Query::Items { .. }))
+    );
     for item in &mut reply.items {
         if !item
             .attributes
@@ -148,7 +153,12 @@ pub(super) fn apply(panel: &mut Panel, reply: &mut Reply) -> Result<(), &'static
             } else {
                 panel.catalogue.insert(item.definition_ref, item.clone());
             }
+        } else if browse {
+            panel.catalogue_cut = true;
         }
+    }
+    if browse && panel.catalogue.len() >= MAX_ITEMS && panel.catalogue_next.take().is_some() {
+        panel.catalogue_cut = true;
     }
     Ok(())
 }

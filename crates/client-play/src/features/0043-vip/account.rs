@@ -99,6 +99,8 @@ fn submit(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, action
             mailbox.vip.pending = false;
             mailbox.vip.feedback = Some("Session ended".into());
         }
+    } else if handle.is_none() && matches!(action, 3 | 4 | 5 | 7) {
+        mailbox.vip.feedback = Some("Choose a friend in the list first".into());
     } else {
         mailbox.vip.feedback = Some("Check the friend handle, group numbers, or page".into());
     }

@@ -143,10 +143,10 @@ fn the_picked_account_is_accepted_and_later_revoked() -> TestResult {
             let client = &mut played.client;
             gone(client, "Carol")?;
             row_reads(client, "Bob", &["Invites you"])?;
-            // The friendship is gone, so the last choice names nobody.
+            // The friendship is gone, so the last choice names nobody and nothing goes out.
             press(client, "Accept account friendship")?;
-            sent(&mut played, Operation::FriendAccept, 5)?;
-            reads(&mut played.client, "VIP entry was not found")?;
+            reads(client, "Choose a friend in the list first")?;
+            assert!(played.unread(COMMAND_TYPE_VIP_CONSENT).is_empty());
 
             pick(&mut played.client, "Bob")?;
             press(&mut played.client, "Reject account invitation")?;

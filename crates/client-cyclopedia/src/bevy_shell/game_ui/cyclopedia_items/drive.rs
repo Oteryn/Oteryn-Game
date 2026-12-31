@@ -199,9 +199,12 @@ fn traced(state: &mut State, panel: &Panel) {
         reference: chosen.id,
         after,
     });
-    if panel.last_request != Some(asked)
-        || panel.reply.as_ref().is_none_or(|reply| reply.status != 1)
-    {
+    if panel.last_request != Some(asked) {
+        return;
+    }
+    if panel.reply.as_ref().is_none_or(|reply| reply.status != 1) {
+        // Without this an item that is dropped would look like one that is not.
+        refused(&mut state.notice, panel);
         return;
     }
     let sources = panel.catalogue.get(&chosen.id).and_then(|item| {

@@ -19,6 +19,11 @@ pub struct Panel {
     pub password: bool,
     pub access_revision: u64,
     pub viewers: u8,
+    /// The delay and, once this client set it, the viewer limit of the running cast. The
+    /// fields above are the player's draft, which the server may refuse.
+    pub running: Option<(u16, Option<u8>)>,
+    /// The viewer limit of the settings the server has not answered yet.
+    pub sent_cap: Option<u8>,
     pub feedback: String,
 }
 impl Default for Panel {
@@ -39,6 +44,8 @@ impl Default for Panel {
             password: false,
             access_revision: 1,
             viewers: 0,
+            running: None,
+            sent_cap: None,
             feedback: String::new(),
         }
     }
@@ -102,6 +109,8 @@ impl Panel {
                 self.revision = revision;
                 self.epoch = epoch;
                 self.delay = delay;
+                let cap = self.running.and_then(|(_, cap)| cap);
+                self.running = Some((delay, self.sent_cap.take().or(cap)));
                 self.viewers = count;
                 self.feedback.clear();
             }
@@ -110,6 +119,9 @@ impl Panel {
                 self.revision = 0;
                 self.epoch = 0;
                 self.viewers = 0;
+                self.running = None;
+                self.sent_cap = None;
+                self.feedback.clear();
             }
             _ => return Err(tr!("Invalid cast control response")),
         }
@@ -117,12 +129,13 @@ impl Panel {
         Ok(())
     }
     pub fn text(&self) -> String {
+        let (delay, cap) = self.running.unwrap_or((self.delay, Some(self.cap)));
         lfmt!(
             "Casting {} · {} viewers · delay {} s · limit {}\nAllow me to be shown in casts: {}\n{}\nSave account preferences and passwords in account settings first. Game checks the saved access revision.",
             if self.active { tr!("on") } else { tr!("off") },
             self.viewers,
-            self.delay,
-            self.cap,
+            delay,
+            cap.map_or_else(|| "?".to_owned(), |cap| cap.to_string()),
             if !self.consent_known {
                 tr!("unknown — refresh")
             } else if self.allow_shown {

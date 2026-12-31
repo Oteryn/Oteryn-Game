@@ -475,3 +475,51 @@ fn a_following_page_joins_the_list_until_the_next_search() -> Result<(), Box<dyn
     }
     Ok(())
 }
+
+/// Items beyond the most the client keeps are told, not dropped behind the player's back.
+#[test]
+fn a_browse_that_fills_the_list_says_so() -> Result<(), Box<dyn std::error::Error>> {
+    let full = 2048_usize;
+    let blade = |id: u32| InspectedItem {
+        slot: 0,
+        definition_ref: id,
+        count: 1,
+        tier: 0,
+        name: format!("Blade {id}"),
+        attributes: vec![],
+    };
+    let after = u32::try_from(full - 1)?;
+    let mut panel = Panel {
+        selected: true,
+        catalogue: (1..=after).map(|id| (id, blade(id))).collect(),
+        catalogue_query_categories: vec!["Weapon".into()],
+        ..Default::default()
+    };
+    let query = catalogue::items(after, 1, "").map_err(|_| "query")?;
+    request(&mut panel, Request::CatalogueQuery(query)).ok_or("request")?;
+    let mut last = blade(after + 1);
+    last.attributes
+        .push(("Catalogue next".into(), (after + 1).to_string()));
+    let reply = Reply {
+        status: 1,
+        requests: vec![],
+        catalogue: None,
+        items: vec![last],
+    };
+    apply_result(
+        &mut panel,
+        &ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: encode_reply(&reply).map_err(|_| "reply")?,
+        },
+    );
+    assert_eq!(panel.catalogue.len(), full);
+    assert!(panel.catalogue_cut);
+    assert!(
+        panel.catalogue_next.is_none(),
+        "no page is asked for in vain"
+    );
+    Ok(())
+}

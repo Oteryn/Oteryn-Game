@@ -181,6 +181,8 @@ pub fn show(owner: NonSend<HostOwner>, mut state: ResMut<State>, mut widgets: Wi
             } else {
                 caption("No items found")
             }
+        } else if panel.catalogue_cut && current.is_some() {
+            caption("The list is full. Search for a name to find the other items.")
         } else {
             ""
         },

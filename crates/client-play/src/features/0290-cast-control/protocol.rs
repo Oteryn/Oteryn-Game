@@ -57,6 +57,7 @@ impl Outbox {
                 .and_then(|v| panel.apply(v).ok())
                 .is_none()
         {
+            panel.sent_cap = None;
             panel.feedback =
                 tr!("Cast unavailable; refresh consent or saved account settings").into();
         }

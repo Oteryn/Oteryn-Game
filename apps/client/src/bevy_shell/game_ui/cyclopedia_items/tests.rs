@@ -490,6 +490,17 @@ fn cyclopedia_items_pages_selected_item_drop_sources() -> TestResult {
         }
         client.wait("both creatures by their names", |app| {
             visible(app).contains("Dropped by: Dragon, Hydra")
+        })?;
+
+        // A refused list of creatures does not look like an item that nothing drops.
+        let mut client = swords(SIZES[0])?;
+        client.click("Crystal sword", |app| row(app, "Crystal sword"))?;
+        assert_eq!(request(&mut client, "details")?, Request::Catalogue(SWORD));
+        reply(&client, vec![sword_details()])?;
+        assert_eq!(request(&mut client, "drops")?, drops(0));
+        respond(&client, CommandStatus::Rejected, Vec::new())?;
+        client.wait("the refusal", |app| {
+            reads(app, NOTICE) == "Inspection refused or invalid reply; try again"
         })
     })
 }
