@@ -1,0 +1,5 @@
+Server line's answers, apply them to your row (small change, then push again to the same branch):
+By design in Oteryn, expect OUR value and add a comment with the source: wand/rod mana is taken per shot (RANGED0 decision); skull duration 30/45 days (rulesets/pvp/skulls/skull-policy.json); resting benefits per resting_area.rs; leech rounds up per target (docs/reference/mechanics/tibia-charms-leech-20261113.md:78,122); rune requirements use the common REQUIREMENT_NOT_MET refusal.
+By design, no red test: NPC floor changes and NPC sounds; the ninth customer; pacified cast; lowest-HP/nearest ties; the 64-candidate limit; monster yell text mode; homing missile perk; random flee choice from a diagonal opponent; monster ambient sounds; at most 20 blockers pushed.
+Expected after the fix: health percent rounds up, capped at 100; physical damage is red only on blood targets (colour by race); respawn flashes 1.4 s apart; spawn facing north when none is authored.
+Still no tests: double loot, ranged hit-chance perk.
