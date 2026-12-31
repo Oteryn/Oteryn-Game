@@ -52,7 +52,7 @@ def generate(root, text, *, selected=None, previous=None, nextest=False, run_sha
         }
         if (len(headers) <= len(functions) or len(headers) != len(set(headers))
                 or summaries != [("ok", str(len(headers)), "0")]
-                or qualified_names != {name for name, _ in functions}):
+                or not {name for name, _ in functions} <= qualified_names):
             raise ValueError(f"Expected one complete passing {len(functions)}-case qready1 PostgreSQL run")
     claims = load_reward_claims(root)
     matrix = json.loads(

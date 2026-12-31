@@ -103,7 +103,9 @@ class Qready1RewardUseProofTest(unittest.TestCase):
             for marker in self.markers
         ]
         headers.append(f"{prefix}m35_claim_sets::m35_alawar ... ")
-        log = "\n".join(headers) + "\n" + self.log.replace("17 passed", "18 passed")
+        # The module also holds cases outside the owned claims; a run of it lists them.
+        headers.append(f"{prefix}qready1_reward_claims::outfox_shipped_cache_mints_mining_helmet_once ... ")
+        log = "\n".join(headers) + "\n" + self.log.replace("17 passed", "19 passed")
         self.assertEqual(lane.generate(ROOT, log), lane.generate(ROOT, self.log))
         for bad_log in (log.replace(headers[0], headers[1]),
                         log.replace(headers[0], f"{prefix}another_module::{self.markers[0]} ... "),
