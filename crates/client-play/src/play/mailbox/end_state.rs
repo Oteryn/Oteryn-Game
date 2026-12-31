@@ -48,7 +48,9 @@ impl Mailbox {
         report.transport_lost = matches!(error,Some(SessionError::Io(e)) if matches!(e.kind(),
             std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset |
             std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::BrokenPipe |
-            std::io::ErrorKind::TimedOut | std::io::ErrorKind::NotConnected));
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::NotConnected))
+            // A cut without a TCP end shows only as silence or as a write that never leaves.
+            || matches!(error, Some(SessionError::Timeout(_)));
         if let Some(SessionError::ServerProtocolError {
             code,
             connection_trace,
@@ -116,6 +118,8 @@ fn reconnect_marks_transport_failures_but_not_protocol_or_local_errors() {
             SessionError::Io(std::io::ErrorKind::InvalidData.into()),
             false,
         ),
+        (SessionError::Timeout("server silence"), true),
+        (SessionError::Timeout("CommandResult"), true),
         (
             SessionError::ServerProtocolError {
                 code: 1,
@@ -131,4 +135,12 @@ fn reconnect_marks_transport_failures_but_not_protocol_or_local_errors() {
             Some(expected)
         );
     }
+    // A pending logout ends as an unconfirmed one, which never reconnects.
+    let (link, _rx, outbox) = crate::play::play_channel();
+    link.request_logout();
+    outbox.end_with_error(&SessionError::Timeout("server silence"));
+    assert_eq!(
+        link.terminal_report().map(|report| report.end),
+        Some(PlayEnd::LogoutUnconfirmed)
+    );
 }

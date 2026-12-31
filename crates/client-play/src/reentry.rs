@@ -176,6 +176,8 @@ impl Reentry {
             || (!config.character_id.is_empty() && config.channel_switch.is_none());
         if require_character_picker {
             config.training_queue.clear();
+            // The preselection belongs to the login; this list is for any character.
+            config.character_id.clear();
         }
         config
     }

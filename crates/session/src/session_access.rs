@@ -528,6 +528,9 @@ impl<S: SessionStream> Session<S> {
                     .await?;
                 self.queue_event(event)?;
             }
+            MessageType::CommandResult if self.take_unanswered(envelope.payload())? => {
+                self.next_sequence(&envelope)?;
+            }
             actual => {
                 return Err(SessionError::UnexpectedMessage {
                     expected: MessageType::LivenessProbe,

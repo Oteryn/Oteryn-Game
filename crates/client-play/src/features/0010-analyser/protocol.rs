@@ -75,7 +75,9 @@ impl Outbox {
             Ok(_) => SessionError::SessionUnusable,
             Err(error) => error,
         };
-        if progress.command_id() == Some(key.original_command_id.get())
+        // The receipt lookup replaces this transport, which a given-up answer leaves usable.
+        if !matches!(error, SessionError::LogoutInterrupted { .. })
+            && progress.command_id() == Some(key.original_command_id.get())
             && let Ok(Some(reply)) = session.recover_receipt(kind, key).await
         {
             use oteryn_session::refusal_detail::{

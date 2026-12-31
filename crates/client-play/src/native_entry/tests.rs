@@ -893,3 +893,57 @@ fn a_saved_channel_without_a_device_attempt_is_chosen_before_the_sign_in() -> Te
         .map_err(|_| "entry panicked")?
         .map_err(Into::into)
 }
+
+#[cfg(not(windows))]
+#[test]
+fn only_an_admitted_entry_replaces_the_one_quick_login_repeats() -> TestResult {
+    use crate::account_services::test_server::test_thread;
+    use crate::character_selection::TopologySelection;
+
+    test_thread(|| {
+        for admitted in [false, true] {
+            let stack = if admitted {
+                Stack::start_with_frames(Vec::new(), super::test_support::admitted_frames())?
+            } else {
+                Stack::start(vec![1105])?
+            };
+            let folder = tempfile::tempdir()?;
+            let mut config = stack.config();
+            config.device_sessions = std::sync::Arc::new(
+                crate::device_login::DeviceLogin::test_fixture(folder.path().into()),
+            );
+            config.device_sessions.remember_entry(
+                "last-working",
+                &TopologySelection {
+                    world_id: "old-world".into(),
+                    channel_id: "old-channel".into(),
+                },
+            );
+            let expected = if admitted {
+                config.character_id.clone()
+            } else {
+                "last-working".into()
+            };
+            let client = crate::ClientBootstrap::new()?.with_native_login(config);
+            let mut entry = crate::reentry::Reentry::new(client);
+            assert!(entry.request());
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let entered = loop {
+                if let Some(result) = entry.poll() {
+                    break result.is_ok();
+                }
+                if std::time::Instant::now() >= deadline {
+                    return Err("entry timed out".into());
+                }
+                std::thread::yield_now();
+            };
+            assert_eq!(entered, admitted);
+            let saved: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(folder.path().join("last-character.json"))?)?;
+            assert_eq!(saved["character"], expected.as_str());
+            entry.shutdown();
+            stack.finish();
+        }
+        Ok(())
+    })
+}

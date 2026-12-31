@@ -309,6 +309,9 @@ impl<S: SessionStream> Session<S> {
                         .await?;
                     self.queue_event(event)?;
                 }
+                MessageType::CommandResult if self.take_unanswered(envelope.payload())? => {
+                    self.next_sequence(&envelope)?;
+                }
                 MessageType::SnapshotBegin => {
                     // ID 1 is reserved for admission. Ordinary map snapshots use the
                     // same sequence boundary, including the first replacement at 2.

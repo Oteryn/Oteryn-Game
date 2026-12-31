@@ -451,6 +451,33 @@ async fn logout_at_paced_retry_boundary_releases_queued_marker_and_services_logo
 }
 
 #[test]
+fn an_unanswered_request_is_settled_and_a_logout_still_leaves() -> Result<(), TestError> {
+    for (kind, release) in [
+        (ExchangeKind::Read, Release::Retired),
+        (ExchangeKind::ActionContinuation, Release::Uncertain),
+    ] {
+        let (link, mut commands, outbox) = play_channel();
+        let (mut request, settlements) = observed_step(None);
+        request.kind = kind;
+        let id = register(&link, request).ok_or("reserve request")?;
+        take(&outbox, commands.try_recv()?).ok_or("dequeue request")?;
+        assert!(matches!(
+            outbox.hold_registered_reply(id, Err(SessionError::LogoutInterrupted { sent: true })),
+            Err(SessionError::LogoutInterrupted { sent: true })
+        ));
+        assert_eq!(
+            settlements.snapshot(),
+            [ExchangeOutcome::Released(release)],
+            "the wait was given up, so the request must not hold its reservation"
+        );
+        assert!(!outbox.logout_pending());
+        link.request_logout();
+        assert_eq!(commands.try_recv()?, PlayCommand::Logout);
+    }
+    Ok(())
+}
+
+#[test]
 fn f_fifo_read_rearms_with_a_fresh_marker_after_refusal() -> Result<(), TestError> {
     let (link, mut commands, outbox) = play_channel();
     let (mut read, settlements) = observed_step(None);

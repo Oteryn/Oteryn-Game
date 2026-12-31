@@ -40,6 +40,7 @@ impl ExchangeRegistry {
             return;
         }
         if !mailbox.scope_pending && !mailbox.logout_pending() {
+            mailbox.exchanges.logout_carried = false;
             Self::activate(mailbox);
             if mailbox.terminal_claimed() {
                 return;
@@ -64,6 +65,15 @@ impl ExchangeRegistry {
                 mailbox.exchanges.training_logout_batch = batch;
             }
         }
+    }
+
+    /// Closes the fence again for a logout that a handoff overtook.
+    pub(super) fn resume_logout(mailbox: &mut Mailbox) -> bool {
+        if !std::mem::take(&mut mailbox.exchanges.logout_carried) || mailbox.terminal_claimed() {
+            return false;
+        }
+        Self::activate(mailbox);
+        !mailbox.terminal_claimed()
     }
 
     pub(super) fn activate(mailbox: &mut Mailbox) {
@@ -471,6 +481,8 @@ impl ExchangeRegistry {
         }
         mailbox.exchanges.destination = destination;
         mailbox.exchanges.handoff_committed = true;
+        // The source queue is dropped below with its Logout. The player still wants it.
+        mailbox.exchanges.logout_carried |= mailbox.logout_pending();
         crate::play::activity_scope::discard_scope_commands(mailbox);
         let owned = mailbox.exchanges.owned_slots();
         Self::retire(mailbox, Retirement::Handoff);
@@ -479,7 +491,9 @@ impl ExchangeRegistry {
         // Legacy cleanup still uses the pending projection to retire old window requests.
         mailbox.cancel_activity_requests_with_owned(&owned);
         #[cfg(bevy_shell)]
-        mailbox.exchanges.training_logout_batch.clear();
+        if !mailbox.exchanges.logout_carried {
+            mailbox.exchanges.training_logout_batch.clear();
+        }
         if !mailbox.terminal_claimed() {
             mailbox.exchanges.resume_fence();
         }
@@ -603,6 +617,13 @@ impl ExchangeRegistry {
                 ExchangeReply::CommandRefused { command_id, code }
             }
             Err(SessionError::LogoutInterrupted { sent: false }) => return Ok(()),
+            Err(error @ SessionError::LogoutInterrupted { .. }) => {
+                // A pending logout settles its entries itself.
+                if !mailbox.logout_pending() {
+                    Self::unanswered(mailbox, id);
+                }
+                return Err(error);
+            }
             Err(SessionError::CapabilityNotSelected { .. })
                 if mailbox
                     .exchanges
@@ -618,9 +639,7 @@ impl ExchangeRegistry {
             Err(error) => {
                 if !matches!(
                     error,
-                    SessionError::ScopeChanged
-                        | SessionError::ActivityScopeChanged
-                        | SessionError::LogoutInterrupted { .. }
+                    SessionError::ScopeChanged | SessionError::ActivityScopeChanged
                 ) && let Some(entry) = mailbox.exchanges.entries.remove(&id)
                 {
                     let reason =
@@ -650,6 +669,31 @@ impl ExchangeRegistry {
             }
         }
         Ok(())
+    }
+
+    /// The session gave up waiting for this answer and plays on. Only a receipt can say what
+    /// became of a change; a read is not repeated by itself.
+    fn unanswered(mailbox: &mut Mailbox, id: ExchangeId) {
+        let Some(mut entry) = mailbox.exchanges.entries.remove(&id) else {
+            return;
+        };
+        if matches!(
+            entry.request.kind,
+            ExchangeKind::Mutation | ExchangeKind::ActionContinuation
+        ) && let Some(recovery) = entry.request.recovery.take()
+        {
+            entry.request.projection.start_recovery();
+            entry.request.kind = ExchangeKind::ReceiptLookup;
+            entry.request.command = recovery.into();
+            Self::rearm(mailbox, id, entry, false);
+            return;
+        }
+        let reason = if entry.request.kind.durable() {
+            Release::Uncertain
+        } else {
+            Release::Retired
+        };
+        Self::release(mailbox, id, entry, reason);
     }
 
     pub(super) fn publish(mailbox: &mut Mailbox, id: ExchangeId) -> Option<ExchangeId> {

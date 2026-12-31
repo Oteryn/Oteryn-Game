@@ -84,8 +84,10 @@ fn accepted_no_confirmation_closes_offline_entering_and_playing_once() -> TestRe
     use crate::play::{PlayView, play_channel};
     for phase in [Phase::Offline, Phase::Entering, Phase::Playing] {
         let (mut app, window) = app(false)?;
+        let mut sent = None;
         if phase == Phase::Playing {
-            let (link, _commands, _outbox) = play_channel();
+            let (link, commands, outbox) = play_channel();
+            sent = Some((commands, outbox));
             link.use_shared_frontend();
             let mut view = PlayView::new(oteryn_renderer::TileCoord::new(0, 0), 0, &[])?;
             view.use_shared_frontend();
@@ -98,6 +100,20 @@ fn accepted_no_confirmation_closes_offline_entering_and_playing_once() -> TestRe
         app.world_mut()
             .write_message(WindowCloseRequested { window });
         app.update();
+        if let Some((commands, _outbox)) = &mut sent {
+            // The server gets one logout and a moment to answer it before the client closes.
+            assert_eq!(
+                commands.try_recv()?,
+                crate::combat_input::PlayCommand::Logout
+            );
+            assert!(commands.try_recv().is_err());
+            assert_eq!(app.world().non_send::<HostOwner>().phase, Phase::Playing);
+            assert_eq!(exits(&mut app), 0);
+            let mut state = app.world_mut().resource_mut::<State>();
+            assert!(state.leaving.is_some());
+            state.leaving = Some(Instant::now());
+            close(&mut app, window);
+        }
         assert_eq!(app.world().non_send::<HostOwner>().phase, Phase::Closed);
         assert!(app.world().non_send::<HostOwner>().play.is_none());
         assert_eq!(exits(&mut app), 1);

@@ -75,6 +75,10 @@ impl Outbox {
         if mailbox.logout_pending() {
             return mailbox.receive_logout(&mut receiver);
         }
+        if let Some(logout) = mailbox.receive_carried_logout() {
+            mailbox.activity_reset_commands = false;
+            return Ok(logout);
+        }
         if !mailbox.activity_reset_commands
             && let Some(refresh) = mailbox.take_hireling_management_refresh()
         {
@@ -491,6 +495,52 @@ mod tests {
             outbox.scope_command(&receiver),
             Err(TryRecvError::Empty)
         ));
+    }
+
+    #[test]
+    fn a_logout_overtaken_by_a_handoff_is_sent_in_the_destination() {
+        for bound in [false, true] {
+            let (link, commands, outbox) = crate::play::play_channel();
+            let receiver = Arc::new(Mutex::new(commands));
+            outbox.scope_receiver(&receiver);
+            link.request_logout();
+            if bound {
+                let session = pending(&link);
+                {
+                    let mut mailbox = lock(&link.mailbox);
+                    assert!(mailbox.commit_exchange_handoff(Some(session)));
+                    mailbox.activity_reset_commands = true;
+                }
+                assert!(outbox.scope_command(&receiver).is_err());
+                link.scope_presented(session);
+                outbox.scope_initialized();
+            } else {
+                outbox.reset_unbound_scope();
+            }
+            assert!(!outbox.logout_pending());
+            assert_eq!(outbox.scope_command(&receiver), Ok(PlayCommand::Logout));
+            assert!(outbox.logout_pending());
+            // It leaves once; a refusal does not repeat it.
+            outbox.logout_refused(None);
+            assert_eq!(outbox.scope_command(&receiver), Err(TryRecvError::Empty));
+        }
+    }
+
+    #[test]
+    fn a_handoff_keeps_the_console_and_the_first_one_the_training_window() {
+        let (link, _, _) = crate::play::play_channel();
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.chat.open = true;
+        mailbox.properties.training.open = true;
+        mailbox.properties.training.batch_summary = "Bo, 2 left".into();
+        mailbox.reset_scope_state();
+        assert!(mailbox.chat.open);
+        assert!(mailbox.properties.training.open);
+        assert_eq!(mailbox.properties.training.batch_summary, "Bo, 2 left");
+        mailbox.scope_session = Some(id(1));
+        mailbox.reset_scope_state();
+        assert!(mailbox.chat.open);
+        assert!(!mailbox.properties.training.open);
     }
 
     #[test]
