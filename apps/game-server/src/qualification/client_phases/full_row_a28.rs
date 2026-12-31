@@ -13,11 +13,25 @@ use oteryn_protocol_oteryn::{
 use seen::{Cue, Seen};
 use std::time::Instant;
 
+#[path = "full_row_a28_more.rs"]
+mod more;
+
 const GAP: Duration = Duration::from_millis(200);
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut steps = Steps::new("A28");
-    Box::pin(journey(&mut steps, clients)).await;
+    match std::env::var("OTERYN_E2E_ROW_PART") {
+        Err(std::env::VarError::NotPresent) => Box::pin(journey(&mut steps, clients)).await,
+        Ok(part) if part == "0" => Box::pin(journey(&mut steps, clients)).await,
+        Ok(part) if part == "1" => Box::pin(more::run(&mut steps, clients)).await,
+        value => {
+            steps
+                .check("part", 1, async {
+                    require(false, ("OTERYN_E2E_ROW_PART expected 0 or 1, saw", value))
+                })
+                .await;
+        }
+    }
     steps.finish("world");
 }
 
@@ -511,7 +525,7 @@ impl Map {
             return None;
         }
         let down = m & 1 != 0;
-        let base = offset(p, 0, 0, if down { 1 } else { -1 })?;
+        let base = offset(p, 0, 0, if down { -1 } else { 1 })?;
         let (dx, dy) = if down && self.mask(offset(base, 0, -1, 0)?) & 32 != 0 {
             (0, -2)
         } else if down && self.mask(offset(base, -1, 0, 0)?) & 64 != 0 {
