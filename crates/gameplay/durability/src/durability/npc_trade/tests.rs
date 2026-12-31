@@ -516,6 +516,108 @@ fn several_items_that_do_not_stack_are_traded_one_line_each() {
     }
 }
 
+fn furniture_kit(quantity: u32, unit_price: u64) -> (NpcTradeRequest, TypedDefinitionRef) {
+    let item = |key: &str| TypedDefinitionRef {
+        revision_ref: "definition-r1".into(),
+        ..definition("Item", key)
+    };
+    let mut value = request(NpcTradeSide::Buy, quantity, unit_price);
+    value.item = facts(
+        item("oteryn:item.tibia.i23398"),
+        ItemStackClass::NonStackable,
+    );
+    (value, item("oteryn:item.tibia.i36951"))
+}
+
+/// Crystal 201189f8 game.cpp 2761-2767: three units of furniture are three kits, and the
+/// furniture is part of the request and of the audit event.
+#[test]
+fn furniture_of_a_shop_is_bought_as_one_kit_for_each_unit() {
+    use crate::durability::npc_trade_audit::{check_npc_trade, decode_npc_trade_envelope};
+    use crate::foundation::{
+        ChannelId, ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration,
+    };
+
+    let (buy, target) = furniture_kit(3, 50);
+    shop_kit::validate(&buy, &target).unwrap();
+    assert_eq!(validate_extended(&buy, false).unwrap(), Some((150, 3)));
+    let offered = shop_kit::offered(&buy, Some(&target)).unwrap();
+    assert_eq!(offered.item.definition, target);
+    assert!(shop_kit::offered(&buy, None).is_none());
+
+    let refused = |change: fn(&mut NpcTradeRequest, &mut TypedDefinitionRef)| {
+        let (mut value, mut target) = furniture_kit(3, 50);
+        change(&mut value, &mut target);
+        assert!(matches!(
+            shop_kit::validate(&value, &target),
+            Err(NpcTradeError::InvalidInput)
+        ));
+    };
+    refused(|value, _| value.cause.side = NpcTradeSide::Sell);
+    refused(|value, _| value.offer_count = 2);
+    refused(|value, target| value.item.definition = target.clone());
+    refused(|value, target| *target = value.item.definition.clone());
+    refused(|_, target| target.revision_ref = "definition-r2".into());
+
+    // Another furniture is another request; the same one replays.
+    let mut other = target.clone();
+    other.production_key = "oteryn:item.tibia.i36952".into();
+    let bound = |target| shop_kit::bind(vec![7; 32], target);
+    assert_eq!(bound(&target), bound(&target));
+    assert_ne!(bound(&target), bound(&other));
+    assert_ne!(bound(&target), vec![7; 32]);
+
+    let paid = [entry(10, 1, coin(Coin::Platinum), 2)];
+    let plan = |capacity| plan_buy(&buy, 150, 3, capacity, &paid, Type2EventTuple::V1, false);
+    // Room for only two of the kits refuses all three.
+    assert!(matches!(plan(3), Err(NpcTradeError::DoesNotFit)));
+    let plan = plan(4).unwrap();
+    let world = WorldId::decode(&id(1)).unwrap();
+    let channel = ChannelId::decode(&id(2)).unwrap();
+    let fence = CurrentCharacterItemFence {
+        character_id: CharacterId::from_bytes(id(3)).unwrap(),
+        game_session_id: GameSessionId::decode(&id(50)).unwrap(),
+        connection_generation: ConnectionGeneration::new(1).unwrap(),
+        character_lease_generation: 1,
+        runtime_scope: RuntimeScopeRefV1::channel(world, channel),
+        scope_ownership_generation: ScopeOwnershipGeneration::new(1).unwrap(),
+    };
+    let mut message = trade_message(
+        &fence,
+        world,
+        channel,
+        &id(4),
+        &buy,
+        (3, 150, false),
+        (&plan, None, &Default::default(), None),
+    );
+    message.shop_kit_target = Some(audit_definition(&target));
+    let wire = encode_npc_trade_event(
+        NpcTradeEventIdentity {
+            event_id: buy.event_id,
+            transaction_id: buy.transaction_id,
+            occurred_at_unix_ms: buy.occurred_at_unix_ms,
+            server_build_id: SERVER_BUILD_ID,
+        },
+        message.clone(),
+        Type2EventTuple::V1,
+    )
+    .unwrap();
+    assert_eq!(decode_npc_trade_envelope(&wire).unwrap().1, message);
+
+    let mut hireling = message.clone();
+    hireling.cause.as_mut().unwrap().npc_key = crate::durability::house_hireling::npc_key(id(60));
+    let mut bare = message.clone();
+    for line in bare.lines.iter_mut().rev().take(3) {
+        line.after.as_mut().unwrap().definition = Some(audit_definition(&target));
+    }
+    let mut empty = message.clone();
+    empty.shop_kit_target = Some(audit_definition(&buy.item.definition));
+    for forged in [hireling, bare, empty] {
+        assert!(check_npc_trade(&forged).is_err());
+    }
+}
+
 /// Exercise the actual producer and codec together: quantity is purchase count, not
 /// delivered stack units. These typed fence fields are audit test data, not live authority.
 #[test]

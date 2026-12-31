@@ -235,6 +235,18 @@ impl ChannelRuntimeV1 {
             _ => Err(CarrierError::StaleActorGeneration),
         }
     }
+    /// The definition key of an exact creature that still holds its slot, at any health.
+    pub fn registered_creature_identity(&self, actor: ExactActorRef) -> Option<&[u8]> {
+        let index = self.carrier.validate_ref(&self.continuity, actor.0).ok()?;
+        match &self.carrier.slots[index] {
+            Slot::CreatureOccupied {
+                generation,
+                target_identity,
+                ..
+            } if *generation == actor.0.actor_local_generation.0 => Some(target_identity.as_ref()),
+            _ => None,
+        }
+    }
     pub const SOURCE_CREATURE_HEAL_BATCH_MAX: usize = 64;
 
     /// Source-qualified bounded draws from this physical Channel owner; exact current pin,

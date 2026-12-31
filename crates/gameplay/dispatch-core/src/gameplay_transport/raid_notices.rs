@@ -5,6 +5,7 @@ use super::capabilities::SelectedCapabilities;
 use super::connection::AdmittedSession;
 use crate::durability::raid_runner::RaidStepIdentity;
 use crate::foundation::GameSessionId;
+use crate::spell::cast::TrainedLevels;
 use oteryn_gameplay_encounter_rules::raid::MAX_ANNOUNCEMENTS;
 use oteryn_gameplay_encounter_rules::raid::MAX_CANDIDATES;
 use oteryn_protocol_oteryn::zones_nologout::CAPABILITY_BOSS_DEFEATED_V1;
@@ -42,9 +43,42 @@ pub struct Recipient {
     delivered_raid_revisions: VecDeque<u64>,
     leader_monster_killed: bool,
     soulpit_completion: Option<[u8; 16]>,
+    announced_levels: Option<TrainedLevels>,
     queue: VecDeque<Arc<ServerNotification>>,
     loot_queue: VecDeque<QueuedLoot>,
     loot_reports: VecDeque<VecDeque<String>>,
+}
+
+/// Crystal `getSkillName`, in the order of `SkillFamily::ALL`.
+const SKILL_NAMES: [&str; 7] = [
+    "fist fighting",
+    "club fighting",
+    "sword fighting",
+    "axe fighting",
+    "distance fighting",
+    "shielding",
+    "fishing",
+];
+
+fn advances(before: TrainedLevels, now: TrainedLevels) -> Vec<String> {
+    let mut lines = Vec::new();
+    if now.level > before.level {
+        lines.push(format!(
+            "You advanced from Level {} to Level {}.",
+            before.level, now.level
+        ));
+    }
+    for level in before.magic.saturating_add(1)..=now.magic {
+        lines.push(format!("You advanced to magic level {level}."));
+    }
+    if let (Some(before), Some(now)) = (before.skills, now.skills) {
+        for ((name, before), now) in SKILL_NAMES.iter().zip(before).zip(now) {
+            for level in before.saturating_add(1)..=now {
+                lines.push(format!("You advanced to {name} level {level}."));
+            }
+        }
+    }
+    lines
 }
 
 pub struct QueuedLoot {
@@ -160,6 +194,7 @@ impl ServerMessageHub {
                     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PARTY_LOOT_NOTICE_V1,
                 ),
                 soulpit_completion: None,
+                announced_levels: None,
                 queue: VecDeque::new(),
                 loot_queue: VecDeque::new(),
                 loot_reports: VecDeque::new(),
@@ -230,6 +265,27 @@ impl ServerMessageHub {
     /// session, without a broadcast identity or a durable gameplay grant.
     pub fn send_current(&self, session: GameSessionId, message: ServerMessage) -> bool {
         self.send_personal(session, None, message)
+    }
+
+    /// Crystal `Player::addExperience`, `addManaSpent` and `addSkillAdvance`: tells the player
+    /// each level gained since the last call. The first call on a connection only takes the
+    /// levels, and a loss is silent.
+    pub fn announce_levels(&self, session: GameSessionId, levels: TrainedLevels) {
+        let before = {
+            let Ok(mut state) = self.state.lock() else {
+                return;
+            };
+            let Some(recipient) = state.recipients.get_mut(&session) else {
+                return;
+            };
+            recipient.announced_levels.replace(levels)
+        };
+        let Some(before) = before.filter(|before| *before != levels) else {
+            return;
+        };
+        for text in advances(before, levels) {
+            self.send_current(session, ServerMessage::Advance(text));
+        }
     }
 
     pub fn send_leader_monster_killed(
@@ -732,4 +788,49 @@ pub fn selected(admitted: AdmittedSession) -> bool {
         .continuity
         .selected_capabilities
         .contains(CAPABILITY_ZONES_NOLOGOUT_V1)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn each_gained_level_is_told_once_and_a_loss_is_silent() {
+        let hub = ServerMessageHub::default();
+        let mut tag = [7; 16];
+        (tag[6], tag[8]) = (0x70, 0x80);
+        let session = GameSessionId::decode(&tag).unwrap();
+        assert!(hub.join(session, 1));
+        let mut levels = TrainedLevels {
+            level: 8,
+            magic: 0,
+            skills: Some([10; 7]),
+        };
+        hub.announce_levels(session, levels);
+        assert_eq!(hub.take(session, 1), None);
+
+        levels.level = 10;
+        levels.magic = 2;
+        levels.skills = Some([10, 10, 11, 10, 10, 10, 10]);
+        hub.announce_levels(session, levels);
+        hub.announce_levels(session, levels);
+        for text in [
+            "You advanced from Level 8 to Level 10.",
+            "You advanced to magic level 1.",
+            "You advanced to magic level 2.",
+            "You advanced to sword fighting level 11.",
+        ] {
+            assert_eq!(
+                hub.take(session, 1),
+                Some(ServerMessage::Advance(text.into()))
+            );
+        }
+        assert_eq!(hub.take(session, 1), None);
+
+        levels.level = 9;
+        levels.skills = Some([10; 7]);
+        hub.announce_levels(session, levels);
+        assert_eq!(hub.take(session, 1), None);
+    }
 }

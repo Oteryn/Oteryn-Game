@@ -106,6 +106,24 @@ impl PlayerSpellState {
         };
         Some(Some(SwingSkills { attack, shielding }))
     }
+
+    /// The live levels without loyalty, equipment or conditions, for the advance notices.
+    #[must_use]
+    pub const fn trained_levels(&self) -> TrainedLevels {
+        TrainedLevels {
+            level: self.facts.level,
+            magic: self.facts.magic_level,
+            skills: self.owned_skills,
+        }
+    }
+}
+
+/// The levels an advance notice names; `skills` in the order of `SkillFamily::ALL`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrainedLevels {
+    pub level: u32,
+    pub magic: u32,
+    pub skills: Option<[u16; 7]>,
 }
 
 #[cfg(test)]

@@ -416,6 +416,16 @@ impl<'a> ActivityRuntimeRegistry<'a> {
         Ok(())
     }
 
+    /// Whether this exact runtime was retired after the caller took its handle. A
+    /// poisoned registry proves nothing, so it answers `false`.
+    pub fn was_retired(&self, owner: &RegisteredRuntime<'a>) -> bool {
+        self.runtimes.lock().is_ok_and(|owners| {
+            !owners
+                .get(&ScopeKey::new(owner.scope, owner.generation))
+                .is_some_and(|current| std::ptr::eq(&*current.runtime, &*owner.runtime))
+        })
+    }
+
     pub fn activity_owners(&self) -> Result<Vec<RegisteredRuntime<'a>>, ()> {
         let owners = self.runtimes.lock().map_err(|_| ())?;
         Ok(owners

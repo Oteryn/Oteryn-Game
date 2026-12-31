@@ -178,6 +178,37 @@ fn only_a_storage_failure_leaves_the_outcome_unknown() {
 }
 
 #[test]
+fn an_invalid_stored_backpack_refuses_the_trade_and_keeps_the_connection() {
+    for mode in [Mode::Direct, Mode::Packed] {
+        let NpcTradeStep::Refused(refusal) = backpack_unread(
+            ItemTransferError::Unavailable(DurabilityError::InvalidStoredState),
+            mode,
+        ) else {
+            panic!("a permanent refusal keeps the connection open");
+        };
+        assert_eq!(refusal.disposition, NpcIntentDisposition::Rejected);
+    }
+    // A failure that can pass, or whose cause is unknown, keeps its path.
+    for error in [
+        DurabilityError::Unavailable,
+        DurabilityError::RootNotReady,
+        DurabilityError::RootPassDeadlineExceeded,
+    ] {
+        assert!(matches!(
+            backpack_unread(ItemTransferError::Unavailable(error), Mode::Direct),
+            NpcTradeStep::Unknown
+        ));
+    }
+    assert!(matches!(
+        backpack_unread(
+            ItemTransferError::Unavailable(DurabilityError::RootNotReady),
+            Mode::Packed
+        ),
+        NpcTradeStep::Retryable
+    ));
+}
+
+#[test]
 fn a_committed_sell_all_reports_the_units_its_item_burns_sold() {
     let line = |kind, quantity_before, quantity_after| npc_trade::NpcTradeLine {
         kind,
@@ -258,6 +289,58 @@ fn the_amulet_of_loss_offer_mints_no_charge_counter_while_charged_offers_keep_th
     }
     assert!(amulets > 0, "the catalogue offers the Amulet of Loss");
     assert!(charged > 0, "the catalogue offers charged Items");
+    Ok(())
+}
+
+/// Crystal `201189f8` `src/game/game.cpp:2761-2767` hands over every wrappable item as one kit
+/// for each unit. A bundle or a subtype on such an offer would have no kit to carry it.
+#[test]
+fn a_shop_hands_over_wrappable_furniture_as_kits_and_everything_else_as_itself()
+-> Result<(), Box<dyn std::error::Error>> {
+    const KIT: &str = "oteryn:item.tibia.i23398";
+    let item = |id: u32| TypedDefinitionRef {
+        family: ITEM_FAMILY.to_owned(),
+        production_key: format!("oteryn:item.tibia.i{id}"),
+        revision_ref: "definition-r1".to_owned(),
+    };
+    // Ground-only furniture, and the pieces that a backpack may also hold.
+    for furniture in [2352, 9046, 36951, 52589] {
+        let kit = shop_kit(NpcTradeSide::Buy, &item(furniture)).ok_or("a furniture kit")?;
+        assert_eq!(kit, item(23398), "{furniture}");
+        assert_eq!(shop_kit(NpcTradeSide::Sell, &item(furniture)), None);
+    }
+    // The kit itself, a sword and a rope are sold as they are.
+    for other in [23398, 3264, 3003] {
+        assert_eq!(shop_kit(NpcTradeSide::Buy, &item(other)), None, "{other}");
+    }
+
+    let catalogue = crate::content::NpcDataCatalogue::load(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content"),
+        std::ffi::OsStr::new("world"),
+        crate::content::npc_catalogue_preproduction_limits(),
+    )?;
+    let model = catalogue.service_model_for_project()?;
+    let mut wrapped = 0_usize;
+    for (service, definition) in model.services() {
+        for offer in &definition.offers {
+            if offer.direction != crate::content::ProjectV2ServiceOfferDirection::SellToPlayer {
+                continue;
+            }
+            assert_ne!(offer.item.key, KIT, "{} sells an empty kit", service.key);
+            let offered = TypedDefinitionRef {
+                family: ITEM_FAMILY.to_owned(),
+                production_key: offer.item.key.clone(),
+                revision_ref: offer.item.revision.clone(),
+            };
+            if shop_kit(NpcTradeSide::Buy, &offered).is_some() {
+                wrapped += 1;
+                assert_eq!(offer.item.revision, "definition-r1", "{}", service.key);
+                assert_eq!(offer.count.unwrap_or(1), 1, "{} {offer:?}", service.key);
+                assert_eq!(offer.sub_type, None, "{} {offer:?}", service.key);
+            }
+        }
+    }
+    assert!(wrapped > 800, "the shops sell {wrapped} kinds of furniture");
     Ok(())
 }
 

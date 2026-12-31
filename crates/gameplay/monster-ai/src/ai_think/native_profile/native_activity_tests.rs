@@ -736,7 +736,7 @@ fn adjacent_player(
 fn catalog_think(
     state: &mut CreatureAiState,
     runtime: &ChannelRuntimeV1,
-    reader: &mut CatalogReader<'_>,
+    reader: &mut impl MonsterThinkReader,
     players: &[super::super::targeting::TargetCandidate],
     sequence: u64,
 ) -> Result<ThinkReport, String> {
@@ -928,6 +928,171 @@ fn a_wild_monster_targets_the_convinced_creature_of_a_player() -> Result<(), Str
                 .all(|proposal| proposal.target != convinced),
             "its melee owner bites the companion; no spell owner is asked"
         );
+        Ok(())
+    })
+}
+
+struct OpenCells;
+impl crate::monster_summon::SummonLocationPolicy for OpenCells {
+    fn current_target_reachable(
+        &mut self,
+        _: &ChannelRuntimeV1,
+        _: ExactActorRef,
+        _: ExactActorRef,
+        _: crate::foundation::RuntimeWorkStamp,
+    ) -> Option<bool> {
+        Some(true)
+    }
+    fn current_cell_admits(
+        &mut self,
+        _: &ChannelRuntimeV1,
+        _: ExactActorRef,
+        _: &crate::content::ProjectV2DefinitionRef,
+        _: MovementLocalPosition,
+        _: crate::foundation::RuntimeWorkStamp,
+    ) -> Option<bool> {
+        Some(true)
+    }
+}
+
+/// Crystal monster.cpp:1412-1414 shows each child once: a replayed report brings none.
+#[test]
+fn a_consumed_report_names_each_child_it_brought_once() -> Result<(), String> {
+    run(|native, mut runtime| {
+        let parent = actor(&mut runtime, "oteryn:creature.demon", at(100, 100))?;
+        let target = adjacent_player(&mut runtime)?;
+        let parent_ref = reference(native, "oteryn:creature.demon")?;
+        let mut table = CreatureAiTable::default();
+        table
+            .admit_native_creature(&runtime, native, parent, &parent_ref, 0)
+            .map_err(|e| format!("{e:?}"))?;
+        let profile =
+            project_native(&runtime, native, &parent_ref).map_err(|error| format!("{error:?}"))?;
+        let mut state = CreatureAiState::new(parent, profile, at(100, 100));
+        let mut reader = CatalogReader {
+            native,
+            roster_profile: None,
+        };
+        let mut owner = crate::monster_summon::NativeSummonOwner::default();
+        for sequence in 1..200 {
+            let report = catalog_think(&mut state, &runtime, &mut reader, &[target], sequence)?;
+            if report.summon_proposals.is_empty() {
+                continue;
+            }
+            owner.consume_report(
+                &mut runtime,
+                &mut table,
+                native,
+                parent,
+                &report,
+                &mut OpenCells,
+                0,
+            );
+            let born = owner.take_born();
+            assert_eq!(born.len(), report.summon_proposals.len());
+            for child in &born {
+                assert_eq!(runtime.native_summon_role(child.child), Ok(Some(parent)));
+            }
+            owner.consume_report(
+                &mut runtime,
+                &mut table,
+                native,
+                parent,
+                &report,
+                &mut OpenCells,
+                0,
+            );
+            assert!(owner.take_born().is_empty());
+            return Ok(());
+        }
+        Err("the demon never summoned".into())
+    })
+}
+
+/// No summons; a wall covers everybody who stands on row 100.
+struct WallReader;
+impl MonsterThinkReader for WallReader {
+    async fn summon_facts(
+        &mut self,
+        _: &ChannelRuntimeV1,
+        _: ThinkOccurrence,
+        _: Option<ExactActorRef>,
+        _: Option<&[MovementLocalPosition]>,
+    ) -> Option<super::super::profile_schedule::MonsterSummonFacts> {
+        None
+    }
+    async fn clear_shot(
+        &mut self,
+        _: &ChannelRuntimeV1,
+        _: MovementLocalPosition,
+        to: MovementLocalPosition,
+    ) -> Option<bool> {
+        Some(to.y != 100)
+    }
+}
+
+/// Crystal monster.cpp:796, 1249-1259: a ranged monster searches among the opponents within an
+/// attack's range that it has a clear shot at; one without a target still takes who it sees.
+#[test]
+fn a_ranged_monster_prefers_an_opponent_it_can_shoot() -> Result<(), String> {
+    use super::super::targeting::TargetCandidate;
+    run(|native, mut runtime| {
+        let key = "oteryn:creature.acolyte_of_darkness";
+        let caster = actor(&mut runtime, key, at(100, 100))?;
+        let profile = project_native(&runtime, native, &reference(native, key)?)
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(profile.targeting().target_distance_tiles > 1);
+        assert!(profile.targeting().change_target.is_some());
+        let near = TargetCandidate {
+            position: at(102, 100),
+            ..adjacent_player(&mut runtime)?
+        };
+        let other = |runtime: &mut ChannelRuntimeV1, position| {
+            Ok::<_, String>(TargetCandidate {
+                actor: actor(runtime, "oteryn:creature.rat", position)?,
+                position,
+                ..near
+            })
+        };
+        let open = other(&mut runtime, at(100, 104))?;
+        let distant = other(&mut runtime, at(100, 110))?;
+        let fresh = || CreatureAiState::new(caster, profile.clone(), at(100, 100));
+
+        // A search passes over the nearer opponent behind the wall.
+        let mut state = fresh();
+        let report = catalog_think(&mut state, &runtime, &mut WallReader, &[near, open], 0)?;
+        assert_eq!(report.target, Some(open.actor));
+
+        // The timed change does not leave for him either.
+        let mut changes = 0;
+        for sequence in 1..200 {
+            let report = catalog_think(
+                &mut state,
+                &runtime,
+                &mut WallReader,
+                &[near, open],
+                sequence,
+            )?;
+            changes += u32::from(report.target_changed);
+            assert_eq!(report.target, Some(open.actor));
+        }
+        assert!(changes > 0, "no timed change was drawn");
+
+        // With nobody to shoot at, a creature without a target still takes the nearest,
+        // and one with a target keeps it.
+        let mut state = fresh();
+        let report = catalog_think(&mut state, &runtime, &mut WallReader, &[distant], 0)?;
+        assert_eq!(report.target, Some(distant.actor));
+        for sequence in 1..200 {
+            let report = catalog_think(
+                &mut state,
+                &runtime,
+                &mut WallReader,
+                &[near, distant],
+                sequence,
+            )?;
+            assert_eq!(report.target, Some(distant.actor));
+        }
         Ok(())
     })
 }
