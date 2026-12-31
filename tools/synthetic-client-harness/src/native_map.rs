@@ -184,9 +184,9 @@ fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
                                 .sprites()
                                 .instances()
                                 .iter()
-                                .filter(|q| q.size == [4.0; 2] || q.size == [12.0; 2])
+                                .filter(|q| minimap_quad(q.size))
                                 .count(),
-                            31 * 25 + 1
+                            31 * 25 + 2
                         );
                         if revision == 2 {
                             // A plain click walks there and selects nothing on the ground.
