@@ -4,7 +4,7 @@ use super::*;
 use crate::bevy_shell::local_art::skin::Dress;
 
 const DONE: Color = Color::srgb_u8(0, 170, 32);
-const RUNNING: Color = Color::srgb_u8(163, 111, 0);
+pub(in crate::bevy_shell::game_ui) const RUNNING: Color = Color::srgb_u8(163, 111, 0);
 
 /// How far each bar reaches, from 0 to 1: a bar counts from the goal before it.
 pub fn shares(kills: u32, goals: [u32; 3]) -> [f32; 3] {

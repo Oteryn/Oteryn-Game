@@ -269,6 +269,7 @@ fn unlocking(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
     let points = (currency(charms.minor), currency_picture(charms.minor));
     price(commands, skins, place, cost, ink, points);
     let clear = chosen.and_then(|chosen| chosen.clear);
+    let payable = chosen.is_none_or(|chosen| chosen.clear_affordable);
     let assigned = chosen.is_some_and(|chosen| chosen.assigned.is_some());
     button(
         commands,
@@ -276,9 +277,10 @@ fn unlocking(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
         place,
         (localized("Clear Charm", "Usuń amulet"), 92.),
         Act::Ask(Question::Clear),
-        charms.busy || !assigned || clear.is_none(),
+        charms.busy || !assigned || clear.is_none() || !payable,
     );
-    price(commands, skins, place, clear, GREY, (gold(), GOLD));
+    let ink = if payable { GREY } else { RED };
+    price(commands, skins, place, clear, ink, (gold(), GOLD));
 }
 
 fn creatures(
@@ -441,6 +443,7 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
         label(commands, skins, left, name, GREY);
         label(commands, skins, line, thousands(value.into()), GREY);
     }
+    let payable = charms.reset_affordable;
     // The button and its price stand at the lower end.
     node(
         commands,
@@ -456,9 +459,10 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
         place,
         (localized("Reset all charms", "Zresetuj amulety"), 100.),
         Act::Ask(Question::ResetAll),
-        charms.busy || !charms.reset_possible || charms.reset.is_none(),
+        charms.busy || !charms.reset_possible || charms.reset.is_none() || !payable,
     );
-    price(commands, skins, place, charms.reset, GREY, (gold(), GOLD));
+    let ink = if payable { GREY } else { RED };
+    price(commands, skins, place, charms.reset, ink, (gold(), GOLD));
 }
 
 fn kinds(commands: &mut Commands, skins: &Skins, body: Entity, minor: bool) {

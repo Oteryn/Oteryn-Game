@@ -1,4 +1,5 @@
 //! Tabs, filters, searches and lists of the boss window.
+use super::super::cyclopedia_navigation::{History, Subject};
 use super::*;
 
 /// The lists of the two slots; the third list belongs to the Encounter page.
@@ -31,11 +32,23 @@ pub(in crate::bevy_shell::game_ui) fn bind_tab(
         .observe(change_tab);
 }
 
+/// Opens a page of the boss window and asks for the slots it does not have yet.
+pub(in crate::bevy_shell::game_ui) fn show_tab(owner: &mut HostOwner, tab: BossTab) {
+    owner.boss_tab = tab;
+    owner.boss_slots_due = tab == BossTab::Slots
+        && owner
+            .play
+            .as_ref()
+            .is_some_and(|p| p.link.boss_encounter_panel().slots.is_none());
+    owner.poll_boss_slots();
+}
+
 fn change_tab(
     event: On<Activate>,
     buttons: Query<&TabButton>,
     guard: WindowAccess,
     mut owner: NonSendMut<HostOwner>,
+    history: Option<ResMut<History>>,
 ) {
     if let Ok(button) = buttons.get(event.entity)
         && guard.allows(event.entity)
@@ -45,13 +58,11 @@ fn change_tab(
         && owner.settings.preferences.panel_visible("bosstiary")
         && owner.boss_tab != button.1
     {
-        owner.boss_tab = button.1;
-        owner.boss_slots_due = button.1 == BossTab::Slots
-            && owner
-                .play
-                .as_ref()
-                .is_some_and(|p| p.link.boss_encounter_panel().slots.is_none());
-        owner.poll_boss_slots();
+        if let Some(mut history) = history {
+            let left = (Subject::Bosstiary, owner.boss_tab);
+            history.visit(button.0, left, Subject::Bosstiary);
+        }
+        show_tab(&mut owner, button.1);
     }
 }
 

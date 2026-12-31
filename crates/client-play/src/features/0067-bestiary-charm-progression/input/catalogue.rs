@@ -22,6 +22,27 @@ impl PlayLink {
     pub fn bestiary_index_request(&self) -> bool {
         load_index(&mut lock(&self.mailbox), &self.commands)
     }
+    /// Asks for the Animus Masteries of the creatures of this category, page after page. It runs
+    /// beside the player's own requests, as the creature list does.
+    pub fn bestiary_animus_list_request(&self, category: &str) {
+        let mut mailbox = lock(&self.mailbox);
+        let catalogue = &mut mailbox.properties.charm_progression.catalogue;
+        let Some(request) = catalogue.animus_list_request(category) else {
+            return;
+        };
+        let sent = wire::encode_request(request).is_ok_and(|payload| {
+            self.commands
+                .send(PlayCommand::Feature(FeatureCommand {
+                    capability: CAPABILITY_ANIMUS_MASTERY_XP_V1,
+                    kind: wire::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY,
+                    payload,
+                }))
+                .is_ok()
+        });
+        if !sent {
+            catalogue.animus_list.pending = None;
+        }
+    }
     /// Opens the page of this creature.
     pub fn bestiary_detail_request(&self, race: u16) {
         let mut mailbox = lock(&self.mailbox);
@@ -327,6 +348,12 @@ impl crate::play::Outbox {
         let Ok(request) = wire::decode_request(&command.payload) else {
             return;
         };
+        if request.race == 0 {
+            let page = crate::play::feature_0115_mail::protocol::accepted(result)
+                .then_some(result.payload.as_slice());
+            panel.catalogue.apply_animus_list(request, page);
+            return;
+        }
         if !panel.pending
             || panel.pending_kind != wire::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY
             || panel.catalogue.animus_pending != Some(request)

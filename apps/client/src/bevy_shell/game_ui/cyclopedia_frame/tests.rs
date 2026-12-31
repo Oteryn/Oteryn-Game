@@ -183,6 +183,29 @@ fn back_opens_the_page_of_the_boss_window_that_was_left() -> TestResult {
 }
 
 #[test]
+fn back_walks_through_the_pages_of_the_boss_window() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = Client::new(size, |_, _| Ok(()))?;
+            open(&mut client)?;
+            go(&mut client, Subject::Character, Subject::Bosstiary)?;
+            let first = client.app.world().non_send::<HostOwner>().boss_tab;
+            let shown = |app: &App, page| app.world().non_send::<HostOwner>().boss_tab == page;
+            client.click("the boss slots", |app| boss_page(app, BossTab::Slots))?;
+            client.wait("the boss slots", |app| shown(app, BossTab::Slots))?;
+            client.click("Back", |app| button_captioned(app, "Back"))?;
+            client.wait("the page before the slots", |app| shown(app, first))?;
+            assert_eq!(open_tab(&mut client.app), Some(Subject::Bosstiary));
+            client.click("Back", |app| button_captioned(app, "Back"))?;
+            client.wait("the tab before the boss window", |app| {
+                open_tab(app) == Some(Subject::Character)
+            })?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn the_window_and_its_character_tab_have_the_sizes_of_the_original() -> TestResult {
     use super::super::market::tests::window_sizes::{SCREENS, measures, place, texts_fit};
     scenario(|| {

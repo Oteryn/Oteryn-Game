@@ -12,7 +12,7 @@ use super::{
     parts::{HoverText, LocalPicture, Picture, picture},
 };
 use crate::bevy_shell::{
-    owner::{BossTab, HostOwner, Phase},
+    owner::{ActivePlay, BossTab, HostOwner, Phase},
     ui::{
         Skins,
         window_layout::{WindowLayer, window},
@@ -362,6 +362,20 @@ pub fn comma(value: u64) -> String {
         text.push(digit);
     }
     text
+}
+
+/// The carried and banked gold, once the server has told it.
+pub(super) fn known_gold(play: &ActivePlay) -> Option<u64> {
+    let counted = play.link.market_panel().funds.or_else(|| {
+        let balances = play.link.npc_shop_panel().live.balances?;
+        Some((balances.carried_gold, balances.bank_gold))
+    });
+    counted.map(|(carried, bank)| carried.saturating_add(bank))
+}
+
+/// Whether the known gold covers a price. While it is unknown the server decides.
+pub(super) fn covers(gold: Option<u64>, price: u64) -> bool {
+    gold.is_none_or(|gold| gold >= price)
 }
 
 /// The gold the footer showed last, kept while a newer answer is on its way.

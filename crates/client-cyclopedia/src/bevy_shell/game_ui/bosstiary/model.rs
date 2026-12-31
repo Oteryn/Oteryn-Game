@@ -1,5 +1,5 @@
 //! What the pages show, from the server's boss list, slots and tracker.
-use super::*;
+use super::{super::cyclopedia_frame::covers, *};
 use oteryn_client_runtime::boss_encounter::catalogue::Entry;
 use oteryn_client_ui::boss_encounter::slot_candidates;
 
@@ -75,11 +75,15 @@ pub enum Slot {
         boss: Option<Boss>,
         bonus: u16,
         fee: u64,
+        /// Whether the known gold covers the fee.
+        affordable: bool,
     },
 }
 #[derive(Clone, PartialEq)]
 pub struct Slots {
     pub points: u32,
+    /// The points that raise the bonus by one more percent.
+    pub target: u32,
     pub bonus: u16,
     pub boosted: Option<(String, Option<Boss>)>,
     pub slots: [Slot; 2],
@@ -175,7 +179,39 @@ fn gallery(panel: &BossEncounterPanel, view: &View, tracking: &Tracking) -> Gall
     }
 }
 
-fn slots(panel: &BossEncounterPanel) -> Option<Slots> {
+/// The fewest boss points with this loot bonus. The answer names no target, so this turns the
+/// server's `loot_bonus_percent` around (gameplay/domain bosstiary.rs).
+fn points_for(bonus: u16) -> u32 {
+    let bonus = u32::from(bonus);
+    match bonus {
+        0..=25 => 0,
+        26..=50 => (bonus - 25) * 10,
+        51..=100 => 250 + (bonus - 50) * 20,
+        _ => {
+            let above = bonus - 100;
+            (above * (above + 9) / 2)
+                .saturating_mul(5)
+                .saturating_add(1250)
+        }
+    }
+}
+
+#[test]
+fn each_loot_bonus_names_the_points_of_the_next_one() {
+    // The server gives 26% from 10 points, 51% from 270, 101% from 1275 and 106% from 1475.
+    for (bonus, points) in [
+        (26, 10),
+        (50, 250),
+        (51, 270),
+        (100, 1250),
+        (101, 1275),
+        (106, 1475),
+    ] {
+        assert_eq!(points_for(bonus), points, "{bonus}%");
+    }
+}
+
+fn slots(panel: &BossEncounterPanel, gold: Option<u64>) -> Option<Slots> {
     let reply = panel.slots.as_ref()?;
     let details = reply.details.as_ref();
     let slot = |at: usize| {
@@ -190,12 +226,15 @@ fn slots(panel: &BossEncounterPanel) -> Option<Slots> {
                 boss: found(panel, key),
                 bonus: details.map_or(reply.bonus, |details| details.bonuses[at]),
                 fee: reply.remove_fee,
+                affordable: covers(gold, reply.remove_fee),
             }
         }
     };
+    let bonus = details.map_or(reply.bonus, |details| details.base_bonus);
     Some(Slots {
         points: reply.points,
-        bonus: details.map_or(reply.bonus, |details| details.base_bonus),
+        target: points_for(bonus.saturating_add(1)),
+        bonus,
         boosted: (details.map(|details| &details.boosted))
             .filter(|key| !key.is_empty())
             .map(|key| (boss_name(panel, key), found(panel, key))),
@@ -229,10 +268,15 @@ fn encounter(panel: &BossEncounterPanel) -> String {
     lines.join("\n")
 }
 
-pub fn model(panel: &BossEncounterPanel, view: &View, tracking: &Tracking, tab: BossTab) -> Model {
+pub fn model(
+    panel: &BossEncounterPanel,
+    view: &View,
+    tracking: &Tracking,
+    (tab, gold): (BossTab, Option<u64>),
+) -> Model {
     match tab {
         BossTab::Catalogue => Model::Gallery(gallery(panel, view, tracking)),
-        BossTab::Slots => Model::Slots(slots(panel).map(Box::new)),
+        BossTab::Slots => Model::Slots(slots(panel, gold).map(Box::new)),
         BossTab::Encounter => Model::Encounter(encounter(panel)),
     }
 }

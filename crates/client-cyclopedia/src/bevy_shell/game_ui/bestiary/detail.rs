@@ -242,7 +242,12 @@ fn resistances(commands: &mut Commands, skins: &Skins, parent: Entity, values: O
 
 /// What else the server says of the creature, in the place of OTClient's "Location(s)", which the
 /// server does not send.
-fn traits(commands: &mut Commands, skins: &Skins, parent: Entity, traits: &[String]) {
+fn traits(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    traits: &[(String, Option<String>)],
+) {
     let area = framed(
         commands,
         skins,
@@ -273,8 +278,13 @@ fn traits(commands: &mut Commands, skins: &Skins, parent: Entity, traits: &[Stri
     if traits.is_empty() {
         paragraph(commands, skins, text, "?");
     }
-    for line in traits {
-        paragraph(commands, skins, text, line);
+    for (line, hint) in traits {
+        let line = paragraph(commands, skins, text, line);
+        if let Some(hint) = hint {
+            commands
+                .entity(line)
+                .try_insert((HoverText(hint.clone()), Pickable::default()));
+        }
     }
     parts::scrollbar(commands, area, text);
 }

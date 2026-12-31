@@ -10,8 +10,9 @@ use super::{
         bars::kill_bars,
         clear_focus,
         model::{shorten, thousands},
-        widgets::{GREY, column, framed, heading, label, node, paragraph, row, show_notice},
+        widgets::{GREY, RED, column, framed, heading, label, node, paragraph, row, show_notice},
     },
+    cyclopedia_frame::known_gold,
     modal::ModalGuard,
     otui,
     parts::{self, Cells, FillCell, HoverText, List, ListSpec, Picture, SearchSpec},
@@ -36,8 +37,8 @@ pub mod slots;
 
 use actions::{Removal, Waiting, activate, order};
 pub(super) use controls::WindowAccess;
-pub(super) use controls::bind_tab;
 use controls::{BossFind, BossList, SLOT_LISTS};
+pub(super) use controls::{bind_tab, show_tab};
 use frame::Page;
 use model::{Boss, Model, Row};
 
@@ -219,7 +220,7 @@ fn project(
     let tracking = tracking(play);
     let root = *(state.root).get_or_insert_with(|| frame::spawn(&mut commands));
     let rows = model::rows(&panel, &state.view);
-    let mut model = model::model(&panel, &state.view, &tracking, tab);
+    let mut model = model::model(&panel, &state.view, &tracking, (tab, known_gold(play)));
     if model == Model::Slots(None) && !actions::reading_slots(&owner, state, &panel) {
         model = Model::NoSlots;
     }

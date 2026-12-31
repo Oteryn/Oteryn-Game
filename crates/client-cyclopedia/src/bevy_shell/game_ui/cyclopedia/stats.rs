@@ -2,16 +2,23 @@
 use super::{
     Control, CyclopediaCharacterPanel, Kind,
     draw::{Draw, grey, value_ink},
-    rows,
+    hints, purchases, rows,
     widgets::{Scene, localized, sized_button},
 };
 use crate::{
-    bevy_shell::game_ui::{art::skill_icon, cyclopedia_frame::comma, parts::Picture},
+    bevy_shell::game_ui::{
+        art::skill_icon,
+        cyclopedia_frame::comma,
+        parts::{HoverText, Picture},
+    },
     play::PlayLink,
 };
 use bevy::prelude::*;
 use oteryn_client_runtime::skill_display::SkillDisplay;
-use oteryn_client_ui::cyclopedia_character as model;
+use oteryn_client_ui::{
+    cyclopedia_character as model,
+    localization::{Language, current},
+};
 
 /// The most minutes of stamina and of offline training.
 const STAMINA: u64 = 2520;
@@ -23,10 +30,18 @@ pub(super) struct Facts {
     pub level: Option<u32>,
     vocation: Option<u8>,
     look: Option<u32>,
+    /// The colours of the own outfit.
+    pub dye: Option<super::artwork::Dye>,
     skills: Option<SkillDisplay>,
     /// The values of the Skills window: XP rate, boost, hit points, mana, soul, capacity,
     /// speed, food and stamina.
     values: [Option<i64>; 9],
+    /// The percent of experience the server gives at the own stamina.
+    stamina_rate: Option<u32>,
+    /// The lines of the running XP boosts.
+    boosts: String,
+    /// Purchases of the store summary by label and value.
+    pub purchases: Vec<(String, String)>,
     /// The worn items by their slot number; the backpack has none.
     pub worn: Vec<(Option<u8>, Picture)>,
 }
@@ -41,8 +56,12 @@ impl Facts {
                 level: general.map(|stats| stats.level),
                 vocation: panel.vocation_id,
                 look: None,
+                dye: None,
                 skills: None,
                 values: [None; 9],
+                stamina_rate: None,
+                boosts: String::new(),
+                purchases: Vec::new(),
                 worn: Vec::new(),
             };
         }
@@ -57,6 +76,20 @@ impl Facts {
                 catalogue.outfits.iter().find(|row| row.key == *outfit)
             })
             .map(|outfit| outfit.look_type);
+        let dye = appearance
+            .confirmed
+            .as_ref()
+            .zip(appearance.catalogue.as_ref())
+            .and_then(|(worn, catalogue)| {
+                let colour = |part: u16| catalogue.palette.get(usize::from(part)).copied();
+                let [head, primary, secondary, detail] = worn.selection.colours;
+                Some([
+                    colour(head)?,
+                    colour(primary)?,
+                    colour(secondary)?,
+                    colour(detail)?,
+                ])
+            });
         let mut worn = Vec::new();
         if let Some(inventory) = link.inventory_panel().inventory {
             let picture = |appearance: u16, count: u32| {
@@ -82,7 +115,11 @@ impl Facts {
                 .or(general.map(|stats| stats.level)),
             vocation: panel.vocation_id.or(link.own_hud_vocation().0),
             look,
+            dye,
             values: link.skill_resource_values(),
+            stamina_rate: link.own_stamina_rate(),
+            boosts: boosts(link),
+            purchases: purchases::read(link, panel),
             skills,
             worn,
         }
@@ -98,12 +135,17 @@ impl Facts {
     }
 }
 
-fn stamina_ink(minutes: u64) -> Color {
-    match minutes {
-        2401.. => Color::srgb_u8(68, 173, 37),
-        841..=2400 => Color::srgb_u8(137, 240, 19),
-        _ => Color::srgb_u8(192, 0, 0),
-    }
+/// The running store and daily XP boosts with their remaining time.
+fn boosts(link: &PlayLink) -> String {
+    let potions = link.potion_durations_panel();
+    potions
+        .snapshot
+        .zip(potions.received_at)
+        .map(|(snapshot, at)| {
+            let elapsed = u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX);
+            oteryn_client_ui::daily_boost::xp_boost_lines(&snapshot.active, elapsed)
+        })
+        .unwrap_or_default()
 }
 
 fn signed(value: i64) -> String {
@@ -118,9 +160,16 @@ fn signed(value: i64) -> String {
 /// Lines of 13 px stand 20 px apart.
 const LINE_GAP: f32 = 7.;
 
+fn hint(draw: &mut Draw, part: Entity, text: String) {
+    draw.commands
+        .entity(part)
+        .try_insert((HoverText(text), Pickable::default()));
+}
+
 /// The bar 2 px under the line above it.
-fn gauge(draw: &mut Draw, column: Entity, part: (u64, u64), color: Color) {
+fn gauge(draw: &mut Draw, column: Entity, part: (u64, u64), color: Color, text: String) {
     let bar = draw.bar(column, part, color);
+    hint(draw, bar, text);
     draw.commands
         .entity(bar)
         .entry::<Node>()
@@ -187,7 +236,8 @@ pub(super) fn general(
                 draw.pair(left, label, value, value_ink());
                 if let Some(skills) = &facts.skills {
                     let part = (u64::from(skills.level_percent), 10_000);
-                    gauge(draw, left, part, Color::srgb_u8(192, 0, 0));
+                    let left_over = hints::to_go(skills.level_percent.into());
+                    gauge(draw, left, part, Color::srgb_u8(192, 0, 0), left_over);
                 }
             }
             1 => {
@@ -222,13 +272,21 @@ pub(super) fn general(
                     draw,
                     left,
                     (minutes.min(STAMINA), STAMINA),
-                    stamina_ink(minutes),
+                    hints::stamina_ink(minutes, facts.stamina_rate),
+                    hints::stamina(minutes, facts.stamina_rate),
                 );
             }
             13 => {
                 draw.pair(left, label, value, value_ink());
                 let minutes = u64::from(stats.offline_training_minutes).min(TRAINING);
-                gauge(draw, left, (minutes, TRAINING), Color::srgb_u8(192, 0, 0));
+                let percent = 100 * minutes / TRAINING;
+                let text = if current() == Language::Pl {
+                    format!("Masz {percent}%")
+                } else {
+                    format!("You have {percent} percent")
+                };
+                let red = Color::srgb_u8(192, 0, 0);
+                gauge(draw, left, (minutes, TRAINING), red, text);
             }
             _ => {
                 draw.pair(left, label, value, value_ink());
@@ -258,12 +316,15 @@ fn experience(
     facts: &Facts,
 ) {
     if let Some(rate) = facts.values[0] {
-        draw.pair(
+        let line = draw.pair(
             left,
             localized("XP Gain Rate", "Przyrost PD"),
             format!("{}%", signed(rate / 100)),
             Color::srgb_u8(68, 173, 37),
         );
+        let boost = facts.values[1].unwrap_or_default();
+        let text = hints::xp_gain(rate, boost, facts.stamina_rate, &facts.boosts);
+        hint(draw, line, text);
     }
     sized_button(
         draw.commands,
@@ -330,6 +391,9 @@ fn skill(
     draw.commands
         .entity(line)
         .try_insert(Name::new("cyclopedia.skill"));
+    if let Some(text) = current.and_then(|(level, base)| hints::raised(level, base)) {
+        hint(draw, line, text);
+    }
     // The icon stands beside the bar.
     let row = draw.node(
         right,
@@ -364,6 +428,7 @@ fn skill(
     if let Some(progress) = skills.and_then(|skills| skills.trained.skills.get(family)) {
         let part = (u64::from(progress.percent), 10_000);
         let bar = draw.bar(row, part, Color::srgb_u8(0, 192, 0));
+        hint(draw, bar, hints::to_go(progress.percent.into()));
         draw.commands
             .entity(bar)
             .entry::<Node>()

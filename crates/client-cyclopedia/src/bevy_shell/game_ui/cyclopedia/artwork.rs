@@ -1,16 +1,26 @@
 //! Gallery portraits use the existing pinned appearance loader and server look IDs.
+use crate::bevy_shell::game_ui::outfit_preview;
 use bevy::prelude::*;
 #[path = "../../../features/0199-cyclopedia-character/view/gallery_pixels.rs"]
 mod pixels;
+/// The colours of head, primary, secondary and detail.
+pub type Dye = [[u8; 3]; 4];
+/// A look, and the colours an outfit is worn in.
 #[derive(Component)]
-pub struct Portrait(pub u32);
+pub struct Portrait(pub u32, pub Option<Dye>);
 #[derive(Resource, Default)]
 struct State {
     assets: Option<Result<pixels::Art, String>>,
+    /// The loader that dyes outfits; `Some(None)` when it could not be loaded.
+    dyed: Option<Option<outfit_preview::Assets>>,
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_systems(Update, project.after(super::project));
+}
+fn load_dyed() -> Option<outfit_preview::Assets> {
+    let root = std::env::var_os(crate::map::ASSET_DIR_ENV)?;
+    outfit_preview::Assets::load(std::path::Path::new(&root)).ok()
 }
 fn project(
     mut commands: Commands,
@@ -20,9 +30,18 @@ fn project(
     skin: Res<crate::bevy_shell::ui::Skins>,
 ) {
     for (entity, portrait) in &portraits {
-        let result = match state.assets.get_or_insert_with(pixels::Art::load) {
-            Ok(assets) => assets.pixels(portrait.0),
-            Err(error) => Err(error.clone()),
+        let state = &mut *state;
+        let dyed = portrait.1.and_then(|dye| {
+            let art = state.dyed.get_or_insert_with(load_dyed).as_mut()?;
+            art.draw_portrait(portrait.0, 0, Some(dye)).ok()
+        });
+        // Without colours the picture stays as the files have it.
+        let result = match dyed {
+            Some(pixels) => Ok(pixels),
+            None => match state.assets.get_or_insert_with(pixels::Art::load) {
+                Ok(assets) => assets.pixels(portrait.0),
+                Err(error) => Err(error.clone()),
+            },
         };
         match result {
             Ok(mut pixels) => {

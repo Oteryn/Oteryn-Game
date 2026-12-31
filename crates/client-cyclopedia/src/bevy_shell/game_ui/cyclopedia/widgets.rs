@@ -96,6 +96,7 @@ pub(super) struct Scene<'a> {
     pub group: Group,
     /// The outfit takes the place of the equipment.
     pub outfit: bool,
+    pub achievement_sort: AchievementSort,
     /// The marked check boxes, and the places whose amounts are added up.
     pub checked: Places,
     pub counted: Places,
@@ -180,6 +181,9 @@ pub(super) fn render(
     if tab == Tab::Character(CharacterTab::Achievements) {
         if let Some(completion) = panel.achievement_completion {
             achievement_controls(commands, skin, content, control, panel, completion);
+        }
+        if panel.achievements.page.is_some() {
+            achievements::sort_controls(commands, skin, content, control, scene.achievement_sort);
         }
         let achievements = &panel.achievements;
         let page_limit_reached = panel.achievement_completion.is_none()
@@ -483,6 +487,11 @@ fn page_rows(
                 };
                 draw.pair(rows, label.as_str(), value.as_str(), ink);
             }
+            if tab == Tab::Character(CharacterTab::StoreSummary) && !pairs.is_empty() {
+                for (label, value) in &scene.facts.purchases {
+                    draw.pair(rows, label.as_str(), value.as_str(), value_ink());
+                }
+            }
             !pairs.is_empty()
         }
         Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills)
@@ -492,9 +501,15 @@ fn page_rows(
             true
         }
         Tab::Items => holdings::rows(draw, rows, panel, scene),
-        Tab::Familiars | Tab::Character(CharacterTab::Appearances) => looks(draw, rows, tab, panel),
+        Tab::Familiars | Tab::Character(CharacterTab::Appearances) => {
+            looks(draw, rows, tab, panel, scene.facts.dye)
+        }
         Tab::Character(CharacterTab::Achievements) | Tab::Badges | Tab::Titles => {
-            let lines = rows::project(tab, panel);
+            let lines = if tab == Tab::Character(CharacterTab::Achievements) {
+                achievements::lines(panel, scene.achievement_sort)
+            } else {
+                rows::project(tab, panel)
+            };
             for line in &lines {
                 draw.cell(rows, line.as_str(), percent(100.), value_ink());
             }
@@ -504,7 +519,14 @@ fn page_rows(
 }
 
 /// The appearances as cards of a picture and a name, three beside each other.
-fn looks(draw: &mut Draw, rows: Entity, tab: Tab, panel: &CyclopediaCharacterPanel) -> bool {
+fn looks(
+    draw: &mut Draw,
+    rows: Entity,
+    tab: Tab,
+    panel: &CyclopediaCharacterPanel,
+    dye: Option<artwork::Dye>,
+) -> bool {
+    use oteryn_client_runtime::cyclopedia_character::gallery::Kind;
     let entries = rows::gallery_entries(tab, panel);
     let grid = draw.node(
         rows,
@@ -534,7 +556,8 @@ fn looks(draw: &mut Draw, rows: Entity, tab: Tab, panel: &CyclopediaCharacterPan
             .entity(card)
             .try_insert(source::frame(draw.skins.inset.clone(), [1.; 4]));
         draw.commands.spawn((
-            artwork::Portrait(entry.look_type),
+            // The character's own colours; mounts and familiars have none.
+            artwork::Portrait(entry.look_type, dye.filter(|_| entry.kind == Kind::Outfit)),
             Node {
                 width: px(64.),
                 height: px(64.),

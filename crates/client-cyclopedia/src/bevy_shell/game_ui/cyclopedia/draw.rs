@@ -6,6 +6,10 @@ use oteryn_client_ui_bevy as source;
 pub(super) fn grey(value: u8) -> Color {
     Color::srgb_u8(value, value, value)
 }
+/// Every other line of a table is lighter.
+pub(super) fn shade(index: usize) -> Color {
+    grey(if index.is_multiple_of(2) { 72 } else { 65 })
+}
 /// The ink of a label beside its value, and of the value.
 pub(super) fn label_ink() -> Color {
     grey(146)
@@ -96,10 +100,9 @@ impl Draw<'_, '_, '_> {
                 ..default()
             },
         );
-        let shade = if index.is_multiple_of(2) { 72 } else { 65 };
         self.commands
             .entity(row)
-            .try_insert(BackgroundColor(grey(shade)));
+            .try_insert(BackgroundColor(shade(index)));
         row
     }
     /// Text in a cell of the given width; the text wraps inside it.

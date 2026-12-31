@@ -55,6 +55,18 @@ impl Outbox {
     }
 }
 
+#[cfg(all(any(test, feature = "test-support"), bevy_shell))]
+impl Outbox {
+    pub fn bevy_potion_durations(
+        &self,
+        active: Vec<oteryn_client_runtime::potion_durations::PotionDuration>,
+    ) {
+        let panel = &mut lock(&self.0).potion_durations;
+        panel.snapshot = Some(oteryn_client_runtime::potion_durations::PotionDurations { active });
+        panel.received_at = Some(std::time::Instant::now());
+    }
+}
+
 /// The status window of the shared frontend: the server's text and one Refresh.
 pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
     crate::play::feature_0115_mail::view::form::Form {
@@ -72,7 +84,8 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
         },
         set_open: |mailbox, value| mailbox.potion_durations.open = value,
         submit: |mailbox, commands, _, _| {
-            if let Some(payload) = oteryn_client_ui::potion_durations::request(&mut mailbox.potion_durations)
+            if let Some(payload) =
+                oteryn_client_ui::potion_durations::request(&mut mailbox.potion_durations)
                 && commands
                     .send(PlayCommand::Feature(FeatureCommand {
                         capability: 381,

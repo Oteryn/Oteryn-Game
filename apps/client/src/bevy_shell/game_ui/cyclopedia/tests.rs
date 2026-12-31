@@ -792,6 +792,9 @@ mod batch24_tabs;
 #[path = "batch33_filters.rs"]
 mod batch33_filters;
 
+#[path = "hover_cases.rs"]
+mod hover_cases;
+
 #[path = "layout_scroll_cases.rs"]
 mod layout_scroll_cases;
 
@@ -800,6 +803,15 @@ mod character_cases;
 
 #[path = "opening_cases.rs"]
 mod opening_cases;
+
+#[path = "achievement_sort_cases.rs"]
+mod achievement_sort_cases;
+#[path = "dye_cases.rs"]
+mod dye_cases;
+#[path = "fight_row_cases.rs"]
+mod fight_row_cases;
+#[path = "purchase_cases.rs"]
+mod purchase_cases;
 
 #[path = "report_cases.rs"]
 mod report_cases;

@@ -78,7 +78,7 @@ pub struct History {
     previous: Vec<(Subject, BossTab)>,
 }
 impl History {
-    fn visit(&mut self, generation: u64, from: (Subject, BossTab), to: Subject) {
+    pub(super) fn visit(&mut self, generation: u64, from: (Subject, BossTab), to: Subject) {
         if self.current != Some(from.0) || self.generation != generation {
             self.previous.clear();
         }
@@ -194,7 +194,9 @@ fn activate(
         page.0 = to == Subject::Charms;
     }
     let same_book = book(button.from) && book(to);
-    if !same_book {
+    // The pages of the boss window share one window, as Charms and the Bestiary do.
+    let same_boss = button.from == Subject::Bosstiary && to == Subject::Bosstiary;
+    if !same_book && !same_boss {
         close_tab(&mut owner, houses.as_deref_mut(), button.from);
     }
     let Some(play) = &owner.play else { return };
@@ -218,17 +220,14 @@ fn activate(
             }
         }
         Subject::Bosstiary => {
-            if !owner.settings.preferences.panel_visible("bosstiary") {
+            let closed = !owner.settings.preferences.panel_visible("bosstiary");
+            if closed {
                 open_toolbar(&mut owner, Control::Panel("bosstiary"));
-                if let Some(page) = boss_page {
-                    owner.boss_tab = page;
-                    owner.boss_slots_due = page == BossTab::Slots
-                        && owner
-                            .play
-                            .as_ref()
-                            .is_some_and(|p| p.link.boss_encounter_panel().slots.is_none());
-                    owner.poll_boss_slots();
-                }
+            }
+            if (closed || same_boss)
+                && let Some(page) = boss_page
+            {
+                super::bosstiary::show_tab(&mut owner, page);
             }
         }
     }

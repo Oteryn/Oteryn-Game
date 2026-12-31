@@ -1,12 +1,12 @@
 //! The profile page with the equipment, and the tables of deaths and kills.
 use super::{
     CharacterTab, Control, CyclopediaCharacterPanel, Kind, Tab,
-    draw::{Draw, grey, label_ink, value_ink},
+    draw::{Draw, grey, label_ink, shade, value_ink},
     holdings,
     widgets::{Scene, localized, sized_button},
 };
 use crate::bevy_shell::game_ui::parts::{HoverText, Picture, Tile, picture, tile};
-use bevy::prelude::*;
+use bevy::{picking::pointer::PointerButton, prelude::*};
 use oteryn_client_runtime::cyclopedia_character::KillStatus;
 use oteryn_client_ui::{cyclopedia_character as model, house::format_ownership_date};
 use oteryn_client_ui_bevy as source;
@@ -212,6 +212,57 @@ pub(super) fn profile(
     }
 }
 
+/// A row of a table that a click marks; it keeps the shade it has without the mark.
+#[derive(Component)]
+struct Pick(Color);
+
+/// The ink of the marked row (`$on` of the reference).
+const PICKED_INK: u8 = 244;
+
+/// A row of deaths or kills. The first one is marked until the player clicks another.
+fn fight_row(draw: &mut Draw, parent: Entity, index: usize) -> (Entity, Color) {
+    let row = draw.table_row(parent, index, px(18.));
+    draw.commands
+        .entity(row)
+        .try_insert(Pick(shade(index)))
+        .observe(pick);
+    if index == 0 {
+        draw.commands
+            .entity(row)
+            .try_insert(BackgroundColor(grey(88)));
+        (row, grey(PICKED_INK))
+    } else {
+        (row, value_ink())
+    }
+}
+
+/// Marks the clicked row and takes the mark from the others.
+fn pick(
+    event: On<PointerClick>,
+    mut rows: Query<(Entity, &Pick, &mut BackgroundColor, &Children)>,
+    mut inks: Query<&mut TextColor>,
+) {
+    if event.button != PointerButton::Primary {
+        return;
+    }
+    for (row, pick, mut back, cells) in &mut rows {
+        let (color, from, to) = if row == event.entity {
+            (grey(88), value_ink(), grey(PICKED_INK))
+        } else {
+            (pick.0, grey(PICKED_INK), value_ink())
+        };
+        back.set_if_neq(BackgroundColor(color));
+        // A coloured status keeps its colour.
+        for cell in cells {
+            if let Ok(mut ink) = inks.get_mut(*cell)
+                && ink.0 == from
+            {
+                ink.0 = to;
+            }
+        }
+    }
+}
+
 /// `RecentDeaths` and `RecentKills`: the date, the cause and, for kills, the status.
 /// Returns whether there is a row.
 pub(super) fn fights(
@@ -243,9 +294,9 @@ pub(super) fn fights(
         let mut any = false;
         for (index, credit) in credits.into_iter().flatten().enumerate() {
             any = true;
-            let row = draw.table_row(parent, index, px(18.));
+            let (row, ink) = fight_row(draw, parent, index);
             let date = format_ownership_date(credit.at_unix_ms);
-            draw.cell(row, date, px(154.), value_ink());
+            draw.cell(row, date, px(154.), ink);
             // The server names neither the victim nor the fight; the ends of their numbers
             // tell the rows apart.
             let end = |id: &[u8; 16]| {
@@ -260,29 +311,29 @@ pub(super) fn fights(
                 end(&credit.victim),
                 end(&credit.occurrence)
             );
-            draw.cell(row, text, Val::Auto, value_ink());
+            draw.cell(row, text, Val::Auto, ink);
             let role = if credit.final_blow {
                 tr!("Final blow")
             } else {
                 tr!("Assist")
             };
-            draw.cell(row, role, px(90.), value_ink());
+            draw.cell(row, role, px(90.), ink);
         }
         return any;
     }
     let rows = model::history_rows(panel);
     for (index, fight) in rows.iter().enumerate() {
-        let row = draw.table_row(parent, index, px(18.));
+        let (row, text_ink) = fight_row(draw, parent, index);
         let date = format_ownership_date(fight.at);
-        draw.cell(row, date, px(154.), value_ink());
-        draw.cell(row, fight.description.clone(), Val::Auto, value_ink());
+        draw.cell(row, date, px(154.), text_ink);
+        draw.cell(row, fight.description.clone(), Val::Auto, text_ink);
         if let Some(status) = fight.status {
             let (label, ink) = match status {
                 KillStatus::Unjustified => (
                     localized("Unjustified", "Nieuzasadnione"),
                     Color::srgb_u8(192, 0, 0),
                 ),
-                KillStatus::GuildWar => (localized("Guild war", "Wojna gildii"), value_ink()),
+                KillStatus::GuildWar => (localized("Guild war", "Wojna gildii"), text_ink),
             };
             draw.cell(row, label, px(90.), ink);
         }

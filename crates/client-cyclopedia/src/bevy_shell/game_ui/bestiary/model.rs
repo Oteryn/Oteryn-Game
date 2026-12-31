@@ -1,5 +1,5 @@
 //! What the pages show, computed from the retained panel (OTClient tab/bestiary, tab/charms).
-use super::*;
+use super::{super::cyclopedia_frame::covers, *};
 pub use crate::bevy_shell::game_ui::shared::{shorten, thousands, title};
 use oteryn_client_runtime::charm_progression::{
     bestiary::BestiaryRaceProgress, catalogue::Card, charm::CharmKind,
@@ -38,6 +38,8 @@ pub enum GridCell {
         picture: Picture,
         /// `None` before the first kill.
         stage: Option<u8>,
+        /// What the Animus Mastery of the creature yields, once it is unlocked.
+        mastery: Option<String>,
     },
 }
 
@@ -59,7 +61,8 @@ pub struct Detail {
     pub values: [Option<String>; 5],
     /// The damage a creature takes, in percent, by `RESISTANCES`; `None` while undiscovered.
     pub resistances: Option<[i64; 7]>,
-    pub traits: Vec<String>,
+    /// Each line with the text that explains it on hover.
+    pub traits: Vec<(String, Option<String>)>,
     /// Common to very rare; `None` while undiscovered.
     pub loot: Option<[Vec<LootItem>; 5]>,
     pub tracking: Option<Tracking>,
@@ -94,6 +97,8 @@ pub struct Charms {
     pub chosen: Option<Chosen>,
     /// The price of a reset, once the character's level is known.
     pub reset: Option<u64>,
+    /// Whether the known gold covers the price of a reset.
+    pub reset_affordable: bool,
     pub reset_possible: bool,
     pub busy: bool,
 }
@@ -110,6 +115,8 @@ pub struct Chosen {
     pub assigned: Option<(String, Picture)>,
     pub picked: Option<Picture>,
     pub clear: Option<u64>,
+    /// Whether the known gold covers the price of a removal.
+    pub clear_affordable: bool,
     pub active: bool,
 }
 
@@ -165,7 +172,27 @@ pub(super) fn found<'a>(
     })
 }
 
-pub fn grid(panel: &Panel, view: &View) -> Grid {
+/// OTClient's explanation of an unlocked Animus Mastery; the number of masteries is known only
+/// after their window was opened. `animus_mastery_bonus_basis_points` of the server has the rule.
+fn mastery(bonus: u16, masteries: Option<u16>) -> String {
+    let rule = localized(
+        "The Animus Mastery for this creature is unlocked.\nIt yields 2% bonus experience points, plus an additional 0.1% for every 10 Animus Masteries unlocked, up to a maximum of 4%.",
+        "Mistrzostwo Animus tego stworzenia jest odblokowane.\nDaje 2% dodatkowych punktów doświadczenia i jeszcze 0.1% za każde 10 odblokowanych Mistrzostw Animus, najwyżej 4%.",
+    );
+    let now = localized("You currently benefit from", "Obecnie zyskujesz");
+    let gain = localized("bonus experience points", "punktów doświadczenia");
+    let known = masteries.map_or_else(String::new, |known| {
+        let count = localized(
+            "Animus Masteries unlocked",
+            "Odblokowane Mistrzostwa Animus",
+        );
+        format!("\n{count}: {known}")
+    });
+    let (whole, tenth) = (bonus / 100, bonus % 100 / 10);
+    format!("{rule}\n{now} {whole}.{tenth}% {gain}.{known}")
+}
+
+pub fn grid(panel: &Panel, view: &View, masteries: Option<u16>) -> Grid {
     let catalogue = &panel.catalogue;
     if view.stage == Stage::Categories {
         let (page, pages, shown) = page(&catalogue.categories, view.page);
@@ -215,6 +242,9 @@ pub fn grid(panel: &Panel, view: &View) -> Grid {
                     shadow(card)
                 },
                 stage,
+                mastery: stage
+                    .and_then(|_| catalogue.animus_list.marks.get(&card.race))
+                    .map(|bonus| mastery(*bonus, masteries)),
             }
         })
         .collect();
@@ -234,7 +264,12 @@ fn page<T>(all: &[T], wanted: usize) -> (usize, usize, &[T]) {
     (page, pages, shown)
 }
 
-pub fn detail(panel: &Panel, race: u16, tracking: Option<Tracking>) -> Detail {
+pub fn detail(
+    panel: &Panel,
+    race: u16,
+    tracking: Option<Tracking>,
+    masteries: Option<u16>,
+) -> Detail {
     let catalogue = &panel.catalogue;
     let card = (catalogue.detail_card.as_ref()).filter(|card| card.race == race);
     let listed = catalogue.card(race);
@@ -248,26 +283,34 @@ pub fn detail(panel: &Panel, race: u16, tracking: Option<Tracking>) -> Detail {
             .map(str::to_owned)
     };
     let field = |name| value(name).filter(|_| stage >= 1);
-    let mut traits: Vec<String> = text
+    let mut traits: Vec<_> = text
         .lines()
         .filter(|line| {
             ["Healed by ", "Condition immunity:", "Immune to "]
                 .iter()
                 .any(|prefix| line.starts_with(prefix))
         })
-        .map(str::to_owned)
+        .map(|line| (line.to_owned(), None))
         .collect();
     let key = race.to_string();
-    traits.extend(card.and_then(|_| catalogue.animus_bonus(&key)));
+    if card.is_some()
+        && let Some(line) = catalogue.animus_bonus(&key)
+    {
+        let unlocked = catalogue
+            .animus_bonus_basis_points
+            .filter(|bonus| *bonus > 0);
+        traits.push((line, unlocked.map(|bonus| mastery(bonus, masteries))));
+    }
     if let Some((done, _)) = catalogue.echo_warden_progress(&key) {
-        traits.push(
+        traits.push((
             if done == 0 {
                 localized("Echo Warden: not defeated", "Strażnik ech: niepokonany")
             } else {
                 localized("Echo Warden: defeated", "Strażnik ech: pokonany")
             }
             .into(),
-        );
+            None,
+        ));
     }
     Detail {
         race,
@@ -362,7 +405,7 @@ fn creature(panel: &Panel, race: u32) -> (String, Picture) {
 }
 
 /// The charms of one page: the highest stage first, then by name.
-pub fn charms(panel: &Panel, view: &View, level: Option<u32>) -> Charms {
+pub fn charms(panel: &Panel, view: &View, (level, gold): (Option<u32>, Option<u64>)) -> Charms {
     let empty = oteryn_client_runtime::charm_progression::charm::CharmView::default();
     let charms = panel.reply.as_ref().map_or(&empty, |reply| &reply.charms);
     let kind = if view.minor {
@@ -392,6 +435,7 @@ pub fn charms(panel: &Panel, view: &View, level: Option<u32>) -> Charms {
         .unwrap_or(0);
     let expansion = charms.assignment_slot_limit.is_none();
     let price = |intent| fee(intent, level?, expansion).filter(|_| panel.reply.is_some());
+    let affordable = |intent| price(intent).is_none_or(|price| covers(gold, price));
     let chosen = tiles.get(index).and_then(|tile| {
         let charm = (charms.charms.iter()).find(|charm| charm.charm.get() == tile.id)?;
         let balance = if view.minor {
@@ -415,6 +459,7 @@ pub fn charms(panel: &Panel, view: &View, level: Option<u32>) -> Charms {
                 .filter(|_| charm.assigned_race.is_none())
                 .map(|race| creature(panel, u32::from(race)).1),
             clear: price(Intent::Remove),
+            clear_affordable: affordable(Intent::Remove),
             active: charm.effect_active,
         })
     });
@@ -430,6 +475,7 @@ pub fn charms(panel: &Panel, view: &View, level: Option<u32>) -> Charms {
         ),
         chosen,
         reset: price(Intent::ResetAll),
+        reset_affordable: affordable(Intent::ResetAll),
         reset_possible: (charms.charms.iter()).any(|charm| charm.unlocked_stage > 0),
         busy: panel.pending || !panel.selected,
         tiles,

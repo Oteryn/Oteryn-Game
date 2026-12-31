@@ -54,11 +54,15 @@ pub fn grid(commands: &mut Commands, skins: &Skins, body: Entity, grid: &Grid) {
                 name,
                 picture,
                 stage,
+                mastery,
             } => {
                 let act = stage.is_some().then_some(Act::Creature(*race));
                 let card = card(commands, skins, area, CARD, act);
                 heading(commands, skins, card, name);
-                portrait(commands, skins, card, picture);
+                let place = portrait(commands, skins, card, picture);
+                if let Some(hint) = mastery {
+                    mastery_mark(commands, skins, place, hint);
+                }
                 match stage {
                     // `finalized`: the check mark takes the place of the count.
                     Some(3) => {
@@ -101,7 +105,7 @@ fn heading_line(commands: &mut Commands, skins: &Skins, card: Entity, value: &st
     label(commands, skins, line, value, GREY);
 }
 
-fn portrait(commands: &mut Commands, skins: &Skins, card: Entity, picture: &Picture) {
+fn portrait(commands: &mut Commands, skins: &Skins, card: Entity, picture: &Picture) -> Entity {
     let place = framed(
         commands,
         skins,
@@ -113,6 +117,28 @@ fn portrait(commands: &mut Commands, skins: &Skins, card: Entity, picture: &Pict
         },
     );
     parts::picture(commands, skins, place, picture, 64.);
+    place
+}
+
+/// `AnimusMastery`: the soul core in the corner of the portrait, with its explanation on hover.
+fn mastery_mark(commands: &mut Commands, skins: &Skins, portrait: Entity, hint: &str) {
+    let mark = node(
+        commands,
+        portrait,
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(0.),
+            top: px(0.),
+            ..default()
+        },
+    );
+    commands.entity(mark).try_insert((
+        Name::new("bestiary.mastery"),
+        HoverText(hint.into()),
+        Pickable::default(),
+    ));
+    let core = Picture::Art("control-animus-mastery", "A");
+    parts::picture(commands, skins, mark, &core, 20.);
 }
 
 /// Back, the arrows and "n / m".
