@@ -2,6 +2,7 @@
 //! replay and random branches independent of a previous journey's verdict.
 use super::super::seen::{Cue, Seen};
 use super::*;
+use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 
 pub(super) struct Probe {
@@ -66,7 +67,8 @@ pub(super) fn entries(root: &Path) -> TestResult<BTreeMap<String, Entry>> {
             .get(binding)
             .ok_or_else(|| format!("unknown callback {key}"))?
             .clone();
-        if let Some(point) = point {
+        // The treasure binding identifies the chest, not the adjacent approach tile.
+        if let Some(point) = point.filter(|_| !binding.contains("/first-dragon-treasure-")) {
             let at = coordinates(point)?;
             let selector = &mut callback["selector"];
             selector["position"] = serde_json::json!({"x":at.x,"y":at.y,"floor":-at.floor});
@@ -142,7 +144,10 @@ impl Probe {
                 let storage = branch["storage"]
                     .as_array_mut()
                     .ok_or("missing replay storage")?;
-                let first = storage.first_mut().ok_or("empty replay storage")?;
+                let first = storage
+                    .iter_mut()
+                    .find(|track| track["preserve"] != true && track["increment"] != true)
+                    .ok_or("missing replay claim")?;
                 let value = first["set"].as_i64().ok_or("missing replay value")?;
                 first["minimum"] = value.into();
                 first["maximum"] = value.into();
@@ -236,23 +241,60 @@ impl Probe {
     async fn run_action(&self, journey: &mut Journey<'_, '_>, target: TilePos) -> TestResult {
         let selector = &self.callback["selector"];
         let step = self.callback["trigger"] == "step_in";
-        // Enter from a neighbour so the last step cannot be consumed by
-        // routing (a teleport may have no ordinary landing on its own tile).
-        let adjacent = |at: TilePos| {
+        let world = journey.world;
+        let range = u16::try_from(self.callback["use_range"].as_u64().unwrap_or(1))?;
+        let area = &self.callback["effects"]["direct_use_area"];
+        let bounds = if self.fixture == "carried" && area.is_array() {
+            Some((authored_tile(&area[0])?, authored_tile(&area[1])?))
+        } else {
+            None
+        };
+        let goal = |at: TilePos| {
+            let dx = at.x.abs_diff(target.x);
+            let dy = at.y.abs_diff(target.y);
             at.floor == target.floor
-                && if step {
-                    at.x.abs_diff(target.x) + at.y.abs_diff(target.y) == 1
+                && if let Some((lo, hi)) = bounds {
+                    (lo.x..=hi.x).contains(&at.x) && (lo.y..=hi.y).contains(&at.y)
+                } else if step {
+                    u32::from(dx) + u32::from(dy) == 1
+                } else if self.fixture == "carried" {
+                    at == target
                 } else {
-                    at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) == 1
+                    dx <= range && dy <= range.min(5)
                 }
         };
+        let safe = |at: TilePos| {
+            world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| tile.walkable() && !tile.no_logout())
+                && !world.facts().house_tile(at)
+        };
+        let direct_start = |excluded: Option<TilePos>| {
+            let valid = |at: TilePos| Some(at) != excluded && safe(at) && goal(at);
+            character_prep::nearby_start(world, target, valid)
+                .or_else(|| (valid(target) && world.enterable(target)).then_some(target))
+                .or_else(|| {
+                    let (lo, hi) = bounds?;
+                    (lo.x..=hi.x).find_map(|x| {
+                        (lo.y..=hi.y)
+                            .map(|y| TilePos {
+                                x,
+                                y,
+                                floor: target.floor,
+                            })
+                            .find(|&at| valid(at) && world.enterable(at))
+                    })
+                })
+        };
+        let mut routed = false;
         let exit = self.fixture.starts_with("exit-");
         let start = if self.fixture == "enter" {
             TilePos {
                 y: target.y - 1,
                 ..target
             }
-        } else if self.fixture == "carried" || exit {
+        } else if exit {
             target
         } else if self.fixture == "station" {
             TilePos {
@@ -266,10 +308,58 @@ impl Probe {
                 floor: target.floor,
             }
         } else {
-            character_prep::nearby_start(journey.world, target, adjacent)
-                .ok_or("no walkable neighbour of quest callback")?
+            routed = true;
+            direct_start(None)
+                .or_else(|| {
+                    // A step-in still needs a real final STEP, even when the only
+                    // admission tile is the trigger itself.
+                    (step
+                        && safe(target)
+                        && world.enterable(target)
+                        && route(world, target, goal).is_some())
+                    .then_some(target)
+                })
+                .or_else(|| {
+                    [0, -1, 1].into_iter().find_map(|offset| {
+                        let center = TilePos {
+                            floor: target.floor.checked_add(offset)?,
+                            ..target
+                        };
+                        character_prep::nearby_start(world, center, |at| {
+                            safe(at) && route(world, at, goal).is_some()
+                        })
+                    })
+                })
+                .ok_or("no walkable approach to quest callback")?
         };
         journey.relocate(start).await?;
+        let mut admitted = tile(journey.client.world_spatial().actor_position)?;
+        if routed
+            && admitted != start
+            && !goal(admitted)
+            && let Some(alternate) = direct_start(Some(start))
+        {
+            journey.relocate(alternate).await?;
+            admitted = tile(journey.client.world_spatial().actor_position)?;
+        }
+        let start = if routed && !goal(admitted) {
+            let path = route(world, admitted, goal).ok_or_else(|| {
+                format!(
+                    "{} no route from admission {admitted:?} seeded {start:?}",
+                    self.audit
+                )
+            })?;
+            walk(journey.client, world, &path).await?;
+            let reached = tile(journey.client.world_spatial().actor_position)?;
+            if !goal(reached) {
+                return Err(format!("{} missed approach {reached:?}", self.audit).into());
+            }
+            reached
+        } else if routed {
+            admitted
+        } else {
+            start
+        };
         let direction = if exit {
             Some(StepDirection::West)
         } else if !step {
@@ -372,7 +462,7 @@ impl Probe {
             || (!groups.is_empty() && (valid.len() != 1 || mixed))
         {
             return Err(format!(
-                "{subject} destination={destination:?} missing={missing:?} expected one of {groups:?} seen={seen:?} inventory={held:?}->{gained:?}"
+                "missing={missing:?} disposition={disposition} destination={destination:?} {subject} expected one of {groups:?} seen={seen:?} inventory={held:?}->{gained:?}"
             )
             .into());
         }
@@ -382,6 +472,22 @@ impl Probe {
     pub(super) async fn run(&self, journey: &mut Journey<'_, '_>) -> TestResult {
         let target = callback_target(journey.world, &self.callback["selector"])?;
         self.prepare(journey).await?;
-        self.run_action(journey, target).await
+        let result = self.run_action(journey, target).await;
+        // The next seed logout cannot settle on a no-logout landing.
+        let world = journey.world;
+        let allowed = |at: TilePos| {
+            world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| !tile.no_logout())
+        };
+        let at = tile(journey.client.world_spatial().actor_position)?;
+        if !allowed(at)
+            && let Some(path) = route(world, at, allowed)
+        {
+            let exit = walk(journey.client, world, &path).await;
+            return result.and(exit);
+        }
+        result
     }
 }

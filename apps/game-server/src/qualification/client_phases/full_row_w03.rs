@@ -197,9 +197,45 @@ pub(super) async fn approach_chest(
         .find_map(|&chest| character_prep::placement_start(world, chest, beside))
         .ok_or_else(|| format!("step=walk-to-reward-chest observed=no-fixture-approach authored={} need={CHEST} source={OWNER}", placements.len()))?;
     fixture.relocate(clients, client, start, "reward-chest").await?;
-    let path = route(world, start, beside)
-        .ok_or("step=walk-to-reward-chest observed=no-route-from-fixture-start")?;
-    walk(client, world, &path).await
+    walk_to(client, world, beside).await
+}
+
+async fn walk_to(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    goal: impl Fn(TilePos) -> bool,
+) -> TestResult {
+    let mut blocked = std::collections::BTreeSet::new();
+    loop {
+        client.take_events();
+        let here = tile(client.world_spatial().actor_position)?;
+        if goal(here) {
+            return Ok(());
+        }
+        let occupied = visible_blocking_tiles(client);
+        let path = route_avoiding(world, here, &goal, |at| {
+            !blocked.contains(&at) && !occupied.contains(&at)
+        })
+        .ok_or_else(|| {
+            format!("reward chest route unavailable from {here:?} blocked={blocked:?}")
+        })?;
+        let direction = *path.first().ok_or("empty reward chest route")?;
+        let expected = destination(world, here, direction).ok_or("missing chest route landing")?;
+        let reply = client.step_retrying(direction).await?;
+        let actual = tile(client.world_spatial().actor_position)?;
+        if reply.disposition == StepDisposition::Blocked && actual == here {
+            blocked.insert(expected);
+            continue;
+        }
+        harness_support::route_step_reply(&reply, here, expected, actual, || Ok(Vec::new()))?;
+        client.take_events();
+        client
+            .session_mut()
+            .service_liveness_discarding_events(Duration::from_millis(u64::from(
+                reply.step_wait_ms,
+            )))
+            .await?;
+    }
 }
 
 /// Reward chests stand in no-logout zones: walk to the nearest tile outside and log out there.
@@ -209,14 +245,13 @@ pub(super) async fn logout_outside_zone(
     world: &BundleWorld,
 ) -> TestResult<TilePos> {
     let at = tile(client.world_spatial().actor_position)?;
-    let path = route(world, at, |goal| {
+    walk_to(client, world, |goal| {
         world
             .base()
             .tile(goal.x, goal.y, goal.floor)
             .is_some_and(|tile| !tile.no_logout())
     })
-    .ok_or("step=logout observed=no-route-out-of-the-no-logout-zone")?;
-    walk(client, world, &path).await?;
+    .await?;
     full_row_p05::logout_after_combat(client).await?;
     Ok(at)
 }
@@ -226,10 +261,7 @@ pub(super) async fn return_to_chest(
     world: &BundleWorld,
     chest: TilePos,
 ) -> TestResult {
-    let at = tile(client.world_spatial().actor_position)?;
-    let path = route(world, at, |goal| goal == chest)
-        .ok_or("step=return-to-chest observed=no-route")?;
-    walk(client, world, &path).await
+    walk_to(client, world, |goal| goal == chest).await
 }
 
 /// Copy one earned reward of a released character as an uncollected group minted eight days ago,

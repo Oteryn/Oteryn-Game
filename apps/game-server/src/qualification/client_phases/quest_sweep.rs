@@ -25,8 +25,6 @@ const BATCH_VARIABLE: &str = "OTERYN_E2E_QUEST_SWEEP_BATCH";
 const BATCH_DEFAULT: (usize, usize) = (0, 3);
 const CHARACTER: usize = 1;
 const RECOVERY_CHARACTER: usize = 0;
-/// One refused admission fails its own entry; this many in a row end the sweep.
-const LOST_ADMISSIONS: u32 = 3;
 
 fn quest_batch(value: Option<&str>) -> TestResult<(usize, usize)> {
     let Some(text) = value else {
@@ -3167,8 +3165,6 @@ pub(super) async fn run(
         Ok(client) => (Some(client), None),
         Err(error) => (None, Some(StepFailure::from_error(error.as_ref()).reason)),
     };
-    let mut aborted = false;
-    let mut lost_admissions = 0;
     // Where each fixture stood when it was first admitted: every entry starts there.
     let mut home = None;
     let mut last_journal_query = None;
@@ -3178,12 +3174,6 @@ pub(super) async fn run(
     for (key, entry) in entries.iter().skip(start).take(selected) {
         verdict::Harness::global().progress("quest-sweep-entry");
         let short = row_key(key.strip_prefix("oteryn:").unwrap_or(key));
-        if aborted {
-            tally.begin_entry();
-            tally.skipped(&short, "full", "sweep-aborted-without-a-session");
-            tally.close_entry(&short);
-            continue;
-        }
         if session.is_none() && admission_failure.is_none() {
             let before = fixture_index;
             match readmit(
@@ -3219,11 +3209,8 @@ pub(super) async fn run(
             );
             tally.close_entry(&short);
             session = None;
-            lost_admissions += 1;
-            aborted = lost_admissions == LOST_ADMISSIONS;
             continue;
         }
-        lost_admissions = 0;
         let mut journey = Journey {
             clients,
             world,
@@ -3267,9 +3254,9 @@ pub(super) async fn run(
             // An abandoned exchange can leave its reply on the connection.
             // Close it before the next quest so the next admission starts at command one.
             drop(session.take());
-        } else if isolate_entries
+        } else if (isolate_entries || matches!(entry, Entry::Probe(_)))
             && let Some(mut client) = session.take()
-            && harness_support::seed_logout(&mut client).await.is_err()
+            && release_entry(&mut client).await.is_err()
         {
             tally.row(&short, "release", Err("logout-refused"), 0.0);
         }
@@ -3318,6 +3305,16 @@ pub(super) async fn run(
         .into());
     }
     Ok(())
+}
+
+async fn release_entry(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+    let (result, reply, _, _) = fixture_logout_retrying_busy(client).await?;
+    match result {
+        Some(LogoutResult::Accepted) => Ok(()),
+        Some(LogoutResult::InFight { .. }) => full_row_p05::logout_after_combat(client).await,
+        _ => Err(format!("quest release refused: {reply}").into()),
+    }
 }
 
 /// A fresh session after one was dropped. The recovery character takes over, once, when the
