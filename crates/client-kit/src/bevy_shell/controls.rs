@@ -227,6 +227,7 @@ impl HostOwner {
         if play.view.tutorial_input(&routed).unwrap_or(true)
             || play.view.notification_input(&routed)
             || play.link.use_with_cancel_input(&routed)
+            || play.view.cursor_spell_cancel_input(&routed)
             || play.link.chat_input(&routed)
             || play.link.chat_public_input(&routed)
         {
@@ -445,7 +446,7 @@ impl HostOwner {
         if play.view.minimap_input(&routed) {
             return;
         }
-        play.view.cursor_spell_input(&routed);
+        play.view.aim_spell_input(&play.link, &routed);
         play.view.walk_input(&play.link, &routed);
         for spell in spells {
             play.view.cast(spell);

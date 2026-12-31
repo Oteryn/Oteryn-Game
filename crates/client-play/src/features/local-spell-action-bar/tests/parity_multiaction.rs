@@ -526,3 +526,27 @@ fn a_slot_press_without_a_place_under_the_pointer_shows_the_crosshair()
         Ok(())
     })
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn a_refused_cast_tells_the_player_why() -> Result<(), Box<dyn std::error::Error>> {
+    for (disposition, expected) in [
+        (SpellCastDisposition::Cast, None),
+        (
+            SpellCastDisposition::CoolingDown,
+            Some("Spell is cooling down"),
+        ),
+        (SpellCastDisposition::NotEnoughMana, Some("Not enough mana")),
+    ] {
+        let (link, _commands, outbox) = play_channel();
+        let spell = std::num::NonZeroU32::new(71).ok_or("spell")?;
+        run_spell_multiaction(
+            &outbox,
+            PlayCommand::Combat(CombatCommand::Cast(spell)),
+            &[(71, disposition)],
+        )?;
+        let shown = link.take_window_notices().pop_back();
+        assert_eq!(shown.as_ref().map(|notice| notice.text.as_str()), expected);
+    }
+    Ok(())
+}

@@ -286,6 +286,7 @@ pub(in crate::play) fn reduce(
             .quest_legacy_lookup
             .as_ref()
             .map(|_| (panel.state.log.view.clone(), panel.state.refusal));
+        let opened = panel.journal_line().map(|line| line.quest_index);
         if let Err(refusal) = panel.state.apply_update(&delta) {
             panel.state.refusal = Some(refusal);
             continue;
@@ -375,12 +376,14 @@ pub(in crate::play) fn reduce(
         if panel.tracker_selection.is_some() && panel.tracker_line().is_none() {
             panel.tracker_selection = None;
         }
-        let missions = panel
-            .journal_line()
-            .map_or(&[][..], |line| line.missions.as_slice());
-        if !missions
-            .iter()
-            .any(|m| Some(m.mission_index) == panel.mission)
+        let line = panel.journal_line();
+        // Another quest opens with its own first mission.
+        let other = line.map(|line| line.quest_index) != opened;
+        let missions = line.map_or(&[][..], |line| line.missions.as_slice());
+        if other
+            || !missions
+                .iter()
+                .any(|m| Some(m.mission_index) == panel.mission)
         {
             panel.mission = missions.first().map(|m| m.mission_index);
         }

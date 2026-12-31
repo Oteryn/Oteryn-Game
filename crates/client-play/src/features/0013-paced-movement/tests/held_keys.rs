@@ -339,3 +339,51 @@ fn a_key_released_during_a_transfer_walks_no_further() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn a_step_that_waits_does_not_go_after_the_window_lost_its_keyboard() -> TestResult {
+    use oteryn_input_actions::NormalizedInputEvent as Event;
+    // The route gives the view the last one while the window has no focus.
+    for (events, expected) in [
+        (vec![], Some(StepDir::North)),
+        (vec![Event::FocusChanged { focused: false }], None),
+        (vec![Event::DeviceLost], None),
+    ] {
+        let mut view = standing([300; 8], &[])?;
+        view.arrow(StepDir::East);
+        assert_eq!(view.send_step()?, Some(StepDir::East));
+        view.arrow(StepDir::North);
+        view.observe_arrow_releases(&events);
+        view.apply(&moved_to(101, 200, 7))?;
+        std::thread::sleep(std::time::Duration::from_millis(650));
+        assert_eq!(view.send_step()?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_joystick_against_a_creature_stops_the_route_of_the_server_once() -> TestResult {
+    use crate::play::feature_0233_touch_controls::state::{Layout, Phase};
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.target_move_initialize(true);
+    let mut view = standing(
+        [300, 0, 300, 300, 300, 300, 300, 300],
+        &[actor(OLD, at(101, 200, 7), 0)],
+    )?;
+    let center = Layout::new(view.scene().view()).center;
+    view.touch_input(&link, 1, Phase::Started, center)?;
+    view.touch_input(&link, 1, Phase::Moved, [center[0] + 48., center[1]])?;
+    for _ in 0..3 {
+        view.tick(&link).map_err(|_| "tick")?;
+    }
+    let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+    assert!(
+        matches!(
+            sent.as_slice(),
+            [crate::combat_input::PlayCommand::ServerMechanic(stop)]
+                if stop.capability == 64 && stop.payload == [16, 1]
+        ),
+        "{sent:?}"
+    );
+    Ok(())
+}

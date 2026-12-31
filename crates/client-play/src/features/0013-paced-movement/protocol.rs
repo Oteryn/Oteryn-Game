@@ -163,10 +163,7 @@ impl PlayView {
     /// moves a marker. Target walking is owned by the server.
     pub fn apply(&mut self, outcome: &StepOutcome) -> Result<(), BatchError> {
         self.in_flight = false;
-        self.trace_step(
-            &format!("{:?}", outcome.disposition),
-            outcome.step_wait_ms,
-        );
+        self.trace_step(&format!("{:?}", outcome.disposition), outcome.step_wait_ms);
         let now = Instant::now();
         let moved = outcome.disposition == StepDisposition::Moved;
         let previous = self.walk;
@@ -242,6 +239,13 @@ impl PlayView {
         use oteryn_input_actions::{ButtonState, NormalizedInputEvent as Event};
         self.steps.held.observe(events);
         for event in events {
+            // The keys of a lost window are up, so the step that still waits for its turn is off.
+            if matches!(
+                event,
+                Event::FocusChanged { focused: false } | Event::DeviceLost
+            ) {
+                self.steps.wanted = None;
+            }
             if let Event::Key {
                 code,
                 state: ButtonState::Released,

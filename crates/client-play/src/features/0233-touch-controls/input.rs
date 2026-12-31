@@ -3,6 +3,7 @@ use crate::play::{PlayLink, PlayView, mailbox::lock};
 use oteryn_client_runtime::world_interaction::Action;
 use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 use oteryn_renderer::{BatchError, TileCoord};
+use oteryn_session::target_move::TargetMoveIntent;
 
 impl PlayView {
     pub fn enable_touch_controls(&mut self) {
@@ -41,6 +42,7 @@ impl PlayView {
                         self.touch.joystick = Some(id);
                         self.touch.direction = layout.direction(at);
                         self.touch.alternate = false;
+                        self.take_over_from_route(link);
                     }
                 } else if let Some(mode) = layout.button(at) {
                     self.touch.mode = (self.touch.mode != Some(mode)).then_some(mode);
@@ -51,8 +53,12 @@ impl PlayView {
             Phase::Moved if self.touch.joystick == Some(id) => {
                 let direction = layout.direction(at);
                 if direction != self.touch.direction {
+                    let engaged = self.touch.direction.is_none();
                     self.touch.direction = direction;
                     self.touch.alternate = false;
+                    if engaged {
+                        self.take_over_from_route(link);
+                    }
                 }
             }
             Phase::Ended | Phase::Cancelled if self.touch.joystick == Some(id) => {
@@ -87,6 +93,19 @@ impl PlayView {
         Ok(())
     }
 
+    /// The step of the joystick replaces the route the server still walks. A blocked direction
+    /// sends no step, so the route is stopped as the direction keys stop it.
+    fn take_over_from_route(&mut self, link: &PlayLink) {
+        let diagonals = lock(&link.mailbox).diagonal_movement_selected;
+        let Some(direction) = self.touch.clone().next_direction(diagonals) else {
+            return;
+        };
+        self.cancel_target_move_input(link);
+        if self.step_blocked(direction) {
+            link.send_target_move(TargetMoveIntent::Stop);
+        }
+    }
+
     pub(in crate::play) fn pump_touch_step(&mut self, link: &PlayLink) {
         let (blocked, diagonals) = {
             let mailbox = lock(&link.mailbox);
@@ -115,7 +134,9 @@ impl PlayView {
                 self.attack_toggle_click(tile, link);
             }
             Some(1 | 3) => {
-                if self.touch.mode == Some(3) && self.use_with_click(tile, link) {
+                if self.touch.mode == Some(3)
+                    && (self.use_with_click(tile, link) || self.cast_at_cursor(tile))
+                {
                     return Ok(());
                 }
                 if let Some(menu) = self.world_context(tile, link) {
@@ -153,6 +174,10 @@ impl PlayView {
                 // A tap is a left click of the chosen mouse controls.
                 #[cfg(bevy_shell)]
                 {
+                    // The tap is the target of an armed tool or spell, also on an NPC.
+                    if self.aiming(link) {
+                        return self.primary_click(tile, link);
+                    }
                     let scheme = self.preferences().controls.scheme;
                     if self.loot_click(link, tile, false, None, scheme)
                         || scheme == crate::play::MouseScheme::LeftSmart

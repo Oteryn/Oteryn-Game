@@ -406,11 +406,10 @@ impl PlayLink {
                     },
                     selection,
                 };
-                if self
-                    .commands
-                    .send(crate::combat_input::PlayCommand::WorldContext(command))
-                    .is_err()
-                {
+                if !mailbox.send_in_order(
+                    &self.commands,
+                    crate::combat_input::PlayCommand::WorldContext(command),
+                ) {
                     return false;
                 }
                 mailbox.world_context.pending = true;

@@ -100,6 +100,18 @@ fn show_value_text_hides_and_restores_a_number_in_flight() -> TestResult {
 }
 
 #[test]
+fn numbers_stay_when_the_effects_are_hidden() -> TestResult {
+    let (_fixture, mut view, base) = number_view()?;
+    let mut preferences = view.preferences().clone();
+    preferences.show_effects = false;
+    view.set_preferences(preferences)?;
+    let now = Instant::now();
+    view.receive_presentation(&[damage((70, Red), None)], now);
+    view.project_presentation(now)?;
+    assert_lines(&view, base, &[("70", RED)])
+}
+
+#[test]
 fn matching_hits_merge_up_to_400_ms_and_stay_separate_after() -> TestResult {
     for (gap, lines) in [
         (400, &[("100", RED)][..]),

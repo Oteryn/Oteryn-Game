@@ -358,6 +358,9 @@ fn numbered_value(value: u64) -> PresentationEventKind {
 #[path = "play_additional.rs"]
 mod additional;
 
+#[cfg(bevy_shell)]
+#[path = "spoken_words.rs"]
+mod spoken_words;
 #[path = "visual_sprites.rs"]
 mod visual_sprites;
 

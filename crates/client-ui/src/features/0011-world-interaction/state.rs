@@ -121,14 +121,16 @@ impl State {
                 .map(|_| crate::item_use::view::targeting_hint());
         }
         // Both the HUD and its window-title projection are bounded, single-line text.
-        self.feedback.as_ref().map(|text| {
-            text.split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .chars()
-                .take(240)
-                .collect()
-        })
+        self.feedback.as_deref().map(Self::one_line)
+    }
+    /// A server text as `feedback` shows it.
+    pub fn one_line(text: &str) -> String {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(240)
+            .collect()
     }
 }
 

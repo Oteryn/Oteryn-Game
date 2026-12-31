@@ -23,13 +23,14 @@ impl Outbox {
         request: &oteryn_client_runtime::server_mechanic::ServerMechanicCommand,
         response: &ServerMechanicResponse,
     ) {
+        use oteryn_session::target_move::TargetMoveIntent;
+        let intent = oteryn_session::target_move::decode_target_move_intent(&request.payload);
         let mut mailbox = lock(&self.0);
         if matches!(
             response.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
         ) && response.payload == [8, 1]
-            && let Ok(oteryn_session::target_move::TargetMoveIntent::Turn(direction)) =
-                oteryn_session::target_move::decode_target_move_intent(&request.payload)
+            && let Ok(TargetMoveIntent::Turn(direction)) = intent
         {
             let Some(facing) = faced(direction) else {
                 return;
@@ -44,6 +45,21 @@ impl Outbox {
             (_, [8, 3]) | (CommandStatus::Rejected, _) => tr!("Movement refused"),
             _ => tr!("Invalid movement result"),
         });
+        // The player asked to follow somebody and stands still: the reason has to be on screen.
+        #[cfg(bevy_shell)]
+        if matches!(intent, Ok(TargetMoveIntent::Follow(_))) {
+            let refusal = match (response.status, response.payload.as_slice()) {
+                (CommandStatus::Accepted | CommandStatus::DuplicateReplay, [8, 1]) => return,
+                (CommandStatus::Accepted | CommandStatus::DuplicateReplay, [8, 2]) => {
+                    tr!("There is no way.")
+                }
+                _ => tr!("Movement refused"),
+            };
+            mailbox.window_notice(
+                crate::play::feature_local_text_messages::view::NoticeKind::System,
+                refusal.into(),
+            );
+        }
     }
 }
 impl crate::play::PlayLink {

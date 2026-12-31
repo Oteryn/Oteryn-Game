@@ -23,10 +23,15 @@ impl PlayView {
         else {
             return;
         };
+        let player = self
+            .entities
+            .iter()
+            .any(|actor| actor.entity == caster && actor.kind == EntityKind::Player);
         let spells = &mut self.spoken_spells;
         spells.count = spells.count.wrapping_add(1);
         spells.latest.push_back(SpokenSpell {
             caster,
+            player,
             position,
             spell,
         });
@@ -63,8 +68,7 @@ impl PlayView {
                 let muted = if own {
                     !game_window.own_spells
                 } else {
-                    !game_window.other_spells
-                        && caster.is_some_and(|actor| actor.kind == EntityKind::Player)
+                    !game_window.other_spells && spoken.player
                 };
                 if muted || !panel.selected {
                     return None;

@@ -39,6 +39,19 @@ fn projection_replaces_visible_actors_and_rejects_stale_selection() {
     panel.pending = false;
     panel.replace_entities(
         &[WorldSpatialEntity {
+            detail: EntityDetail::Actor {
+                direction: StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 0,
+            },
+            ..entity
+        }],
+        Some(7),
+    );
+    assert!(panel.rows.is_empty(), "the dead leave the list");
+    assert_eq!(request(&mut panel, Action::Attack(entity.entity)), None);
+    panel.replace_entities(
+        &[WorldSpatialEntity {
             kind: EntityKind::Npc,
             ..entity
         }],

@@ -232,7 +232,8 @@ fn activate(
         .as_ref()
         .and_then(|play| play.link.server_modal_panel())
         .is_some_and(|panel| panel.panel.defaults);
-    if defaults
+    let plain = crate::bevy_shell::input::plain_keys(keys.as_deref());
+    if (defaults || !plain)
         && keys.is_some_and(|keys| {
             keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)
         })
@@ -282,11 +283,12 @@ fn read_only_button(panel: &oteryn_client_ui::server_modal::Panel) -> Option<u8>
         _ => None,
     }
 }
-/// The focus and the controls that take their own keys.
+/// The focus, the controls that take their own keys and the held modifiers.
 pub type Focused<'w, 's> = (
     Res<'w, InputFocus>,
     Query<'w, 's, (), With<bevy::ui_widgets::Checkbox>>,
     Query<'w, 's, (), With<Action>>,
+    Option<Res<'w, ButtonInput<KeyCode>>>,
 );
 pub fn keyboard(
     guard: ModalGuard,
@@ -297,7 +299,7 @@ pub fn keyboard(
     mut state: ResMut<State>,
     input: Query<(Entity, &EditableText), With<ValueField>>,
 ) {
-    let (focus, checkboxes, buttons) = focused;
+    let (focus, checkboxes, buttons, held) = focused;
     if !overlays.single().is_ok_and(|overlay| guard.allows(overlay)) {
         keys.clear();
         return;
@@ -306,6 +308,11 @@ pub fn keyboard(
         keys.clear();
         return;
     };
+    // A key with Ctrl, Shift or Alt belongs to the game and answers no dialog.
+    if !crate::bevy_shell::input::plain_keys(held.as_deref()) {
+        keys.clear();
+        return;
+    }
     for event in keys.read() {
         if event.state != bevy::input::ButtonState::Pressed || event.repeat {
             continue;
@@ -315,6 +322,8 @@ pub fn keyboard(
                 .play
                 .as_ref()
                 .and_then(|play| play.link.server_modal_panel())
+                // The answer that waits for the server keeps the choice it was sent with.
+                .filter(|panel| !panel.queued)
                 .and_then(|panel| panel.panel.active)
             && !dialog.choices.is_empty()
         {

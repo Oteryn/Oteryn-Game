@@ -51,7 +51,11 @@ impl crate::play::Outbox {
             }
             _ => return Err(oteryn_session::SessionError::SessionUnusable),
         };
-        self.battle_execute(session, command, panel_command).await?;
+        let report = self.battle_execute(session, command, panel_command).await?;
+        #[cfg(bevy_shell)]
+        self.cast_refusal_notice(report);
+        #[cfg(not(bevy_shell))]
+        let _ = report;
         Ok(())
     }
 
@@ -66,12 +70,37 @@ impl crate::play::Outbox {
             return Ok(None);
         }
         let report = self.battle_execute(session, command, None).await?;
-        Ok(matches!(
+        if matches!(
             report,
             CombatReport::Cast(oteryn_session::SpellCastDisposition::CoolingDown)
                 | CombatReport::CastRefused(oteryn_session::SpellCastDisposition::CoolingDown, _)
-        )
-        .then_some(fallback))
+        ) {
+            // The next action of the slot goes instead, or tells the player why not.
+            return Ok(Some(fallback));
+        }
+        #[cfg(bevy_shell)]
+        self.cast_refusal_notice(report);
+        Ok(None)
+    }
+
+    /// Nothing draws `spell_bar.feedback`, so the reason of a refused cast is a notice. The server
+    /// names a protection zone itself.
+    #[cfg(bevy_shell)]
+    fn cast_refusal_notice(&self, report: CombatReport) {
+        use oteryn_session::{SpellCastDisposition, SpellCastRefusalDetail};
+        if matches!(
+            report,
+            CombatReport::Cast(SpellCastDisposition::Cast)
+                | CombatReport::CastRefused(_, SpellCastRefusalDetail::ProtectionZone)
+        ) {
+            return;
+        }
+        if let Some(reason) = report.spell_feedback() {
+            crate::play::mailbox::lock(&self.0).window_notice(
+                crate::play::feature_local_text_messages::view::NoticeKind::System,
+                oteryn_client_ui::localization::tr(reason).into(),
+            );
+        }
     }
 
     async fn battle_execute<T: crate::play::Stepper>(
@@ -82,8 +111,8 @@ impl crate::play::Outbox {
     ) -> Result<CombatReport, oteryn_session::SessionError> {
         let wire = crate::play::mailbox::lock(&self.0).wire_combat(command);
         #[cfg(bevy_shell)]
-        let mut trace=crate::play_trace::actions::Trace::direct(
-            "combat",0,0,std::time::Instant::now());
+        let mut trace =
+            crate::play_trace::actions::Trace::direct("combat", 0, 0, std::time::Instant::now());
         let report = session.combat(wire).await?;
         #[cfg(bevy_shell)]
         trace.answered();
@@ -113,11 +142,15 @@ impl crate::play::Outbox {
             mailbox.battle.answered(command, accepted(report));
         }
         mailbox.battle_feedback(report, panel_command);
-        if matches!(report, CombatReport::Attack(oteryn_session::AttackIntentDisposition::Ok)) {
+        if matches!(
+            report,
+            CombatReport::Attack(oteryn_session::AttackIntentDisposition::Ok)
+        ) {
             mailbox.expired_attack_caption = None;
-            mailbox.attack_caption = mailbox.battle.feedback.map(|text| {
-                (state.and_then(|combat| combat.target), text)
-            });
+            mailbox.attack_caption = mailbox
+                .battle
+                .feedback
+                .map(|text| (state.and_then(|combat| combat.target), text));
         }
         mailbox.combat_report(report);
     }
@@ -132,9 +165,13 @@ impl crate::play::Outbox {
         mailbox.observe_capture_combat(state);
         mailbox.battle.take_state(state);
         let frame = mailbox.wire_frame();
-        let same = mailbox.published.battle.as_ref().is_some_and(|(shown, floor, last)| {
-            *shown == frame && *floor == own_floor && last == entities
-        });
+        let same = mailbox
+            .published
+            .battle
+            .as_ref()
+            .is_some_and(|(shown, floor, last)| {
+                *shown == frame && *floor == own_floor && last == entities
+            });
         if !same {
             let native = mailbox.native_entities(entities);
             mailbox
@@ -152,8 +189,13 @@ impl crate::play::Outbox {
                         row.entity == target
                             && !matches!(
                                 row.detail,
-                                oteryn_session::EntityDetail::Actor { health_percent: 0, .. }
-                                    | oteryn_session::EntityDetail::ActorWithIcons { health_percent: 0, .. }
+                                oteryn_session::EntityDetail::Actor {
+                                    health_percent: 0,
+                                    ..
+                                } | oteryn_session::EntityDetail::ActorWithIcons {
+                                    health_percent: 0,
+                                    ..
+                                }
                             )
                     })
             });

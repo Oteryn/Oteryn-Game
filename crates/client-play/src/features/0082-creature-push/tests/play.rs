@@ -317,3 +317,70 @@ impl crate::play::Outbox {
         self.creature_push_initialize(true);
     }
 }
+
+#[test]
+fn death_discards_a_queued_equip_a_named_spell_and_a_bag() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::combat_input::PlayCommand;
+    let (link, mut commands, outbox) = play_channel();
+    crate::play::mailbox::lock(&link.mailbox)
+        .bar_actions
+        .equip_pending = true;
+    link.commands.send(PlayCommand::ServerMechanic(
+        oteryn_client_runtime::server_mechanic::ServerMechanicCommand {
+            capability: 179,
+            command_type: 348,
+            payload: vec![0, 0, 3, 132],
+        },
+    ))?;
+    link.commands.send(PlayCommand::Feature(
+        oteryn_client_runtime::raw_feature::FeatureCommand {
+            capability: 608,
+            kind: 6380,
+            payload: vec![],
+        },
+    ))?;
+    link.commands.send(PlayCommand::ContainerView(
+        oteryn_session::container_tree::ContainerViewIntent::Open {
+            handle: std::num::NonZeroU64::MIN,
+            replace_view: None,
+        },
+    ))?;
+    link.request_logout();
+    outbox.vitals(Some(oteryn_session::ActorVitals {
+        health: 0,
+        max_health: 150,
+        ..Default::default()
+    }));
+    assert_eq!(outbox.death_command(&mut commands)?, PlayCommand::Logout);
+    assert!(outbox.death_command(&mut commands).is_err());
+    assert!(
+        !crate::play::mailbox::lock(&link.mailbox)
+            .bar_actions
+            .equip_pending
+    );
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn a_refused_push_tells_the_player_why() {
+    let (link, _commands, outbox) = play_channel();
+    let answer = |payload: &[u8]| {
+        outbox.creature_push_result(
+            &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload: payload.to_vec(),
+            },
+        );
+        link.take_window_notices()
+            .into_iter()
+            .map(|notice| notice.text)
+            .collect::<Vec<_>>()
+    };
+    assert!(answer(&[8, 1]).is_empty());
+    assert_eq!(answer(&[8, 5]), ["Not enough room to push"]);
+    assert_eq!(answer(&[8, 6]), ["Push destination out of reach"]);
+}

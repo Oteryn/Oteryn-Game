@@ -3,6 +3,8 @@ use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, Normalized
 
 #[path = "click_walk_end.rs"]
 mod click_walk_end;
+#[path = "follow.rs"]
+mod follow;
 #[path = "long_walk.rs"]
 mod long_walk;
 

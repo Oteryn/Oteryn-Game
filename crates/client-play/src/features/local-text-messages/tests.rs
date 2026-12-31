@@ -42,6 +42,7 @@ async fn otc_textmsg_look_handler_retains_full_description_and_receipt()
     outbox.world_context_run(&mut LookPeer, &command).await?;
     let first = link.look_message().ok_or("look receipt")?;
     assert_eq!(first.text, "You see a sword.\nIt weighs 35.00 oz.");
+    assert_eq!(link.item_notices()[3], None, "the look is told once");
     outbox.world_context_run(&mut LookPeer, &command).await?;
     let second = link.look_message().ok_or("second receipt")?;
     assert!(second.receipt > first.receipt);

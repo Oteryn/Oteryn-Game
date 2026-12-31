@@ -355,6 +355,8 @@ pub(crate) struct SpokenSpells {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SpokenSpell {
     pub caster: oteryn_session::EntityRef,
+    /// Whether the caster was a player when it spoke; it can be out of sight since.
+    pub player: bool,
     pub position: oteryn_session::ActorPosition,
     pub spell: u32,
 }

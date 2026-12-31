@@ -54,7 +54,12 @@ impl PlayView {
                     if !self.entities.iter().any(|entity| entity.entity == target) {
                         return true;
                     }
-                    TargetMoveIntent::Follow(target)
+                    // Following the followed creature again ends it, as `Game::follow` of OTClient.
+                    if self.combat_target.follow == Some(target) {
+                        TargetMoveIntent::Stop
+                    } else {
+                        TargetMoveIntent::Follow(target)
+                    }
                 } else if let Some(direction) = crate::input::arrow_step(event, false) {
                     TargetMoveIntent::Turn(super::super::step_direction(direction))
                 } else {
@@ -68,7 +73,9 @@ impl PlayView {
                 continue;
             };
             // Manual walking replaces autowalk without Escape's separate combat stop.
-            let manual = intent == TargetMoveIntent::Stop && *code != KeyCode::ESCAPE;
+            let manual = intent == TargetMoveIntent::Stop
+                && *code != KeyCode::ESCAPE
+                && *modifiers == Modifiers::NONE;
             if lock(&link.mailbox).world_input_blocked() {
                 return true;
             }
@@ -83,18 +90,14 @@ impl PlayView {
             // The step command cancels the server's route when keypad movement is routed. A key
             // that sends no step has to stop the route itself.
             if keypad_diagonal {
-                let sends_no_step =
-                    oteryn_client_ui::diagonal_movement::keypad_step(event, true)
-                        .is_some_and(|direction| self.step_blocked(direction));
+                let sends_no_step = oteryn_client_ui::diagonal_movement::keypad_step(event, true)
+                    .is_some_and(|direction| self.step_blocked(direction));
                 if !*repeat && (sends_no_step || self.steps.locked(Instant::now())) {
                     link.send_target_move(TargetMoveIntent::Stop);
                 }
                 return false;
             }
-            if !manual
-                && intent == TargetMoveIntent::Stop
-                && lock(&link.mailbox).battle.combat.is_some()
-            {
+            if *code == KeyCode::ESCAPE && lock(&link.mailbox).battle.combat.is_some() {
                 // Domain 10 proves capability 17 is selected; its receipt clears the target.
                 link.request_combat(crate::combat_input::CombatCommand::Stop);
             }
@@ -147,7 +150,7 @@ impl PlayView {
             .is_some_and(|(glide, start)| !glide.finished(now.saturating_duration_since(start)))
     }
 
-    fn cancel_target_move_input(&mut self, link: &PlayLink) {
+    pub(in crate::play) fn cancel_target_move_input(&mut self, link: &PlayLink) {
         self.steps.wanted = None;
         self.steps.long_walk = None;
         lock(&link.mailbox).cancel_walk();
@@ -317,7 +320,7 @@ impl crate::play::mailbox::Mailbox {
 }
 
 impl PlayLink {
-    fn send_target_move(&self, intent: TargetMoveIntent) -> bool {
+    pub(in crate::play) fn send_target_move(&self, intent: TargetMoveIntent) -> bool {
         let mailbox = lock(&self.mailbox);
         if !mailbox.target_move_selected || mailbox.world_input_blocked() {
             return false;

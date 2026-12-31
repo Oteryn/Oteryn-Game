@@ -146,3 +146,68 @@ fn srvcat_legacy_modal_enter_keeps_focused_button_activation() -> TestResult {
     assert_eq!(answer.value, Some(InputValue::Amount(1)));
     Ok(())
 }
+
+fn write_key(app: &mut App, key_code: KeyCode, state: bevy::input::ButtonState) {
+    use bevy::input::keyboard::{Key, KeyboardInput};
+    app.world_mut().write_message(KeyboardInput {
+        key_code,
+        logical_key: match key_code {
+            KeyCode::Enter => Key::Enter,
+            KeyCode::Escape => Key::Escape,
+            KeyCode::ArrowDown => Key::ArrowDown,
+            _ => Key::Control,
+        },
+        state,
+        text: None,
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    });
+}
+
+/// Presses a key and lets it go again.
+fn tap(app: &mut App, key_code: KeyCode) {
+    use bevy::input::ButtonState;
+    write_key(app, key_code, ButtonState::Pressed);
+    app.update();
+    write_key(app, key_code, ButtonState::Released);
+    app.update();
+}
+
+#[test]
+fn a_key_with_ctrl_answers_no_dialog_and_a_sent_answer_keeps_its_choice() -> TestResult {
+    use bevy::input::ButtonState;
+    let (mut app, _, mut fixture) = app_with_choices(true)?;
+    app.add_plugins(bevy::ui_widgets::ButtonPlugin);
+    fixture.with_defaults();
+    app.update();
+    let editor = app
+        .world_mut()
+        .query_filtered::<Entity, With<ValueField>>()
+        .single(app.world())?;
+    app.world_mut()
+        .get_mut::<EditableText>(editor)
+        .ok_or("editor")?
+        .editor_mut()
+        .set_text("1");
+    app.update();
+    write_key(&mut app, KeyCode::ControlLeft, ButtonState::Pressed);
+    app.update();
+    for key in [KeyCode::ArrowDown, KeyCode::Enter, KeyCode::Escape] {
+        tap(&mut app, key);
+        assert_eq!(app.world().resource::<State>().selected, Some(7), "{key:?}");
+        assert!(fixture.accepted_input()?.is_none(), "{key:?}");
+    }
+    write_key(&mut app, KeyCode::ControlLeft, ButtonState::Released);
+    app.update();
+    tap(&mut app, KeyCode::Enter);
+    tap(&mut app, KeyCode::ArrowDown);
+    assert_eq!(
+        app.world().resource::<State>().selected,
+        Some(7),
+        "the list shows the choice that was sent"
+    );
+    let answer = fixture.accepted_input()?.ok_or("plain Enter answers")?;
+    assert_eq!(answer.answer.button_id, 1);
+    assert_eq!(answer.answer.choice_id, Some(7));
+    Ok(())
+}

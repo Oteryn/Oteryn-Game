@@ -135,6 +135,7 @@ struct ShownWidgets<'w, 's> {
     titles_host: Query<'w, 's, Entity, With<TitlesHost>>,
     summaries: Query<'w, 's, &'static mut Text, With<Summary>>,
     controls: Query<'w, 's, (Entity, &'static Control)>,
+    letters: Query<'w, 's, Entity, With<native::items::LetterText>>,
     native: ResMut<'w, native::State>,
 }
 
@@ -213,13 +214,16 @@ fn project(
             shown.text = view.text;
         }
         if shown.pending != view.pending {
-            for (entity, control) in &shown_widgets.controls {
-                if control.root == shown.root && control.action.is_some() {
-                    if view.pending {
-                        commands.entity(entity).try_insert(InteractionDisabled);
-                    } else {
-                        commands.entity(entity).remove::<InteractionDisabled>();
-                    }
+            let buttons = shown_widgets
+                .controls
+                .iter()
+                .filter(|(_, control)| control.root == shown.root && control.action.is_some())
+                .map(|(entity, _)| entity);
+            for entity in buttons.chain(&shown_widgets.letters) {
+                if view.pending {
+                    commands.entity(entity).try_insert(InteractionDisabled);
+                } else {
+                    commands.entity(entity).try_remove::<InteractionDisabled>();
                 }
             }
             shown.pending = view.pending;

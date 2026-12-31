@@ -121,3 +121,46 @@ fn escape_cancels_an_aimed_tool() -> TestResult {
 fn escape_cancels_an_aimed_spell() -> TestResult {
     escape_cancels(aim_spell)
 }
+
+#[test]
+fn escape_puts_an_aimed_spell_down_with_the_press() -> TestResult {
+    let mut f = fixture_with(1., false, false, aim_spell)?;
+    let escape = oteryn_input_actions::KeyCode::ESCAPE.get();
+    press_key(&mut f, key(escape, true, false))?;
+    assert!(!is_armed(&f)?, "the spell waits for the release");
+    assert!(sent_at_once(&mut f).is_empty(), "it stopped something else");
+    Ok(())
+}
+
+/// Clicks the tile twice and tells whether the first and the second click cast a spell.
+fn casts(f: &mut Fixture) -> Result<[bool; 2], Box<dyn std::error::Error>> {
+    let mut casts = [false; 2];
+    for cast in &mut casts {
+        press(f, TILE, MouseButton::Left)?;
+        release(f, TILE, MouseButton::Left)?;
+        *cast = sent(f)?
+            .iter()
+            .any(|command| matches!(command, PlayCommand::Combat(CombatCommand::CastAt { .. })));
+    }
+    Ok(casts)
+}
+
+#[test]
+fn the_crosshair_armed_last_replaces_the_other_one() -> TestResult {
+    use oteryn_input_actions::{Modifier, Modifiers};
+    let mut f = fixture_with(1., false, false, aim_use_with)?;
+    press_key(
+        &mut f,
+        chord(30, Modifiers::one(Modifier::Shift), true, false),
+    )?;
+    let owner = f.app.world().non_send::<HostOwner>();
+    assert!(!owner.play.as_ref().ok_or("play")?.link.use_with_armed());
+    assert_eq!(casts(&mut f)?, [true, false]);
+    // The tool after the spell.
+    let mut f = fixture_with(1., false, false, |outbox, link, view| {
+        aim_spell(outbox, link, view)?;
+        arm_use_with(outbox, link, view)
+    })?;
+    assert_eq!(casts(&mut f)?, [false, false]);
+    Ok(())
+}
