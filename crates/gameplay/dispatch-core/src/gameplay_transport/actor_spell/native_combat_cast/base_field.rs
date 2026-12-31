@@ -22,6 +22,16 @@ impl<'a> BaseField<'a> {
         content: &NativeGameplayState,
         pos: TilePos,
     ) -> Result<Option<Self>, crate::map::view::ViewError> {
+        Self::visible_above(map, content, pos, None)
+    }
+
+    /// The field that lies on top of `below`, or any field of the tile without it.
+    pub fn visible_above(
+        map: &'a BundleMap,
+        content: &NativeGameplayState,
+        pos: TilePos,
+        below: Option<u8>,
+    ) -> Result<Option<Self>, crate::map::view::ViewError> {
         let Some(tile) = compose_tile(&map.overlay, &map.facts.pinned(), pos)? else {
             return Ok(None);
         };
@@ -32,6 +42,11 @@ impl<'a> BaseField<'a> {
             else {
                 continue;
             };
+            if below.is_some_and(|below| {
+                crate::map::view::placement_of(key).is_none_or(|(_, ordinal)| ordinal <= below)
+            }) {
+                continue;
+            }
             let Some(policy) =
                 content.item_policy_for_source_id(u32::from(entry.facts.appearance_id))
             else {

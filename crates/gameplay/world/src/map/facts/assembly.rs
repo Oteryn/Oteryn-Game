@@ -128,6 +128,7 @@ impl BundleFacts {
         let callbacks = oteryn_gameplay_quests::quest::world_callbacks::embedded_callbacks()
             .map_err(|error| LoadError::Bundle(oteryn_world_bundle::Error::Format(error)))?;
         let mut shown_later = oteryn_gameplay_quests::quest::creature_steps::shown_later();
+        shown_later.extend(callbacks.iter().filter_map(|row| row.effects.transform));
         shown_later.extend(callbacks.iter().filter_map(|row| {
             row.effects.reset_after_ms?;
             let tool = row

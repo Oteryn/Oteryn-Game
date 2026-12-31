@@ -1405,6 +1405,44 @@ impl<'a> CallbackPortals<'a> {
         selected
     }
 
+    /// Two or more exclusive phases that all name the same native object of this tile.
+    fn shared_native_step(&self, at: TilePos, native_source: &dyn Fn(&Callback) -> bool) -> bool {
+        let Some(map) = self.map else {
+            return false;
+        };
+        let Some(base) = map.overlay.base().tile(at.x, at.y, at.floor) else {
+            return false;
+        };
+        let rows = self
+            .callbacks
+            .iter()
+            .filter(|c| native_source(c))
+            .collect::<Vec<_>>();
+        let Some(source) = rows.first().and_then(|c| c.selector.native.as_ref()) else {
+            return false;
+        };
+        let Some(key) = placement_key(at, source.ordinal) else {
+            return false;
+        };
+        let Some((&id, _)) = base
+            .ids()
+            .iter()
+            .zip(base.depths())
+            .filter(|(_, depth)| **depth == 0)
+            .nth(usize::from(source.ordinal))
+        else {
+            return false;
+        };
+        rows.len() > 1
+            && !map.facts.base_hidden(key)
+            && rows.iter().enumerate().all(|(index, row)| {
+                native_source_matches(map, row, key, id, source.appearance)
+                    && rows[..index]
+                        .iter()
+                        .all(|other| world_callbacks::phase::exclusive(row, other))
+            })
+    }
+
     pub fn blocked_step(&self, position: MovementLocalPosition) -> Option<(&'a Callback, u64)> {
         let map = self.map?;
         let at = native(position)?;
@@ -1570,6 +1608,11 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
                     .is_some_and(|b| tile(b.position) == at)
         }) {
             return false;
+        }
+        // Phases of one quest step share their native object. The player's quest state picks the
+        // phase after the step, so the shared object owns the tile before that choice.
+        if self.shared_native_step(at, &native_source) {
+            return true;
         }
         self.unique_step(at).is_some_and(|(c, key, ordinal, id)| {
             position_source(c)

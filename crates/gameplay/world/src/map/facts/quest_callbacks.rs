@@ -3069,9 +3069,10 @@ impl BundleFacts {
             Ok(at) => {
                 let placement = &self.placements[at].1;
                 // The donor map writes a count on every stackable item, a single one too; it binds
-                // the object to nothing.
+                // the object to nothing. Neither does the text of a book.
                 let bare = Attrs {
                     count: placement.attrs.count,
+                    text: placement.attrs.text.clone(),
                     ..Attrs::default()
                 };
                 if placement.attrs != bare || placement.dropped {

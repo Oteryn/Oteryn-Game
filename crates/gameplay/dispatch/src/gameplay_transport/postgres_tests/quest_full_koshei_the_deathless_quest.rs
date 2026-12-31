@@ -7,6 +7,7 @@ use super::m01b_explore_fixtures::koshei::{POINTS, TRACK, relocate, step};
 use super::quest_world_callbacks_fixtures::input_item;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
