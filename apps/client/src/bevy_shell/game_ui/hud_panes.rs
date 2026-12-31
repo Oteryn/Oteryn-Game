@@ -857,11 +857,12 @@ fn project(
                 0.,
             )
         };
-        // Preserve manual resizing and the compact battle-list fallback.
+        // Preserve manual resizing, and the lower defaults where the sidebar has no room for these.
         let height = if !entry.floating
+            && available >= heights::TALL_WINDOW
             && !entry.minimised
             && entry.height == body.0.content_height()
-            && (body.0 != Widget::BattleList || (!compact && available >= 720.))
+            && (body.0 != Widget::BattleList || !compact)
             && let Some(outer) = styles
                 .as_deref()
                 .and_then(|sheet| sheet.height(body.0.title()))

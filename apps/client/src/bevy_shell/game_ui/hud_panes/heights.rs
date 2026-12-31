@@ -1,6 +1,10 @@
 //! The content heights the reference client gives its fixed sidebar windows.
 use super::*;
 
+/// The least window height for the taller bundled widgets: in a lower one they would push the
+/// containers and the trackers out of view.
+pub(super) const TALL_WINDOW: f32 = 1200.;
+
 // OTUI gives the outer size. Older profiles store a 75px body for the
 // default collapsed list. Keep custom sizes and independent floating layouts.
 pub(super) fn body_height(widget: Widget, saved: f32, floating: bool, available: f32) -> f32 {

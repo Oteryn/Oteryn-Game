@@ -200,6 +200,14 @@ fn skill_answers_set_value_bar_and_bonus_colour() -> TestResult {
 
         // The level went up and the bonus ended: the next read shows it.
         answer(&answers, SKILL_DISPLAY, display(21, 200, 21)?)?;
+        // The panel reads every five seconds, as long as this test would wait.
+        app.world()
+            .non_send_resource::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .poll_skill_progress(std::time::Duration::ZERO);
         wire_tests::until(&mut app, "the new magic level", |world| {
             value(world, MAGIC).is_some_and(|(text, _)| text == "21")
         })

@@ -128,7 +128,7 @@ fn one_fixed_right_sidebar_holds_the_panel_then_the_default_widgets() -> TestRes
 fn docked_style_tracks_changes_and_restores_saved_size() -> TestResult {
     use crate::bevy_shell::ui::toolbar::widget_styles::Current;
     let fixture = tempfile::tempdir()?;
-    let mut app = playing_app(fixture.path().join("live-dock.json"))?;
+    let mut app = playing_app_with(fixture.path().join("live-dock.json"), (1920, 1440), |_| {})?;
     let body = entity_with::<Body>(&mut app, |body| body.0 == Widget::Skills)?;
     for (raw, expected) in [
         (r#"{"Skills":{"height":348}}"#, 329.),
@@ -145,6 +145,28 @@ fn docked_style_tracks_changes_and_restores_saved_size() -> TestResult {
             );
             assert_eq!(frame_node(&mut app, Widget::Skills)?.height, Val::Auto);
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_low_window_keeps_the_lower_widgets() -> TestResult {
+    use crate::bevy_shell::ui::toolbar::widget_styles::Current;
+    let fixture = tempfile::tempdir()?;
+    for (index, (size, expected)) in [((1280, 720), 131.), ((1920, 1080), 131.), ((1920, 1440), 329.)]
+        .into_iter()
+        .enumerate()
+    {
+        let path = fixture.path().join(format!("low-{index}.json"));
+        let mut app = playing_app_with(path, size, |_| {})?;
+        app.insert_resource(Current::from_json(r#"{"Skills":{"height":348}}"#).ok_or("sheet")?);
+        app.update();
+        let body = entity_with::<Body>(&mut app, |body| body.0 == Widget::Skills)?;
+        assert_eq!(
+            app.world().get::<Node>(body).ok_or("body")?.height,
+            px(expected),
+            "{size:?}"
+        );
     }
     Ok(())
 }
