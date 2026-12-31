@@ -2,7 +2,7 @@
 use super::{
     Control, CyclopediaCharacterPanel, Kind,
     draw::{Draw, grey, value_ink},
-    hints, rows,
+    hints, purchases, rows,
     widgets::{Scene, localized, sized_button},
 };
 use crate::{
@@ -38,6 +38,8 @@ pub(super) struct Facts {
     stamina_rate: Option<u32>,
     /// The lines of the running XP boosts.
     boosts: String,
+    /// Purchases of the store summary by label and value.
+    pub purchases: Vec<(String, String)>,
     /// The worn items by their slot number; the backpack has none.
     pub worn: Vec<(Option<u8>, Picture)>,
 }
@@ -56,6 +58,7 @@ impl Facts {
                 values: [None; 9],
                 stamina_rate: None,
                 boosts: String::new(),
+                purchases: Vec::new(),
                 worn: Vec::new(),
             };
         }
@@ -98,6 +101,7 @@ impl Facts {
             values: link.skill_resource_values(),
             stamina_rate: link.own_stamina_rate(),
             boosts: boosts(link),
+            purchases: purchases::read(link, panel),
             skills,
             worn,
         }

@@ -804,6 +804,9 @@ mod character_cases;
 #[path = "opening_cases.rs"]
 mod opening_cases;
 
+#[path = "purchase_cases.rs"]
+mod purchase_cases;
+
 #[path = "report_cases.rs"]
 mod report_cases;
 

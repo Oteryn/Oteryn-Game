@@ -4,6 +4,7 @@ mod draw;
 mod hints;
 mod holdings;
 mod inspect;
+mod purchases;
 mod rows;
 mod side;
 mod stats;

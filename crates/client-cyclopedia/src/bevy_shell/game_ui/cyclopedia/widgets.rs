@@ -483,6 +483,11 @@ fn page_rows(
                 };
                 draw.pair(rows, label.as_str(), value.as_str(), ink);
             }
+            if tab == Tab::Character(CharacterTab::StoreSummary) && !pairs.is_empty() {
+                for (label, value) in &scene.facts.purchases {
+                    draw.pair(rows, label.as_str(), value.as_str(), value_ink());
+                }
+            }
             !pairs.is_empty()
         }
         Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills)
