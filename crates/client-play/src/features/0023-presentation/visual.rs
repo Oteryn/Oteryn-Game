@@ -128,6 +128,10 @@ pub(super) fn label(
 impl PlayView {
     pub(in crate::play) fn sync_spell_words(&mut self, link: &crate::play::PlayLink) {
         self.spell_words.clear();
+        // The shared frontend draws the words as speech.
+        if self.shared_frontend {
+            return;
+        }
         if !self
             .visuals
             .iter()

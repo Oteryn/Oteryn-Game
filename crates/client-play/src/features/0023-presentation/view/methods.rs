@@ -220,16 +220,14 @@ impl PlayView {
         draw_tutorial(batch, view, atlas, &self.tutorial_overlay, now)?;
         crate::play::feature_0233_touch_controls::view::draw(batch, view, atlas, &self.touch)?;
         fixed.push(fixed_start..batch.len());
-        if !effects {
-            self.scene.player_quads.extend(fixed);
-            #[cfg(bevy_shell)]
-            { self.scene.native_hud_quads = hud_quads; }
-            return Ok(());
-        }
         let mut lines = std::collections::BTreeMap::new();
         for index in order {
             let Some(cue) = self.visuals.get(index) else { continue; };
             if !game_window.visible(&cue.kind) { continue; }
+            // Numbers and words have settings of their own.
+            if !effects && matches!(cue.kind, PresentationEventKind::MagicEffect { .. } | PresentationEventKind::Missile { .. }) {
+                continue;
+            }
             let age = now.saturating_duration_since(cue.received);
             if age >= VISUAL_LIFETIME {
                 continue;

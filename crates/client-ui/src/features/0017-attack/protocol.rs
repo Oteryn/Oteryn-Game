@@ -1,4 +1,6 @@
 use super::*;
+use oteryn_client_runtime::attack::EntityDetail;
+
 /// A state that follows an accepted command arrives well within this time, or never: the
 /// target may be gone already.
 const STATE_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
@@ -95,7 +97,18 @@ impl BattlePanel {
         let mut visible: std::collections::BTreeMap<_, _> = entities
             .iter()
             .filter(|e| {
+                // The dead leave the list, as in OTClient's `battle.lua`.
                 Some(e.position.floor) == own_floor
+                    && !matches!(
+                        e.detail,
+                        EntityDetail::Actor {
+                            health_percent: 0,
+                            ..
+                        } | EntityDetail::ActorWithIcons {
+                            health_percent: 0,
+                            ..
+                        }
+                    )
                     && matches!(
                         e.kind,
                         EntityKind::Player | EntityKind::Creature | EntityKind::Npc

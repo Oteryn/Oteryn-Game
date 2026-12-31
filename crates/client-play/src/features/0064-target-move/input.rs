@@ -54,7 +54,12 @@ impl PlayView {
                     if !self.entities.iter().any(|entity| entity.entity == target) {
                         return true;
                     }
-                    TargetMoveIntent::Follow(target)
+                    // Following the followed creature again ends it, as `Game::follow` of OTClient.
+                    if self.combat_target.follow == Some(target) {
+                        TargetMoveIntent::Stop
+                    } else {
+                        TargetMoveIntent::Follow(target)
+                    }
                 } else if let Some(direction) = crate::input::arrow_step(event, false) {
                     TargetMoveIntent::Turn(super::super::step_direction(direction))
                 } else {
@@ -68,7 +73,9 @@ impl PlayView {
                 continue;
             };
             // Manual walking replaces autowalk without Escape's separate combat stop.
-            let manual = intent == TargetMoveIntent::Stop && *code != KeyCode::ESCAPE;
+            let manual = intent == TargetMoveIntent::Stop
+                && *code != KeyCode::ESCAPE
+                && *modifiers == Modifiers::NONE;
             if lock(&link.mailbox).world_input_blocked() {
                 return true;
             }
@@ -90,10 +97,7 @@ impl PlayView {
                 }
                 return false;
             }
-            if !manual
-                && intent == TargetMoveIntent::Stop
-                && lock(&link.mailbox).battle.combat.is_some()
-            {
+            if *code == KeyCode::ESCAPE && lock(&link.mailbox).battle.combat.is_some() {
                 // Domain 10 proves capability 17 is selected; its receipt clears the target.
                 link.request_combat(crate::combat_input::CombatCommand::Stop);
             }

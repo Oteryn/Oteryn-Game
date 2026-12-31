@@ -17,12 +17,15 @@ impl crate::play::PlayLink {
             "Waiting for the server",
         ];
         let mailbox = crate::play::mailbox::lock(&self.mailbox);
-        let look = mailbox.screen_look.as_ref().map(|look| look.text.as_str());
+        let look = mailbox
+            .screen_look
+            .as_ref()
+            .map(|look| oteryn_client_ui::world_interaction::State::one_line(&look.text));
         let told = |text: Option<String>| {
             text.filter(|text| {
                 !text.is_empty()
                     && *text != oteryn_client_ui::item_use::view::targeting_hint()
-                    && Some(text.as_str()) != look
+                    && Some(text) != look.as_ref()
                     && !SILENT.iter().any(|silent| text == silent || text == tr(silent))
             })
         };

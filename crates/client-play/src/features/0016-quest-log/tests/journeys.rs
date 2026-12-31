@@ -205,5 +205,26 @@ fn paradox_tower_journal(capabilities: &[u32]) -> Result<(), String> {
             .any(|row| row.quest_index == paradox_tower && row.completed)
     );
     assert_eq!(panel.state.refusal, None);
+
+    assert_eq!(panel.mission, Some(2));
+    let mission = |mission_index| QuestMission {
+        mission_index,
+        name: "Troubled Animals".into(),
+        text: "Alkestios waits.".into(),
+        done: false,
+    };
+    push_line(
+        4,
+        QuestLine {
+            quest_index: threatened_dreams,
+            completed: false,
+            missions: vec![mission(0), mission(1), mission(2)],
+        },
+    );
+    assert_eq!(
+        link.quest_panel().mission,
+        Some(0),
+        "another quest opens with its own first mission"
+    );
     Ok(())
 }
