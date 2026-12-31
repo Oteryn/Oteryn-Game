@@ -20,6 +20,13 @@ struct Voice {
     scale: f32,
 }
 
+/// Which of several recordings of one sound plays this time.
+fn variant() -> usize {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos() as usize)
+}
+
 fn update_voices(voices: &mut Vec<Voice>, settings: AudioSettings) {
     voices.retain(|voice| !voice.sink.empty());
     for voice in voices {
@@ -103,29 +110,45 @@ impl AudioOutput {
         .map_err(|e| e.to_string())
     }
 
-    /// Confirmed local UI tones share the bounded voices and stop with the session.
+    /// Confirmed local sounds share the bounded voices and stop with the session. The original
+    /// recording plays; a short tone stands in when the installed sounds lack it.
     pub fn play_ui(&mut self, settings: AudioSettings, cues: Vec<UiSound>) {
-        let gain = settings.channel_gain(PresentationSource::Global, SoundChannel::Ui) * 0.15;
-        if gain == 0.0 {
-            return;
-        }
         self.voices.retain(|voice| !voice.sink.empty());
         for cue in cues {
+            let channel = cue.channel();
+            let gain = settings.channel_gain(PresentationSource::Global, channel);
+            if gain == 0.0 {
+                continue;
+            }
+            let recorded = match self.catalog.read(cue.recording(), variant()) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    self.error = Some(error);
+                    None
+                }
+            }
+            .and_then(|bytes| Decoder::try_from(Cursor::new(bytes)).ok());
             if self.voices.len() == 32 {
                 self.voices.remove(0).sink.stop();
             }
-            let voice = Sink::connect_new(self.stream.mixer());
-            voice.set_volume(gain);
-            voice.append(
-                rodio::source::SineWave::new(cue.frequency())
-                    .take_duration(Duration::from_millis(70)),
-            );
+            let sink = Sink::connect_new(self.stream.mixer());
+            let scale = if let Some(source) = recorded {
+                sink.append(source.take_duration(Duration::from_secs(30)));
+                1.0
+            } else {
+                sink.append(
+                    rodio::source::SineWave::new(cue.frequency())
+                        .take_duration(Duration::from_millis(70)),
+                );
+                0.15
+            };
+            sink.set_volume(gain * scale);
             self.voices.push(Voice {
                 source: PresentationSource::Global,
-                channel: SoundChannel::Ui,
+                channel,
                 class: None,
-                sink: voice,
-                scale: 0.15,
+                sink,
+                scale,
             });
         }
     }
@@ -231,10 +254,7 @@ impl AudioOutput {
             self.ambient = Some((cue.id, voice));
             return Ok(());
         }
-        let variant = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.subsec_nanos() as usize);
-        let Some(bytes) = self.catalog.read(cue.id, variant)? else {
+        let Some(bytes) = self.catalog.read(cue.id, variant())? else {
             return Ok(());
         };
         let source = Decoder::try_from(Cursor::new(bytes)).map_err(|e| e.to_string())?;

@@ -182,6 +182,32 @@ pub fn build(commands: &mut Commands, skins: &Skins) -> Window {
     }
 }
 
+/// The server's words about the Atelier in the player's language.
+fn atelier_words(text: &'static str) -> &'static str {
+    use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
+    match text {
+        "Atelier is unavailable for this character. Check level, promotion and Premium." => {
+            caption(
+                "Atelier is unavailable for this character. Check level, promotion and Premium.",
+                "Pracownia jest niedostępna dla tej postaci. Sprawdź poziom, promocję i Premium.",
+            )
+        }
+        "The server refused the Atelier refresh" => caption(
+            "The server refused the Atelier refresh",
+            "Serwer nie pokazał pracowni",
+        ),
+        "The Atelier refresh outcome is unavailable. Refresh again." => caption(
+            "The Atelier refresh outcome is unavailable. Refresh again.",
+            "Nie wiadomo, co jest w pracowni. Odśwież ponownie.",
+        ),
+        "The server returned an invalid Atelier view" => caption(
+            "The server returned an invalid Atelier view",
+            "Serwer wysłał nieprawidłowy stan pracowni",
+        ),
+        _ => text,
+    }
+}
+
 /// The word the player needs: what the server said last, or what stands in the way.
 fn status(panel: &WheelPanel) -> String {
     if panel.reshape_offer.is_some() {
@@ -202,7 +228,7 @@ fn status(panel: &WheelPanel) -> String {
         .filter(|reply| !reply.draft_valid && panel.dirty())
         .map(|reply| reply.reason.as_str());
     // A refused request and the refused view of the gems are two answers; both are shown.
-    let server = match (panel.feedback, panel.atelier_feedback) {
+    let server = match (panel.feedback, panel.atelier_feedback.map(atelier_words)) {
         (Some(request), Some(view)) => Some(format!("{request} {view}")),
         (request, view) => request.or(view).map(str::to_owned),
     };

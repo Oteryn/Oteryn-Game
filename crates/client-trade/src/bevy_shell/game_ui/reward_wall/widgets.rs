@@ -376,10 +376,15 @@ pub(super) fn build(
             commands,
             skin,
             body,
-            local(
-                "Reward catalogue has not loaded. Refresh to request it.",
-                "Nie wczytano listy nagród. Kliknij „Odśwież”, aby ją pobrać.",
-            ),
+            // The window asks by itself when it opens.
+            if panel.pending || panel.details_pending {
+                tr!("Waiting for the server")
+            } else {
+                local(
+                    "Reward catalogue has not loaded. Refresh to request it.",
+                    "Nie wczytano listy nagród. Kliknij „Odśwież”, aby ją pobrać.",
+                )
+            },
         );
     }
     let helps = controls(commands, streak, JustifyContent::Center);

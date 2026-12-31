@@ -1,3 +1,4 @@
+use crate::play::feature_0023_presentation::state::ui_sound;
 use crate::play::mailbox::{
     Mailbox,
     logout::{
@@ -121,6 +122,9 @@ impl ExchangeProjection for BulkAttempt {
         let feedback = inventory::feedback(Some(response));
         let moved = response.outcome == ItemMoveOutcome::Moved;
         self.moved += usize::from(moved);
+        if let Some(sound) = ui_sound::UiSound::moved(self.move_item.destination, response.outcome) {
+            ui_sound::hear(mailbox, sound);
+        }
         let feedback = oteryn_client_ui::localization::tr(feedback);
         if self.moved == 0 {
             mailbox.connection.notices.confirm(ExchangeSlot::ItemMove, feedback);

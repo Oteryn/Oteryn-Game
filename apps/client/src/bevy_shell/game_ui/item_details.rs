@@ -10,6 +10,9 @@ use super::GameModal;
 use super::item_facts;
 #[allow(unused_imports)]
 #[cfg(test)]
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
+#[allow(unused_imports)]
+#[cfg(test)]
 use bevy::input_focus::InputFocus;
 #[allow(unused_imports)]
 #[cfg(test)]

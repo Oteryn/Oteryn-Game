@@ -73,9 +73,13 @@ pub(super) fn same_goods(old: Quote, new: Quote) -> bool {
 }
 
 pub fn price(shop: &LiveShop, quote: Quote) -> String {
-    let mut text = format!("Price {}", quote.price);
+    let mut text = format!("{} {}", context_caption("Price", "Cena"), quote.price);
     if quote.count > 1 {
-        text.push_str(&format!(" for {}", quote.count));
+        text.push_str(&format!(
+            " {} {}",
+            context_caption("for", "za"),
+            quote.count
+        ));
     }
     if let Some(weight) = shop.total_weight(quote, 1) {
         text.push_str(&format!(", {}.{:02} oz", weight / 100, weight % 100));

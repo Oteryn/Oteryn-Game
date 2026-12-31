@@ -24,7 +24,11 @@ impl PlayLink {
         if panel == 285 {
             lock(&self.mailbox).store.page = oteryn_client_ui::store::StorePage::History;
         }
-        self.discovery_open(panel);
+        if panel == 232 {
+            self.team_finder_open();
+        } else {
+            self.discovery_open(panel);
+        }
         true
     }
 }

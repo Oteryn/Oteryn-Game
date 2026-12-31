@@ -6,9 +6,10 @@ use super::{
         owner::{HostOwner, Phase},
         ui::Skins,
     },
-    GameModal,
+    GameModal, item_facts,
     modal::ModalGuard,
 };
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
 use bevy::{
     input_focus::{InputFocus, tab_navigation::TabGroup},
     prelude::*,
@@ -26,6 +27,8 @@ struct State {
     root: Option<Entity>,
     snapshot: Option<CyclopediaCharacterPanel>,
     store: Option<(StorePanel, u64)>,
+    /// The names of the listed items that the server has told by now.
+    names: item_facts::Names,
 }
 #[derive(Component, Clone, Copy)]
 struct Control {
@@ -155,6 +158,22 @@ fn keyboard(
         );
     }
 }
+/// The delivered item: the Store names it by its Tibia number.
+fn claim_definition(item: u16) -> Option<u32> {
+    crate::play::PlayLink::key_definition(&format!("oteryn:item.tibia.i{item}"))
+}
+/// Every item the window lists.
+fn definitions(panel: &CyclopediaCharacterPanel, store: &StorePanel) -> Vec<u32> {
+    let claims = store.inbox.entries.iter();
+    let rows = panel.inbox_items.page.iter().flat_map(|page| &page.rows);
+    claims
+        .filter_map(|entry| claim_definition(entry.item_id))
+        .chain(
+            rows.filter(|row| row.quantities[3] > 0)
+                .filter_map(|row| crate::play::PlayLink::key_definition(&row.definition)),
+        )
+        .collect()
+}
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -174,7 +193,17 @@ fn project(
         .as_ref()
         .filter(|_| panel.is_some())
         .map(|play| play.link.store_inbox_snapshot());
-    if panel == state.snapshot && store == state.store && state.generation == owner.generation() {
+    let names = match (&owner.play, &panel, &store) {
+        (Some(play), Some(panel), Some((store, _))) => {
+            play.link.item_names(&definitions(panel, store))
+        }
+        _ => item_facts::Names::default(),
+    };
+    if panel == state.snapshot
+        && store == state.store
+        && names == state.names
+        && state.generation == owner.generation()
+    {
         return;
     }
     if let Some(root) = state.root.take() {
@@ -192,6 +221,7 @@ fn project(
     state.revision = state.revision.wrapping_add(1);
     state.snapshot = panel;
     state.store = store;
+    state.names = names;
     let (Some(panel), Some((store, _))) = (&state.snapshot, &state.store) else {
         return;
     };
@@ -237,9 +267,19 @@ fn project(
         ))
         .id();
     commands.entity(root).add_child(window);
-    source::dialog_caption(&mut commands, window, "Store Inbox", skins.font.clone());
-    let mut lines =
-        vec!["Character inbox summary — includes Store and other deliveries.".to_string()];
+    source::dialog_caption(
+        &mut commands,
+        window,
+        caption("Store Inbox", "Skrzynka sklepu"),
+        skins.font.clone(),
+    );
+    let mut lines = vec![
+        caption(
+            "Character inbox summary — includes Store and other deliveries.",
+            "Przesyłki postaci: ze sklepu i pozostałe.",
+        )
+        .to_string(),
+    ];
     if store.selected
         && matches!(
             store.pending_action,
@@ -251,37 +291,77 @@ fn project(
         lines.push(feedback.clone());
     }
     if store.inbox.claims_require_channel && !store.inbox.entries.is_empty() {
-        lines.push("Return to the Channel to claim Store items into your backpack.".into());
+        lines.push(
+            caption(
+                "Return to the Channel to claim Store items into your backpack.",
+                "Wróć na kanał gry, aby odebrać przedmioty ze sklepu do plecaka.",
+            )
+            .into(),
+        );
     }
     let busy = panel.inbox_items.pending_offset.is_some();
     let disabled = !panel.selected || panel.target.is_some();
     if !panel.selected {
-        lines.push("Inbox summary is unavailable in this session.".into());
+        lines.push(
+            caption(
+                "Inbox summary is unavailable in this session.",
+                "Lista przesyłek jest niedostępna w tej sesji.",
+            )
+            .into(),
+        );
     } else if panel.target.is_some() {
-        lines.push("Close the other character's profile before refreshing your inbox.".into());
+        lines.push(
+            caption(
+                "Close the other character's profile before refreshing your inbox.",
+                "Zamknij profil innej postaci, aby odświeżyć swoją skrzynkę.",
+            )
+            .into(),
+        );
     } else {
         if busy {
-            lines.push("Waiting for the server…".into());
+            lines.push(caption("Waiting for the server…", "Oczekiwanie na serwer…").into());
         }
         if let Some(feedback) = panel.inbox_items.refusal_message() {
-            lines.push(feedback.into());
+            lines.push(
+                match feedback {
+                    "The server refused or returned an invalid item summary" => caption(
+                        "The server refused or returned an invalid item summary",
+                        "Serwer nie pokazał listy przesyłek",
+                    ),
+                    _ => feedback,
+                }
+                .into(),
+            );
         }
         if let Some(page) = &panel.inbox_items.page {
             lines.push(format!(
-                "Summary entries {}–{} of {} (all locations)",
+                "{} {}–{} {} {} {}",
+                caption("Summary entries", "Pozycje"),
                 if page.total == 0 { 0 } else { page.offset + 1 },
                 usize::from(page.offset) + page.rows.len(),
-                page.total
+                caption("of", "z"),
+                page.total,
+                caption("(all locations)", "(wszystkie miejsca)")
             ));
             let mut found = false;
             for row in &page.rows {
                 if row.quantities[3] > 0 {
-                    lines.push(format!("{} × {}", row.definition, row.quantities[3]));
+                    lines.push(format!(
+                        "{} × {}",
+                        item_facts::key_name(&state.names, &row.definition),
+                        row.quantities[3]
+                    ));
                     found = true;
                 }
             }
             if !found {
-                lines.push("No inbox items on this summary page.".into());
+                lines.push(
+                    caption(
+                        "No inbox items on this summary page.",
+                        "Na tej stronie nie ma przesyłek.",
+                    )
+                    .into(),
+                );
             }
         }
     }
@@ -309,40 +389,62 @@ fn project(
                 product.artwork.kind == 1 && product.artwork.looks[0] == u32::from(entry.item_id)
             })
         });
-        let caption = title.map_or_else(
-            || format!("Claim item {}", entry.item_id),
-            |product| format!("Claim {}", product.offer.title),
-        );
+        let told = claim_definition(entry.item_id).and_then(|item| state.names.get(&item));
+        let name = title.map(|product| product.offer.title.as_str());
+        let label = match name.or(told.map(String::as_str)) {
+            Some(name) => format!("{} {name}", caption("Claim", "Odbierz:")),
+            None => format!(
+                "{} {}",
+                caption("Claim item", "Odbierz przedmiot"),
+                entry.item_id
+            ),
+        };
         buttons.push((
             Kind::Claim(index),
-            caption,
+            label,
             store_disabled || store.inbox.claims_require_channel,
         ));
     }
     if store.inbox.lamp_definition.is_some() {
-        buttons.push((Kind::PlaceLamp, "Place Hireling".into(), store_disabled));
+        buttons.push((
+            Kind::PlaceLamp,
+            caption("Place Hireling", "Postaw najemnika").into(),
+            store_disabled,
+        ));
     }
     if store.inbox_page_cursor.is_some() {
         buttons.push((
             Kind::FirstClaimPage,
-            "First claim page".into(),
+            caption("First claim page", "Pierwsza strona odbioru").into(),
             store_disabled,
         ));
     }
     if store.inbox.next.is_some() {
-        buttons.push((Kind::NextClaims, "Next claim page".into(), store_disabled));
+        buttons.push((
+            Kind::NextClaims,
+            caption("Next claim page", "Następna strona odbioru").into(),
+            store_disabled,
+        ));
     }
     buttons.extend([
-        (Kind::Refresh, "Refresh".into(), disabled && store_disabled),
+        (
+            Kind::Refresh,
+            caption("Refresh", "Odśwież").into(),
+            disabled && store_disabled,
+        ),
         (
             Kind::Previous,
-            "Previous summary page".into(),
+            caption("Previous summary page", "Poprzednia strona listy").into(),
             disabled || !previous,
         ),
-        (Kind::Next, "Next summary page".into(), disabled || !next),
-        (Kind::Close, "Close".into(), false),
+        (
+            Kind::Next,
+            caption("Next summary page", "Następna strona listy").into(),
+            disabled || !next,
+        ),
+        (Kind::Close, caption("Close", "Zamknij").into(), false),
     ]);
-    for (kind, caption, disabled) in buttons {
+    for (kind, label, disabled) in buttons {
         let button = commands
             .spawn((
                 source::button(skins.buttons.clone(), 220.),
@@ -357,10 +459,10 @@ fn project(
         if disabled {
             commands.entity(button).try_insert(InteractionDisabled);
         }
-        let caption = commands
-            .spawn(source::button_caption(caption, skins.font.clone()))
+        let label = commands
+            .spawn(source::button_caption(label, skins.font.clone()))
             .id();
-        commands.entity(button).add_child(caption);
+        commands.entity(button).add_child(label);
         commands.entity(window).add_child(button);
     }
     state.root = Some(root);

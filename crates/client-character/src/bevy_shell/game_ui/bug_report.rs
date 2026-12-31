@@ -1,7 +1,10 @@
 //! Bug reports over the retained report owner: a text and Send, with the category, the position,
 //! the build details and a review of the exact report behind Details.
 use super::{GameModal, modal::ModalGuard};
-use crate::bevy_shell::{owner::HostOwner, ui::Skins, window_drag::DraggableDialog};
+use crate::bevy_shell::{
+    gameplay_dialogs::popup::context_caption as caption, owner::HostOwner, ui::Skins,
+    window_drag::DraggableDialog,
+};
 use bevy::{
     input_focus::{
         FocusCause, InputFocus,
@@ -304,7 +307,10 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
         commands,
         skins,
         panel,
-        "Please use this dialog to only report bugs. Do not report rule violations here!",
+        caption(
+            "Please use this dialog to only report bugs. Do not report rule violations here!",
+            "Zgłaszaj tu tylko błędy. Naruszeń regulaminu nie zgłasza się w tym oknie!",
+        ),
     );
     let categories = [
         "Map location",
@@ -354,7 +360,14 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
     let comment = field(commands, panel, 1);
     let feedback = label(commands, skins, panel, &model.feedback);
     let send = button(commands, skins, panel, generation, Kind::Send, tr!("Send"));
-    button(commands, skins, panel, generation, Kind::Details, "Details");
+    button(
+        commands,
+        skins,
+        panel,
+        generation,
+        Kind::Details,
+        caption("Details", "Szczegóły"),
+    );
     let details = commands
         .spawn(Node {
             display: Display::None,

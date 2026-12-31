@@ -216,7 +216,7 @@ fn confirmed_queues_reach_output_once_with_accepted_settings_and_ui_filters() ->
     let mut play = Play::new()?;
     let mut preferences = play.view.preferences().clone();
     preferences.audio.master_volume = 40;
-    preferences.audio.ui_sounds[UiSound::Chat as usize] = false;
+    preferences.audio.ui_sounds[3] = false;
     play.view.set_preferences(preferences.clone())?;
     play.events(vec![sound(41)])?;
     play.chat()?;

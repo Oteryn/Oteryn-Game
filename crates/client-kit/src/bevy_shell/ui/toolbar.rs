@@ -164,7 +164,7 @@ pub fn open_toolbar(owner: &mut HostOwner, control: Control) -> bool {
         }
         Control::Social => {
             if let Some(play) = &owner.play {
-                play.link.discovery_open(232);
+                play.link.team_finder_open();
             }
         }
         Control::Loot => {

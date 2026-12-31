@@ -237,9 +237,9 @@ pub fn project(
         && let Ok(mut caption) = text.get_mut(*caption)
     {
         let value = match mode {
-            ComposerMode::On | ComposerMode::Temporary => "Chat on",
-            ComposerMode::Auto => "Chat auto",
-            ComposerMode::Off => "Chat off",
+            ComposerMode::On | ComposerMode::Temporary => context_caption("Chat on", "Czat wł."),
+            ComposerMode::Auto => context_caption("Chat auto", "Czat auto"),
+            ComposerMode::Off => context_caption("Chat off", "Czat wył."),
         };
         if caption.0 != value {
             caption.0 = value.into();
@@ -336,9 +336,9 @@ pub fn project(
         }
     }
     let progress = if state.conversation.pending.is_some() {
-        "Waiting for text input…"
+        context_caption("Waiting for text input…", "Oczekiwanie na tekst…")
     } else if dialogue.pending {
-        "Waiting for NPC…"
+        context_caption("Waiting for NPC…", "NPC odpowiada…")
     } else {
         ""
     };

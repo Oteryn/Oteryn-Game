@@ -1,5 +1,6 @@
 //! Explored-world overview. Ctrl+Alt+Z opens at the player; Alt with the arrows pans it.
 use super::super::{owner::HostOwner, ui::Skins};
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
 use crate::play::feature_local_minimap::state::Marker;
 use bevy::prelude::*;
 use oteryn_client_ui_bevy as source;
@@ -207,7 +208,12 @@ fn project(
         .id();
     let title = commands
         .spawn(source::text(
-            format!("Satellite — floor {} — Alt+arrows pan", state.floor),
+            format!(
+                "{} {} — {}",
+                caption("Satellite — floor", "Mapa z satelity — piętro"),
+                state.floor,
+                caption("Alt+arrows pan", "Alt+strzałki przesuwają")
+            ),
             source::font(skins.font.clone(), false),
         ))
         .id();
@@ -220,11 +226,11 @@ fn project(
         .id();
     commands.entity(root).add_child(bar);
     for (label, action) in [
-        ("Close", Action::Close),
+        (caption("Close", "Zamknij"), Action::Close),
         ("+", Action::In),
         ("-", Action::Out),
-        ("Floor up", Action::Up),
-        ("Floor down", Action::Down),
+        (caption("Floor up", "Piętro wyżej"), Action::Up),
+        (caption("Floor down", "Piętro niżej"), Action::Down),
     ] {
         let button = commands
             .spawn((source::button(skins.buttons.clone(), 90.), action))

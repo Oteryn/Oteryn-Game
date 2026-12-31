@@ -142,7 +142,7 @@ fn build_info(body: &mut Body, page: Entity) {
         body.field(line, field, px(width));
     }
     let line = body.row(page, 5.);
-    body.label(line, local("Player's identifier:", "Identyfikator gracza:"));
+    body.label(line, local("Another player:", "Inny gracz:"));
     let player = body.field(line, 2, px(150.));
     body.hover(
         player,
@@ -186,10 +186,16 @@ fn titles(link: &PlayLink, view: &FormView, held: &Held) -> Model {
     let answer = lines
         .get(1..lines.len().saturating_sub(rows.len()))
         .unwrap_or_default();
+    // The window asks by itself when it opens; until the answer there is nothing to refresh.
+    let answer = if panel.pending && panel.own_titles.is_none() {
+        tr!("Waiting for the server").into()
+    } else {
+        answer.join("\n")
+    };
     let filter = held.value(view, 1);
     let numbers = (1..=FILTERS.len()).map(|number| number.to_string());
     Model {
-        status: answer.join("\n"),
+        status: answer,
         texts: vec![format!(
             "{}: {}",
             local("Selected title", "Wybrany tytuł"),

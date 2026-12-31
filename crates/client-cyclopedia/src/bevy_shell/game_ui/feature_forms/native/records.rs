@@ -198,22 +198,93 @@ fn sanctions(link: &PlayLink, _: &FormView, held: &Held) -> Model {
     }
 }
 
-fn premium(link: &PlayLink, _: &FormView, held: &Held) -> Model {
+/// The session's answer in the player's language. That a read worked is no news: the window
+/// shows what it brought.
+fn premium_answer(feedback: &str) -> &str {
+    match feedback {
+        "Premium observation received from your game session." => "",
+        "Premium overview is unavailable in this session." => local(
+            "Premium overview is unavailable in this session.",
+            "Stan Premium jest niedostępny w tej sesji.",
+        ),
+        "Invalid Premium observation refused." | "Inconsistent Premium observation refused." => {
+            local(
+                "The server sent an invalid Premium status.",
+                "Serwer wysłał nieprawidłowy stan Premium.",
+            )
+        }
+        "Current Premium authority is unavailable. Last known data is unconfirmed." => local(
+            "Current Premium authority is unavailable. Last known data is unconfirmed.",
+            "Serwer nie zna teraz stanu Premium. Pokazano ostatnie znane dane.",
+        ),
+        "The session has ended." => tr!("The session has ended."),
+        _ => feedback,
+    }
+}
+
+/// The server's name or description of a Premium benefit in the player's language.
+fn benefit(text: &str) -> &str {
+    match text {
+        "Premium channels" => local("Premium channels", "Kanały Premium"),
+        "Enter Premium-only channels when the world and channel permit it." => local(
+            "Enter Premium-only channels when the world and channel permit it.",
+            "Wchodź na kanały tylko dla Premium, jeśli świat i kanał na to pozwalają.",
+        ),
+        "Promotion benefits" => local("Promotion benefits", "Korzyści z promocji"),
+        "Use promotion benefits while the character has the required promotion." => local(
+            "Use promotion benefits while the character has the required promotion.",
+            "Korzystaj z promocji, gdy postać ją ma.",
+        ),
+        "Premium spells" => local("Premium spells", "Zaklęcia Premium"),
+        "Use learned Premium spells when vocation, level and other spell rules permit it." => {
+            local(
+                "Use learned Premium spells when vocation, level and other spell rules permit it.",
+                "Używaj poznanych zaklęć Premium, jeśli pozwalają na to profesja i poziom.",
+            )
+        }
+        "Private channels" => local("Private channels", "Prywatne kanały"),
+        "Create private channels where the channel service is available." => local(
+            "Create private channels where the channel service is available.",
+            "Twórz prywatne kanały rozmów tam, gdzie są dostępne.",
+        ),
+        "House services" => local("House services", "Usługi domów"),
+        "Qualify for Premium-gated house services, subject to ownership and world rules." => local(
+            "Qualify for Premium-gated house services, subject to ownership and world rules.",
+            "Korzystaj z usług domów dla Premium, zgodnie z zasadami świata.",
+        ),
+        _ => text,
+    }
+}
+
+fn premium(link: &PlayLink, view: &FormView, held: &Held) -> Model {
     let (feedback, facts) = link.premium_overview_facts();
-    let mut status = vec![feedback];
+    let answer = premium_answer(&feedback);
+    let mut status: Vec<String> = Vec::new();
+    if !answer.is_empty() {
+        status.push(answer.into());
+    }
     let Some(facts) = facts else {
-        status.push(tr!("\nPremium status unavailable. Refresh to try again.").into());
+        // The window asks by itself when it opens.
+        status.push(if view.pending {
+            tr!("Waiting for the server").into()
+        } else {
+            tr!("\nPremium status unavailable. Refresh to try again.")
+                .trim()
+                .into()
+        });
         return Model {
-            status: status.concat(),
+            status: status.join("\n"),
             lists: vec![Vec::new()],
             ..default()
         };
     };
-    if !facts.current {
+    // An account without Premium has nothing to confirm.
+    let claimed = matches!(facts.state, Premium::Active | Premium::Unavailable);
+    if !facts.current && claimed {
         status.push(
             local(
                 "Current access is not confirmed; refresh for a new observation.",
-                "Obecny dostęp nie jest potwierdzony; odśwież.",
+                "To ostatnie znane dane. Odśwież, aby zobaczyć obecny stan.",
             )
             .into(),
         );
@@ -251,9 +322,11 @@ fn premium(link: &PlayLink, _: &FormView, held: &Held) -> Model {
         .map(|(at, (title, available, _))| Row {
             key: title.clone(),
             cells: vec![
-                title.clone(),
+                benefit(title).into(),
                 if *available {
                     local("Available", "Dostępne")
+                } else if !claimed {
+                    local("Needs Premium", "Wymaga Premium")
                 } else {
                     local("Not confirmed", "Niepotwierdzone")
                 }
@@ -264,7 +337,11 @@ fn premium(link: &PlayLink, _: &FormView, held: &Held) -> Model {
             ..default()
         })
         .collect();
-    let descriptions: Vec<String> = facts.features.into_iter().map(|(.., text)| text).collect();
+    let descriptions: Vec<String> = facts
+        .features
+        .iter()
+        .map(|(.., text)| benefit(text).to_owned())
+        .collect();
     texts.push(described(held, &rows, &descriptions));
     Model {
         status: status.join("\n"),

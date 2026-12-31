@@ -11,6 +11,17 @@ pub fn team_application_allowed(panel: &oteryn_client_ui::team_finder::Panel) ->
         .is_some_and(|row| row.status == MemberStatus::None)
 }
 impl PlayLink {
+    /// Opens the window; a window that was closed asks for the teams at once.
+    pub fn team_finder_open(&self) {
+        let ask = {
+            let mut mailbox = lock(&self.mailbox);
+            let teams = &mut mailbox.discovery.teams;
+            !std::mem::replace(&mut teams.open, true) && teams.selected
+        };
+        if ask {
+            self.team_finder_browse(false, false);
+        }
+    }
     pub fn team_finder_browse(&self, applicants: bool, next: bool) -> bool {
         let command = oteryn_client_ui::team_finder::query(
             &mut lock(&self.mailbox).discovery.teams,

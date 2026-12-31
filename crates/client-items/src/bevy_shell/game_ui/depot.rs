@@ -1,13 +1,14 @@
 //! Depot boxes over capability 37's authoritative, paged owner.
 mod widgets;
-use super::{GameModal, modal::ModalGuard};
+use super::{GameModal, item_facts, modal::ModalGuard};
 use crate::bevy_shell::{
+    gameplay_dialogs::popup::context_caption as caption,
     owner::{HostOwner, Phase},
     ui::Skins,
 };
 use crate::play::feature_0037_depot::view::DepotUiAction as Kind;
 use bevy::{prelude::*, text::EditableText, ui_widgets::Activate};
-use oteryn_client_ui::depot::DepotPanel;
+use oteryn_client_ui::depot::{DepotPanel, deposit_items};
 use oteryn_client_ui_bevy as source;
 
 #[derive(Component, Clone, Copy)]
@@ -27,6 +28,8 @@ struct State {
     generation: u64,
     revision: u64,
     panel: Option<DepotPanel>,
+    /// The names of the listed items that the server has told by now.
+    names: item_facts::Names,
     root: Option<Entity>,
     /// The typed Town ID and the scroll offsets carried over a rebuild.
     draft: Option<String>,
@@ -36,6 +39,18 @@ pub fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(Update, (keyboard, project).chain());
+}
+/// Every item the window lists: those of the box, then the carried ones.
+fn definitions(panel: &DepotPanel) -> Vec<u32> {
+    let stored = panel.reply.iter().flat_map(|reply| &reply.entries);
+    stored
+        .map(|item| item.definition)
+        .chain(
+            deposit_items(panel)
+                .iter()
+                .map(|item| item.item_definition_ref.get()),
+        )
+        .collect()
 }
 fn project(
     mut commands: Commands,
@@ -51,7 +66,13 @@ fn project(
         .filter(|_| owner.phase == Phase::Playing)
         .map(|play| play.link.depot_panel())
         .filter(|panel| panel.open);
-    if state.generation == owner.generation() && state.panel == panel {
+    let names = panel
+        .as_ref()
+        .zip(owner.play.as_ref())
+        .map_or_else(item_facts::Names::default, |(panel, play)| {
+            play.link.item_names(&definitions(panel))
+        });
+    if state.generation == owner.generation() && state.panel == panel && state.names == names {
         return;
     }
     let town = |panel: &Option<DepotPanel>| {
@@ -91,6 +112,7 @@ fn project(
     state.generation = owner.generation();
     state.revision = state.revision.saturating_add(1);
     state.panel = panel;
+    state.names = names;
     if let Some(panel) = &state.panel {
         state.root = Some(widgets::build(&mut commands, &skins, &state, panel));
     }

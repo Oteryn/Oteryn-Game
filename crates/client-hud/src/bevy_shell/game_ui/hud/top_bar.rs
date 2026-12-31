@@ -2,6 +2,7 @@
 //! mana side by side with "cur/max" centred, then the level, a red XP bar with tick marks and
 //! the XP Boost button, then the centred row of condition icons.
 use super::{HostOwner, ModalGuard, Skins, source};
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
 use bevy::{prelude::*, ui_widgets::Activate};
 
 #[path = "top_bar/menu.rs"]
@@ -380,7 +381,9 @@ pub(super) fn equipped_weapon(
         .as_ref()
         .and_then(|play| play.link.equipped_weapon_progress(&mut observed.1));
     for mut label in &mut labels {
-        let next = progress.map_or_else(String::new, |value| format!("Proficiency {value}%"));
+        let next = progress.map_or_else(String::new, |value| {
+            format!("{} {value}%", caption("Proficiency", "Biegłość"))
+        });
         if label.0 != next {
             label.0 = next;
         }

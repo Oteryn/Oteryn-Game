@@ -143,9 +143,10 @@ pub fn build(
     let mut words = context_caption("Options", "Opcje").to_owned();
     if !options_selected {
         words.push('\n');
-        words.push_str(
+        words.push_str(context_caption(
             "Buy in backpacks: unavailable from this server. Purchases use your existing backpack.",
-        );
+            "Kupowanie w plecakach jest tu niedostępne. Zakupy trafią do Twojego plecaka.",
+        ));
     }
     commands
         .entity(options)

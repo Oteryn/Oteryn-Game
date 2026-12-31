@@ -1,6 +1,12 @@
 //! The tests here need more than one window; the code they test is in `client-items`.
 #[allow(unused_imports)]
 #[cfg(test)]
+use super::item_facts;
+#[allow(unused_imports)]
+#[cfg(test)]
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
+#[allow(unused_imports)]
+#[cfg(test)]
 use crate::bevy_shell::owner::HostOwner;
 #[allow(unused_imports)]
 #[cfg(test)]

@@ -9,6 +9,7 @@ impl Scene {
         self.target
     }
 
+    /// The item that looking at or using this tile takes.
     pub fn item_target_at(&self, tile: TileCoord) -> Option<crate::play::GroundItem> {
         self.target
             .filter(|selected| selected.tile == tile)

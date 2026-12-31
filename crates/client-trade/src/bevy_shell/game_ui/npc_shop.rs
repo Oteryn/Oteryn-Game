@@ -230,14 +230,19 @@ pub fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount:
                         return false;
                     }
                     let Some(amount) = oteryn_client_ui::npc_shop::parse_amount(amount) else {
-                        state.feedback =
-                            "Amount must be a positive integer within this offer's limit.".into();
+                        state.feedback = context_caption(
+                            "Amount must be a positive integer within this offer's limit.",
+                            "Wpisz liczbę dodatnią w granicach tej oferty.",
+                        )
+                        .into();
                         return false;
                     };
                     if !panel.live.selected || !panel.live.can_trade(quote, amount) {
-                        state.feedback =
-                            "This amount exceeds the offer limit or current backpack capacity."
-                                .into();
+                        state.feedback = context_caption(
+                            "This amount exceeds the offer limit or current backpack capacity.",
+                            "Tyle nie mieści się w ofercie albo w plecaku.",
+                        )
+                        .into();
                         return false;
                     }
                     play.link.npc_trade_request(quote, amount);
@@ -610,9 +615,16 @@ pub fn project(
         ),
         (Some(_), None) => (
             "-".into(),
-            "Enter an amount within the offer limit".to_owned(),
+            context_caption(
+                "Enter an amount within the offer limit",
+                "Wpisz liczbę w granicach oferty",
+            )
+            .to_owned(),
         ),
-        (None, _) => ("0".into(), "Select goods".to_owned()),
+        (None, _) => (
+            "0".into(),
+            context_caption("Select goods", "Wybierz towar").to_owned(),
+        ),
     };
     write(widgets.price, price);
     let weight = state
@@ -620,10 +632,20 @@ pub fn project(
         .zip(amount)
         .and_then(|(quote, amount)| panel.live.total_weight(quote, amount));
     if let Some(weight) = weight {
-        about.push_str(&format!("\nWeight {}.{:02} oz", weight / 100, weight % 100));
+        about.push_str(&format!(
+            "\n{} {}.{:02} oz",
+            context_caption("Weight", "Waga"),
+            weight / 100,
+            weight % 100
+        ));
     }
     if let Some(free) = panel.live.free_capacity {
-        about.push_str(&format!("\nFree {}.{:02} oz", free / 100, free % 100));
+        about.push_str(&format!(
+            "\n{} {}.{:02} oz",
+            context_caption("Free", "Wolny udźwig"),
+            free / 100,
+            free % 100
+        ));
     }
     if let Ok(mut hover) = hovers.get_mut(widgets.price_row)
         && hover.0 != about
@@ -632,11 +654,16 @@ pub fn project(
     }
     let balance = goods::funds(&panel.live)
         .map(|funds| funds.to_string())
-        .unwrap_or_else(|| "Unknown".into());
+        .unwrap_or_else(|| context_caption("Unknown", "Nieznane").into());
     write(widgets.balance, balance);
     write(
         widgets.trade_caption,
-        if selling { "Sell" } else { "Buy" }.into(),
+        if selling {
+            context_caption("Sell", "Sprzedaj")
+        } else {
+            context_caption("Buy", "Kup")
+        }
+        .into(),
     );
 }
 fn clear_focus(panel: Entity, focus: &mut InputFocus, ancestry: &Query<&ChildOf>) {

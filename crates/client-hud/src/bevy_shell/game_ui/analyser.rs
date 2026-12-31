@@ -523,7 +523,9 @@ fn project(
             text.push_str("\r\n\r\n");
             text.push_str(&oteryn_client_ui::analyser::session_text(&panel));
         }
-        if let Some(feedback) = panel.feedback {
+        // That nothing was left to look up is no news for the player.
+        let settled = tr!("Item identities are current");
+        if let Some(feedback) = panel.feedback.filter(|feedback| *feedback != settled) {
             text.push_str("\r\n");
             text.push_str(feedback);
         }

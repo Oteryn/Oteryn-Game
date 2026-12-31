@@ -18,7 +18,12 @@ const POTION: Picture = Picture::Item {
 fn model(link: &PlayLink, view: &FormView, _: &Held) -> Model {
     let offered = link.daily_reward_panel().returner.offer.is_some();
     Model {
-        status: view.text.clone(),
+        // The window asks by itself when it opens.
+        status: if view.pending && !offered {
+            tr!("Waiting for the server").into()
+        } else {
+            view.text.clone()
+        },
         pictures: vec![if offered { POTION } else { Picture::None }],
         ..default()
     }
