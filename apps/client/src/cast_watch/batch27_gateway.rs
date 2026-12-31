@@ -41,6 +41,7 @@ struct Watch {
     stack: Stack,
     heard: Heard,
     say: UnboundedSender<Message>,
+    link: crate::cast_watch::WatchLink,
 }
 
 /// The server's side: it logs what it hears and says what the test tells it to.
@@ -114,13 +115,14 @@ impl Watch {
             .init_asset::<Image>()
             .init_asset::<Font>()
             .add_message::<KeyboardInput>();
-        install(&mut app, link);
+        install(&mut app, link.clone());
         Ok(Self {
             app,
             client,
             stack,
             heard,
             say,
+            link,
         })
     }
 
@@ -311,6 +313,42 @@ fn a_refused_ticket_says_how_to_watch_again_and_shows_no_picture() -> TestResult
         heard(&watch.heard),
         [Ok(Message::Join(ticket().into_bytes()))]
     );
+    watch.finish();
+    Ok(())
+}
+
+#[test]
+fn a_line_sent_as_the_caster_closes_the_chat_does_not_end_the_cast() -> TestResult {
+    let mut watch = Watch::new()?;
+    for (revision, chat, count) in [(1, true, 3), (2, false, 4)] {
+        watch.say.send(Message::Ready {
+            epoch: revision,
+            chat,
+            delay: 0,
+        })?;
+        watch.say.send(Message::State {
+            revision,
+            epoch: revision,
+            delay: 0,
+            count,
+        })?;
+        watch.reads(&format!("{count} viewers"))?;
+    }
+    // Enter was pressed while the chat was still open.
+    watch
+        .link
+        .commands
+        .send(crate::cast_watch::Input::Chat("late".into()))
+        .map_err(|_| "the watch has ended")?;
+    watch.reads("Cast chat is disabled")?;
+    watch.say.send(Message::State {
+        revision: 3,
+        epoch: 2,
+        delay: 0,
+        count: 9,
+    })?;
+    watch.reads("9 viewers")?;
+    assert!(!heard(&watch.heard).contains(&Ok(Message::Chat("late".into()))));
     watch.finish();
     Ok(())
 }

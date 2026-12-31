@@ -4,26 +4,32 @@ use oteryn_client_ui_bevy as source;
 pub(super) fn setup(
     mut commands: Commands,
     skins: Res<Skins>,
+    login: Query<Entity, With<super::super::game_ui::LoginDialog>>,
     #[cfg(target_os = "linux")] state: NonSend<State>,
 ) {
     #[cfg(target_os = "linux")]
     let package_updates = state.package_updates;
     #[cfg(not(target_os = "linux"))]
     let package_updates = false;
-    let entry = button(&mut commands, &skins, Action::Open, "Updates", 90.);
-    commands.entity(entry).insert((
-        GlobalZIndex(11),
-        Node {
-            position_type: PositionType::Absolute,
-            right: px(8.),
-            top: px(8.),
-            width: px(90.),
-            height: px(22.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        },
-    ));
+    let entry = button(&mut commands, &skins, Action::Open, tr!("Updates"), 90.);
+    // The login page covers the window and takes every click, so the button belongs to it.
+    let login = login.single().ok();
+    if let Some(login) = login {
+        commands.entity(entry).insert((ZIndex(1), ChildOf(login)));
+    } else {
+        commands.entity(entry).insert(GlobalZIndex(11));
+    }
+    commands.entity(entry).insert((Node {
+        position_type: PositionType::Absolute,
+        right: px(8.),
+        // Under the bar of the login page.
+        top: px(if login.is_some() { 48. } else { 8. }),
+        width: px(90.),
+        height: px(22.),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        ..default()
+    },));
     let root = commands
         .spawn((
             Dialog,

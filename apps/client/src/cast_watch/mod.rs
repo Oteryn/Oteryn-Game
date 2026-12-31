@@ -68,11 +68,15 @@ impl WatchLink {
         if let Ok(mut state) = self.state.lock()
             && !state.1.picture.chat_enabled
         {
-            state.1.feedback = tr!("Cast chat is disabled").into();
-            state.0 = state.0.wrapping_add(1);
+            refuse_chat(&mut state);
             return;
         }
         let _ = self.commands.send(Input::Chat(text));
+    }
+    fn chat_refused(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            refuse_chat(&mut state);
+        }
     }
     pub fn leave(&self) {
         let _ = self.commands.send(Input::Leave);
@@ -96,6 +100,10 @@ impl WatchLink {
             state.0 = state.0.wrapping_add(1);
         }
     }
+}
+fn refuse_chat(state: &mut (u64, Panel)) {
+    state.1.feedback = tr!("Cast chat is disabled").into();
+    state.0 = state.0.wrapping_add(1);
 }
 fn channel() -> (WatchLink, UnboundedReceiver<Input>) {
     let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -157,6 +165,8 @@ async fn watch(
                 if end {return Ok(());}
             }
             input=inputs.recv()=> match input {
+                // The caster can close the chat between the player's Enter and this send.
+                Some(Input::Chat(_)) if !session.chat_allowed()=>link.chat_refused(),
                 Some(Input::Chat(text))=>session.chat(&text).await.map_err(|_|"Cast chat unavailable")?,
                 Some(Input::Leave)|None=> {let _=session.leave().await;link.apply(Message::End)?;return Ok(());}
             },

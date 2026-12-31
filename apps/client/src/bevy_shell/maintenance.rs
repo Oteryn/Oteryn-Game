@@ -136,9 +136,10 @@ fn ui_assets(directory: &Path, args: &[OsString]) -> Option<PathBuf> {
         .map(PathBuf::from);
     let release = crate::updater::read_release_pointer(directory)
         .ok()
-        .map(|current| current.trim().to_owned())
-        .filter(|current| crate::updater::release_directory(current))
-        .map(|current| directory.join("releases").join(current).join("ui-assets"));
+        .and_then(|pointer| {
+            let current = crate::updater::active_release(&pointer)?;
+            Some(directory.join("releases").join(current).join("ui-assets"))
+        });
     explicit
         .into_iter()
         .chain(std::env::var_os("OTERYN_UI_ASSETS").map(PathBuf::from))

@@ -99,3 +99,25 @@ fn a_damaged_file_is_found_and_repaired_without_touching_the_client_in_use() -> 
         Ok(())
     })
 }
+
+#[test]
+fn a_pointer_that_the_launcher_refuses_is_offered_for_repair() -> TestResult {
+    scenario(|| {
+        let fixture = crate::play::screenshot::TestDir::new()?;
+        let directory = fixture.path();
+        installed(directory)?;
+        let pointer = directory.join("current.txt");
+        fs::write(&pointer, format!(" {RELEASE}\n"))?;
+        let mut client = open(directory)?;
+        press(&mut client, VERIFY)?;
+        reads(&mut client, "Verification failed.")?;
+        press(&mut client, REPAIR)?;
+        reads(&mut client, &format!("{RELEASE}~1"))?;
+        let repaired = read_release_pointer(directory)?;
+        assert_eq!(
+            crate::updater::active_release(&repaired),
+            Some(format!("{RELEASE}~1").as_str())
+        );
+        Ok(())
+    })
+}
