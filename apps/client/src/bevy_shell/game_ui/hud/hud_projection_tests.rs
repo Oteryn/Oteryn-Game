@@ -394,10 +394,15 @@ fn top_status_bar_shows_vitals_level_xp_and_conditions_above_the_game_window() -
     assert_eq!(ticks, 9);
     // Below: the centred condition row.
     let status = named(&mut app, "Status icons")?;
-    let centre = app
+    let sunken = app
         .world()
         .get::<ChildOf>(status)
         .ok_or("status parent")?
+        .parent();
+    let centre = app
+        .world()
+        .get::<ChildOf>(sunken)
+        .ok_or("states bar parent")?
         .parent();
     assert_eq!(
         app.world()

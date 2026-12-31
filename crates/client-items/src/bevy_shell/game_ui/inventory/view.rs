@@ -592,7 +592,7 @@ fn stat_box(
     let entity = commands
         .spawn((
             Name::new(name.to_owned()),
-            source::frame(skins.inset.clone(), [1.; 4]),
+            crate::bevy_shell::local_art::skin::slot_frame(&skins.inset),
             Node {
                 width: px(size.x),
                 height: px(size.y),

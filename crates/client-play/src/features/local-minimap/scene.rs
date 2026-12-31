@@ -2,8 +2,8 @@
 use crate::play::feature_local_minimap::state::{Marker, SharedMinimap};
 use crate::scene::Scene;
 use oteryn_client_ui::minimap::{COLUMNS, HEIGHT, ROWS, TILE_PX, WIDTH, tile_px, view};
-use oteryn_renderer::world::{BLACK_CELL, MARKER_CELL, PALETTE_CELL, TARGET_CELL};
-use oteryn_renderer::{BatchError, QuadInstance, TileCoord, TileView};
+use oteryn_renderer::world::{BLACK_CELL, MARKER_CELL, PALETTE_CELL};
+use oteryn_renderer::{BatchError, QuadInstance, TileCoord};
 
 impl Scene {
     pub(crate) fn set_minimap(
@@ -21,6 +21,11 @@ impl Scene {
         self.minimap_floor = floor;
         self.rebuild_sprites()
     }
+    /// The white of the cross that shows the player.
+    pub fn minimap_cross_uv(&self) -> [f32; 4] {
+        memory_uv(self.atlas(), [5, 5, 5])
+    }
+
     pub(crate) fn draw_minimap(&mut self) -> Result<(), BatchError> {
         let view = view()?;
         let Some(shared) = self.minimap_state.clone() else {
@@ -163,16 +168,14 @@ impl Scene {
         if map.floor == self.minimap_floor {
             let [left, top] = map.icon_pixel(self.own.x, self.own.y);
             if (0..WIDTH).contains(&left) && (0..HEIGHT).contains(&top) {
-                let marker = TileView::new(TileCoord::new(0, 0), 12, COLUMNS, ROWS)?;
-                let atlas = self.cache.atlas().unwrap_or(self.world.atlas());
-                self.sprites.push_offset(
-                    &marker,
-                    atlas,
-                    TileCoord::new(0, 0),
-                    TARGET_CELL,
-                    [left - 4, top - 4],
-                    12,
-                )?;
+                let uv = self.minimap_cross_uv();
+                for ([dx, dy], size) in [([-1, 1], [6., 2.]), ([1, -1], [2., 6.])] {
+                    self.sprites.push_quad(QuadInstance {
+                        position: [(left + dx) as f32, (top + dy) as f32],
+                        size,
+                        uv,
+                    })?;
+                }
             }
         }
         Ok(())

@@ -19,20 +19,32 @@ pub use skills_stats::{CombatLine, GROUPS};
 pub struct ResourceHudOptions {
     pub combo: bool,
     pub values: bool,
+    /// The line above the equipment, which the equipment itself and the skills repeat. Older
+    /// files have it on under `soul` and `stamina`, from the time it was on by default.
+    #[serde(rename = "soul_line")]
     pub soul: bool,
+    #[serde(rename = "stamina_line")]
     pub stamina: bool,
     pub conditions: bool,
     pub rest: bool,
+    #[serde(rename = "soul", skip_serializing)]
+    #[doc(hidden)]
+    pub earlier_soul: serde::de::IgnoredAny,
+    #[serde(rename = "stamina", skip_serializing)]
+    #[doc(hidden)]
+    pub earlier_stamina: serde::de::IgnoredAny,
 }
 impl Default for ResourceHudOptions {
     fn default() -> Self {
         Self {
             combo: false,
             values: true,
-            soul: true,
-            stamina: true,
+            soul: false,
+            stamina: false,
             conditions: true,
             rest: true,
+            earlier_soul: serde::de::IgnoredAny,
+            earlier_stamina: serde::de::IgnoredAny,
         }
     }
 }

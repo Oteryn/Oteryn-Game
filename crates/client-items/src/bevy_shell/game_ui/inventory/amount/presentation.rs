@@ -197,7 +197,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
     commands.entity(panel).add_child(row);
     let slot = commands
         .spawn((
-            source::frame(skins.inset.clone(), [1.; 4]),
+            crate::bevy_shell::local_art::skin::slot_frame(&skins.inset),
             Node {
                 width: px(34.),
                 height: px(34.),

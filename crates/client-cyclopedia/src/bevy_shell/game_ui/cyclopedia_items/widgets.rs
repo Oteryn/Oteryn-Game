@@ -338,7 +338,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
                 flex_shrink: 0.,
                 ..default()
             },
-            source::frame(skins.inset.clone(), [1.; 4]),
+            crate::bevy_shell::local_art::skin::slot_frame(&skins.inset),
             ChildOf(row),
         ))
         .id();

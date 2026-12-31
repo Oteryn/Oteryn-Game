@@ -223,7 +223,7 @@ pub fn setup(
     let conditions = status_bar.map_or(regions.vitals, |bar| {
         top_bar::setup(&mut commands, &skins, bar.0)
     });
-    status_icons::setup(&mut commands, conditions, regions.world);
+    status_icons::setup(&mut commands, &skins, conditions, regions.world);
     status_icons::setup_live_feedback(&mut commands, &skins, regions.vitals);
     combat_column(&mut commands, &skins, regions.equipment);
     death_report::spawn(&mut commands, &skins, regions.world);
@@ -334,11 +334,7 @@ const POSTURE_WIDTH: f32 = 2. * COMBAT_BUTTON + POSTURE_GAP;
 pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) {
     commands
         .entity(equipment)
-        .try_insert((
-            InventoryPart::Root,
-            Name::new("equipment.backdrop"),
-            BackgroundColor(Color::srgba_u8(0, 0, 0, 160)),
-        ))
+        .try_insert((InventoryPart::Root, Name::new("equipment.backdrop")))
         .try_insert(Node {
             width: percent(100.),
             min_height: px(INVENTORY_HEIGHT),
@@ -368,6 +364,18 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
         ))
         .id();
     commands.entity(equipment).add_child(column);
+    // The states of the character below the equipment, level with Stop.
+    let states = status_icons::states_box(commands, skins, "Equipment status icons");
+    commands
+        .entity(states)
+        .try_insert(InventoryPart::States)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.position_type = PositionType::Absolute;
+            node.left = px(6.);
+            node.bottom = px(0.);
+        });
+    commands.entity(equipment).add_child(states);
     let grid = |commands: &mut Commands, rows: u16| {
         commands
             .spawn(Node {
@@ -627,6 +635,7 @@ pub(super) enum InventoryPart {
     Modes,
     Secure,
     Stop,
+    States,
 }
 
 /// Reflow the existing controls; never replace focused buttons or their observers.
@@ -675,6 +684,10 @@ pub(super) fn project_inventory(
                 };
                 node.column_gap = px(if small { 1. } else { POSTURE_GAP });
                 node.width = if small { px(62.) } else { Val::Auto };
+            }
+            // The small panel has no room beside Stop.
+            InventoryPart::States => {
+                node.display = if small { Display::None } else { Display::Flex };
             }
             InventoryPart::Secure | InventoryPart::Stop => {
                 node.position_type = if small {

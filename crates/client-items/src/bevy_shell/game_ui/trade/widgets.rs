@@ -305,7 +305,7 @@ fn slot(
 ) {
     let mut slot = commands.spawn((
         OfferSlot,
-        source::frame(skins.inset.clone(), [1.; 4]),
+        crate::bevy_shell::local_art::skin::slot_frame(&skins.inset),
         Node {
             width: px(37.),
             height: px(37.),

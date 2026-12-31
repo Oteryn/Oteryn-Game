@@ -1,7 +1,7 @@
 //! The marks on the minimap of the player and of those in sight, while the player walks.
 use super::*;
 use crate::play::feature_local_minimap::view::MinimapNavigation;
-use oteryn_renderer::world::{MARKER_CELL, TARGET_CELL};
+use oteryn_renderer::world::MARKER_CELL;
 
 /// The middle and the size of a quad.
 type Mark = ([f32; 2], [f32; 2]);
@@ -12,8 +12,11 @@ const OTHERS: &[(i32, i32)] = &[(RAT_TILE.x, RAT_TILE.y), (102, 101)];
 impl Client {
     /// The middle and the size of every minimap quad with the picture of `cell`, in pixels.
     fn batch21_marks(&self, cell: u16) -> Result<Vec<Mark>, Failure> {
+        self.batch21_quads(self.view.scene().atlas().uv_rect(cell)?)
+    }
+
+    fn batch21_quads(&self, uv: [f32; 4]) -> Result<Vec<Mark>, Failure> {
         let scene = self.view.scene();
-        let uv = scene.atlas().uv_rect(cell)?;
         Ok(scene.sprites().instances()[scene.minimap_quad_range()]
             .iter()
             .filter(|quad| quad.uv == uv)
@@ -25,7 +28,7 @@ impl Client {
             .collect())
     }
 
-    /// The cross is on the middle cell, three cells wide, and each of `others` has the mark of
+    /// The cross is on the middle cell, six pixels wide, and each of `others` has the mark of
     /// one cell where it stands.
     fn batch21_assert_marks(
         &self,
@@ -35,8 +38,8 @@ impl Client {
     ) -> TestResult {
         let middle = |[x, y]: [i32; 2]| [x, y].map(|at| (at as f32 + 0.5) * CELL_PX);
         assert_eq!(
-            self.batch21_marks(TARGET_CELL)?,
-            [(middle(MIDDLE), [3. * CELL_PX; 2])],
+            self.batch21_quads(self.view.scene().minimap_cross_uv())?,
+            [(middle(MIDDLE), [6., 2.]), (middle(MIDDLE), [2., 6.])],
             "the cross of the player {when}"
         );
         let marks = self.batch21_marks(MARKER_CELL)?;
@@ -72,7 +75,7 @@ fn the_cross_stays_in_the_middle_and_the_marks_move_when_the_player_walks() -> T
         }
         // The floor above has neither the player nor the others.
         client.view.navigate_minimap(MinimapNavigation::FloorUp)?;
-        assert!(client.batch21_marks(TARGET_CELL)?.is_empty());
+        assert!(client.batch21_quads(client.view.scene().minimap_cross_uv())?.is_empty());
         assert!(client.batch21_marks(MARKER_CELL)?.is_empty());
         Ok(())
     }

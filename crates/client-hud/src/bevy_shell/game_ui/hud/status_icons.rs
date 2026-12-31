@@ -63,27 +63,42 @@ fn state_hint(icon: &Icon) -> String {
     .to_owned()
 }
 
-pub fn setup(commands: &mut Commands, vitals: Entity, world: Entity) {
-    let row = commands
+/// The width of the sunken box around the icons, as wide as the equipment.
+const BOX: f32 = 108.;
+/// The sunken box with the icons of the active states. The box stays while there is none.
+pub(super) fn states_box(commands: &mut Commands, skins: &Skins, row: &'static str) -> Entity {
+    commands
         .spawn((
-            Name::new("Status icons"),
-            crate::bevy_shell::hints::LensHudTarget::Conditions,
-            StatusRow::default(),
+            Name::new("States bar"),
+            source::frame(skins.inset.clone(), [1.; 4]),
             Node {
-                width: percent(100.),
+                min_width: px(BOX),
                 min_height: px(13.),
-                display: Display::None,
-                flex_wrap: FlexWrap::Wrap,
-                align_items: AlignItems::Center,
-                column_gap: px(2.),
-                row_gap: px(2.),
-                padding: UiRect::horizontal(px(2.)),
+                flex_shrink: 0.,
                 ..default()
             },
-            Pickable::IGNORE,
+            children![(
+                Name::new(row),
+                crate::bevy_shell::hints::LensHudTarget::Conditions,
+                StatusRow::default(),
+                Node {
+                    display: Display::None,
+                    flex_wrap: FlexWrap::Wrap,
+                    align_items: AlignItems::Center,
+                    column_gap: px(2.),
+                    row_gap: px(2.),
+                    padding: UiRect::horizontal(px(2.)),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            )],
         ))
-        .id();
-    commands.entity(vitals).add_child(row);
+        .id()
+}
+
+pub fn setup(commands: &mut Commands, skins: &Skins, vitals: Entity, world: Entity) {
+    let bar = states_box(commands, skins, "Status icons");
+    commands.entity(vitals).add_child(bar);
     let hud = commands
         .spawn((
             Name::new("HUD condition icons"),

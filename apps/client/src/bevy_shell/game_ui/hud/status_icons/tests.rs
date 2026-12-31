@@ -95,12 +95,17 @@ fn status_icons_show_only_active_in_order() -> TestResult {
     app.update();
     // Tibia strip conditions come first in state-bit order, the rest in catalogue order.
     assert_eq!(keys(&mut app)?, ["Poison", "Haste", "Agony", "Skill bonus"]);
-    // The row is centred under the status bar over the game window.
+    // The box of the row is centred under the status bar over the game window.
     let status_row = row(&mut app)?;
-    let parent = app
+    let sunken = app
         .world()
         .get::<ChildOf>(status_row)
         .ok_or("row parent")?
+        .parent();
+    let parent = app
+        .world()
+        .get::<ChildOf>(sunken)
+        .ok_or("box parent")?
         .parent();
     assert_eq!(
         app.world()
@@ -119,6 +124,44 @@ fn status_icons_show_only_active_in_order() -> TestResult {
             .display,
         Display::None
     );
+    Ok(())
+}
+
+#[test]
+fn the_states_stand_below_the_equipment_in_a_box_that_stays() -> TestResult {
+    let (mut app, _commands, _outbox) = super::super::tests::app()?;
+    let boxes = |app: &mut App| {
+        app.world_mut()
+            .query::<(&Name, &Node, &Children)>()
+            .iter(app.world())
+            .filter(|(name, ..)| name.as_str() == "States bar")
+            .map(|(_, node, children)| {
+                let row = children.first().copied();
+                (node.display, node.position_type, row)
+            })
+            .collect::<Vec<_>>()
+    };
+    for shown in [0, 2] {
+        let active: &[(u8, u8)] = if shown == 0 { &[] } else { &[(1, 0), (13, 0)] };
+        publish(&app, conditions(active), default(), default(), default())?;
+        app.update();
+        let boxes = boxes(&mut app);
+        assert_eq!(boxes.len(), 2);
+        assert!(
+            boxes
+                .iter()
+                .any(|(_, place, _)| *place == PositionType::Absolute)
+        );
+        for (display, _, row) in boxes {
+            assert_ne!(display, Display::None);
+            let row = row.ok_or("no row")?;
+            let icons = app
+                .world()
+                .get::<Children>(row)
+                .map_or(0, |icons| icons.len());
+            assert_eq!(icons, shown);
+        }
+    }
     Ok(())
 }
 

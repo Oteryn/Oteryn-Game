@@ -16,6 +16,8 @@ const TITLE: f32 = 17.;
 const BEVEL: f32 = 4.;
 const WIDGET: Art = Art::new("images/skin/classic/widget-borderimage.png", 104, 115);
 pub const INSET: Art = Art::new("images/1pixel-down-frame.png", 96, 96);
+/// The square of an item: dark stone with a lit right and lower edge.
+pub const SLOT: Art = Art::new("images/containerslot.png", 34, 44);
 pub const CHECKED: Art = Art::new("images/skin/classic/checkbox-checked.png", 12, 12);
 const UNCHECKED: Art = Art::new("images/skin/classic/checkbox-unchecked.png", 12, 12);
 pub const TABS: [Art; 2] = [
@@ -131,6 +133,8 @@ pub enum Dress {
     /// The arrow at the right end of a combo box.
     DropDown,
     Separator,
+    /// The square that holds an item, in the equipment, a container, a trade or a dialog.
+    Slot,
     /// A docked widget with its lower title bar.
     Widget,
     /// The stone ground of a log, over its colour.
@@ -145,6 +149,16 @@ pub enum Dress {
     Back(Art),
     /// The filled part of a bar whose picture is as wide as the whole bar.
     Filled(Art),
+}
+
+/// The frame of an item square: the player's picture, else the sunken frame around the same
+/// dark ground.
+pub fn slot_frame(inset: &Handle<Image>) -> impl Bundle {
+    (
+        source::frame(inset.clone(), [1.; 4]),
+        source::FrameFill(Color::srgb_u8(39, 39, 39)),
+        Dress::Slot,
+    )
 }
 
 /// The shared picture a dressed frame had before, by which a theme knows its role.
@@ -354,6 +368,15 @@ fn marked(
                     commands
                         .entity(entity)
                         .try_insert(source::frame(frame, [BEVEL, 15., BEVEL, BEVEL]));
+                }
+                continue;
+            }
+            Dress::Slot => {
+                if let Some(slot) = local.get(&mut images, SLOT) {
+                    commands
+                        .entity(entity)
+                        .try_insert(source::frame(slot, [1.; 4]))
+                        .try_remove::<source::FrameFill>();
                 }
                 continue;
             }

@@ -1,5 +1,5 @@
 use oteryn_client::play::{MinimapNavigation, PlayView, Pushed};
-use oteryn_renderer::world::{BLACK_CELL, TARGET_CELL};
+use oteryn_renderer::world::BLACK_CELL;
 use oteryn_renderer::{BatchError, TileCoord};
 use oteryn_session::ActorPosition;
 use oteryn_session::world_map::{MapTile, MapViewHeader, WorldMapViewSnapshot};
@@ -38,7 +38,7 @@ fn minimap_fog_and_player_marker_follow_the_zoomed_floor_projection() -> Result<
     let atlas = play.scene().atlas();
     assert_eq!(&atlas.rgba()[..4], &[0, 0, 0, 255]);
     let fog = atlas.uv_rect(BLACK_CELL)?;
-    let marker = atlas.uv_rect(TARGET_CELL)?;
+    let marker = play.scene().minimap_cross_uv();
     let quads = play.scene().sprites().instances();
     assert_eq!(
         quads
@@ -51,7 +51,7 @@ fn minimap_fog_and_player_marker_follow_the_zoomed_floor_projection() -> Result<
     let last = quads.last().ok_or(BatchError::InvalidView)?;
     assert_eq!(
         (last.position, last.size, last.uv),
-        ([60., 40.], [12.; 2], marker)
+        ([65., 43.], [2., 6.], marker)
     );
 
     play.apply_pushed(&Pushed {
@@ -68,7 +68,7 @@ fn minimap_fog_and_player_marker_follow_the_zoomed_floor_projection() -> Result<
         .ok_or(BatchError::InvalidView)?;
     assert_eq!(
         (moved.position, moved.size, moved.uv),
-        ([56., 44.], [12.; 2], marker)
+        ([61., 47.], [2., 6.], marker)
     );
 
     play.navigate_minimap(MinimapNavigation::Pan(-1, 1))?;
@@ -81,7 +81,7 @@ fn minimap_fog_and_player_marker_follow_the_zoomed_floor_projection() -> Result<
         .ok_or(BatchError::InvalidView)?;
     assert_eq!(
         (panned.position, panned.size, panned.uv),
-        ([60., 40.], [12.; 2], marker)
+        ([65., 43.], [2., 6.], marker)
     );
 
     play.navigate_minimap(MinimapNavigation::FloorUp)?;
@@ -92,7 +92,7 @@ fn minimap_fog_and_player_marker_follow_the_zoomed_floor_projection() -> Result<
             .sprites()
             .instances()
             .iter()
-            .any(|q| q.size == [12.; 2] && q.uv == marker)
+            .any(|q| q.size == [2., 6.] && q.uv == marker)
     );
     play.navigate_minimap(MinimapNavigation::Centre)?;
     assert_eq!(play.minimap_camera(), (99, 200, 7, 4, true));
@@ -104,7 +104,7 @@ fn minimap_fog_and_player_marker_follow_the_zoomed_floor_projection() -> Result<
         .ok_or(BatchError::InvalidView)?;
     assert_eq!(
         (last.position, last.size, last.uv),
-        ([56., 44.], [12.; 2], marker)
+        ([61., 47.], [2., 6.], marker)
     );
     Ok(())
 }

@@ -138,6 +138,10 @@ fn t175_t176_confirmed_conditions_reach_independent_hud_and_status_displays()
                 preferences.arcs.health = false;
                 preferences.arcs.mana = false;
                 preferences.arcs.opacity = 85;
+                // The original shows soul and stamina elsewhere, so the line starts without them.
+                assert!(!preferences.resource_hud.soul && !preferences.resource_hud.stamina);
+                preferences.resource_hud.soul = true;
+                preferences.resource_hud.stamina = true;
                 play.set_preferences(preferences)?;
                 tokio::time::timeout(std::time::Duration::from_secs(3), async {
                     loop {
@@ -378,6 +382,9 @@ fn server_resources_reach_hud(
                 ));
                 let mut play = view()?;
                 play.enable_resource_hud(true);
+                let mut preferences = play.preferences().clone();
+                preferences.resource_hud.stamina = true;
+                play.set_preferences(preferences)?;
                 // The HUD feed is driven by the real tick caller: it queries the conditions,
                 // rest and stamina wires on its own and never opens their windows.
                 tokio::time::timeout(std::time::Duration::from_secs(3), async {

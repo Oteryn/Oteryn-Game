@@ -31,6 +31,13 @@ pub struct State {
 pub struct MiniImage(pub u64);
 #[derive(Component)]
 pub struct CaptionImage;
+/// The minimap with its controls, under the mouse or not.
+#[derive(Component)]
+struct Panel;
+/// A control the original map does not have: it shows while the mouse is over the minimap.
+#[derive(Component)]
+#[require(Visibility::Hidden)]
+pub struct UnderMouse;
 pub mod subarea;
 pub fn install(app: &mut App) {
     markers::install(app);
@@ -45,6 +52,7 @@ pub fn install(app: &mut App) {
                 caption,
                 subarea::project,
                 mark_menu::hints,
+                under_mouse,
             )
                 .chain(),
         );
@@ -176,6 +184,7 @@ pub fn project(
         .spawn((
             Name::new("Minimap clock"),
             ClockLabel,
+            UnderMouse,
             source::text("", source::font(skins.font.clone(), true)),
             Node {
                 position_type: PositionType::Absolute,
@@ -227,16 +236,34 @@ pub fn project(
         .id();
     let area = subarea::setup(&mut commands, &skins, generation);
     let sidebar = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            flex_shrink: 0.,
-            ..default()
-        })
+        .spawn((
+            Panel,
+            Hovered::default(),
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .add_children(&[panel, area, caption])
         .id();
     commands.entity(regions.minimap).add_child(sidebar);
     state.panel = Some(sidebar);
+}
+
+fn under_mouse(
+    panels: Query<&Hovered, With<Panel>>,
+    mut parts: Query<&mut Visibility, With<UnderMouse>>,
+) {
+    let shown = if panels.iter().any(Hovered::get) {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    for mut part in &mut parts {
+        part.set_if_neq(shown);
+    }
 }
 
 pub fn caption(
@@ -391,6 +418,7 @@ fn navigation_controls(
     let float = art::fixed(commands, &skins.font, "minimap-float", Vec2::splat(20.));
     commands.entity(float).try_insert((
         Name::new("Minimap float"),
+        UnderMouse,
         bevy::ui_widgets::Button,
         super::hud_panes::float::FloatToggle(super::hud_panes::float::MINIMAP),
     ));

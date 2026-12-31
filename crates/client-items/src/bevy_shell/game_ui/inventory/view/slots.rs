@@ -1,5 +1,6 @@
 //! Equipment and container slot grids.
 use super::*;
+use crate::bevy_shell::local_art::skin::slot_frame;
 use oteryn_client_ui::container_tree::pages::PageAction;
 
 /// The places of the weapon and the shield among the equipment slots.
@@ -54,7 +55,7 @@ fn mirror(commands: &mut Commands, cell: Entity, item: ItemEntry) {
                 height: percent(100.),
                 ..default()
             },
-            BackgroundColor(Color::srgba_u8(66, 66, 65, 128)),
+            BackgroundColor(Color::srgba_u8(39, 39, 39, 128)),
             Pickable::IGNORE,
         ))
         .id();
@@ -388,8 +389,7 @@ pub(super) fn slot_node(
             slot,
             Button,
             crate::bevy_shell::primary_button::AnyMouseButton,
-            source::frame(skins.inset.clone(), [1.; 4]),
-            BackgroundColor(Color::srgb_u8(66, 66, 65)),
+            slot_frame(&skins.inset),
             Node {
                 width: px(CELL),
                 height: px(CELL),

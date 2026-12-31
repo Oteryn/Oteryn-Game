@@ -371,7 +371,7 @@ fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
             p.move_special_condition(0, true);
             p.move_status_entry(true, 0, true);
             p.set_language(oteryn_client_ui::localization::Language::Sv);
-            p.resource_hud.soul = false;
+            p.resource_hud.soul = true;
         });
     let reset = app.world_mut().spawn(Control::Reset).observe(activate).id();
     for page in [
@@ -420,7 +420,7 @@ fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
     );
     assert_eq!(draft.skill_order, defaults.skill_order);
     assert_eq!(draft.language(), defaults.language());
-    assert!(draft.resource_hud.soul);
+    assert!(!draft.resource_hud.soul);
     Ok(())
 }
 #[test]
@@ -489,6 +489,7 @@ fn hud_resource_toggles_edit_apply_and_save_each_display() -> TestResult {
                 stamina: false,
                 conditions: false,
                 rest: false,
+                ..default()
             }
         );
         Ok(())

@@ -238,6 +238,33 @@ fn dressed(app: &mut App) -> [Entity; 4] {
 }
 
 #[test]
+fn an_item_square_shows_the_stone_of_the_original_or_a_dark_ground() -> TestResult {
+    for present in [true, false] {
+        let folder = tempfile::tempdir()?;
+        if present {
+            write(folder.path(), SLOT)?;
+        }
+        let mut app = app(folder.path());
+        let inset = base_of(&mut app)?.inset;
+        let slot = app
+            .world_mut()
+            .spawn((Node::default(), slot_frame(&inset)))
+            .id();
+        app.update();
+        let world = app.world();
+        let image = &world.get::<ImageNode>(slot).ok_or("no frame")?.image;
+        let expected = if present {
+            UVec2::new(34, 44)
+        } else {
+            UVec2::ZERO
+        };
+        assert_eq!(size(&app, image).unwrap_or_default(), expected);
+        assert_eq!(world.get::<source::FrameFill>(slot).is_some(), !present);
+    }
+    Ok(())
+}
+
+#[test]
 fn grooves_and_bars_show_the_present_pictures() -> TestResult {
     let folder = tempfile::tempdir()?;
     let red = Art::new("images/progressbar-red-small.png", 1, 12);
