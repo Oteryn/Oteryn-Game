@@ -63,8 +63,8 @@ impl crate::play::PlayLink {
 
 impl Outbox {
     /// As if the server had named the item.
-    #[cfg(all(test, bevy_shell))]
-    pub(crate) fn bevy_item_named(&self, definition: u32, name: &str) {
+    #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
+    pub fn bevy_item_named(&self, definition: u32, name: &str) {
         let mut mailbox = lock(&self.0);
         mailbox
             .item_names
