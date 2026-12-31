@@ -85,8 +85,51 @@ fn menu_row_holds(
                 && panel.chat_selected
                 && state.shared_xp_enabled == offered.shared_xp_enabled
         }
-        _ => false,
+        Intent::Kick => {
+            panel.is_leader() && handle.is_some_and(|handle| same_member(panel, expected, handle))
+        }
+        Intent::Refresh => true,
+        Intent::Invite(_) => same_party_view(panel, expected),
     }
+}
+
+/// The member the player saw under `handle` is still in the party under it.
+#[cfg(bevy_shell)]
+fn same_member(panel: &PartyPanel, expected: &PartyPanel, handle: u64) -> bool {
+    let name = |panel: &PartyPanel| {
+        let members = &panel.state.as_ref()?.members;
+        let member = members.iter().find(|entry| entry.handle == handle)?;
+        Some(member.name.clone())
+    };
+    name(expected).is_some_and(|shown| name(panel) == Some(shown))
+}
+
+/// Whether the party still admits a click on a row or button drawn from `expected`.
+#[cfg(bevy_shell)]
+fn action_holds(panel: &PartyPanel, expected: &PartyPanel, action: PartyViewAction) -> bool {
+    use oteryn_client_ui::party::Intent;
+    let known = panel.selected
+        && expected.selected
+        && !panel.busy()
+        && panel.own_character_name == expected.own_character_name
+        && panel.chat_selected == expected.chat_selected;
+    known
+        && match action {
+            PartyViewAction::Member(handle) => same_member(panel, expected, handle),
+            PartyViewAction::Invitation(handle) => {
+                menu_row_holds(panel, expected, &Intent::Join, Some(handle))
+            }
+            // The first roster can still be on its way when the player asks for it.
+            PartyViewAction::Request(Intent::Refresh) => true,
+            PartyViewAction::Request(intent) => {
+                let handle = if intent == Intent::Join {
+                    expected.selected_invitation
+                } else {
+                    expected.selected_member
+                };
+                menu_row_holds(panel, expected, &intent, handle)
+            }
+        }
 }
 
 impl PlayLink {
@@ -108,7 +151,7 @@ impl PlayLink {
         use oteryn_client_ui::party::Intent;
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.party;
-        if !same_party_view(panel, expected) {
+        if !action_holds(panel, expected, action) {
             return false;
         }
         if !panel.open && !matches!(action, PartyViewAction::Request(Intent::Invite(_))) {
@@ -116,22 +159,10 @@ impl PlayLink {
         }
         match action {
             PartyViewAction::Member(handle) => {
-                if !panel
-                    .state
-                    .as_ref()
-                    .is_some_and(|state| state.members.iter().any(|entry| entry.handle == handle))
-                {
-                    return false;
-                }
                 panel.selected_member = Some(handle);
                 return true;
             }
             PartyViewAction::Invitation(handle) => {
-                if !panel.state.as_ref().is_some_and(|state| {
-                    state.invitations.iter().any(|entry| entry.handle == handle)
-                }) {
-                    return false;
-                }
                 panel.selected_invitation = Some(handle);
                 return true;
             }

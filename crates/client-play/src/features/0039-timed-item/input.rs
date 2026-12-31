@@ -167,8 +167,6 @@ pub(in crate::play) fn retarget(
     if panel.fields[0] != value {
         edit(panel, 0, value);
         edit(panel, 1, "0".into());
-        // The previous item's details never describe the new one, even if its inspection fails.
-        panel.summary.clear();
     }
 }
 
@@ -197,5 +195,9 @@ pub(in crate::play) fn edit(
             return;
         }
         *slot = value;
+        if field == 0 {
+            // The previous item's details never describe the new one, even if its inspection fails.
+            panel.summary.clear();
+        }
     }
 }

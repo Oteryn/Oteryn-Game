@@ -297,6 +297,9 @@ fn an_offer_never_costs_more_than_the_bank_holds_with_its_fee() -> TestResult {
     edit(&mut app, "market.create.price", "41")?;
     edit(&mut app, "market.create.amount", "3")?;
     click(&mut app, "market.create.confirm")?;
+    assert!(commands.try_recv().is_err());
+    edit(&mut app, "market.create.amount", "2")?;
+    click(&mut app, "market.create.confirm")?;
     let request = command(&mut commands)?;
     assert_eq!((request.action, request.amount, request.price), (5, 2, 41));
     Ok(())
@@ -304,7 +307,7 @@ fn an_offer_never_costs_more_than_the_bank_holds_with_its_fee() -> TestResult {
 
 #[test]
 fn a_later_click_on_my_offers_is_not_undone_by_an_item_chosen_before() -> TestResult {
-    let (mut app, _, _, _) = setup()?;
+    let (mut app, _commands, _outbox, _) = setup()?;
     app.world_mut().resource_mut::<State>().next = Some(42);
     app.world()
         .non_send::<HostOwner>()

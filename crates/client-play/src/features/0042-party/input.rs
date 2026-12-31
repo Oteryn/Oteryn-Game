@@ -50,6 +50,12 @@ impl PlayLink {
     }
 
     pub(super) fn start_party_refresh(&self) {
+        // A window opened again replaces the reader of the one before it.
+        let run = {
+            let mut mailbox = lock(&self.mailbox);
+            mailbox.party_refresh_run = mailbox.party_refresh_run.wrapping_add(1);
+            mailbox.party_refresh_run
+        };
         let mailbox = std::sync::Arc::downgrade(&self.mailbox);
         let commands = self.commands.downgrade();
         if std::thread::Builder::new()
@@ -62,7 +68,11 @@ impl PlayLink {
                         break;
                     };
                     let mut mailbox = lock(&mailbox);
-                    if !mailbox.party.open || !mailbox.party.selected || commands.is_closed() {
+                    if mailbox.party_refresh_run != run
+                        || !mailbox.party.open
+                        || !mailbox.party.selected
+                        || commands.is_closed()
+                    {
                         break;
                     }
                     if mailbox.party.pending.is_some()

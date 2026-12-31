@@ -318,6 +318,8 @@ pub(super) struct Mailbox {
     >,
     pub(super) party: oteryn_client_ui::party::PartyPanel,
     pub(super) party_initialized: bool,
+    /// The last started reader of the open party window; an older one ends.
+    pub(super) party_refresh_run: u64,
     pub(super) party_icon_enrichment: bool,
     /// A Party join or leave notice (capability 576) owes a successful Party query.
     pub(super) party_notice_refresh: oteryn_client_ui::party_membership_notices::Refresh,

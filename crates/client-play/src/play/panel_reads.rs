@@ -106,6 +106,16 @@ impl PanelRead {
             || (self == Self::SpellCatalogue && mailbox.spellbook_details.open)
     }
 
+    /// Whether an answer on its way makes the panel refuse another request.
+    fn busy(self, mailbox: &Mailbox) -> bool {
+        match self {
+            Self::AccountFriends | Self::Vip => mailbox.vip.pending,
+            #[cfg(bevy_shell)]
+            Self::VipHud => mailbox.vip.pending,
+            _ => false,
+        }
+    }
+
     fn open(self, mailbox: &mut Mailbox) {
         if let Some(open) = self.open_flag(mailbox) {
             *open = true;
@@ -145,6 +155,7 @@ impl Mailbox {
             && !self.scope_pending
             && !self.logout_pending()
             && self.pending_panel_reads.is_empty()
+            && !panel.busy(self)
         {
             submit(self, commands);
         } else if !commands.is_closed() {
@@ -222,6 +233,7 @@ impl Mailbox {
         {
             return;
         }
+        let mut held = VecDeque::new();
         while !matches!(
             self.pending_panel_reads.front(),
             Some(PendingPanelRead::Cyclopedia(_)) if self.cyclopedia_active.is_some()
@@ -229,6 +241,12 @@ impl Mailbox {
             let Some(entry) = self.pending_panel_reads.pop_front() else {
                 break;
             };
+            if let PendingPanelRead::Panel { panel, .. } = &entry
+                && panel.busy(self)
+            {
+                held.push_front(entry);
+                continue;
+            }
             match entry {
                 PendingPanelRead::Panel {
                     panel,
@@ -247,6 +265,9 @@ impl Mailbox {
                     );
                 }
             }
+        }
+        for entry in held {
+            self.pending_panel_reads.push_front(entry);
         }
     }
 }
