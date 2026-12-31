@@ -41,7 +41,7 @@ impl PlayLink {
 }
 
 impl PlayView {
-    pub(super) fn hold_quiet_reads(&self, link: &PlayLink, now: Instant) {
+    pub(crate) fn hold_quiet_reads(&self, link: &PlayLink, now: Instant) {
         let mut mailbox = lock(&link.mailbox);
         let answer = mailbox.command_latency.map_or(ANSWER, |(_, time)| time);
         let hold = self.walk_needs_the_link(now, answer);
