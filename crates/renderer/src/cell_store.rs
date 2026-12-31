@@ -431,7 +431,7 @@ fn read_cell(atlas: &AtlasImage, slot: usize) -> Vec<u8> {
 
 fn write_cell(atlas: &mut AtlasImage, slot: usize, pixels: &[u8]) {
     let rgba = Arc::make_mut(&mut atlas.rgba);
-    for (at, line) in lines(atlas.columns as usize, slot).zip(pixels.chunks_exact(LINE_BYTES)) {
+    for (at, line) in lines(atlas.columns as usize, slot).zip(pixels.as_chunks::<LINE_BYTES>().0) {
         if let Some(target) = rgba.get_mut(at..at + LINE_BYTES) {
             target.copy_from_slice(line);
         }
