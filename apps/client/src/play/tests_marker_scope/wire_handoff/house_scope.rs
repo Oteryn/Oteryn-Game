@@ -280,6 +280,7 @@ fn house_transfer_publishes_wire_ambient_stop_with_destination() -> Result<(), E
                 id: 0,
                 source: wire::presentation::PresentationSource::Global,
                 ambient: true,
+                place: crate::play::SoundPlace::Here,
             }]
         );
         drop(link);

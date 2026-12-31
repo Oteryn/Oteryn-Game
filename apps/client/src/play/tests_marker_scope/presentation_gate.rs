@@ -278,6 +278,7 @@ fn ambient_stop_before_activity_scope_reaches_shell() -> Result<(), Error> {
             id: 0,
             source: PresentationSource::Global,
             ambient: true,
+            place: crate::play::SoundPlace::Here,
         }]
     );
     Ok(())

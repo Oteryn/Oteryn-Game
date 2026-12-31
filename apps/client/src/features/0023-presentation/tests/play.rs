@@ -89,6 +89,7 @@ fn audio_synthetic_flow_keeps_sources_secondary_cues_and_bounds_pending_events()
             id: 41,
             source: PresentationSource::Own,
             ambient: false,
+place: SoundPlace::Here,
         }
     );
     assert_eq!(
@@ -97,6 +98,7 @@ fn audio_synthetic_flow_keeps_sources_secondary_cues_and_bounds_pending_events()
             id: 42,
             source: PresentationSource::Global,
             ambient: false,
+place: SoundPlace::Here,
         }
     );
     assert!(view.take_sound_cues().is_empty());
@@ -401,3 +403,16 @@ fn ground_floor_presentation_wire_events_reach_native_scene() -> Result<(), Box<
 mod native_basis;
 #[path = "tibia_graphics.rs"]
 mod tibia_graphics;
+
+#[test]
+fn a_sound_is_quieter_far_away_and_louder_in_the_ear_it_comes_from() {
+    let away = |east, south| SoundPlace::Away { east, south }.ears();
+    assert_eq!(SoundPlace::Here.ears(), [1.0, 1.0]);
+    let [left, right] = away(6, 0);
+    assert!(right > left && left > 0.0);
+    assert_eq!(away(-6, 0), [right, left]);
+    let [near, _] = away(0, 2);
+    let [far, other] = away(0, 9);
+    assert!(near > far && far == other);
+    assert_eq!(away(0, 500), away(0, 10));
+}

@@ -244,7 +244,10 @@ impl AudioOutput {
         let voice = Sink::connect_new(self.stream.mixer());
         voice.set_volume(gain);
         // Numeric cues are one-shots. Bound voice lifetime even for malformed/stream assets.
-        voice.append(source.take_duration(Duration::from_secs(30)));
+        voice.append(rodio::source::ChannelVolume::new(
+            source.take_duration(Duration::from_secs(30)),
+            cue.place.ears().to_vec(),
+        ));
         self.voices.push(Voice {
             source: cue.source,
             channel: self.catalog.channel(cue.id),

@@ -1,5 +1,7 @@
 use super::driver::{Output, Player};
-use crate::play::{AudioSettings, Outbox, PlayLink, PlayView, SoundCue, UiSound, play_channel};
+use crate::play::{
+    AudioSettings, Outbox, PlayLink, PlayView, SoundCue, SoundPlace, UiSound, play_channel,
+};
 use oteryn_session::{
     AppliedDelta, PresentationEvent, PresentationEventKind, PresentationSource, SessionEvent,
 };
@@ -97,7 +99,8 @@ fn single_sound_preserves_source_and_identity_and_is_consumed_once() -> TestResu
         [SoundCue {
             id: 101,
             source: PresentationSource::Own,
-            ambient: false
+            ambient: false,
+            place: SoundPlace::Away { east: 8, south: 9 },
         }]
     );
     play.events(vec![spatial])?;
@@ -106,7 +109,8 @@ fn single_sound_preserves_source_and_identity_and_is_consumed_once() -> TestResu
         [SoundCue {
             id: 202,
             source: PresentationSource::Others,
-            ambient: false
+            ambient: false,
+            place: SoundPlace::Here,
         }]
     );
     assert!(play.view.take_sound_cues().is_empty());
@@ -133,12 +137,14 @@ fn double_sound_remains_paired_and_plays_neither_half_twice() -> TestResult {
             SoundCue {
                 id: 301,
                 source: PresentationSource::Others,
-                ambient: false
+                ambient: false,
+                place: SoundPlace::Away { east: 3, south: 4 },
             },
             SoundCue {
                 id: 302,
                 source: PresentationSource::Others,
-                ambient: false
+                ambient: false,
+                place: SoundPlace::Away { east: 3, south: 4 },
             },
         ]
     );
@@ -158,7 +164,8 @@ fn ambient_updates_recover_latest_area_then_silence_without_retaining_old_area()
         [SoundCue {
             id: 0,
             source: PresentationSource::Global,
-            ambient: true
+            ambient: true,
+            place: SoundPlace::Here,
         }]
     );
     assert!(play.view.take_sound_cues().is_empty());
@@ -181,7 +188,8 @@ fn music_replacement_and_stop_do_not_accept_a_delayed_stale_frame_observed_defec
         [SoundCue {
             id: 51,
             source: PresentationSource::Global,
-            ambient: true
+            ambient: true,
+            place: SoundPlace::Here,
         }]
     );
     Ok(())
@@ -219,6 +227,7 @@ fn confirmed_queues_reach_output_once_with_accepted_settings_and_ui_filters() ->
         id: 41,
         source: PresentationSource::Own,
         ambient: false,
+        place: SoundPlace::Here,
     };
     assert!(
         log.borrow()
@@ -279,7 +288,8 @@ fn focus_drops_transients_and_resumes_only_the_latest_confirmed_ambient() -> Tes
         [SoundCue {
             id: 8,
             source: PresentationSource::Global,
-            ambient: true
+            ambient: true,
+            place: SoundPlace::Here,
         }]
     );
     assert!(ui.is_empty());
@@ -313,7 +323,8 @@ fn device_and_generation_changes_stop_old_stream_and_never_replay_old_session_cu
         [SoundCue {
             id: 7,
             source: PresentationSource::Global,
-            ambient: true
+            ambient: true,
+            place: SoundPlace::Here,
         }]
     );
     let mut next = Play::new()?;
@@ -324,7 +335,8 @@ fn device_and_generation_changes_stop_old_stream_and_never_replay_old_session_cu
         [SoundCue {
             id: 51,
             source: PresentationSource::Own,
-            ambient: false
+            ambient: false,
+            place: SoundPlace::Here,
         }]
     );
     player.poll(None, true, |device| open(&log, device));
@@ -416,7 +428,8 @@ fn transient_output_failure_retries_after_backoff_and_restores_ambient() -> Test
         [SoundCue {
             id: 7,
             source: PresentationSource::Global,
-            ambient: true
+            ambient: true,
+            place: SoundPlace::Here,
         }]
     );
     player.poll_at(

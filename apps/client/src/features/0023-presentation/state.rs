@@ -117,6 +117,46 @@ pub struct SoundCue {
     pub source: PresentationSource,
     /// Ambient ids have their own namespace; zero stops the loop.
     pub ambient: bool,
+    pub place: SoundPlace,
+}
+
+/// Where a sound comes from, so that it can be heard from there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoundPlace {
+    /// Heard in full in both ears: ambience and the character's own sounds.
+    Here,
+    /// The tile the server named, until the view knows how far that is.
+    At(oteryn_session::ActorPosition),
+    /// Tiles east and south of the character.
+    Away { east: i32, south: i32 },
+}
+
+/// Tiles from the character at which a sound is as quiet as it gets.
+const FAR: i32 = 10;
+
+impl SoundPlace {
+    /// The same place seen from the tile the character stands on.
+    pub(in crate::play) fn heard_from(self, own: oteryn_renderer::TileCoord) -> Self {
+        match self {
+            Self::At(at) if (at.x, at.y) == (own.x, own.y) => Self::Here,
+            Self::At(at) => Self::Away {
+                east: at.x.saturating_sub(own.x),
+                south: at.y.saturating_sub(own.y),
+            },
+            other => other,
+        }
+    }
+
+    /// How loud the left and the right ear hear it, from 0 to 1.
+    pub fn ears(self) -> [f32; 2] {
+        let Self::Away { east, south } = self else {
+            return [1.0; 2];
+        };
+        let share = |tiles: i32| tiles.clamp(-FAR, FAR) as f32 / FAR as f32;
+        let loud = 1.0 - 0.7 * share(east).abs().max(share(south).abs());
+        let side = 0.6 * share(east);
+        [loud * (1.0 - side.max(0.0)), loud * (1.0 + side.min(0.0))]
+    }
 }
 
 #[derive(Deserialize)]
