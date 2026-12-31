@@ -66,3 +66,31 @@ fn a_player_is_picked_from_the_list_and_removed() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn several_names_are_added_at_once_and_a_refused_one_is_told() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, outbox| {
+            outbox.bevy_feature_form_capabilities();
+            Ok(())
+        })?;
+        let form = crate::play::FeatureForm::of_button("exiva").ok_or("form")?;
+        client.link()?.bevy_feature_form_open(form);
+        answer(&client, 2)?;
+        reads(&mut client, "(2/100)")?;
+        client.drain();
+        fill(&mut client, 0, "Cedric, Dora")?;
+        press(&mut client, "Add name")?;
+        assert_eq!(sent(&mut client)?, b"\x06Cedric");
+        assert_eq!(sent(&mut client)?, b"\x06Dora");
+        client.outbox.bevy_exiva_result(&GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Rejected,
+            server_sequence: 1,
+            payload: Vec::new(),
+        });
+        reads(&mut client, "Waiting for the server")?;
+        answer(&client, 2)?;
+        reads(&mut client, "The server refused: Cedric")
+    })
+}

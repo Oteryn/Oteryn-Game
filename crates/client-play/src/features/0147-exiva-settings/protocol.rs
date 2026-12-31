@@ -11,7 +11,7 @@ impl Outbox {
             let refresh = session.exiva(&[5]).await;
             let mut mailbox = lock(&self.0);
             let panel = &mut mailbox.exiva;
-            panel.pending = false;
+            panel.answered(true);
             if !refresh
                 .as_ref()
                 .is_ok_and(|result| accepted(result) && panel.apply(&result.payload))
@@ -30,7 +30,7 @@ impl Outbox {
     }
     pub(in crate::play) fn exiva_result(&self, result: &oteryn_session::GatedCommandResult) {
         let mut mailbox = lock(&self.0);
-        mailbox.exiva.pending = false;
+        mailbox.exiva.answered(accepted(result));
         if accepted(result) {
             mailbox.exiva.apply(&result.payload);
         } else {
@@ -38,7 +38,6 @@ impl Outbox {
         }
     }
 }
-
 
 fn accepted(result: &oteryn_session::GatedCommandResult) -> bool {
     matches!(

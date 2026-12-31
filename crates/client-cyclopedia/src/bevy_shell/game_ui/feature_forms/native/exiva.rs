@@ -18,12 +18,14 @@ const GROUPS_ONLY: usize = 5;
 fn model(panel: &ExivaPanel) -> Model {
     let status = if !panel.selected {
         tr!("Exiva settings unavailable in this session").into()
-    } else if let Some(error) = panel.error {
+    } else if let Some(error) = panel.error.filter(|_| panel.refused.is_empty()) {
         error.into()
     } else if panel.list.is_none() {
         tr!("Loading Exiva permissions…").into()
     } else if panel.pending {
         tr!("Waiting for the server").into()
+    } else if !panel.refused.is_empty() {
+        refused(panel)
     } else {
         String::new()
     };
@@ -59,6 +61,15 @@ fn model(panel: &ExivaPanel) -> Model {
     }
 }
 
+/// Which of the names added together the server did not take.
+fn refused(panel: &ExivaPanel) -> String {
+    format!(
+        "{} {}",
+        local("The server refused:", "Serwer odrzucił:"),
+        panel.refused.join(", ")
+    )
+}
+
 fn build(body: &mut Body, page: Entity) {
     if body.layout.buttons.len() <= FIRST_MODE {
         body.status(page, 28.);
@@ -91,9 +102,21 @@ fn build(body: &mut Body, page: Entity) {
         .try_insert(Name::new("exiva.players"));
     let edit = body.row(players, 5.);
     let name = body.field(edit, 0, px(150.));
+    let mut names = body.commands.entity(name);
+    names.entry::<EditableText>().and_modify(|mut text| {
+        text.allow_newlines = true;
+        text.visible_lines = Some(3.);
+    });
+    names.entry::<Node>().and_modify(|mut node| {
+        node.height = px(56.);
+        node.overflow = Overflow::clip();
+    });
     body.hover(
         name,
-        local("Name of the character to add", "Nazwa postaci do dodania"),
+        local(
+            "Names of the characters to add, one in each line",
+            "Nazwy postaci do dodania, po jednej w wierszu",
+        ),
     );
     body.button(edit, Some(1));
     body.button(edit, Some(2));

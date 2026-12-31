@@ -43,7 +43,11 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                     text.push_str(&format!("{}. {name}\n", index + 1));
                 }
                 for (bit, mode) in MODES.iter().enumerate() {
-                    let mark = if list.modes & (1 << bit) != 0 { "[x]" } else { "[ ]" };
+                    let mark = if list.modes & (1 << bit) != 0 {
+                        "[x]"
+                    } else {
+                        "[ ]"
+                    };
                     text.push_str(&format!("{mark} {mode}\n"));
                 }
             }
@@ -63,12 +67,22 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 mailbox.exiva.error = Some(tr!("Exiva request refused; refresh the list"));
                 return;
             }
+            // A pasted list has a name in each line, or commas between them.
+            let names: Vec<String> = field(&values, 0)
+                .split(['\n', '\r', ',', ';'])
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .collect();
+            if action == 1 && names.len() > 1 {
+                add_names(mailbox, commands, names);
+                return;
+            }
             let payload = match action {
                 0 => Some(vec![5]),
                 1 => {
                     let mut payload = vec![6];
-                    let name = field(&values, 0);
-                    payload.extend(name.as_bytes());
+                    payload.extend(names.concat().as_bytes());
                     Some(payload)
                 }
                 2 => {
@@ -102,5 +116,42 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 mailbox.exiva.error = Some(tr!("Session ended"));
             }
         },
+    }
+}
+
+/// The server takes one name at a time, so each goes out in its own command.
+fn add_names(
+    mailbox: &mut crate::play::mailbox::Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
+    names: Vec<String>,
+) {
+    use crate::combat_input::PlayCommand;
+    let panel = &mut mailbox.exiva;
+    let payloads: Vec<Vec<u8>> = names
+        .iter()
+        .map(|name| [&[6][..], name.as_bytes()].concat())
+        .collect();
+    if !names
+        .iter()
+        .all(|name| oteryn_client_ui::exiva_settings::valid_name(name))
+    {
+        panel.error = Some(tr!("Enter a valid character name"));
+        return;
+    }
+    let mut payloads = payloads.into_iter();
+    let Some(first) = payloads
+        .next()
+        .and_then(|first| oteryn_client_ui::exiva_settings::request(panel, first))
+    else {
+        return;
+    };
+    panel.adding = names;
+    for payload in std::iter::once(first).chain(payloads) {
+        if commands.send(PlayCommand::Exiva(payload)).is_err() {
+            panel.adding.clear();
+            panel.pending = false;
+            panel.error = Some(tr!("Session ended"));
+            return;
+        }
     }
 }
