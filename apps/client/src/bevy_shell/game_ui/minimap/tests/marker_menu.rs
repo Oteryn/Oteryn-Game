@@ -185,3 +185,26 @@ fn the_mark_window_speaks_polish() -> ClientResult {
         })
     })
 }
+
+#[test]
+fn the_left_handed_mouse_marks_with_the_left_and_walks_with_the_right_button() -> ClientResult {
+    scenario(|| {
+        let root = tempfile::tempdir()?;
+        let mut client = Client::new(SIZES[0], |owner, outbox| {
+            outbox.bevy_target_walk_selected();
+            let mut preferences = owner.settings.preferences.clone();
+            preferences.controls.mouse = crate::play::MousePreset::LeftHanded;
+            owner.settings.apply(preferences);
+            let play = owner.play.as_mut().ok_or("play")?;
+            play.view.bind_test_minimap(root.path().to_owned());
+            play.view
+                .navigate_minimap(crate::play::MinimapNavigation::Centre)?;
+            Ok(())
+        })?;
+        client.player_right_click("the minimap", image)?;
+        assert!(client.menu_rows().is_empty(), "the walk button marks");
+        client.click("the minimap", image)?;
+        assert_eq!(client.menu_rows(), ["Create mark"]);
+        Ok(())
+    })
+}

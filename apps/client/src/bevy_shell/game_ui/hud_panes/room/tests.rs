@@ -415,3 +415,44 @@ fn a_column_that_fits_again_forgets_how_far_it_was_scrolled() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn a_window_without_a_frame_comes_back_when_its_sidebar_is_closed() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new([1440, 1320], |_, _| Ok(()))?;
+        client
+            .app
+            .world_mut()
+            .resource_mut::<SidebarWidgets>()
+            .set_sidebar(Side::Right, true);
+        settle(&mut client);
+        let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+        owner.task_tracker = Some(owner.generation());
+        settle(&mut client);
+        let sidebar = client.app.world().resource::<Sidebar>();
+        let (extra, right) = (sidebar.extra_widgets, sidebar.right_widgets);
+        // The tracker stands where `fit` puts a window that the first column cannot hold.
+        let world = client.app.world_mut();
+        let tracker = world
+            .query_filtered::<Entity, With<crate::bevy_shell::game_ui::task_tracker::Tracker>>()
+            .single(world)?;
+        client.app.world_mut().entity_mut(extra).add_child(tracker);
+        settle(&mut client);
+        let parent = |client: &Client, entity| {
+            client
+                .app
+                .world()
+                .get::<ChildOf>(entity)
+                .map(ChildOf::parent)
+        };
+        assert_eq!(parent(&client, tracker), Some(extra));
+        client
+            .app
+            .world_mut()
+            .resource_mut::<SidebarWidgets>()
+            .set_sidebar(Side::Right, false);
+        settle(&mut client);
+        assert_eq!(parent(&client, tracker), Some(right));
+        Ok(())
+    })
+}

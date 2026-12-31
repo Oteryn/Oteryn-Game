@@ -46,7 +46,8 @@ fn finish(
     mut pending: ResMut<Pending>,
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
-    fields: Query<&EditableText, With<ItemField>>,
+    fields: Query<(Entity, &EditableText), With<ItemField>>,
+    failed: Option<Res<pending_text::FailedPastes>>,
 ) {
     let Some(play) = &owner.play else {
         pending.0.clear();
@@ -71,7 +72,9 @@ fn finish(
             Action::Cyclopedia => play.link.item_catalogue_open(),
             Action::Filter => play.link.analyser_filter_tracked(),
             Action::Threshold | Action::Track | Action::Untrack => {
-                let Ok(field) = fields.single() else { continue };
+                let Ok((input, field)) = fields.single() else {
+                    continue;
+                };
                 if field.pending_paste.is_some()
                     || field
                         .pending_edits
@@ -80,6 +83,10 @@ fn finish(
                 {
                     pending.0.push_front((entity, control));
                     break;
+                }
+                if failed.as_ref().is_some_and(|failed| failed.contains(input)) {
+                    pending_text::paste_failed(&play.link);
+                    continue;
                 }
                 if matches!(control.action, Action::Threshold) {
                     play.link.analyser_auto_value(&field.value().to_string());

@@ -249,7 +249,7 @@ impl HostOwner {
                 },
                 Choice::Trade,
             ) => {
-                if self.modal_active() {
+                if self.input_locked() {
                     return false;
                 }
                 self.play.as_ref().is_some_and(|play| {
@@ -266,7 +266,7 @@ impl HostOwner {
                 Choice::Browse,
             ) => {
                 // OTClient sends the request at once; the reply opens the window.
-                if self.modal_active() {
+                if self.input_locked() {
                     return false;
                 }
                 self.play.as_ref().is_some_and(|play| {
@@ -322,7 +322,7 @@ impl HostOwner {
                 },
                 Choice::Follow,
             ) => {
-                if self.modal_active() {
+                if self.input_locked() {
                     return false;
                 }
                 self.play
@@ -399,7 +399,7 @@ impl HostOwner {
                 Choice::Invite,
             ) => party_target::invite(self, &target),
             (Content::Context { party: Some(_), .. }, Choice::Party) => {
-                if self.modal_active() {
+                if self.input_locked() {
                     return false;
                 }
                 self.play.as_ref().is_some_and(|play| {
@@ -418,7 +418,7 @@ impl HostOwner {
                 Choice::Report,
             ) => rule_violation_target::open(self, &target),
             (Content::Context { .. }, Choice::RotateItem) => {
-                if self.modal_active() {
+                if self.input_locked() {
                     return false;
                 }
                 self.play.as_ref().is_some_and(|play| {
@@ -431,7 +431,7 @@ impl HostOwner {
             }
             (Content::Context { menu, .. }, Choice::Rotate | Choice::Wrap) => {
                 let (rotate, wrap) = self.furniture(menu.as_deref());
-                if self.modal_active() {
+                if self.input_locked() {
                     return false;
                 }
                 self.play.as_ref().is_some_and(|play| {

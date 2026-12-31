@@ -57,19 +57,42 @@ pub fn route_other(
 ) {
     if let Some(entity) = focus.get()
         && (takes_enter.contains(entity)
-            && oteryn_client_ui::chat::enter_key(std::slice::from_ref(&event))
+            && (oteryn_client_ui::chat::enter_key(std::slice::from_ref(&event))
+                || space_key(&event))
             || lists.get(entity).is_ok_and(|list| list_takes(list, &event)))
     {
         return;
     }
     route_keyboard(owner, event, blocked, editor);
 }
-/// The arrows that move the selection of the focused list do not walk or turn the character. The
-/// release still reaches the game, which ends a walk that began before the list had the keyboard.
-fn list_takes(list: &List, event: &NormalizedInputEvent) -> bool {
+/// Space presses the focused control as Enter does, so its hotkey must not run as well.
+fn space_key(event: &NormalizedInputEvent) -> bool {
     use oteryn_input_actions::ButtonState;
     matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, .. }
-    if match code.get() {
+        if code.get() == 44)
+}
+/// Whether no Ctrl, Shift, Alt or Super is held: only then an arrow steps through a list, as
+/// `bindKeyPress('Down')` of OTClient. The game turns the character or moves the map with the others.
+pub fn plain_keys(keys: Option<&ButtonInput<KeyCode>>) -> bool {
+    keys.is_none_or(|keys| {
+        !keys.any_pressed([
+            KeyCode::ControlLeft,
+            KeyCode::ControlRight,
+            KeyCode::ShiftLeft,
+            KeyCode::ShiftRight,
+            KeyCode::AltLeft,
+            KeyCode::AltRight,
+            KeyCode::SuperLeft,
+            KeyCode::SuperRight,
+        ])
+    })
+}
+/// The arrows that move the selection of the focused list do not walk the character. The
+/// release still reaches the game, which ends a walk that began before the list had the keyboard.
+fn list_takes(list: &List, event: &NormalizedInputEvent) -> bool {
+    use oteryn_input_actions::{ButtonState, Modifiers};
+    matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, .. }
+    if *modifiers == Modifiers::NONE && match code.get() {
         79 | 80 => list.steps_sideways(),
         81 | 82 => true,
         _ => false,

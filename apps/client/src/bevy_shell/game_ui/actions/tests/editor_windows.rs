@@ -10,7 +10,10 @@ use crate::{
     combat_input::{CombatCommand, PlayCommand},
     play::BarAction,
 };
-use bevy::ui::{InteractionDisabled, UiGlobalTransform};
+use bevy::{
+    ui::{InteractionDisabled, UiGlobalTransform},
+    window::{PrimaryWindow, WindowCloseRequested},
+};
 
 /// Whether the player can read these words anywhere on the screen.
 fn reads(app: &mut App, words: &str) -> bool {
@@ -272,5 +275,41 @@ fn a_locked_bar_answers_an_assignment_with_a_message() -> TestResult {
                 .active()
         );
         Ok(())
+    })
+}
+
+#[test]
+fn escape_answers_the_exit_question_and_leaves_the_crosshair_below_it() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |owner, outbox| {
+            owner.settings.preferences.miscellaneous.confirm_exit = true;
+            show_bar(owner)?;
+            backpack(owner, outbox)
+        })?;
+        open(&mut client, "Assign Object")?;
+        client.wait("the crosshair", |app| {
+            app.world().resource::<editor::EditorState>().picking
+        })?;
+        let question = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query::<&Name>()
+                .iter(world)
+                .any(|name| name.as_str() == "exit.panel")
+        };
+        let world = client.app.world_mut();
+        let window = world
+            .query_filtered::<Entity, With<PrimaryWindow>>()
+            .single(world)?;
+        world.write_message(WindowCloseRequested { window });
+        client.wait("the exit question", question)?;
+        client.player_key(PlayerKey::ESCAPE)?;
+        client.wait("the answered question", |app| !question(app))?;
+        assert!(
+            client.app.world().resource::<editor::EditorState>().picking,
+            "the same Escape also put the crosshair away"
+        );
+        client.player_key(PlayerKey::ESCAPE)?;
+        closed(&mut client)
     })
 }

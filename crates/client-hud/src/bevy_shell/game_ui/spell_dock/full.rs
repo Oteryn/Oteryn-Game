@@ -284,7 +284,9 @@ pub(super) fn project(
         return;
     }
     let movement = root.filter(|id| guard.allows(*id)).and_then(|_| {
-        let k = keys.as_ref()?;
+        let k = keys
+            .as_deref()
+            .filter(|k| crate::bevy_shell::input::plain_keys(Some(*k)))?;
         match (
             k.just_pressed(KeyCode::ArrowUp),
             k.just_pressed(KeyCode::ArrowDown),
@@ -301,7 +303,8 @@ pub(super) fn project(
         return;
     }
     b.last = Some(Instant::now());
-    if focus.get().is_some_and(|e| search.contains(e)) {
+    // Opening the list takes the keyboard from the field beside it; later the player may return.
+    if root.is_none() && focus.get().is_some_and(|e| search.contains(e)) {
         focus.clear();
     }
     if b.selection.is_some()

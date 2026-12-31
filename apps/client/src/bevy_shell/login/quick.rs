@@ -36,6 +36,7 @@ enum Action {
     Apply,
     Advanced,
     Legacy,
+    Support,
     History,
     Register,
     Preview,
@@ -169,6 +170,9 @@ fn click(
                     for menu in &menus {
                         super::super::masthead::toggle_menu(&mut commands, menu);
                     }
+                }
+                Action::Support => {
+                    owner.open_web_link(crate::web_links::WebLink::SupportTickets);
                 }
                 Action::Register => owner.open_web_link(crate::web_links::WebLink::Register),
                 Action::Preview => crate::bevy_shell::preview_selection::open(&mut owner),
@@ -435,7 +439,7 @@ fn render(
             },
             ChildOf(body),
         ));
-        if view == View::How {
+        if view == View::How && crate::bevy_shell::preview_selection::available(&owner) {
             btn(
                 &mut c,
                 body,
@@ -448,16 +452,15 @@ fn render(
             );
         }
         if view == View::About {
-            btn(
-                &mut c,
-                body,
-                f,
-                "Pomoc techniczna i konto",
-                Action::Legacy,
-                326.,
-                30.,
-                false,
-            );
+            // The account menu belongs to the login page, which a world or character choice hides.
+            let (caption, action) = if owner.selection.pending().is_none()
+                && owner.selection.topology_pending().is_none()
+            {
+                ("Pomoc techniczna i konto", Action::Legacy)
+            } else {
+                ("Pomoc techniczna", Action::Support)
+            };
+            btn(&mut c, body, f, caption, action, 326., 30., false);
         }
     }
 }

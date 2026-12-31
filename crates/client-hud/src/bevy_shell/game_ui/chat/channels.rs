@@ -308,6 +308,7 @@ fn choose(
 
 fn navigate(
     mut keys: MessageReader<bevy::input::keyboard::KeyboardInput>,
+    held: Option<Res<ButtonInput<KeyCode>>>,
     owner: NonSend<HostOwner>,
     panels: Query<Entity, With<Channels>>,
     guard: ModalGuard,
@@ -327,7 +328,9 @@ fn navigate(
     {
         match key.key_code {
             KeyCode::Escape => play.link.chat_channel_dialog_cancel(),
-            KeyCode::ArrowUp | KeyCode::ArrowDown => {
+            KeyCode::ArrowUp | KeyCode::ArrowDown
+                if crate::bevy_shell::input::plain_keys(held.as_deref()) =>
+            {
                 let mut dialog = play.link.chat_panel().console.dialog;
                 if dialog.open {
                     let mut offered = play.link.chat_dialog_entries();

@@ -655,6 +655,9 @@ fn action_bar_visibility_edits_take_effect_in_three_rows() -> TestResult {
             assert!(!link.bar_layout().rows[3].enabled, "{id}");
             let reloaded = crate::play::SettingsState::new(Some(path.clone()));
             assert_eq!(reloaded.preferences.bar_layout.rows[0].enabled, enabled);
+            // "Show All" saves no bar that three rows have no place for.
+            assert!(!reloaded.preferences.bar_layout.rows[3].enabled, "{id}");
+            assert!(!reloaded.preferences.bar_layout.rows[4].enabled, "{id}");
         }
     }
     Ok(())

@@ -16,6 +16,8 @@ pub struct State {
     pub key: Option<Key>,
     pub seen: Option<MarketPanel>,
     pub selected: Option<Ware>,
+    /// The item whose offer the player writes.
+    pub form_item: Option<u32>,
     /// The chosen offer of each table; without a listed one the first row is chosen.
     pub offers: [Option<[u8; 16]>; 2],
     pub amounts: [u32; 2],
@@ -160,12 +162,18 @@ impl State {
 
     /// Another item starts with a blank form and its first offers.
     pub fn select(&mut self, ware: Ware) {
+        self.form_item = Some(ware.definition);
         self.selected = Some(ware);
+        self.start_item();
+        self.details_tab = false;
+    }
+
+    /// Nothing the player set for the item before it applies to the open one.
+    pub(super) fn start_item(&mut self) {
         self.offers = [None; 2];
         self.amounts = [1; 2];
         self.sort = [None; 2];
         self.clear_form();
-        self.details_tab = false;
     }
 
     pub fn clear_form(&mut self) {

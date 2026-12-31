@@ -63,6 +63,7 @@ fn app_at(
     app.insert_non_send(host);
     app.add_systems(Startup, (ui::setup, super::super::setup).chain());
     super::super::hud::install(&mut app);
+    crate::bevy_shell::pending_text::install(&mut app);
     install(&mut app);
     app.update();
     // The full shell admission projection normally reveals this root.
@@ -510,6 +511,33 @@ fn analyser_tracker_waits_for_pending_text_edits() -> TestResult {
     tracker_item(&mut app, "202")?;
     app.update();
     assert!(report(&mut app)?.contains("(tracked)"));
+    Ok(())
+}
+
+#[test]
+fn a_failed_paste_tracks_no_item() -> TestResult {
+    let (mut app, _outbox) = app()?;
+    select(&mut app, Tool::LootTracker)?;
+    tracker_item(&mut app, "202")?;
+    let paste = |app: &mut App, read| -> TestResult {
+        app.world_mut()
+            .query::<&mut bevy::text::EditableText>()
+            .single_mut(app.world_mut())?
+            .pending_paste = read;
+        Ok(())
+    };
+    let refused = Err(bevy::clipboard::ClipboardError::ContentNotAvailable);
+    paste(
+        &mut app,
+        Some(bevy::clipboard::ClipboardRead::Ready(refused)),
+    )?;
+    click_caption(&mut app, "Track item")?;
+    // Bevy drops the refused paste and leaves the old number in the field.
+    paste(&mut app, None)?;
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(!report(&mut app)?.contains("(tracked)"));
     Ok(())
 }
 

@@ -45,10 +45,15 @@ fn attach_inspector(mut commands: Commands, camera: Single<Entity, With<IsDefaul
     commands.entity(*camera).insert(PrimaryEguiContext);
 }
 
-fn inspector_visible(keys: Res<ButtonInput<KeyCode>>, mut visible: Local<bool>) -> bool {
+fn inspector_visible(
+    keys: Res<ButtonInput<KeyCode>>,
+    capture: super::audit::KeyCapture,
+    mut visible: Local<bool>,
+) -> bool {
     if keys.just_pressed(KeyCode::F9)
         && (keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight))
         && (keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight))
+        && !capture.active()
     {
         *visible = !*visible;
     }

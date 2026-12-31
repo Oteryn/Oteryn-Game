@@ -289,3 +289,15 @@ fn house_browser_clears_ownership_error_on_reopen() -> TestResult {
         Ok(())
     })
 }
+
+/// The server refuses the first list of the player's own houses.
+#[test]
+fn a_refused_list_of_own_houses_says_so() -> TestResult {
+    scenario(|| {
+        let mut live = admitted(SIZES[0])?;
+        open(&mut live);
+        let id = sale(&mut live, &HouseSaleRequest::catalogue(String::new()))?;
+        live.reply(id, CommandStatus::Rejected, &[])?;
+        live.reads("The server refused the action", window)
+    })
+}

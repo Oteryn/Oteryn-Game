@@ -40,6 +40,7 @@ pub fn toggle_loot(link: &PlayLink, definition: u32, offered: (QuickLootFilterMo
 pub fn has_proficiency(link: &PlayLink, definition: u32) -> bool {
     let panel = link.weapon_proficiency_panel();
     panel.selected
+        && panel.takes_equipped_weapon()
         && panel.catalogue.is_some_and(|page| {
             page.entries
                 .iter()
@@ -64,10 +65,10 @@ impl ItemRows {
             return Self::default();
         };
         let mut rows = Self {
-            corpse: play
-                .view
-                .corpse_on(tile)
-                .filter(|_| play.link.quick_loot_panel().selected),
+            corpse: play.view.corpse_on(tile).filter(|_| {
+                let panel = play.link.quick_loot_panel();
+                panel.selected && panel.pending.is_none()
+            }),
             ..Self::default()
         };
         // A creature on the tile is what the menu looks at; the item below it is only used.
@@ -81,7 +82,9 @@ impl ItemRows {
             return rows;
         };
         rows.definition = item.definition();
-        let inspection = play.link.inspection_panel().selected;
+        // A request in flight refuses the next one, so its rows wait for the answer.
+        let panel = play.link.inspection_panel();
+        let inspection = panel.selected && !panel.pending;
         rows.inspect = match menu.target {
             Target::Item(handle) if inspection => Some(handle),
             _ => None,
@@ -148,7 +151,7 @@ impl ItemRows {
     }
 
     pub fn choose(&self, owner: &HostOwner, choice: Choice) -> bool {
-        if owner.modal_active() {
+        if owner.input_locked() {
             return false;
         }
         let Some(play) = &owner.play else {

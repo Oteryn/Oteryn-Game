@@ -8,9 +8,15 @@ fn done(feedback: &str) -> bool {
 }
 
 pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<HouseWindow>) {
-    let (Some(_), Some(play)) = (state.view, &owner.play) else {
+    let Some(play) = &owner.play else {
         return;
     };
+    if state.view.is_none() {
+        if state.ranks.is_some() || state.sent.is_some() {
+            state.finish_save(play, owner.generation());
+        }
+        return;
+    }
     let link = &play.link;
     let state = &mut *state;
     link.house_browse_all(false);
@@ -39,6 +45,15 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<HouseWindow>) {
             link.house_ownership_open();
             panel = link.house_panel();
         }
+    }
+    // Before anything that reads another town: the command goes by the row of this one.
+    if state.sent.is_none()
+        && !blocked
+        && panel.model.pending.is_none()
+        && let Some(ranks) = state.ranks.take()
+    {
+        state.save_ranks(link, ranks);
+        panel = link.house_panel();
     }
     if state.query && !panel.model.selected {
         state.query = false;
@@ -69,14 +84,6 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<HouseWindow>) {
         } else {
             state.notice.clone_from(&panel.model.feedback);
         }
-    }
-    if state.sent.is_none()
-        && !blocked
-        && panel.model.pending.is_none()
-        && let Some((subowners, ranks)) = state.ranks.take()
-    {
-        state.save_ranks(link, subowners, ranks);
-        panel = link.house_panel();
     }
     if state.read_list
         && !matches!(state.sent, Some(Sent::Sale(_)))
@@ -119,7 +126,7 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<HouseWindow>) {
             state.chosen = first;
         }
     }
-    let bound = panel.model.pending.is_none() && state.bind(link, &panel);
+    let bound = panel.model.pending.is_none() && state.ranks.is_none() && state.bind(link, &panel);
     if bound {
         panel = link.house_panel();
     }
@@ -134,6 +141,28 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<HouseWindow>) {
 }
 
 impl HouseWindow {
+    /// Completes the save of an access list whose window the player closed, and says how it went.
+    fn finish_save(&mut self, play: &crate::bevy_shell::owner::ActivePlay, generation: u64) {
+        let link = &play.link;
+        let panel = link.house_panel();
+        if self.generation != Some(generation) || self.activity != Some(panel.activity_revision) {
+            self.sent = None;
+            self.ranks = None;
+            return;
+        }
+        self.answered(&panel);
+        if self.sent.is_none()
+            && panel.model.pending.is_none()
+            && !play.view.gameplay_input_blocked(link)
+            && let Some(ranks) = self.ranks.take()
+        {
+            self.save_ranks(link, ranks);
+        }
+        if !self.notice.is_empty() {
+            link.local_persistence_notice(std::mem::take(&mut self.notice));
+        }
+    }
+
     fn differs(&self, panel: &Panel) -> bool {
         let [old, new] = [&self.panel.ownership, &panel.ownership];
         self.panel.model.page != panel.model.page

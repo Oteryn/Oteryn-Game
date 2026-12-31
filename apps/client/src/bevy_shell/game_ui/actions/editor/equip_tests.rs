@@ -231,3 +231,45 @@ fn check_saved_equip_on_legacy_world(case: LegacyEquipCase) -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn a_dropped_copy_of_the_equipped_item_brings_no_tier_of_the_old_copy() -> TestResult {
+    let (mut app, _) = super::super::tests::fixture()?;
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.bevy_hotkey_equip_items(vec![256]);
+    outbox.bevy_equip_capabilities(true);
+    assert!(link.assign_bar_action(
+        0,
+        BarAction::Equip {
+            definition: 256u32.try_into()?,
+            upgrade_tier: 2,
+        }
+    ));
+    let generation = {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.settings.sync_bar_actions(&link);
+        owner.play.as_mut().ok_or("play")?.link = link;
+        owner.generation()
+    };
+    {
+        let mut state = app.world_mut().resource_mut::<EditorState>();
+        state.open(0, generation);
+        state.kind = EditorKind::Object;
+        state.object = Some(oteryn_session::ItemEntry {
+            appearance_id: 0,
+            handle: 9.try_into()?,
+            item_definition_ref: 256.try_into()?,
+            count: 1.try_into()?,
+            sub_type: 0,
+        });
+    }
+    app.update();
+    let tier = app
+        .world_mut()
+        .query::<(&Field, &EditableText)>()
+        .iter(app.world())
+        .find_map(|(field, text)| (field.0 == 5).then(|| text.value().to_string()))
+        .ok_or("tier field")?;
+    assert_eq!(tier, "", "the player enters the tier of the dropped copy");
+    Ok(())
+}

@@ -64,6 +64,7 @@ fn app() -> Result<Fixture, Box<dyn std::error::Error>> {
     )
     .add_systems(PostUpdate, bevy::ui::widget::update_editable_text_styles);
     install_history(&mut app);
+    crate::bevy_shell::pending_text::install(&mut app);
     let font = app
         .world_mut()
         .resource_mut::<Assets<Font>>()
@@ -173,6 +174,44 @@ fn enter_waits_for_async_paste_without_sending_the_old_draft() -> TestResult {
         matches!(sent(&mut commands), Some(ChatIntent::Say { text, .. }) if text == "pasted message")
     );
     assert!(commands.try_recv().is_err());
+    Ok(())
+}
+/// The clipboard refuses while Enter waits for it: neither the old line nor a part goes out.
+#[test]
+fn a_failed_paste_sends_nothing_and_says_so() -> TestResult {
+    use std::sync::{Arc, Mutex};
+    let (mut app, editor, mut commands) = app()?;
+    let pending = Arc::new(Mutex::new(None));
+    app.world_mut()
+        .get_mut::<EditableText>(editor)
+        .ok_or("editor")?
+        .pending_paste = Some(bevy::clipboard::ClipboardRead::Pending(Arc::clone(
+        &pending,
+    )));
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    app.update();
+    *pending.lock().map_err(|_| "clipboard lock")? =
+        Some(Err(bevy::clipboard::ClipboardError::ContentNotAvailable));
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(sent(&mut commands).is_none(), "the old draft was sent");
+    let text = app.world().get::<EditableText>(editor).ok_or("editor")?;
+    assert_eq!(text.value().to_string(), "hell");
+    let feedback = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .chat_panel()
+        .feedback;
+    assert!(feedback.is_some_and(|text| text.contains("Could not paste")));
+    // The next Enter sends the text the player now sees.
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    app.update();
+    assert!(matches!(sent(&mut commands), Some(ChatIntent::Say { text, .. }) if text == "hell"));
     Ok(())
 }
 #[test]
@@ -492,5 +531,31 @@ fn enter_while_composing_does_not_send() -> TestResult {
     app.update();
     app.update();
     assert!(sent(&mut commands).is_none());
+    Ok(())
+}
+/// The Server Log takes no text: the line is said aloud in the chosen voice, once.
+#[test]
+fn a_whisper_from_the_server_log_is_whispered_once() -> TestResult {
+    use oteryn_client_ui::chat::{ChannelEntry, ChannelTab, Mode};
+    let (mut app, _editor, mut commands) = app()?;
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .chat_open_entry(&ChannelEntry::Local(ChannelTab::ServerLog));
+    app.world_mut().resource_mut::<ChatState>().mode = Mode::Whisper;
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    app.update();
+    let sent = sent(&mut commands).ok_or("speech")?;
+    assert!(
+        matches!(
+            &sent,
+            ChatIntent::Say { mode: oteryn_session::ChatSpeechMode::Whisper, text } if text == "hell"
+        ),
+        "{sent:?}"
+    );
+    assert_eq!(app.world().resource::<ChatState>().mode, Mode::Say);
     Ok(())
 }

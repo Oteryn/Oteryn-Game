@@ -115,6 +115,12 @@ fn chat_typing_chord(
             .any(|modifier| modifiers.contains(*modifier))
 }
 
+/// Whether the chat takes this key as text while it is on, so only the chat-off mode acts on it.
+pub(super) fn typed_in_chat(chord: &str) -> bool {
+    super::bindings::parse_action_chord(chord)
+        .is_some_and(|(code, modifiers)| chat_typing_chord(code, modifiers))
+}
+
 pub(super) fn routed_action(
     preferences: &ReferencePreferences,
     code: oteryn_input_actions::KeyCode,
@@ -141,9 +147,9 @@ pub(super) fn routed_action(
         })
         .or_else(|| {
             let (_, secondary) = preferences.binding_maps(chat_on).ok()?;
-            secondary.iter().find_map(|(id, chord)| {
-                extra_action(id).filter(|_| matches(chord))
-            })
+            secondary
+                .iter()
+                .find_map(|(id, chord)| extra_action(id).filter(|_| matches(chord)))
         })
 }
 
@@ -157,6 +163,9 @@ fn chat_mode_keeps_numpad_digits_for_typing() -> Result<(), PreferenceError> {
         .insert("NUMPAD5".into(), CustomAction::Unassigned);
     let code = KeyCode::new(93).map_err(|_| PreferenceError)?;
     assert!(routed_action(&preferences, code, Modifiers::NONE, false).is_some());
-    assert_eq!(routed_action(&preferences, code, Modifiers::NONE, true), None);
+    assert_eq!(
+        routed_action(&preferences, code, Modifiers::NONE, true),
+        None
+    );
     Ok(())
 }

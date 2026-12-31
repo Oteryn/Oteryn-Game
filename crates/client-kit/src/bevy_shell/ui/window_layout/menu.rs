@@ -100,6 +100,7 @@ pub fn open(
     skins: Option<Res<Skins>>,
     screens: Query<&Window, With<PrimaryWindow>>,
     scale: Option<Res<UiScale>>,
+    layouts: Res<WindowLayouts>,
 ) {
     if event.entity != event.original_event_target() || event.button != PointerButton::Secondary {
         return;
@@ -163,9 +164,15 @@ pub fn open(
             },
         ))
         .id();
-    let entries = ZOOMS
-        .map(|(label, zoom)| Entry::Zoom(label, zoom))
-        .into_iter()
+    // A window without a layout of its own keeps its size, so its menu offers no zoom.
+    let zooms: &[(&'static str, f32)] = if layouts.0.contains_key(window) {
+        &ZOOMS
+    } else {
+        &[]
+    };
+    let entries = zooms
+        .iter()
+        .map(|&(label, zoom)| Entry::Zoom(label, zoom))
         .chain([Entry::Reset(RESET)]);
     for entry in entries {
         let label = match entry {

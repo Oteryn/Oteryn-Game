@@ -152,13 +152,16 @@ pub(in crate::bevy_shell) fn keyboard(
         .read()
         .filter(|key| key.state == bevy::input::ButtonState::Pressed && !key.repeat)
     {
-        if owner
+        if let Some(request) = owner
             .selection
             .topology_pending()
-            .is_some_and(|r| state.request == Some(r.id))
+            .filter(|r| state.request == Some(r.id))
         {
-            if key.key_code == KeyCode::Escape {
-                owner.cancel_login();
+            match key.key_code {
+                KeyCode::ArrowDown => state.browse_directory(true, request),
+                KeyCode::ArrowUp => state.browse_directory(false, request),
+                KeyCode::Escape => owner.cancel_login(),
+                _ => {}
             }
             continue;
         }

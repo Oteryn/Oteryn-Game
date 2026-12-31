@@ -190,3 +190,17 @@ fn manage_buttons_persists_visibility_order_and_restores_defaults() -> TestResul
     }
     Ok(())
 }
+
+#[test]
+fn every_button_of_the_sidebar_fits_the_saved_order() -> TestResult {
+    let mut owner = HostOwner::new(None)?;
+    let all: Vec<String> = super::super::grid::entries()
+        .map(|(_, id, _)| id.to_owned())
+        .collect();
+    assert!(all.len() > 64);
+    let mut preferences = owner.settings.preferences.clone();
+    preferences.toolbar_order = Some(all.clone());
+    owner.settings.apply(preferences);
+    assert_eq!(owner.settings.preferences.toolbar_order, Some(all));
+    Ok(())
+}

@@ -69,6 +69,32 @@ impl HostOwner {
         self.queue_forget(ForgetAction::Options(Box::new(draft), close));
     }
 
+    /// The edits accepted with a device opt-out wait for its writer. When the character leaves or
+    /// the client closes first, they go to that character's options now.
+    pub(super) fn keep_waiting_edits(&mut self) {
+        let Some(PendingIntent {
+            action: ForgetAction::Options(draft, _),
+            ..
+        }) = &self.forget_intent
+        else {
+            return;
+        };
+        if draft.scope != self.scope {
+            return;
+        }
+        let mut values = self.settings.preferences.clone();
+        if values.rebase_edits(&draft.baseline, &draft.values).is_err() {
+            return;
+        }
+        // The opt-out itself is recorded by the writer.
+        values.miscellaneous = crate::play::MiscellaneousPreferences {
+            remember_device: values.miscellaneous.remember_device,
+            stay_logged_in: values.miscellaneous.stay_logged_in,
+            ..draft.values.miscellaneous
+        };
+        self.settings.accept(values);
+    }
+
     fn configure_offline_forget(&mut self) {
         if self.phase == Phase::Offline
             && let Ok(config) = self.login.form.settings.config()

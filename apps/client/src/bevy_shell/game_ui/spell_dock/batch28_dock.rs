@@ -517,3 +517,58 @@ fn a_filter_held_down_while_the_details_arrive_still_counts() -> TestResult {
         lists(&mut played, &[BERSERK])
     })
 }
+
+#[test]
+fn the_field_beside_the_expanded_list_keeps_the_keyboard_and_ctrl_arrows_choose_nothing()
+-> TestResult {
+    use bevy::input::{ButtonState, keyboard::Key};
+    scenario(|| {
+        let mut played = join(SIZES[1], Arc::default())?;
+        expand(&mut played)?;
+        choose(&mut played, Choice::Select(LIGHT))?;
+        played.texts("the chosen spell", |texts| {
+            texts.iter().all(|text| text != "30 / 0")
+        })?;
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            if state == ButtonState::Pressed {
+                played
+                    .client
+                    .key(KeyCode::ControlLeft, Key::Control, state)?;
+            }
+            played
+                .client
+                .key(KeyCode::ArrowDown, Key::ArrowDown, state)?;
+        }
+        played
+            .client
+            .key(KeyCode::ControlLeft, Key::Control, ButtonState::Released)?;
+        // Cure Poison, the next row, costs 30 mana.
+        played.texts("the same spell", |texts| {
+            texts.iter().all(|text| text != "30 / 0")
+        })?;
+
+        let search = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query_filtered::<Entity, With<Search>>()
+                .iter(world)
+                .next()
+        };
+        played.client.scroll_sidebar_to("the search", search)?;
+        played.client.option_type("the search", search, "ex")?;
+        // Two polls of the list.
+        let typed = std::time::Instant::now();
+        played.client.wait("the next polls", |_| {
+            typed.elapsed() >= std::time::Duration::from_millis(600)
+        })?;
+        let app = &mut played.client.app;
+        let field = search(app);
+        assert_eq!(
+            app.world()
+                .resource::<bevy::input_focus::InputFocus>()
+                .get(),
+            field
+        );
+        Ok(())
+    })
+}

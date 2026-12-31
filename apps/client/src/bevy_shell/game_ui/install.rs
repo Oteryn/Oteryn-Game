@@ -46,6 +46,7 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     market::install(app);
     minimap::install(app);
     modal::install(app);
+    crate::bevy_shell::pending_text::install(app);
     npc_shop::install(app);
     options::install(app);
     outfit::install(app);

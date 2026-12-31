@@ -492,7 +492,15 @@ impl HouseWindow {
             && !changed
             && let Some(ranks) = ranks
         {
-            self.save_ranks(link, list == 1, ranks);
+            let house = self.chosen.clone().unwrap_or_default();
+            self.save_ranks(
+                link,
+                Ranks {
+                    house,
+                    subowners: list == 1,
+                    text: ranks,
+                },
+            );
             return;
         }
         let selection = match (list, &ranks) {
@@ -515,16 +523,18 @@ impl HouseWindow {
         self.saving(link);
         self.ranks = rest
             .filter(|_| matches!(self.sent, Some(Sent::Save(_))))
-            .map(|ranks| (list == 1, ranks));
+            .map(|text| Ranks {
+                house: self.chosen.clone().unwrap_or_default(),
+                subowners: list == 1,
+                text,
+            });
     }
-    pub(super) fn save_ranks(
-        &mut self,
-        link: &crate::play::PlayLink,
-        subowners: bool,
-        ranks: String,
-    ) {
-        let selection = 16 + usize::from(subowners);
-        self.change(link, selection, |fields| fields[7] = ranks);
+    pub(super) fn save_ranks(&mut self, link: &crate::play::PlayLink, ranks: Ranks) {
+        let selection = 16 + usize::from(ranks.subowners);
+        // The list may name another house by now.
+        let chosen = self.chosen.replace(ranks.house);
+        self.change(link, selection, |fields| fields[7] = ranks.text);
+        self.chosen = chosen;
         self.saving(link);
     }
     /// Prepares an ownership action with the terms its question names.

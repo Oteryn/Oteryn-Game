@@ -26,12 +26,17 @@ impl Order {
             Self::Request(Intent::HazardLower | Intent::HazardRaise)
         )
     }
-    /// Whether this order decides what the earlier one did: A, B and A again end at A.
-    fn decides(&self, earlier: &Self) -> bool {
-        match (self, earlier) {
-            (Self::Pick(_), Self::Pick(_)) | (Self::Room { .. }, Self::Room { .. }) => true,
-            (Self::Equip { slot, .. }, Self::Equip { slot: other, .. }) => slot == other,
-            _ => self == earlier,
+    /// Whether the later of the two decides alone: the chosen boss, one slot or the room.
+    fn settles(&self, other: &Self) -> bool {
+        let slot = |order: &Self| match order {
+            Self::Equip { slot, .. } => Some(*slot),
+            Self::Remove(removal) => Some(removal.slot),
+            _ => None,
+        };
+        match (self, other) {
+            (Self::Request(own), Self::Request(other)) => own == other,
+            (Self::Room { .. }, Self::Room { .. }) | (Self::Pick(_), Self::Pick(_)) => true,
+            _ => slot(self).is_some_and(|own| slot(other) == Some(own)),
         }
     }
 }
@@ -75,13 +80,13 @@ pub(super) fn playing(owner: &HostOwner) -> Option<&ActivePlay> {
 const ORDERS: usize = 8;
 
 /// Sends the order now, or keeps it until the requests before it are answered. A press that
-/// repeats an order on its way is dropped.
+/// repeats an order on its way is dropped, unless the player chose something else in between.
 pub(super) fn order(play: &ActivePlay, state: &mut State, order: Order) {
     let panel = play.link.boss_encounter_panel();
-    let last = (state.waiting.iter().rev().map(|waiting| &waiting.order))
-        .chain(state.sent.as_ref().filter(|_| panel.pending))
-        .find(|earlier| order.decides(earlier));
-    let repeated = !order.steps() && last == Some(&order);
+    let newest = (state.waiting.iter().rev().map(|waiting| &waiting.order))
+        .chain(state.sent.iter().filter(|_| panel.pending))
+        .find(|earlier| earlier.settles(&order));
+    let repeated = !order.steps() && newest == Some(&order);
     if repeated || state.waiting.len() >= ORDERS {
         return;
     }

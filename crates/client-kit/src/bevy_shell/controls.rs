@@ -254,7 +254,7 @@ impl HostOwner {
         }
         if play.view.audio_input(&routed) {
             if let Err(error) = self.settings.capture(&mut play.view) {
-                self.status = error.to_string();
+                self.report_failure(error.to_string());
             }
             return;
         }
@@ -547,7 +547,9 @@ impl HostOwner {
                 continue;
             }
             if let Err(error) = play.view.primary_click(tile, &play.link) {
-                self.status = format!("Scene input failed: {error}");
+                let message = format!("Scene input failed: {error}");
+                play.link.local_persistence_notice(message.clone());
+                self.status = message;
             }
         }
         if let Some(tile) = context {

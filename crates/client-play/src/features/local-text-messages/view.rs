@@ -299,6 +299,12 @@ pub(in crate::play) fn loot_report(text: &str) -> Option<(&str, &str)> {
         .filter(|(source, items)| !source.is_empty() && !items.is_empty())
 }
 
+/// The server cuts a report that is too long for one status text after a comma; the next status
+/// text goes on with the items.
+pub fn loot_continues(text: &str) -> bool {
+    text.ends_with(',')
+}
+
 /// Match only the personal server report grammar. Player speech and unknown
 /// canonical item names must not be rewritten by generic substring matches.
 #[cfg(bevy_shell)]
@@ -311,14 +317,28 @@ pub fn localized_loot(text: &str) -> Option<String> {
         .strip_prefix("a ")
         .or_else(|| source.strip_prefix("an "))
         .unwrap_or(source);
-    let list = items.strip_suffix('.').unwrap_or(items);
-    let suffix = if items.ends_with('.') { "." } else { "" };
+    Some(format!("Łup ({source}): {}", polish_loot_items(items)))
+}
+
+/// The items of a further part of a cut report ("an ice rapier.").
+#[cfg(bevy_shell)]
+pub fn localized_loot_items(items: &str) -> String {
+    if oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl {
+        polish_loot_items(items)
+    } else {
+        items.to_owned()
+    }
+}
+
+#[cfg(bevy_shell)]
+fn polish_loot_items(items: &str) -> String {
+    let list = items.trim_end_matches(['.', ',']);
     let names = list
         .split(", ")
         .map(polish_loot_item)
         .collect::<Vec<_>>()
         .join(", ");
-    Some(format!("Łup ({source}): {names}{suffix}"))
+    format!("{names}{}", &items[list.len()..])
 }
 
 #[cfg(bevy_shell)]

@@ -256,6 +256,22 @@ fn upstream_world_descendants_pass_but_mixed_or_nonprimary_hits_fail_closed() ->
             .map_err(|error| format!("{error:?}"))?,
         (true, true)
     );
+    // The scrolled text of the last death stands in the world and takes its own clicks.
+    f.app
+        .world_mut()
+        .entity_mut(child)
+        .insert(bevy::ui_widgets::ScrollArea);
+    assert_eq!(
+        f.app
+            .world_mut()
+            .run_system_once(probe)
+            .map_err(|error| format!("{error:?}"))?,
+        (true, false)
+    );
+    f.app
+        .world_mut()
+        .entity_mut(child)
+        .remove::<bevy::ui_widgets::ScrollArea>();
     f.app
         .world_mut()
         .resource_mut::<HoverMap>()

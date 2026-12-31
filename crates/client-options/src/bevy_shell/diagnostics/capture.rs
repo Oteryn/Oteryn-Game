@@ -235,11 +235,11 @@ fn tick(
         s.events
             .push(json!({"t_us":t,"frame":s.id,"type":"auto_trigger"}));
     }
+    let mut after = Vec::new();
     if s.auto_until.is_some_and(|v| v <= t) {
-        s.send(Msg::Command("automatic".into(), t, s.id), &mut dash);
+        after.push("automatic".to_owned());
         s.auto_until = None;
     }
-    let mut after = None;
     if let Some(action) = dash.action.take() {
         match action.as_str() {
             "auto" => {
@@ -272,16 +272,15 @@ fn tick(
                     .push(json!({"t_us":t,"frame":s.id,"type":"marker"}));
                 dash.status = format!("Znacznik · klatka {}", s.id);
             }
-            "save" | "stop" => {
-                after = Some(action);
-            }
+            // The frames until now go first: a report has them, a new recording does not.
+            "save" | "stop" | "record" => after.push(action),
             _ => {
                 s.send(Msg::Command(action, t, s.id), &mut dash);
             }
         }
     }
     let elapsed = now.duration_since(s.at);
-    if elapsed < Duration::from_secs(1) && after.is_none() {
+    if elapsed < Duration::from_secs(1) && after.is_empty() {
         return;
     }
     s.at = now;
@@ -465,7 +464,7 @@ fn tick(
         systems,
     };
     s.send(Msg::Data(batch), &mut dash);
-    if let Some(action) = after {
+    for action in after {
         s.send(Msg::Command(action, t, s.id), &mut dash);
     }
 }

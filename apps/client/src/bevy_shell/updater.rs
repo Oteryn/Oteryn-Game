@@ -67,7 +67,12 @@ fn install_managed(app: &mut App, ui_assets: Option<PathBuf>) {
 fn install_with_state(app: &mut App, state: State) {
     app.add_message::<AppExit>()
         .insert_non_send(state)
-        .add_systems(Startup, widgets::setup.after(super::ui::setup))
+        .add_systems(
+            Startup,
+            widgets::setup
+                .after(super::ui::setup)
+                .after(super::login::setup),
+        )
         .add_systems(Update, project.before(super::input::RouteInput))
         .add_observer(activate);
 }

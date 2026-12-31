@@ -715,3 +715,29 @@ fn journal_cleanup_button_names_tracked_missions() -> Result {
     }
     Ok(())
 }
+
+/// The settings of a tracker that was closed at logout are there when it opens again.
+#[test]
+fn a_closed_tracker_keeps_its_automatic_settings_for_the_next_login() -> Result {
+    for open in [false, true] {
+        let (mut host, _commands, outbox) = host()?;
+        outbox.bevy_journal_quest_state(quest_state());
+        // Entering a character ends the play before it.
+        let (play, phase) = (host.play.take(), host.phase);
+        host.enter_character(Some([3; 16]));
+        (host.play, host.phase) = (play, phase);
+        host.remember("quest_tracker", &Some((open, true, true)));
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .insert_non_send(host)
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+        tracker::install(&mut app);
+        app.update();
+        let host = app.world().non_send::<HostOwner>();
+        let link = &host.play.as_ref().ok_or("play")?.link;
+        assert_eq!(link.quest_tracker_settings(), (open, true, true));
+    }
+    Ok(())
+}

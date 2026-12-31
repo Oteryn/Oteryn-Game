@@ -70,9 +70,12 @@ impl HostOwner {
                 && crate::play::feature_0060_player_trade::view::trade_phase(&trade_panel)
                     == crate::play::feature_0060_player_trade::view::TradePhase::Inactive
         });
+        // The server opens a field of the own floor only, and one request at a time.
+        let browse_panel = link.browse_field_panel();
         let browse = tile
-            .filter(|_| link.browse_field_panel().selected)
-            .map(|tile| (tile, view.satellite_player().2));
+            .filter(|_| browse_panel.selected && !browse_panel.pending)
+            .map(|tile| (tile, view.satellite_player().2))
+            .filter(|(tile, floor)| view.viewport_tile_position(*tile).floor == *floor);
         let marker = tile
             .and_then(|tile| viewport_marker::Target::capture(self, tile))
             .map(Box::new);

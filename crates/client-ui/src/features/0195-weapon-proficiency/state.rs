@@ -57,7 +57,11 @@ impl WeaponProficiencyPanel {
     }
     /// An in-flight progress or catalogue read is independent of the selected weapon.
     pub fn select_equipped_weapon(&mut self, row: usize) -> bool {
-        (!self.pending || matches!(self.command_kind, 641 | 660)) && self.select_catalogue_row(row)
+        self.takes_equipped_weapon() && self.select_catalogue_row(row)
+    }
+    /// Whether no request in flight holds the selected weapon.
+    pub fn takes_equipped_weapon(&self) -> bool {
+        !self.pending || matches!(self.command_kind, 641 | 660)
     }
     fn select_catalogue_row(&mut self, row: usize) -> bool {
         let Some(entry) = self

@@ -591,15 +591,22 @@ impl Mailbox {
                         oteryn_session::ServerMessage::StatusText(text) => {
                             // OTClient's `displayMessage`: loot has its own tab, and the
                             // Server Log only while that tab is closed.
-                            let class =
-                                crate::play::feature_local_text_messages::view::loot_report(text)
-                                    .map_or(NoticeClass::Status, |_| NoticeClass::Loot);
+                            use crate::play::feature_local_text_messages::view as loot;
+                            let further = std::mem::take(&mut self.chat.console.loot_continues);
+                            let class = if further || loot::loot_report(text).is_some() {
+                                self.chat.console.loot_continues = loot::loot_continues(text);
+                                NoticeClass::Loot
+                            } else {
+                                NoticeClass::Status
+                            };
                             #[cfg(bevy_shell)]
-                            let text =
-                                crate::play::feature_local_text_messages::view::localized_loot(
-                                    text,
-                                )
-                                .unwrap_or_else(|| text.clone());
+                            let text = loot::localized_loot(text).unwrap_or_else(|| {
+                                if further {
+                                    loot::localized_loot_items(text)
+                                } else {
+                                    text.clone()
+                                }
+                            });
                             #[cfg(not(bevy_shell))]
                             let text = text.clone();
                             (class, text)

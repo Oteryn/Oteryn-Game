@@ -33,8 +33,8 @@ pub(crate) fn installed(directory: &Path) -> Result<(), Box<dyn std::error::Erro
 
 /// The part of an operation that comes after the download.
 pub(crate) fn run(directory: &Path, action: Action) -> Result<String, UpdateError> {
-    let current = read_release_pointer(directory).map_err(|_| UpdateError::Storage)?;
-    let current = current.trim();
+    let pointer = read_release_pointer(directory).map_err(|_| UpdateError::Storage)?;
+    let current = active_release(&pointer).unwrap_or_default();
     match action {
         Action::Check => Ok(format!("Release: {RELEASE}\nInstalled: {current}")),
         Action::Verify => {

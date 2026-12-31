@@ -136,11 +136,12 @@ impl PlayLink {
         lock(&self.mailbox).properties.player_report.bug.open = false;
     }
     /// Opens with an empty text and the category that needs no position; a report on its way
-    /// keeps its draft.
+    /// keeps its draft, and so does one that was refused behind a closed window.
     pub fn bug_report_open(&self) {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.properties.player_report;
-        if !panel.bug.open && !panel.pending {
+        let kept = std::mem::take(&mut panel.bug.refused);
+        if !panel.bug.open && !panel.pending && !kept {
             panel.bug = oteryn_client_ui::player_report::BugDraft {
                 category: 3,
                 ..Default::default()
@@ -157,6 +158,18 @@ impl PlayLink {
         if mailbox.properties.player_report.bug.reviewed.is_some() {
             activate(&mut mailbox, &self.commands, 5);
         }
+    }
+    /// Says in the game window why the report of the closed window did not go, and keeps its text.
+    #[cfg(bevy_shell)]
+    pub fn bug_report_refused(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.properties.player_report;
+        panel.bug.refused = true;
+        let reason = panel.feedback.clone();
+        mailbox.window_notice(
+            crate::play::feature_local_text_messages::view::NoticeKind::System,
+            reason,
+        );
     }
     /// Closes the window of an accepted report and says so in the game window.
     #[cfg(bevy_shell)]

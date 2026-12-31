@@ -354,10 +354,14 @@ fn key(
     mut event: On<FocusedInput<KeyboardInput>>,
     mut lists: Query<&mut List>,
     guard: ModalGuard,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
     mut commands: Commands,
 ) {
     let entity = event.focused_entity;
-    if event.input.state != ButtonState::Pressed || !guard.allows(entity) {
+    if event.input.state != ButtonState::Pressed
+        || !crate::bevy_shell::input::plain_keys(keys.as_deref())
+        || !guard.allows(entity)
+    {
         return;
     }
     let Ok(mut list) = lists.get_mut(entity) else {

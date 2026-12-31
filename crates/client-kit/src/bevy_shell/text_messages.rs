@@ -57,6 +57,8 @@ pub struct ScreenMessages {
     last_look: Option<u64>,
     item_notices: [Option<String>; 5],
     deaths: u64,
+    /// The last status text was a loot report that the next one goes on with.
+    loot_continues: bool,
 }
 
 // Lua's #text counts UTF-8 bytes. This fork uses 50 ms/byte with a four-second minimum.
@@ -89,6 +91,7 @@ impl ScreenMessages {
             self.last_sequence = None;
             self.slots = default();
             self.tracked_drop = None;
+            self.loot_continues = false;
         }
         for message in view.server_messages() {
             if self
@@ -101,9 +104,17 @@ impl ScreenMessages {
             use std::borrow::Cow;
             let (area, text, colour) = match &message.value {
                 ServerMessage::StatusText(text) => {
-                    if let Some(report) =
-                        crate::play::feature_local_text_messages::view::localized_loot(text)
-                    {
+                    use crate::play::feature_local_text_messages::view as loot;
+                    let further = std::mem::take(&mut self.loot_continues);
+                    if let Some(report) = loot::localized_loot(text) {
+                        self.loot_continues = loot::loot_continues(text);
+                        (Area::Loot, Cow::Owned(report), [255; 3])
+                    } else if further {
+                        self.loot_continues = loot::loot_continues(text);
+                        let items = loot::localized_loot_items(text);
+                        let start = self.slots[Area::Loot as usize].as_ref();
+                        let report =
+                            start.map_or(items.clone(), |start| format!("{} {items}", start.text));
                         (Area::Loot, Cow::Owned(report), [255; 3])
                     } else {
                         (Area::Bottom, Cow::Borrowed(text.as_str()), STATUS)

@@ -275,6 +275,22 @@ fn third_party_targets_stay_at_warn_unless_named() -> TestResult {
 }
 
 #[test]
+fn the_system_spans_of_a_profile_exist_at_the_warn_level() -> TestResult {
+    let fixture = crate::play::screenshot::TestDir::new()?;
+    let directory = fixture.join("logs");
+    let file = Arc::new(RollingFile::new(directory, KEEP_FILES, TOTAL_CAP));
+    tracing::subscriber::with_default(test_subscriber(&file, "warn"), || {
+        let system = tracing::info_span!(
+            target: "bevy_ecs::system::function_system", parent: None, "system"
+        );
+        assert!(!system.is_disabled());
+        let other = tracing::info_span!(target: "bevy_render", "other");
+        assert!(other.is_disabled());
+    });
+    Ok(())
+}
+
+#[test]
 fn a_full_log_writer_queue_does_not_block_the_formatter() -> TestResult {
     let (sender, receiver) = mpsc::sync_channel(1);
     let sender = Arc::new(sender);

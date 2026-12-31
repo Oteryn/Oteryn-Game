@@ -185,6 +185,7 @@ impl HostOwner {
         self.scope.generation
     }
     fn change_scope(&mut self, character: Option<[u8; 16]>) {
+        self.keep_waiting_edits();
         self.cancel();
         self.selection.cancel();
         self.services.cancel();
@@ -655,6 +656,7 @@ impl HostOwner {
         if self.phase == Phase::Closed {
             return;
         }
+        self.keep_waiting_edits();
         self.cancel();
         self.selection.cancel();
         self.services.cancel();

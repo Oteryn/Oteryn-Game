@@ -106,6 +106,8 @@ pub struct Console {
     pub show_server_messages: bool,
     pub filters: super::ConsoleFilters,
     pub notices: super::ConsoleNotices,
+    /// The last status text was a loot report that the next one goes on with.
+    pub loot_continues: bool,
     tab_filters: [bool; 4],
     /// Opened channel tabs after the fixed tabs, in opening order.
     pub channels: Vec<ChannelTab>,
@@ -171,6 +173,7 @@ impl Default for Console {
             show_server_messages: true,
             filters: Default::default(),
             notices: Default::default(),
+            loot_continues: false,
             tab_filters: [true; 4],
             channels: Vec::new(),
             current: None,

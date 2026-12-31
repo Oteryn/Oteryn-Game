@@ -145,7 +145,7 @@ impl SelectionBridge {
             callback,
         )
     }
-    pub(in crate::bevy_shell) fn topology_selector(&self) -> TopologySelector {
+    pub fn topology_selector(&self) -> TopologySelector {
         let sender = self.topology_sender.clone();
         let closed = self.closed.clone();
         let epoch = self.epoch.clone();

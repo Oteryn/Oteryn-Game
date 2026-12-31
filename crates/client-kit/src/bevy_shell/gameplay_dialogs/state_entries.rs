@@ -250,7 +250,7 @@ impl StateEntries {
     }
 
     pub fn choose(&self, owner: &mut HostOwner, choice: Choice) -> bool {
-        if owner.modal_active() {
+        if owner.input_locked() {
             return false;
         }
         let Some(play) = owner.play.as_mut() else {

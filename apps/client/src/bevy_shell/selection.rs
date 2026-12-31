@@ -467,6 +467,24 @@ impl PickerState {
             format!("selection.channel.{index}")
         })
     }
+    fn browse_directory(&mut self, forward: bool, req: &selection_bridge::TopologyRequest) {
+        let entries = if self.route.stage == Stage::Worlds {
+            &self.route.worlds
+        } else {
+            &self.route.channels
+        };
+        let cursor = self.route.cursor();
+        let next = if forward {
+            cursor.checked_add(1)
+        } else {
+            cursor.checked_sub(1)
+        };
+        if let Some(&entry) = next.and_then(|next| entries.get(next)) {
+            self.pick_directory(req, entry);
+            self.reveal_selection = true;
+        }
+    }
+
     fn pick_directory(&mut self, req: &selection_bridge::TopologyRequest, entry: Entry) {
         match entry {
             Entry::World(i) if i < req.worlds.len() => {

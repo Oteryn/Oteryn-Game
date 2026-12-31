@@ -484,3 +484,64 @@ fn report_is_offered_only_when_a_report_can_open() -> TestResult {
     assert!(offered(&mut app)?);
     Ok(())
 }
+
+/// A paste was still on its way when the conversation ended: the line is for that NPC only.
+#[test]
+fn a_line_for_an_npc_that_left_is_neither_said_aloud_nor_told_to_another() -> TestResult {
+    use bevy::clipboard::ClipboardRead;
+    use oteryn_session::{AppliedDelta, EntityRef, SessionEvent, npc_service};
+    use std::sync::{Arc, Mutex};
+    let npc = |identity| EntityRef {
+        identity: [identity; 16],
+        generation: 2,
+    };
+    for next in [None, Some(npc(8)), Some(npc(9))] {
+        let (mut app, mut commands, outbox) = fixture()?;
+        outbox.bevy_npc_dialogue_supported();
+        let talk = |sequence, open: Option<EntityRef>| {
+            outbox.push(vec![SessionEvent::NpcConversation(AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence - 1,
+                new_revision: sequence,
+                value: npc_service::NpcConversation {
+                    open: open.map(|npc| (npc, npc_service::NpcConversationState::Open)),
+                    lines: vec!["Welcome!".into()],
+                },
+            })]);
+        };
+        talk(1, Some(npc(9)));
+        link(&app)?.chat_open_entry(&ChannelEntry::Local(ChannelTab::Npc));
+        app.update();
+        let editor = field(&mut app, Field::Message)?;
+        set_value(&mut app, editor, "deposit all")?;
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(editor, FocusCause::Navigated);
+        app.update();
+        let paste = Arc::new(Mutex::new(None));
+        app.world_mut()
+            .get_mut::<EditableText>(editor)
+            .ok_or("editor")?
+            .pending_paste = Some(ClipboardRead::Pending(Arc::clone(&paste)));
+        press_enter(&mut app);
+        app.update();
+        talk(2, next);
+        *paste.lock().map_err(|_| "clipboard lock")? = Some(Ok(" now".to_owned()));
+        for _ in 0..3 {
+            app.update();
+        }
+        let mut told = Vec::new();
+        while let Ok(command) = commands.try_recv() {
+            match command {
+                PlayCommand::NpcTalk(intent) => told.push(intent.npc_actor),
+                PlayCommand::ChatComposer(..) | PlayCommand::ChatPublic(_) => {
+                    return Err("the line was said aloud".into());
+                }
+                _ => {}
+            }
+        }
+        let expected: Vec<_> = next.filter(|next| *next == npc(9)).into_iter().collect();
+        assert_eq!(told, expected);
+    }
+    Ok(())
+}

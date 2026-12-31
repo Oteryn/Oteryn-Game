@@ -8,7 +8,7 @@ mod snapshot;
 
 fn parse_toolbar(raw: &str) -> Option<Vec<String>> {
     let ids: Vec<String> = serde_json::from_str(raw).ok()?;
-    if ids.len() > 64
+    if ids.len() > crate::play::ReferencePreferences::MAX_TOOLBAR_BUTTONS
         || ids.iter().enumerate().any(|(i, id)| {
             ids[..i].contains(id)
                 || !ui::toolbar::grid::entries().any(|(_, key, _)| key == id.as_str())

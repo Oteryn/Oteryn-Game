@@ -98,6 +98,8 @@ fn run_window(directory: &Path, args: &[OsString], state: Maintenance) {
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
+            .build()
+            .disable::<bevy::ui_widgets::ButtonPlugin>()
             .set(AssetPlugin {
                 file_path: assets
                     .as_deref()
@@ -134,9 +136,10 @@ fn ui_assets(directory: &Path, args: &[OsString]) -> Option<PathBuf> {
         .map(PathBuf::from);
     let release = crate::updater::read_release_pointer(directory)
         .ok()
-        .map(|current| current.trim().to_owned())
-        .filter(|current| crate::updater::release_directory(current))
-        .map(|current| directory.join("releases").join(current).join("ui-assets"));
+        .and_then(|pointer| {
+            let current = crate::updater::active_release(&pointer)?;
+            Some(directory.join("releases").join(current).join("ui-assets"))
+        });
     explicit
         .into_iter()
         .chain(std::env::var_os("OTERYN_UI_ASSETS").map(PathBuf::from))
@@ -162,7 +165,8 @@ fn start(directory: PathBuf, channel: &str, action: Action) -> Receiver<Outcome>
 }
 
 fn install(app: &mut App, state: Maintenance) {
-    app.add_message::<AppExit>()
+    app.add_plugins(super::primary_button::PrimaryButtonPlugin)
+        .add_message::<AppExit>()
         .add_message::<WindowCloseRequested>()
         .insert_non_send(state)
         .add_systems(Startup, setup)

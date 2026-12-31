@@ -203,21 +203,21 @@ pub fn apply(
                 }) {
                     return SAVED.into();
                 }
-                prefs.action_keys.0.remove(&slot);
+                // With the chat on, a typing key of the bar belongs to the other chat mode.
+                if prefs.legacy_action_chord(slot, live_context).is_some() {
+                    prefs.action_keys.0.remove(&slot);
+                }
             }
             // Without a key the slot loses the one it has.
             let bind = |prefs: &mut crate::play::ReferencePreferences| {
                 if chord.is_empty() {
-                    prefs.clear_chord(binding.id)
+                    prefs.clear_chord(binding.id, live_context)
                 } else {
                     prefs.take_chord(binding.id, chord)
                 }
             };
             let options_context = prefs.hotkey_contexts.chat_on;
-            let switch_context = !binding.is_extra_action_bar_slot()
-                && !prefs.manual_hotkey_profile
-                && !prefs.chat_context_hotkeys
-                && options_context != live_context;
+            let switch_context = switches_context(&prefs, &binding, live_context);
             if (switch_context && prefs.select_hotkey_context(live_context).is_err())
                 || bind(&mut prefs).is_err()
                 || (switch_context && prefs.select_hotkey_context(options_context).is_err())
@@ -292,6 +292,18 @@ pub fn apply(
         | Edit::Multi => false,
     };
     String::from(if saved { SAVED } else { REFUSED })
+}
+
+/// Whether the edit goes to the key set of the live chat mode, which Options does not show now.
+pub(super) fn switches_context(
+    prefs: &crate::play::ReferencePreferences,
+    binding: &crate::play::PreferenceBinding,
+    live_context: bool,
+) -> bool {
+    !binding.is_extra_action_bar_slot()
+        && !prefs.manual_hotkey_profile
+        && !prefs.chat_context_hotkeys
+        && prefs.hotkey_contexts.chat_on != live_context
 }
 
 #[cfg(any(test, feature = "test-support"))]
