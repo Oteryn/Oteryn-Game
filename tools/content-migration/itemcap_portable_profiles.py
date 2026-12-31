@@ -552,7 +552,7 @@ def plan(root, existing, outcomes=None):
             # definition is our own: complete_ordinary_numbered_keys adds it after
             # this owner, so it must not count as another source's claim on a replay.
             definition = copy.deepcopy(definition)
-            definition["semantics"]["classification"] = NA
+            definition["semantics"]["classification"] = UNKNOWN
         facts = target["facts"]
         expiry = (facts or {}).get("expiry", {})
         edge = bindings.get(str(expiry.get("target")))

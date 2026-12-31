@@ -104,9 +104,9 @@ class CallbackOwnerInventoryTests(unittest.TestCase):
     def test_missing_commented_or_monolithic_runtime_guards_are_refused(self):
         # Staging's q115 train 3 runtime guards include its 55 main-owner callbacks.
         guards = (
-            'assert_eq!((callbacks.len(), phase_callbacks.len()), (256, 2));',
+            'assert_eq!((callbacks.len(), phase_callbacks.len()), (257, 2));',
             'assert!(keys.is_disjoint(&phase_keys));',
-            'assert_eq!(keys.len() + phase_keys.len(), 258);',
+            'assert_eq!(keys.len() + phase_keys.len(), 259);',
         )
         for guard in guards:
             self.assertEqual(self.fixture.count(guard), 1)
