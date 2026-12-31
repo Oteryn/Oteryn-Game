@@ -231,3 +231,23 @@ pub(super) fn locks(
         }
     }
 }
+
+/// `UIMiniWindow:minimize` turns the button round: it restores a minimised window.
+pub(super) fn minimise_icons(
+    state: Res<SidebarWidgets>,
+    mut buttons: Query<(&TitleButton, &mut art::ArtSlot)>,
+) {
+    for (button, mut slot) in &mut buttons {
+        let TitleButton::Minimise(widget) = *button else {
+            continue;
+        };
+        let key = if state.entry(widget).is_some_and(|entry| entry.minimised) {
+            "widget-maximise"
+        } else {
+            "widget-minimise"
+        };
+        if slot.key != key {
+            slot.show(key);
+        }
+    }
+}

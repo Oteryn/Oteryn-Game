@@ -432,8 +432,14 @@ fn choose(
             },
         ),
         Choice::Distribute(choices) => {
-            let containers = carried_containers(play);
             commands.entity(choices).despawn_children();
+            if let Some(reason) = pick::needs_premium(play) {
+                text(&mut commands, &skins, choices, reason);
+                return;
+            }
+            let containers = carried_containers(play);
+            let bags: Vec<_> = containers.values().flatten().map(|bag| bag.get()).collect();
+            let names = play.link.item_names(&bags);
             if containers.is_empty() {
                 text(
                     &mut commands,
@@ -449,15 +455,19 @@ fn choose(
                     choices,
                     *key,
                     Choice::From(handle),
-                    &definition.map_or_else(
-                        || format!("{} ({handle})", label_for("Container")),
-                        |definition| format!("{} #{definition} ({handle})", label_for("Container")),
-                    ),
+                    &match definition {
+                        Some(definition) => match names.get(&definition.get()) {
+                            Some(name) => format!("{name} ({handle})"),
+                            None => format!("{} #{definition} ({handle})", label_for("Container")),
+                        },
+                        None => format!("{} ({handle})", label_for("Container")),
+                    },
                 );
             }
         }
         Choice::From(handle) => {
-            if carried_containers(play).contains_key(&handle) {
+            if pick::needs_premium(play).is_none() && carried_containers(play).contains_key(&handle)
+            {
                 play.link.quick_loot_dispatch_bound(
                     panel,
                     Kind::Request(Action::Managed(DestinationEdit::Distribute(handle))),

@@ -152,9 +152,13 @@ fn docked_style_tracks_changes_and_restores_saved_size() -> TestResult {
 fn a_low_window_keeps_the_lower_widgets() -> TestResult {
     use crate::bevy_shell::ui::toolbar::widget_styles::Current;
     let fixture = tempfile::tempdir()?;
-    for (index, (size, expected)) in [((1280, 720), 131.), ((1920, 1080), 131.), ((1920, 1440), 329.)]
-        .into_iter()
-        .enumerate()
+    for (index, (size, expected)) in [
+        ((1280, 720), 131.),
+        ((1920, 1080), 131.),
+        ((1920, 1440), 329.),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let path = fixture.path().join(format!("low-{index}.json"));
         let mut app = playing_app_with(path, size, |_| {})?;
@@ -181,6 +185,12 @@ fn title_buttons_minimise_to_the_header_and_close_the_widget() -> TestResult {
     })?;
     activate(&mut app, minimise);
     assert_eq!(frame_node(&mut app, Widget::Skills)?.height, px(MINIMISED));
+    let picture = |app: &App| {
+        app.world()
+            .get::<crate::bevy_shell::game_ui::art::ArtSlot>(minimise)
+            .map(|slot| slot.key.clone())
+    };
+    assert_eq!(picture(&app).as_deref(), Some("widget-maximise"));
     let body = entity_with::<Body>(&mut app, |body| body.0 == Widget::Skills)?;
     assert_eq!(
         app.world().get::<Node>(body).ok_or("body")?.display,
@@ -188,6 +198,7 @@ fn title_buttons_minimise_to_the_header_and_close_the_widget() -> TestResult {
     );
     activate(&mut app, minimise);
     assert_eq!(frame_node(&mut app, Widget::Skills)?.height, Val::Auto);
+    assert_eq!(picture(&app).as_deref(), Some("widget-minimise"));
     assert_eq!(
         app.world().get::<Node>(body).ok_or("body")?.height,
         px(131.)
@@ -341,6 +352,20 @@ fn the_bottom_edge_resizes_the_content_within_bounds() -> TestResult {
         pointer: pointer.clone(),
         button: PointerButton::Primary,
         hit: hit.clone(),
+    });
+    // Another button that is pressed and let go meanwhile leaves the resize alone.
+    app.world_mut().trigger(PointerDrag {
+        entity: handle,
+        pointer: pointer.clone(),
+        button: PointerButton::Secondary,
+        distance: Vec2::new(0., 200.),
+        delta: Vec2::ZERO,
+    });
+    app.world_mut().trigger(PointerDragEnd {
+        entity: handle,
+        pointer: pointer.clone(),
+        button: PointerButton::Secondary,
+        distance: Vec2::new(0., 200.),
     });
     for (distance, height) in [(25., 100.), (-1000., 80.), (1000., 600.)] {
         app.world_mut().trigger(PointerDrag {

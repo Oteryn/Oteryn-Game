@@ -3,7 +3,7 @@ mod destinations;
 mod pick;
 mod search;
 pub(super) use pick::watch as watch_pick;
-pub(super) use search::project as filter_items;
+pub(super) use search::{Search, Typed, project as filter_items};
 
 fn pl() -> bool {
     use oteryn_client_ui::localization::{Language, current};
@@ -162,6 +162,7 @@ pub(super) fn render(
     key: Key,
     panel: &Panel,
     names: &item_facts::Names,
+    typed: &Typed,
 ) {
     if let Some(content) = widgets.content.take() {
         commands.entity(content).despawn();
@@ -249,7 +250,7 @@ pub(super) fn render(
             BorderColor::all(Color::srgb_u8(27, 27, 27)),
         ))
         .id();
-    search::spawn(commands, skins, right);
+    search::spawn(commands, skins, right, typed);
     let items = scrolling(commands, right, "quick_loot.items", 2);
     text(commands, skins, filters, "QuickLoot filter");
     button(

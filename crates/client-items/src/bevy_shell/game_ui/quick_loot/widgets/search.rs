@@ -14,13 +14,20 @@ pub(in crate::bevy_shell::game_ui::quick_loot) struct Item {
     pub name: String,
 }
 
-fn empty_field() -> EditableText {
-    let mut field = EditableText::new("");
+/// What the player typed, for the field of the next drawing.
+#[derive(Default)]
+pub(in crate::bevy_shell::game_ui::quick_loot) struct Typed {
+    pub text: String,
+    pub focused: bool,
+}
+
+fn field(text: &str) -> EditableText {
+    let mut field = EditableText::new(text);
     field.max_characters = Some(40);
     field
 }
 
-pub(super) fn spawn(commands: &mut Commands, skins: &Skins, parent: Entity) {
+pub(super) fn spawn(commands: &mut Commands, skins: &Skins, parent: Entity, typed: &Typed) {
     let line = row_node(commands, parent);
     commands.entity(line).try_insert((
         Node {
@@ -37,13 +44,12 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, parent: Entity) {
         BackgroundColor(Color::srgb_u8(59, 59, 59)),
     ));
     text(commands, skins, line, if pl() { "Szukaj" } else { "Find" });
-    let field = empty_field();
     let input = commands
         .spawn((
             Search,
             Name::new("quick_loot.search"),
             TextInput,
-            field,
+            field(&typed.text),
             TabIndex(0),
             source::font(skins.font.clone(), false),
             TextColor(source::TEXT_COLOR),
@@ -59,6 +65,11 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, parent: Entity) {
             },
         ))
         .id();
+    if typed.focused {
+        commands
+            .entity(input)
+            .try_insert(bevy::input_focus::AutoFocus);
+    }
     let reset = commands
         .spawn((
             Name::new("quick_loot.reset"),
@@ -67,7 +78,7 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, parent: Entity) {
         .observe(
             move |event: On<Activate>, guard: ModalGuard, mut commands: Commands| {
                 if guard.allows(event.entity) {
-                    commands.entity(input).try_insert(empty_field());
+                    commands.entity(input).try_insert(field(""));
                 }
             },
         )

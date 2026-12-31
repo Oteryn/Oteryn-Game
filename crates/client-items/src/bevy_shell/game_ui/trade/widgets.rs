@@ -1,4 +1,5 @@
 use super::{super::projection::ItemArtwork, *};
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     ui::InteractionDisabled,
@@ -367,6 +368,24 @@ fn artwork(commands: &mut Commands, offer: Offer, show_count: bool) -> Option<En
 fn status(panel: &PlayerTradePanel) -> String {
     let mut lines = Vec::new();
     if let Some(state) = &panel.state {
+        if trade_phase(panel).active() {
+            let [own, partner] = state.accepted;
+            if own {
+                lines.push(
+                    context_caption("You have accepted the trade.", "Zaakceptowano wymianę.")
+                        .to_owned(),
+                );
+            }
+            if partner {
+                lines.push(
+                    context_caption(
+                        "The other player has accepted the trade.",
+                        "Drugi gracz zaakceptował wymianę.",
+                    )
+                    .to_owned(),
+                );
+            }
+        }
         for text in [&state.message, &state.look] {
             if !text.is_empty() {
                 lines.push(text.clone());

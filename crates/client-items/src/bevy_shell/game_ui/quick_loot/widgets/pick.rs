@@ -15,6 +15,11 @@ fn refused(play: &crate::bevy_shell::owner::ActivePlay, target: Target) -> Optio
     if target.kind == DestinationKind::Loot && target.category.is_none() {
         return None;
     }
+    needs_premium(play)
+}
+
+/// Why a premium order of this window is not sent now.
+pub(super) fn needs_premium(play: &crate::bevy_shell::owner::ActivePlay) -> Option<&'static str> {
     let (selected, premium) = play.link.quick_loot_premium();
     (selected && premium != Some(true)).then(|| {
         oteryn_client_ui::localization::tr("Premium access has expired or could not be confirmed.")

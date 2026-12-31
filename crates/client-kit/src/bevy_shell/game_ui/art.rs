@@ -34,6 +34,12 @@ impl ArtSlot {
     pub fn path(&self) -> String {
         format!("{DIRECTORY}{}.png", self.key)
     }
+    /// Draws the picture of this key from now on.
+    pub fn show(&mut self, key: &str) {
+        key.clone_into(&mut self.key);
+        self.handle = None;
+        self.fallback_only = false;
+    }
 }
 /// The text a slot shows until its image has loaded.
 #[derive(Component)]

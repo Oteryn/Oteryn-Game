@@ -168,6 +168,32 @@ fn accept_never_takes_a_counter_offer_that_changed_under_the_pointer() -> TestRe
     })
 }
 
+/// The words of the server may be empty while only the acceptance changes.
+#[test]
+fn the_trade_tells_that_the_partner_accepted() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, outbox| {
+            outbox.bevy_trade_initialize(Some(both_offers(FIRST, 1)?));
+            Ok(())
+        })?;
+        let told = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| text.0.contains("The other player has accepted the trade."))
+        };
+        client.app.update();
+        assert!(!told(&mut client.app));
+        let accepted = player_trade::State {
+            accepted: [false, true],
+            ..both_offers(FIRST, 1)?
+        };
+        publish(&client.outbox, 2, accepted);
+        client.wait("the acceptance", told)
+    })
+}
+
 fn cell(app: &mut App, kind: Kind) -> Option<Entity> {
     let world = app.world_mut();
     world
