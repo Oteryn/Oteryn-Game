@@ -39,7 +39,8 @@ pub fn install(app: &mut App) {
 /// The generation and, once the tracker was restored, its settings.
 type Kept = Option<(u64, Option<(bool, bool, bool)>)>;
 
-/// The tracker opens again with its settings at the next login of the character.
+/// The tracker has its settings again at the next login of the character, and opens if it was
+/// open.
 fn remember(owner: NonSend<HostOwner>, mut last: Local<Kept>) {
     let Some(play) = &owner.play else {
         *last = None;
@@ -47,8 +48,8 @@ fn remember(owner: NonSend<HostOwner>, mut last: Local<Kept>) {
     };
     let generation = owner.generation();
     if last.is_none_or(|(old, _)| old != generation) {
-        if let Some((true, auto_add, auto_remove)) = owner.recall("quest_tracker") {
-            play.link.quest_restore_tracker(auto_add, auto_remove);
+        if let Some((open, auto_add, auto_remove)) = owner.recall("quest_tracker") {
+            play.link.quest_restore_tracker(open, auto_add, auto_remove);
         }
         *last = Some((generation, Some(play.link.quest_tracker_settings())));
         return;

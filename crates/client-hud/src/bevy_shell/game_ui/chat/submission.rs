@@ -1,7 +1,10 @@
 //! A submitted editor waits for Bevy's queued edits without changing its destination.
 use super::*;
 use crate::bevy_shell::pending_text::{self, FailedPastes};
-use oteryn_client_ui::chat::{ChannelDialog, ChannelTab};
+use oteryn_client_ui::{
+    chat::{ChannelDialog, ChannelTab},
+    npc_dialogue::EntityRef,
+};
 
 #[derive(Clone)]
 pub struct Pending {
@@ -12,6 +15,8 @@ pub struct Pending {
     tab: ConsoleTab,
     channel: Option<ChannelTab>,
     dialog: ChannelDialog,
+    /// The NPC that a line of the NPCs tab is for; without one it is said aloud.
+    npc: Option<EntityRef>,
     focus_message: bool,
 }
 impl Pending {
@@ -30,6 +35,13 @@ pub struct Awaiting {
     drafts: u64,
 }
 
+/// The NPC the player talks to in the selected NPCs tab.
+fn listener(link: &crate::play::PlayLink, channel: Option<&ChannelTab>) -> Option<EntityRef> {
+    let dialogue = link.npc_dialogue_panel();
+    dialogue
+        .target
+        .filter(|_| dialogue.open && channel == Some(&ChannelTab::Npc))
+}
 fn editing(text: &EditableText) -> bool {
     text.pending_paste.is_some()
         || text
@@ -52,7 +64,9 @@ pub fn request(
         return false;
     }
     let panel = play.link.chat_panel();
+    let npc = listener(&play.link, panel.console.current.as_ref());
     let pending = Pending {
+        npc,
         entity,
         generation: owner.generation(),
         field,
@@ -98,7 +112,12 @@ fn perform(
             };
             // The outgoing intent already carries the chosen voice. Reset only after
             // enqueue succeeded, never on a failed or still-queued editor submission.
-            if pending.channel.is_none() {
+            let aloud = match pending.channel {
+                None | Some(ChannelTab::Loot | ChannelTab::ServerLog) => true,
+                Some(ChannelTab::Npc) => pending.npc.is_none(),
+                Some(_) => false,
+            };
+            if aloud {
                 state.mode = widgets::after_local_send(pending.mode, &submitted);
             }
             // `sendCurrentMessage` of OTClient's console clears the field and remembers the line
@@ -154,6 +173,8 @@ pub fn finish(
         || state.mode != pending.mode
         || panel.console.tab != pending.tab
         || panel.console.current != pending.channel
+        || (pending.field == Field::Message
+            && listener(&play.link, pending.channel.as_ref()) != pending.npc)
         || (pending.field == Field::Recipient && panel.console.dialog != pending.dialog)
     {
         return;

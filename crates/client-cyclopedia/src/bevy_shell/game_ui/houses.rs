@@ -74,6 +74,13 @@ enum Asked {
     Players,
 }
 
+/// The second command of an access list. It follows the first one, the window open or not.
+pub struct Ranks {
+    house: String,
+    subowners: bool,
+    text: String,
+}
+
 #[derive(Resource, Default)]
 pub struct HouseWindow {
     generation: Option<u64>,
@@ -103,7 +110,7 @@ pub struct HouseWindow {
     /// The players and the guilds of that list as the server sent them.
     loaded: [String; 2],
     /// The guilds and ranks to save after the players of the subowner or guest list.
-    pub ranks: Option<(bool, String)>,
+    pub ranks: Option<Ranks>,
     /// A pressed button of the form waits these frames for the typed text.
     pub act: Option<(Act, u8)>,
     asked: Option<Asked>,
@@ -118,6 +125,12 @@ impl HouseWindow {
     }
     /// Opens or closes the tab; it always opens with the player's own houses.
     pub fn navigate(&mut self, open: bool, generation: u64) {
+        let ranks = (self.ranks.take()).filter(|_| self.generation == Some(generation));
+        let (sent, activity) = if ranks.is_some() {
+            (self.sent.take(), self.activity)
+        } else {
+            (None, None)
+        };
         *self = Self {
             generation: Some(generation),
             open,
@@ -125,6 +138,10 @@ impl HouseWindow {
             language: self.language,
             question: self.question,
             shown: std::mem::take(&mut self.shown),
+            own: true,
+            ranks,
+            sent,
+            activity,
             stale: true,
             repaint: true,
             ..Self::default()

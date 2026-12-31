@@ -27,13 +27,8 @@ pub fn request(panel: &mut ChatPanel, mode: Mode, recipient: &str) -> Option<Cha
             text: panel.text.clone(),
         }
     } else {
-        let mode = match mode {
-            Mode::Whisper => ChatSpeechMode::Whisper,
-            Mode::Yell => ChatSpeechMode::Yell,
-            _ => ChatSpeechMode::Say,
-        };
         ChatIntent::Say {
-            mode,
+            mode: speech(mode),
             text: panel.text.clone(),
         }
     };
@@ -42,8 +37,17 @@ pub fn request(panel: &mut ChatPanel, mode: Mode, recipient: &str) -> Option<Cha
     Some(intent)
 }
 
+fn speech(voice: Mode) -> ChatSpeechMode {
+    match voice {
+        Mode::Whisper => ChatSpeechMode::Whisper,
+        Mode::Yell => ChatSpeechMode::Yell,
+        _ => ChatSpeechMode::Say,
+    }
+}
+
 /// Send the composer text to the selected channel tab; `None` while a fixed tab is selected.
-pub fn channel_request(panel: &mut ChatPanel) -> Option<ChatIntent> {
+/// The voice is for a tab that takes no text of its own.
+pub fn channel_request(panel: &mut ChatPanel, voice: Mode) -> Option<ChatIntent> {
     use super::ChannelTab;
     if panel.selected
         && !panel.pending
@@ -65,7 +69,7 @@ pub fn channel_request(panel: &mut ChatPanel) -> Option<ChatIntent> {
     let intent = match channel {
         // Receive-only tabs redirect typed text to local chat, as the Global client does.
         ChannelTab::Loot | ChannelTab::ServerLog | ChannelTab::Npc => ChatIntent::Say {
-            mode: ChatSpeechMode::Say,
+            mode: speech(voice),
             text,
         },
         ChannelTab::Guild => return crate::chat_guild_room::request(panel),

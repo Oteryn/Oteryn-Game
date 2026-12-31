@@ -251,6 +251,50 @@ fn house_list_window_shortcut_save_and_session_cleanup() -> TestResult {
     })
 }
 
+/// The window closes between the two commands of one list, and may be open again by the answer.
+#[test]
+fn the_guilds_of_a_list_are_saved_after_the_window_closed() -> TestResult {
+    scenario(|| {
+        for reopened in [false, true] {
+            let mut live = guests(SIZES[0])?;
+            typed(&mut live, MEMBERS, FRIEND_ID)?;
+            let ranks = ["@Explorers", "Officer@Explorers"];
+            lines(&mut live, ranks)?;
+            press(&mut live, Act::Submit)?;
+            // The first command is on its way.
+            live.client.wait("the players sent", |app| {
+                Live::play(app).is_some_and(|play| play.link.house_panel().model.pending.is_some())
+            })?;
+            live.client
+                .option_press("Close", |app| button_captioned(app, "Close"))?;
+            live.client
+                .wait("the closed window", |app| window(app).is_none())?;
+            if reopened {
+                open(&mut live);
+                live.client
+                    .wait("the window again", |app| window(app).is_some())?;
+            }
+            members_saved(&mut live, 4, vec![FRIEND])?;
+            if reopened {
+                sale(&mut live, &HouseSaleRequest::catalogue(String::new()))?;
+            }
+            let (_, payload) = live.request(COMMAND_TYPE_HOUSE_GUILD_ACL)?;
+            let intent = decode_house_guild_acl(&payload).map_err(|error| format!("{error:?}"))?;
+            assert_eq!(intent.house, VILLAGE_1);
+            assert_eq!(
+                intent.action,
+                HouseAction::GuildAcl {
+                    subowners: false,
+                    revision: 5,
+                    rules: ranks.map(str::to_owned).to_vec(),
+                    ordered: false,
+                }
+            );
+        }
+        Ok(())
+    })
+}
+
 /// The door is the one the player stands at.
 #[test]
 fn the_door_list_is_saved_for_the_door_that_was_named() -> TestResult {

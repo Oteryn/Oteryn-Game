@@ -146,7 +146,7 @@ fn enqueue_message(
     }
     // A selected channel tab receives the composer text; the fixed tabs use the speech modes.
     let intent = if mailbox.chat.console.current.is_some() {
-        oteryn_client_ui::chat::channel_request(&mut mailbox.chat)
+        oteryn_client_ui::chat::channel_request(&mut mailbox.chat, mode)
     } else {
         request(&mut mailbox.chat, mode, recipient)
     };

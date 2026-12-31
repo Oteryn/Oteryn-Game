@@ -653,7 +653,7 @@ mod channels {
 
         chat.text = "hello".into();
         assert_eq!(
-            channel_request(&mut chat),
+            channel_request(&mut chat, Mode::Say),
             Some(ChatIntent::Private {
                 recipient_name: "bryn".into(),
                 text: "hello".into()
@@ -662,7 +662,7 @@ mod channels {
         chat.pending = false;
         chat.console.open_channel(ChannelTab::Private(100));
         assert_eq!(
-            channel_request(&mut chat),
+            channel_request(&mut chat, Mode::Say),
             Some(ChatIntent::PrivateChannel(PrivateChannelIntent::Say {
                 channel_id: 100,
                 text: "hello".into()
@@ -671,7 +671,7 @@ mod channels {
         chat.pending = false;
         chat.console.open_channel(ChannelTab::Room(ChatRoom::Help));
         assert_eq!(
-            channel_request(&mut chat),
+            channel_request(&mut chat, Mode::Say),
             Some(ChatIntent::Room {
                 room: ChatRoom::Help,
                 text: "hello".into()
@@ -679,7 +679,7 @@ mod channels {
         );
         chat.pending = false;
         chat.console.select(ConsoleTab::All);
-        assert_eq!(channel_request(&mut chat), None);
+        assert_eq!(channel_request(&mut chat, Mode::Say), None);
     }
 
     #[test]
@@ -757,7 +757,7 @@ mod channels {
         assert!(text.contains("guild hello") && !text.contains("local hello"));
         chat.text = "for the guild".into();
         assert_eq!(
-            crate::chat::channel_request(&mut chat),
+            crate::chat::channel_request(&mut chat, Mode::Say),
             Some(ChatIntent::Guild {
                 text: "for the guild".into()
             })
@@ -801,7 +801,7 @@ mod channels {
         // Typing in a local tab speaks locally; nothing is sent to a channel.
         chat.text = "hi".into();
         assert!(matches!(
-            channel_request(&mut chat),
+            channel_request(&mut chat, Mode::Say),
             Some(ChatIntent::Say { .. })
         ));
         assert_eq!(close_current(&mut chat, &mut public, &mut private), None);

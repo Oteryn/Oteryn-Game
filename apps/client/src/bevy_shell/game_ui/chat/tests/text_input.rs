@@ -533,3 +533,29 @@ fn enter_while_composing_does_not_send() -> TestResult {
     assert!(sent(&mut commands).is_none());
     Ok(())
 }
+/// The Server Log takes no text: the line is said aloud in the chosen voice, once.
+#[test]
+fn a_whisper_from_the_server_log_is_whispered_once() -> TestResult {
+    use oteryn_client_ui::chat::{ChannelEntry, ChannelTab, Mode};
+    let (mut app, _editor, mut commands) = app()?;
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .chat_open_entry(&ChannelEntry::Local(ChannelTab::ServerLog));
+    app.world_mut().resource_mut::<ChatState>().mode = Mode::Whisper;
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    app.update();
+    let sent = sent(&mut commands).ok_or("speech")?;
+    assert!(
+        matches!(
+            &sent,
+            ChatIntent::Say { mode: oteryn_session::ChatSpeechMode::Whisper, text } if text == "hell"
+        ),
+        "{sent:?}"
+    );
+    assert_eq!(app.world().resource::<ChatState>().mode, Mode::Say);
+    Ok(())
+}

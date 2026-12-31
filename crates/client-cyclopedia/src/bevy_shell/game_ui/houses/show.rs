@@ -170,6 +170,8 @@ impl HouseWindow {
                 caption("You do not own a house.")
             } else if ownership.pending() || self.own {
                 caption("Waiting for the server")
+            } else if !ownership.feedback.is_empty() {
+                caption("The server refused the action")
             } else {
                 ""
             }
