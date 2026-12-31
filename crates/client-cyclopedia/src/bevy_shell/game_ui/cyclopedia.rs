@@ -1,4 +1,5 @@
 //! Character Cyclopedia over the retained capability-199 owner and confirmed rows.
+mod achievements;
 pub mod artwork;
 mod draw;
 mod hints;
@@ -18,6 +19,7 @@ use super::{
 };
 use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 use oteryn_client_runtime::cyclopedia_character::{CharacterTab, items::Location};
+use oteryn_client_ui::account_achievements::AchievementSort;
 use oteryn_client_ui::cyclopedia_character::{
     AugmentIntent, BadgeFilter, CyclopediaCharacterPanel, FeedbackTab, Intent,
 };
@@ -217,6 +219,8 @@ pub enum Kind {
     /// Toggles the public visibility of one of the player's own earned badges.
     BadgeVisibility(u8),
     BadgeFilter(BadgeFilter),
+    /// Orders the achievements on the page.
+    AchievementSort(AchievementSort),
     Wheel,
     XpBoost,
     Blessings,
@@ -300,6 +304,7 @@ struct State {
     grid: bool,
     group: Group,
     outfit: bool,
+    achievement_sort: AchievementSort,
     /// The places whose amounts the rows add up.
     places: Places,
     asked: Option<Asked>,
@@ -521,6 +526,7 @@ fn project(
     };
     let xp_unavailable = state.xp_unavailable && tab == Tab::General;
     let (group, outfit) = (state.group, state.outfit);
+    let achievement_sort = state.achievement_sort;
     let own_holdings = panel.holdings_selected && panel.target.is_none();
     let counted = if own_holdings {
         state.places
@@ -581,6 +587,7 @@ fn project(
             grid,
             group,
             outfit,
+            achievement_sort,
             checked,
             counted,
             facts: &facts,
@@ -641,6 +648,11 @@ fn perform(
         }
         Kind::Outfit => {
             state.outfit = !state.outfit;
+            state.projection_dirty = true;
+            return;
+        }
+        Kind::AchievementSort(sort) => {
+            state.achievement_sort = sort;
             state.projection_dirty = true;
             return;
         }
@@ -791,6 +803,7 @@ fn perform(
         | Kind::HoldingsLayout
         | Kind::Group(_)
         | Kind::Outfit
+        | Kind::AchievementSort(_)
         | Kind::HoldingsFilter
         | Kind::HoldingsLocation(_) => {
             return;

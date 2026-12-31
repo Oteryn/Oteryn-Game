@@ -804,6 +804,8 @@ mod character_cases;
 #[path = "opening_cases.rs"]
 mod opening_cases;
 
+#[path = "achievement_sort_cases.rs"]
+mod achievement_sort_cases;
 #[path = "purchase_cases.rs"]
 mod purchase_cases;
 

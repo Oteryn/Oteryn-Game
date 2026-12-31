@@ -96,6 +96,7 @@ pub(super) struct Scene<'a> {
     pub group: Group,
     /// The outfit takes the place of the equipment.
     pub outfit: bool,
+    pub achievement_sort: AchievementSort,
     /// The marked check boxes, and the places whose amounts are added up.
     pub checked: Places,
     pub counted: Places,
@@ -180,6 +181,9 @@ pub(super) fn render(
     if tab == Tab::Character(CharacterTab::Achievements) {
         if let Some(completion) = panel.achievement_completion {
             achievement_controls(commands, skin, content, control, panel, completion);
+        }
+        if panel.achievements.page.is_some() {
+            achievements::sort_controls(commands, skin, content, control, scene.achievement_sort);
         }
         let achievements = &panel.achievements;
         let page_limit_reached = panel.achievement_completion.is_none()
@@ -499,7 +503,11 @@ fn page_rows(
         Tab::Items => holdings::rows(draw, rows, panel, scene),
         Tab::Familiars | Tab::Character(CharacterTab::Appearances) => looks(draw, rows, tab, panel),
         Tab::Character(CharacterTab::Achievements) | Tab::Badges | Tab::Titles => {
-            let lines = rows::project(tab, panel);
+            let lines = if tab == Tab::Character(CharacterTab::Achievements) {
+                achievements::lines(panel, scene.achievement_sort)
+            } else {
+                rows::project(tab, panel)
+            };
             for line in &lines {
                 draw.cell(rows, line.as_str(), percent(100.), value_ink());
             }

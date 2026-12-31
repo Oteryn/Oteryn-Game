@@ -1,4 +1,4 @@
-use super::{CharacterTab, CyclopediaCharacterPanel, Tab};
+use super::{AchievementSort, CharacterTab, CyclopediaCharacterPanel, Tab};
 use oteryn_client_ui::cyclopedia_character as model;
 
 /// The title of a vocation in the language of the client.
@@ -210,46 +210,7 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
             rows
         }
         Tab::Character(CharacterTab::Achievements) => {
-            let Some(page) = &panel.achievements.page else {
-                return Vec::new();
-            };
-            let mut rows = Vec::new();
-            if panel.achievement_completion.is_some()
-                && let Some((_, name)) = &panel.achievement_profile
-            {
-                rows.push(name.clone());
-            }
-            rows.push(oteryn_client_ui::lfmt!(
-                "{} points | {} earned",
-                page.total_points,
-                page.fact_count
-            ));
-            let confirmed =
-                if panel.achievement_completion.is_none() && panel.achievements.catalog.ready {
-                    &panel.achievements.catalog.rows
-                } else {
-                    &page.rows
-                };
-            rows.extend(confirmed.iter().map(|r| {
-                if panel.achievement_completion.is_some() && r.earned_at == 0 {
-                    return oteryn_client_ui::lfmt!(
-                        "{} | Grade {} | {} points | Not completed\n{}",
-                        r.name,
-                        r.grade,
-                        r.points,
-                        r.description
-                    );
-                }
-                oteryn_client_ui::lfmt!(
-                    "{} | Grade {} | {} points | Earned: {}\n{}",
-                    r.name,
-                    r.grade,
-                    r.points,
-                    oteryn_client_ui::house::format_ownership_date(r.earned_at),
-                    r.description
-                )
-            }));
-            rows
+            super::achievements::lines(panel, AchievementSort::default())
         }
         Tab::Character(CharacterTab::Appearances) | Tab::Familiars => gallery_entries(tab, panel)
             .into_iter()
