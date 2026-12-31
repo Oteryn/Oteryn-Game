@@ -159,6 +159,21 @@ pub fn activate(owner: &mut HostOwner, state: &mut State, action: &Control, inpu
     state.dirty = true;
 }
 
+/// Whether the draft is still what the preset holds.
+pub(super) fn shown(
+    state: &State,
+    draft: &[String],
+    (fields, riding): &([String; 4], Option<bool>),
+) -> bool {
+    draft.starts_with(fields)
+        && state
+            .preset_riding
+            .is_none_or(|now| Some(now) == wish(fields, *riding))
+}
+/// A preset without a mount never asks to ride.
+fn wish(fields: &[String; 4], riding: Option<bool>) -> Option<bool> {
+    riding.map(|value| value && !fields[2].is_empty())
+}
 /// Puts a saved preset into the draft.
 pub(super) fn apply(
     link: &crate::play::PlayLink,
@@ -175,7 +190,7 @@ pub(super) fn apply(
     {
         return false;
     }
-    state.preset_riding = riding.map(|value| value && !fields[2].is_empty());
+    state.preset_riding = wish(fields, *riding);
     state.preset = Some(name.to_owned());
     true
 }

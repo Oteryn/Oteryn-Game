@@ -307,3 +307,108 @@ fn review_summary_row_requires_inspecting_the_weapon() -> Result {
     assert_eq!(inspected.last_request, Some(Request::Catalogue(259)));
     Ok(())
 }
+
+/// The Sword with both levels saved and what its first slot holds.
+fn shaped_sword(slot: Option<bool>) -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
+    let (mut app, mut commands, outbox) = app()?;
+    outbox.bevy_proficiency_state_initialize();
+    app.update();
+    click(&mut app, |kind| matches!(kind, Kind::Refresh))?;
+    assert_eq!(command(&outbox, &mut commands)?.kind, 660);
+    let mut page = catalogue(400);
+    page.entries[0].levels[1].selected = Some(0);
+    publish(&outbox, &page)?;
+    app.update();
+    // The reading of the slots follows the catalogue by itself or with the choice of the weapon.
+    click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))?;
+    app.update();
+    assert_eq!(command(&outbox, &mut commands)?.kind, 732);
+    reply(&outbox, 2, first_slot(9, slot)?);
+    app.update();
+    Ok((app, commands, outbox))
+}
+
+#[test]
+fn no_perk_is_lost_when_a_slot_shapes_one_of_the_levels() -> Result {
+    let (mut app, mut commands, _) = shaped_sword(Some(false))?;
+    let refusal = "A slot shapes level 1. Clear the slot before you change this perk.";
+    assert!(!says(&mut app, refusal));
+    click(&mut app, |kind| matches!(kind, Kind::Reset))?;
+    app.update();
+    assert!(says(&mut app, refusal));
+    assert!(commands.try_recv().is_err(), "a part of the reset was sent");
+    click(&mut app, |kind| matches!(kind, Kind::Perk(0, 1)))?;
+    click(&mut app, |kind| matches!(kind, Kind::Apply))?;
+    app.update();
+    assert!(says(&mut app, refusal));
+    assert!(commands.try_recv().is_err(), "a refused perk was sent");
+    Ok(())
+}
+
+#[test]
+fn an_occupied_slot_offers_only_what_the_server_accepts() -> Result {
+    let enabled = |app: &mut App, wanted: Kind| {
+        control(app, |kind| kind == wanted).is_some_and(|entity| {
+            app.world()
+                .get::<bevy::ui::InteractionDisabled>(entity)
+                .is_none()
+        })
+    };
+    for offered in [false, true] {
+        let (mut app, _commands, _) = shaped_sword(Some(offered))?;
+        show_shaping(&mut app)?;
+        for step in [Intent::RankUp, Intent::OrbRank, Intent::ReshapeOffer] {
+            assert_eq!(enabled(&mut app, Kind::Shape(step)), !offered, "{step:?}");
+        }
+        for level in 0..2 {
+            assert!(!enabled(&mut app, Kind::Modify(level)), "slot 1 is taken");
+        }
+        assert!(says(
+            &mut app,
+            "Choose the empty slot to shape another level."
+        ));
+        click(&mut app, |kind| matches!(kind, Kind::Slot(2)))?;
+        app.update();
+        assert!(!enabled(&mut app, Kind::Modify(0)), "slot 1 shapes level 1");
+        assert!(enabled(&mut app, Kind::Modify(1)));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_refused_read_of_the_slots_is_told_and_repeated_with_refresh() -> Result {
+    let waiting = "Shaping: waiting for the committed slot state";
+    let refused = "The server sent no shaping for this weapon. Refresh asks again.";
+    let (mut app, mut commands, outbox) = app()?;
+    outbox.bevy_proficiency_state_initialize();
+    app.update();
+    click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))?;
+    assert_eq!(command(&outbox, &mut commands)?.kind, 732);
+    app.update();
+    show_shaping(&mut app)?;
+    assert!(says(&mut app, waiting));
+    outbox.bevy_proficiency_result(&GatedCommandResult {
+        command_id: 2,
+        status: CommandStatus::Rejected,
+        server_sequence: 2,
+        payload: vec![],
+    });
+    app.update();
+    assert!(says(&mut app, refused) && !says(&mut app, waiting));
+    click(&mut app, |kind| matches!(kind, Kind::Refresh))?;
+    assert_eq!(command(&outbox, &mut commands)?.kind, 660);
+    publish(&outbox, &catalogue(150))?;
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    link.weapon_proficiency_tick(std::time::Instant::now());
+    assert_eq!(command(&outbox, &mut commands)?.kind, 732);
+    reply(&outbox, 3, first_slot(9, None)?);
+    app.update();
+    assert!(says(&mut app, "Empty"));
+    Ok(())
+}

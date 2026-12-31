@@ -41,13 +41,15 @@ pub(super) fn remember(
     mut last: Local<Option<(u64, Kept)>>,
 ) {
     // The window has just closed or belongs to an earlier session: nothing of it is shown.
-    let Some((generation, _)) = &state.rendered else {
+    let Some((generation, panel)) = &state.rendered else {
         return;
     };
     if *generation != owner.generation() {
         return;
     }
     let layers = &state.playback.layers;
+    // As in OTClient, a changed look is no longer the preset: it does not come back over it.
+    let presets = &owner.settings.preferences.outfit_presets;
     let kept = Kept {
         floor: layers.floor,
         still: !state.playback.moving,
@@ -55,7 +57,11 @@ pub(super) fn remember(
         no_mount: !layers.mount,
         bars: state.show_bars,
         title: state.gallery.title_visible,
-        preset: state.preset.clone(),
+        preset: state.preset.clone().filter(|name| {
+            presets
+                .get(name)
+                .is_some_and(|saved| presets::shown(&state, &panel.fields, saved))
+        }),
     };
     let now = (*generation, kept);
     if last.as_ref() != Some(&now) {

@@ -91,6 +91,10 @@ impl Editor {
     pub(super) fn confirming(&self) -> bool {
         self.confirming
     }
+    /// Why the familiar was refused; the outfit was not sent then.
+    pub(super) fn error(&self) -> Option<&'static str> {
+        self.error
+    }
     /// The name in the window's familiar row.
     pub(super) fn chosen(&self) -> Option<String> {
         self.draft.as_deref().map(appearance_name)

@@ -1,8 +1,9 @@
 //! The second owned familiar is chosen and saved with the mouse over a real session.
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
-    game_ui::live_client_tests::Live,
+    game_ui::live_client_tests::{Live, batch17_script::visible_texts},
 };
+use bevy::prelude::App;
 use oteryn_protocol_oteryn::appearance::{
     Binding, CAPABILITY_APPEARANCE_V1, COMMAND_TYPE_APPEARANCE_CHANGE, Catalogue,
     Change as OutfitChange, Context, EntityRef, Look, OutfitOption, SNAPSHOT_TYPE_APPEARANCE,
@@ -16,6 +17,7 @@ const KEYS: [(&str, u32); 2] = [
     ("oteryn:creature.paladin_familiar", 992),
 ];
 const SAVED: &str = "Knight Familiar (saved)";
+const REFUSED: &str = "The server refused the familiar change";
 const CHOSEN: &str = "Paladin Familiar (selected)";
 
 /// `appearance_change/familiar.rs` of the items dispatch: the granted looks and the saved one.
@@ -146,6 +148,46 @@ fn the_second_familiar_is_saved_only_by_the_answer_of_the_server() -> TestResult
             assert!(!live.says(SAVED));
         }
         Ok(())
+    })
+}
+
+/// The refusal of the familiar also stops the outfit, so every tab has to tell it.
+#[test]
+fn a_refused_familiar_is_told_on_the_outfit_tab() -> TestResult {
+    scenario(|| {
+        let looks = looks(None)?;
+        let mut live = Live::new(
+            SIZES[0],
+            &[
+                6,
+                CAPABILITY_APPEARANCE_V1,
+                CAPABILITY_FAMILIAR_APPEARANCE_V1,
+            ],
+            &[DomainSnapshot {
+                domain_id: STATE_DOMAIN_APPEARANCE,
+                revision: 1,
+                snapshot_type: SNAPSHOT_TYPE_APPEARANCE,
+                payload: &looks,
+            }],
+        )?;
+        live.client.press_chord("Ctrl+Alt+A")?;
+        let (id, _) = live.request(QUERY)?;
+        live.reply(id, CommandStatus::Accepted, &view(4, 0)?)?;
+        press(&mut live, "Familiar")?;
+        live.shows(SAVED)?;
+        press(&mut live, "Paladin Familiar")?;
+        live.shows(CHOSEN)?;
+        press(&mut live, "Outfit")?;
+        press(&mut live, "OK")?;
+        let (id, _) = live.request(CHANGE)?;
+        let told = |app: &mut App| {
+            visible_texts(app)
+                .iter()
+                .any(|text| text.lines().any(|line| line == REFUSED))
+        };
+        assert!(!told(&mut live.client.app));
+        live.reply(id, CommandStatus::Rejected, &[])?;
+        live.client.wait("the refusal in the footer", told)
     })
 }
 

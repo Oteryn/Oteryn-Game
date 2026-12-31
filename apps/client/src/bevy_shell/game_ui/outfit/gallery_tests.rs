@@ -483,3 +483,58 @@ fn deleting_a_preset_preserves_riding_until_the_appearance_is_confirmed()
     }
     Ok(())
 }
+
+/// The preset comes back with the window, but never over a look the player changed after it.
+#[test]
+fn a_changed_preset_does_not_come_back_over_the_confirmed_outfit()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (changed, expected) in [(false, "mage"), (true, "knight")] {
+        let (mut app, outbox) = editor_app()?;
+        let mut confirmed = panel();
+        confirmed.open = true;
+        confirmed.confirmed = Some(oteryn_client_runtime::appearance::Selected {
+            selection: oteryn_client_runtime::appearance::Selection {
+                outfit_key: "knight".into(),
+                colours: [0; 4],
+                addons: 0,
+                mount_key: None,
+            },
+            revision: 1,
+            provenance: "confirmed".into(),
+        });
+        let mut preset: [String; 4] = std::array::from_fn(|i| confirmed.fields[i].clone());
+        preset[0] = "mage".into();
+        outbox.bevy_outfit_test_panel(confirmed);
+        {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            owner.scope.character = Some([7; 16]);
+            let presets = &mut owner.settings.preferences.outfit_presets;
+            presets.insert("Walking".into(), (preset, None));
+        }
+        app.world_mut().resource_mut::<State>().dirty = true;
+        app.update();
+        click_caption(&mut app, "Walking")?;
+        if changed {
+            click_caption(&mut app, "knight")?;
+        }
+        let close = app
+            .world_mut()
+            .query::<(Entity, &Action)>()
+            .iter(app.world())
+            .find_map(|(entity, action)| matches!(action.kind, Kind::Close).then_some(entity))
+            .ok_or("Cancel")?;
+        app.world_mut().trigger(Activate { entity: close });
+        app.update();
+        {
+            let owner = app.world().non_send::<HostOwner>();
+            let link = &owner.play.as_ref().ok_or("play")?.link;
+            assert!(!link.appearance_panel().open);
+            link.appearance_open();
+        }
+        app.update();
+        let owner = app.world().non_send::<HostOwner>();
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        assert_eq!(link.appearance_panel().fields[0], expected);
+    }
+    Ok(())
+}

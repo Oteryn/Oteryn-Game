@@ -274,6 +274,9 @@ impl PlayLink {
             ProficiencyAction::Shape(_) => return false,
             ProficiencyAction::Refresh => {
                 p.catalogue_offset = 0;
+                // A refused read of the slots is repeated after the catalogue.
+                p.state_refresh_needed |=
+                    p.state_selected && p.weapon != 0 && p.shaping.is_none();
                 Intent::Catalogue
             }
             ProficiencyAction::Weapon(row) => {

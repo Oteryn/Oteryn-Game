@@ -897,7 +897,14 @@ fn project(
                         appearance_name(&panel.fields[2])
                     )
                 },
-                caption(&panel.feedback)
+                // The familiar tab tells its own refusal.
+                caption(
+                    state
+                        .familiar
+                        .error()
+                        .filter(|_| !state.familiar_tab)
+                        .unwrap_or(panel.feedback.as_str())
+                )
             ),
             skin.font.clone(),
         ))

@@ -513,18 +513,29 @@ fn reply(outbox: &crate::play::Outbox, sequence: u64, payload: Vec<u8>) {
     });
 }
 fn shaping_state(revision: u64) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
+    first_slot(revision, Some(true))
+}
+/// The first slot shapes level 1, with an offer to answer or without; `None` is an empty slot.
+fn first_slot(
+    revision: u64,
+    offered: Option<bool>,
+) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
     use oteryn_client_runtime::weapon_proficiency_state::{Slot, State};
     Ok(State {
         definition: 258,
         revision,
         slots: [
-            Some(Slot {
+            offered.map(|offered| Slot {
                 level: 0,
                 rank: 1,
                 current: "Attack +1".into(),
                 next: "Attack +2".into(),
                 maximum: "Attack +10".into(),
-                offers: vec!["Defence +2".into(), "Skill +2".into(), "Health +2".into()],
+                offers: if offered {
+                    vec!["Defence +2".into(), "Skill +2".into(), "Health +2".into()]
+                } else {
+                    Vec::new()
+                },
             }),
             None,
         ],
@@ -677,38 +688,47 @@ fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> 
     assert!(chosen(&mut app, |kind| kind == Kind::Offer(2)));
     assert!(control(&mut app, |kind| kind == Kind::Offer(3)).is_none());
     type Matcher = fn(Kind) -> bool;
-    let steps: [(Matcher, ModificationOperation); 7] = [
+    // Each step with the slot it needs: the server refuses it for any other.
+    let steps: [(Option<bool>, Matcher, ModificationOperation); 7] = [
         (
-            |kind| matches!(kind, Kind::Modify(0)),
-            ModificationOperation::Modify { level: 0 },
-        ),
-        (
-            |kind| matches!(kind, Kind::Shape(Intent::RankUp)),
-            ModificationOperation::RankUp,
-        ),
-        (
-            |kind| matches!(kind, Kind::Shape(Intent::OrbRank)),
-            ModificationOperation::OrbRank,
-        ),
-        (
-            |kind| matches!(kind, Kind::Shape(Intent::ReshapeOffer)),
-            ModificationOperation::ReshapeOffer,
-        ),
-        (
+            Some(true),
             |kind| matches!(kind, Kind::Shape(Intent::ReshapeChoose)),
             ModificationOperation::ReshapeChoose { choice: Some(2) },
         ),
         (
+            Some(true),
             |kind| matches!(kind, Kind::Shape(Intent::DeclineOffer)),
             ModificationOperation::ReshapeChoose { choice: None },
         ),
         (
+            Some(false),
             |kind| matches!(kind, Kind::Shape(Intent::ConfirmClear)),
             ModificationOperation::Clear,
         ),
+        (
+            None,
+            |kind| matches!(kind, Kind::Modify(0)),
+            ModificationOperation::Modify { level: 0 },
+        ),
+        (
+            Some(false),
+            |kind| matches!(kind, Kind::Shape(Intent::RankUp)),
+            ModificationOperation::RankUp,
+        ),
+        (
+            Some(false),
+            |kind| matches!(kind, Kind::Shape(Intent::OrbRank)),
+            ModificationOperation::OrbRank,
+        ),
+        (
+            Some(false),
+            |kind| matches!(kind, Kind::Shape(Intent::ReshapeOffer)),
+            ModificationOperation::ReshapeOffer,
+        ),
     ];
     let mut sequence = 3;
-    for (target, operation) in steps {
+    let needed = steps.map(|(slot, ..)| slot);
+    for (step, (_, target, operation)) in steps.into_iter().enumerate() {
         if operation == ModificationOperation::Clear {
             click(&mut app, |kind| matches!(kind, Kind::Shape(Intent::Clear)))?;
             assert!(
@@ -754,7 +774,8 @@ fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> 
         let refresh = command(&outbox, &mut commands)?;
         assert_eq!(refresh.kind, 732);
         revision += 1;
-        reply(&outbox, sequence + 1, shaping_state(revision)?);
+        let next = needed.get(step + 1).copied().unwrap_or(Some(true));
+        reply(&outbox, sequence + 1, first_slot(revision, next)?);
         sequence += 2;
         app.update();
         let shown = app.world().resource::<State>().snapshot.as_ref();
