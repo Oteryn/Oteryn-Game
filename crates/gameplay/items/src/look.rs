@@ -6,6 +6,11 @@ use oteryn_gameplay_content::content::{
 };
 use std::num::NonZeroU32;
 
+/// The whole look at ground, a wall or other scenery that has no item facts beside its name.
+pub fn scenery_text(id: u16) -> String {
+    crate::look_names::look_at_scenery(id)
+}
+
 /// The displayed text and the sensitive segments disclosed by its renderer.
 pub struct LookDescription<'a> {
     pub text: String,
@@ -30,7 +35,17 @@ pub fn describe_item(
     count: NonZeroU32,
     look_distance: i32,
 ) -> Option<LookDescription<'_>> {
-    item_text_inner(semantics, count, look_distance, None)
+    item_text_inner(semantics, count, look_distance, None, None)
+}
+
+/// As `describe_item`, with the name of the item `id` when the definition has none.
+pub fn describe_item_of(
+    semantics: &ReferenceItemSemantics,
+    count: NonZeroU32,
+    look_distance: i32,
+    id: Option<u16>,
+) -> Option<LookDescription<'_>> {
+    item_text_inner(semantics, count, look_distance, id, None)
 }
 
 /// Base-placement Look only. Borrow and bound untrusted text before copying it.
@@ -70,6 +85,7 @@ pub fn describe_item_with_reading<'a>(
         semantics,
         count,
         look_distance,
+        item_id,
         Some((item_id, &instance_text[..end])),
     )
 }
@@ -78,30 +94,39 @@ fn item_text_inner<'a>(
     semantics: &'a ReferenceItemSemantics,
     count: NonZeroU32,
     look_distance: i32,
+    id: Option<u16>,
     reading: Option<(Option<u16>, &'a str)>,
 ) -> Option<LookDescription<'a>> {
     use ReferenceItemField::Known;
-    let Known(presentation) = &semantics.presentation else {
-        return None;
+    let presentation = match &semantics.presentation {
+        Known(presentation) => Some(presentation),
+        _ => None,
     };
-    let Known(name) = &presentation.name else {
-        return None;
-    };
-    if name.trim().is_empty() || name.len() > REFERENCE_ITEM_MAX_NAME_BYTES {
+    let name = presentation.and_then(|presentation| match &presentation.name {
+        Known(name) => Some(name),
+        _ => None,
+    });
+    if name.is_some_and(|name| name.trim().is_empty() || name.len() > REFERENCE_ITEM_MAX_NAME_BYTES)
+    {
         return None;
     }
-    if matches!(&presentation.description, Known(description)
-        if description.len() > REFERENCE_ITEM_MAX_DESCRIPTION_BYTES)
-    {
+    let description = presentation.and_then(|presentation| match &presentation.description {
+        Known(description) => Some(description),
+        _ => None,
+    });
+    if description.is_some_and(|text| text.len() > REFERENCE_ITEM_MAX_DESCRIPTION_BYTES) {
         return None;
     }
     let stack = matches!(&semantics.stack, Known(stack) if stack.stackable == Known(true))
         && count.get() > 1;
     // Presentation currently has no article or plural field. Preserve the admitted name.
-    let mut text = if stack {
-        format!("You see {count} {name}")
-    } else {
-        format!("You see {name}")
+    let mut text = match name {
+        Some(name) if stack => format!("You see {count} {name}"),
+        Some(name) => format!("You see {name}"),
+        None => format!(
+            "You see {}",
+            crate::look_names::look_name(id?, if stack { count.get() } else { 1 })
+        ),
     };
     let mut attributes = Vec::new();
     if let Known(weapon) = &semantics.weapon {
@@ -351,7 +376,7 @@ fn item_text_inner<'a>(
                 weight % 100
             ));
         }
-        if let Known(description) = &presentation.description
+        if let Some(description) = description
             && !description.is_empty()
         {
             text.push('\n');

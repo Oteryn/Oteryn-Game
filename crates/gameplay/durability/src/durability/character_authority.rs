@@ -1255,21 +1255,6 @@ pub(super) fn uuid_string(value: &[u8; 16]) -> String {
     )
 }
 
-/// Current allowed S1/S2 Platform account-security evidence for this exact
-/// AccountId. The S2 floor retains the exact authenticated S1 body, which is
-/// re-decoded against the registered source authority and the exact request
-/// binding; it must allow the account inside the existing fresh window at
-/// trusted Game time. The floor is share-locked, so a concurrent S2 advance
-/// serializes with this commit. Absent, other-purpose or stale evidence is
-/// not current evidence and never a fallback authorization.
-async fn current_account_security_allows(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    account: &[u8; 16],
-    now: i64,
-) -> std::result::Result<bool, DurabilityError> {
-    Ok(account_security(tx, account, now).await? == Security::Allowed)
-}
-
 /// Current account-security evidence for one AccountId at trusted Game time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Security {
@@ -1281,8 +1266,12 @@ pub(super) enum Security {
     Unknown,
 }
 
-/// [`current_account_security_allows`] with the definite refusal kept apart from
-/// missing or stale evidence, for deciders that store a definite answer.
+/// Current S1/S2 Platform account-security evidence for this exact AccountId. The S2 floor
+/// retains the exact authenticated S1 body, which is re-decoded against the registered source
+/// authority and the exact request binding; only evidence inside the existing fresh window at
+/// trusted Game time is an answer. The floor is share-locked, so a concurrent S2 advance
+/// serializes with this commit. The definite refusal is kept apart from missing or stale
+/// evidence, which never authorizes.
 pub(super) async fn account_security(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     account: &[u8; 16],
