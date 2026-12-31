@@ -3411,6 +3411,15 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 None,
             ));
             let result = execution.await;
+            if result != UseDisposition::Committed
+                && let Some((runtime, _)) = guards.as_mut()
+            {
+                crate::gameplay_transport::quest_callbacks::encounter::visit::release_refused(
+                    &self.states.quest_callbacks,
+                    runtime,
+                    callback,
+                );
+            }
             drop(guards);
             drop(slot);
             if result == UseDisposition::Rejected {

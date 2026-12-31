@@ -1,7 +1,7 @@
 {
-  "active_count": 168,
+  "active_count": 169,
   "apply_plan_sha256": "968ac099fa52114bcb2c80754d19128d811a8e028a8fdeceba238df4c0b53093",
-  "catalogue_sha256": "11e5099ae411f573dd847818787103f6b7dd44aa1a253d08c14303693cb88966",
+  "catalogue_sha256": "e5ea843dc71b9320428f054f4808df15f559329964e1984cd201adeb442b9656",
   "evidence_record_count": 122,
   "evidence_shards": [
     "content/encounters/raids/evidence-00000-00121.json"
@@ -22,7 +22,7 @@
       "total": 101
     },
     "boss": {
-      "active": 75,
+      "active": 76,
       "total": 89
     },
     "calendar": {

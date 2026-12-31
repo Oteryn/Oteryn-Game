@@ -524,6 +524,9 @@ impl Journey<'_, '_, '_> {
                     self.check("matching-colour floor switch").await?;
                     let after = self.move_count().await?;
                     if after == committed && attempt < 3 {
+                        println!(
+                            "switch {plate:?}: step {attempt} changed nothing, stepping again"
+                        );
                         continue;
                     }
                     assert_eq!(after - committed, 6, "rotation at {plate:?}");
@@ -535,11 +538,12 @@ impl Journey<'_, '_, '_> {
         // The exit restores all 36 plates in one commit. A step whose commit runs past its
         // deadline changes nothing, so the player steps on it again, as on the plates above.
         let exit = pos(32826, 32347, 9);
-        for _ in 0..3 {
+        for attempt in 1..=3 {
             self.walk(exit, 0).await?;
             if self.current().await? != local(exit) {
                 break;
             }
+            println!("exit: step {attempt} changed nothing, stepping again");
             self.walk(pos(32826, 32346, 9), 0).await?;
         }
         self.arrived(pos(32766, 32275, 14)).await?;

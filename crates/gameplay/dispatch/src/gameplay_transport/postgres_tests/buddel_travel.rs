@@ -149,9 +149,22 @@ fn scenario(ring: bool, divert: bool) -> TestResult {
         if ring {
             let content = deps.runtime.lock().await.content_pin().clone();
             super::e2e_mkt_rows::record_activation(&h, &content).await?;
-            entries.extend([("oteryn:item.tibia.i3097", 1); 2]);
+            entries.extend([("oteryn:item.tibia.i3097", 1); 3]);
         }
         super::item_look_fixtures::seed_main_backpack(&h, &entries).await?;
+        if ring {
+            // The first ring was worn for a while: it cannot pay, and an unused one does.
+            sqlx::raw_sql(
+                "ALTER TABLE game_item_timed_states DISABLE TRIGGER USER;
+                 INSERT INTO game_item_timed_states(item_instance_id,remaining_ms,state_revision)
+                 SELECT item_instance_id,1000,1 FROM game_item_instances
+                  WHERE definition_production_key='oteryn:item.tibia.i3097'
+                  ORDER BY item_instance_id LIMIT 1;
+                 ALTER TABLE game_item_timed_states ENABLE TRIGGER USER;",
+            )
+            .execute(&h.pool)
+            .await?;
+        }
         assert!(owner.ensure_source_map_initialized().await);
         talk(&owner, &deps, npc, 1, "hi").await?;
         let mut command = 2;
@@ -213,7 +226,7 @@ fn scenario(ring: bool, divert: bool) -> TestResult {
                         .contains("experience")
                 );
                 command += 1;
-                assert_eq!(rings(&h).await?, 2);
+                assert_eq!(rings(&h).await?, 3);
                 owner.clock_origin -= std::time::Duration::from_secs(1);
             }
             let _ = talk(&owner, &deps, npc, command, "helheim").await?;
@@ -223,7 +236,7 @@ fn scenario(ring: bool, divert: bool) -> TestResult {
                     .await?
                     .inventory_changed
             );
-            assert_eq!(rings(&h).await?, 2);
+            assert_eq!(rings(&h).await?, 3);
             seed_questlines(&h, 8, 30).await?;
             owner.clock_origin -= std::time::Duration::from_secs(1);
             let _ = talk(&owner, &deps, npc, command + 2, "helheim").await?;
@@ -231,7 +244,9 @@ fn scenario(ring: bool, divert: bool) -> TestResult {
             assert!(arrival.inventory_changed, "{:?}", arrival.conversation);
             super::npc_paid_travel_fixtures::dispatch_talk(&owner, &deps, npc, command + 3, "yes")
                 .await?;
-            assert_eq!(rings(&h).await?, 1);
+            assert_eq!(rings(&h).await?, 2);
+            let worn: i16 = sqlx::query_scalar("SELECT i.lifecycle FROM game_item_timed_states t JOIN game_item_instances i USING(item_instance_id)").fetch_one(&h.pool).await?;
+            assert_eq!(worn, 1, "the worn ring stays");
             assert_eq!(carried_gold(&h).await?, 100);
             let position = deps
                 .runtime

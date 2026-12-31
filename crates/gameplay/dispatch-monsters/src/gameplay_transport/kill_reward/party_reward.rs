@@ -1,5 +1,5 @@
 //! Snapshot only this room's admitted actors, preserving their actual contribution.
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
+use crate::foundation::{ChannelRuntimeV1, CharacterId, ExactActorRef, GameSessionId};
 use oteryn_gameplay_dispatch_core::gameplay_transport::{
     actor_spell::ChannelSpellStates,
     encounter_phases::Fight,
@@ -30,41 +30,52 @@ pub(super) fn capture(
     if fight.players.is_empty() || fight.players.len() > policy.maximum_players {
         return false;
     }
-    let mut roster = Vec::with_capacity(fight.players.len());
-    for &(actor, session) in &fight.players {
-        let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
-            continue;
-        };
-        let character = lease.character_id();
-        let contribution = death
-            .participants
-            .iter()
-            .find(|p| {
-                p.character == character
-                    && p.session == session
-                    && p.lease_generation == lease.generation()
-            })
-            .map_or(
-                RewardParticipation {
-                    damage_dealt: 0,
-                    damage_received: 0,
-                    healing_others: 0,
-                },
-                |p| p.contribution,
-            );
-        roster.push(FrozenBossParticipant {
-            character,
-            session,
-            lease_generation: lease.generation(),
-            contribution,
-        });
-    }
+    let mut roster = roster(
+        fight.players.iter().map(|&(actor, session)| {
+            let lease = runtime.bound_attacker_lease(actor, session).ok();
+            (session, lease.map(|l| (l.character_id(), l.generation())))
+        }),
+        &death.participants,
+    );
     if roster.is_empty() {
         return false;
     }
     roster.sort_by_key(|p| p.character);
     death.participants = roster;
     true
+}
+
+/// A fighter who left before the kill has no lease any more. The damage frozen with the
+/// death still entitles that fighter; one who dealt nothing and left gets nothing.
+fn roster(
+    players: impl Iterator<Item = (GameSessionId, Option<(CharacterId, u64)>)>,
+    frozen: &[FrozenBossParticipant],
+) -> Vec<FrozenBossParticipant> {
+    let mut roster = Vec::<FrozenBossParticipant>::new();
+    for (session, present) in players {
+        let earned = frozen.iter().find(|p| {
+            p.session == session
+                && present.is_none_or(|lease| lease == (p.character, p.lease_generation))
+        });
+        let entry = match (earned, present) {
+            (Some(earned), _) => earned.clone(),
+            (None, Some((character, lease_generation))) => FrozenBossParticipant {
+                character,
+                session,
+                lease_generation,
+                contribution: RewardParticipation {
+                    damage_dealt: 0,
+                    damage_received: 0,
+                    healing_others: 0,
+                },
+            },
+            (None, None) => continue,
+        };
+        if roster.iter().all(|p| p.character != entry.character) {
+            roster.push(entry);
+        }
+    }
+    roster
 }
 
 use super::boss_reward_settlement::{PlanError, append_reward_stacks};
@@ -127,6 +138,48 @@ impl Drop {
         if !items.iter().any(|item| item.definition == self.item) {
             append_reward_stacks(items, (self.item.clone(), 1), None, facts)?;
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fighter_who_left_before_the_kill_keeps_the_earned_place()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let uuid = |last: u8| {
+            let mut id = [0; 16];
+            (id[0], id[6], id[8], id[15]) = (1, 0x70, 0x80, last);
+            id
+        };
+        let session = |last| GameSessionId::from_bytes(uuid(last)).map_err(|e| format!("{e:?}"));
+        let character = |last| CharacterId::from_bytes(uuid(last)).map_err(|e| format!("{e:?}"));
+        let fighter = |c, s, damage_dealt| -> Result<_, String> {
+            Ok(FrozenBossParticipant {
+                character: character(c)?,
+                session: session(s)?,
+                lease_generation: 1,
+                contribution: RewardParticipation {
+                    damage_dealt,
+                    damage_received: 0,
+                    healing_others: 0,
+                },
+            })
+        };
+        // 1 fights on, 2 dealt damage and left, 3 only watches, 4 left without a hit.
+        let frozen = [fighter(1, 11, 500)?, fighter(2, 12, 900)?];
+        let players = [
+            (session(11)?, Some((character(1)?, 1))),
+            (session(12)?, None),
+            (session(13)?, Some((character(3)?, 1))),
+            (session(14)?, None),
+        ];
+        assert_eq!(
+            roster(players.into_iter(), &frozen),
+            [frozen[0].clone(), frozen[1].clone(), fighter(3, 13, 0)?]
+        );
         Ok(())
     }
 }

@@ -1994,7 +1994,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 })
             }
         } else {
-            let policy = if yalahar_mechanism.is_some() {
+            // Crystal movements_lava.lua:23-26 moves every winner onto one tile with
+            // teleportTo, which ignores the players who already stand there.
+            let policy = if yalahar_mechanism.is_some()
+                || matches!(
+                    callback.effects.shared_trial,
+                    Some(oteryn_gameplay_quests::quest::world_callbacks::SharedTrial::Exit { .. })
+                ) {
                 QuestTeleportPolicy::SourceNoLimit
             } else {
                 default_policy

@@ -30,7 +30,12 @@ BEGIN
                 OR (NEW.operation=1 AND (convert_from(NEW.intent,'UTF8')::jsonb
                           #>> '{request,destination}'='MainBackpack'
                     OR convert_from(NEW.intent,'UTF8')::jsonb #> '{request,destination,Container}' IS NOT NULL)))
+              -- A probe handed out before the marker existed is known by its gift.
               AND (s.plan->>'fragile_item'=l.definition_production_key OR (
+                   NOT s.plan ? 'fragile_item' AND l.definition_production_key='oteryn:item.tibia.i21208'
+                   AND (s.plan#>>'{give,item}'=l.definition_production_key
+                        OR s.plan#>'{give,additional}' @> jsonb_build_array(
+                            jsonb_build_object('item',l.definition_production_key)))) OR (
                    l.definition_production_key='oteryn:item.tibia.i21155'
                    AND r.item_instance_id=i.item_instance_id AND r.quantity=1
                    AND r.character_id=NEW.character_id

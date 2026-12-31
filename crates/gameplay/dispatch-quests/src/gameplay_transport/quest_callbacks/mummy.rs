@@ -14,7 +14,8 @@ pub fn disposition(outcome: Option<Outcome>) -> UseDisposition {
     match outcome {
         Some(Outcome::Advanced | Outcome::Opened) => UseDisposition::Committed,
         Some(Outcome::Failed | Outcome::Cooldown) => UseDisposition::Exhausted,
-        Some(Outcome::OutOfOrder | Outcome::PremiumRequired) => UseDisposition::RequirementNotMet,
+        Some(Outcome::OutOfOrder) => UseDisposition::RequirementNotMet,
+        Some(Outcome::PremiumRequired) => UseDisposition::PremiumRequired,
         None => UseDisposition::Rejected,
     }
 }

@@ -1,7 +1,8 @@
 -- A private item for each admitted fighter does not entitle a player
 -- below the normal contribution threshold to the rest of the boss loot.
 ALTER TABLE game_boss_reward_deaths
-    ADD COLUMN party_item text CHECK (octet_length(party_item) BETWEEN 1 AND 512);
+    ADD COLUMN party_item text CHECK (party_item IS NULL OR
+        (boss_key,party_item)=('oteryn:creature.brokul','oteryn:item.tibia.i28702'));
 DO $party$
 DECLARE
     body text := pg_get_functiondef('game_boss_reward_death_complete()'::regprocedure);
@@ -50,10 +51,13 @@ BEGIN
              AND s.plan #>> '{world_callback,effects,reward_lifetime_ms}'=NEW.duration_millis::text
              AND r.claim_revision_ref='sha256:'||encode(NEW.content_digest,'hex')
              AND NEW.expires_at_unix_ms=r.occurred_at+NEW.duration_millis
-        )) OR (NEW.target_family='Item' AND EXISTS (
+        )) OR ((NEW.definition_production_key,NEW.target_family,NEW.target_production_key)
+               =('oteryn:item.tibia.i28708','Item','oteryn:item.tibia.i27847') AND EXISTS (
             SELECT FROM game_item_craft_records r
             JOIN game_spell_item_temporal_schedules src ON src.item_instance_id=r.source_item_instance_id
-            WHERE r.transaction_id=NEW.source_transaction_id AND r.created_xact_id=pg_current_xact_id()
+            WHERE r.recipe='oteryn:quest-craft/secret-library/bony-rod'
+              AND src.definition_production_key='oteryn:item.tibia.i28709'
+              AND r.transaction_id=NEW.source_transaction_id AND r.created_xact_id=pg_current_xact_id()
               AND src.target_family IS NULL AND src.content_digest=NEW.content_digest
               AND src.duration_millis=NEW.duration_millis AND src.expires_at_unix_ms>r.occurred_at
               AND r.outputs->0->>'item'=NEW.item_instance_id::text AND jsonb_array_length(r.outputs)=1
@@ -63,6 +67,22 @@ BEGIN
     ) THEN RETURN NULL; END IF;
 $proof$ from start_at for 5);
 END $migration$;
+-- These short-lived tools move like the scarab cheese: the deadline stays with the
+-- instance. A rod that lost its charge keeps its finished schedule under the charged key.
+DO $movement$
+DECLARE
+    body text := pg_get_functiondef('game_item_loop_line_admit()'::regprocedure);
+    anchor constant text := 'AND p.definition_production_key=''oteryn:item.tibia.i169'')';
+BEGIN
+    IF (length(body)-length(replace(body,anchor,''))) / length(anchor) <> 1 THEN
+        RAISE EXCEPTION 'missing absolute Item timer movement exception';
+    END IF;
+    EXECUTE replace(body,anchor,$keys$AND p.definition_production_key IN ('oteryn:item.tibia.i169',
+                                'oteryn:item.tibia.i27867','oteryn:item.tibia.i27868',
+                                'oteryn:item.tibia.i27869','oteryn:item.tibia.i28708',
+                                'oteryn:item.tibia.i28709'))$keys$);
+END $movement$;
+
 CREATE INDEX game_quest_passage_item_deadline
     ON game_quest_passage_windows(world_id,transition_key,expires_ms)
     WHERE transition_key LIKE 'charge/%';

@@ -596,6 +596,14 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
     // Reporting allows another probe immediately, even during replacement cooldown.
     say(o, a, doubleday, 170, &["hi", "probe", "yes", "bye"]).await?;
     let replacement = instance(h, 21208).await?;
+    // This probe stands for one handed out before the plan named its fragile item.
+    sqlx::raw_sql(
+        "ALTER TABLE game_quest_npc_item_sources DISABLE TRIGGER game_quest_npc_item_immutable;
+         UPDATE game_quest_npc_item_sources SET plan=plan-'fragile_item' WHERE plan ? 'fragile_item';
+         ALTER TABLE game_quest_npc_item_sources ENABLE TRIGGER game_quest_npc_item_immutable;",
+    )
+    .execute(&h.pool)
+    .await?;
     let actor = a.runtime_actor.ok_or("actor")?;
     let fence = a.item_fence.ok_or("fence")?;
     let wrong = drop_target(o, a).await?;

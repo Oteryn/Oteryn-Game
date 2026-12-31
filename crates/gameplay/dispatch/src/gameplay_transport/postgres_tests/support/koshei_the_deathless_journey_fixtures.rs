@@ -592,6 +592,20 @@ pub(super) async fn exercise(
         expected,
         "the level door opens without an amulet"
     );
+    // The durable step refuses this visitor; the empty tomb must stay empty.
+    move_to(owner, admitted, STAGING).await?;
+    let early = target(owner, TOMB_STATUE, 1)?;
+    assert_ne!(
+        use_next(owner, admitted, &early).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(State::read(h).await?, expected);
+    assert!(
+        owner.runtime.lock().await.spawn_point_creatures()[0]
+            .2
+            .is_none(),
+        "a refused visit leaves no defender"
+    );
     let fragment_chests = [
         (at(33194, 32458, -7), 0),
         (at(33305, 32277, -10), 1),

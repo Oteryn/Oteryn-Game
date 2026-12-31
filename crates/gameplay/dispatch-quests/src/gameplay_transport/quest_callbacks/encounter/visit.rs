@@ -48,3 +48,27 @@ pub(crate) fn admit(
             .admit_visit_defender(local(monster.position))
             .is_ok()
 }
+
+/// The gate admits the defender before the durable step reads level, Premium and
+/// progress. A refusal there must not leave a defender behind in an unclaimed room.
+/// An interrupted commit still reserves its defender until recovery.
+pub(crate) fn release_refused(
+    callbacks: &PendingCallbacks,
+    runtime: &mut ChannelRuntimeV1,
+    callback: &Callback,
+) {
+    let Some([monster]) = (callback.key == visit_spawn::ENTRY)
+        .then_some(callback.effects.encounter.as_ref())
+        .flatten()
+        .map(|room| room.monsters.as_slice())
+    else {
+        return;
+    };
+    if !callbacks.native_visit_occupied(runtime)
+        && let Some(defender) =
+            runtime.creature_spawn_actor(&monster.creature, local(monster.position))
+        && !runtime.actor_spell_reserved(defender)
+    {
+        let _ = runtime.dismiss_visit_defender(defender);
+    }
+}

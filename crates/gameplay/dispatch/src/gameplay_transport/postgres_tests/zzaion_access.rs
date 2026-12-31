@@ -137,6 +137,24 @@ async fn exercise(h: &Harness) -> TestResult {
             .position(),
         ENTRY
     );
+    // The gate stays open until the World resets: a restarted owner reads the settled raid.
+    sqlx::query(
+        "UPDATE game_world_raid_firings SET state=2 WHERE firing_id=encode($1,'hex')::uuid",
+    )
+    .bind(firing.as_slice())
+    .execute(&h.pool)
+    .await?;
+    let breached = owner.states.spell_states.lock().await.siege_access.take();
+    assert!(breached.is_some());
+    owner
+        .quests()
+        .restore_siege_gate(&catalogue, digest, now)
+        .await
+        .map_err(|_| "restored siege")?;
+    assert_eq!(
+        owner.states.spell_states.lock().await.siege_access,
+        breached
+    );
     Ok(())
 }
 
