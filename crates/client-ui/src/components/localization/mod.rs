@@ -67,13 +67,26 @@ pub fn with_language<T>(language: Language, render: impl FnOnce() -> T) -> T {
     render()
 }
 pub fn translate(language: Language, source: &'static str) -> &'static str {
-    catalog_text(language, source).unwrap_or(source)
+    CATALOG
+        .binary_search_by_key(&source, |(entry, _)| *entry)
+        .map_or(source, |index| CATALOG[index].1[language as usize])
 }
 pub fn tr(source: &'static str) -> &'static str {
     translate(current(), source)
 }
 
 include!(concat!(env!("OUT_DIR"), "/localized_messages.rs"));
+
+#[cfg(test)]
+#[test]
+fn every_catalog_text_is_found_in_every_language() {
+    for (source, targets) in &CATALOG {
+        for (language, target) in Language::ALL.into_iter().zip(targets) {
+            assert_eq!(translate(language, source), *target, "{source}");
+        }
+    }
+    assert_eq!(translate(Language::Pl, "no such text"), "no such text");
+}
 
 #[cfg(test)]
 #[test]
