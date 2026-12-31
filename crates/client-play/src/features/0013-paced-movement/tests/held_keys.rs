@@ -149,66 +149,76 @@ fn a_background_read_never_goes_ahead_of_a_step() -> TestResult {
     Ok(())
 }
 
-/// A key held through a step repeats when the step ends, and not at all when it is up by then.
+/// Holds a key or the joystick, lets go of it or not while the step is drawn, and tells whether
+/// another step goes out.
+fn walks_on(
+    hold: impl Fn(&mut PlayView, &PlayLink, bool) -> TestResult,
+    released: bool,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    let mut view = standing([400; 8], &[])?;
+    hold(&mut view, &link, true)?;
+    view.tick(&link).map_err(|_| "tick")?;
+    assert_eq!(
+        link.fixture_step_command(commands.try_recv()?),
+        Some(StepDir::East)
+    );
+    let mut moved = moved_to(101, 200, 7);
+    moved.step_wait_ms = 400;
+    outbox.stepped(moved);
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    view.tick(&link).map_err(|_| "tick")?;
+    assert!(commands.try_recv().is_err(), "the step is still drawn");
+    if released {
+        hold(&mut view, &link, false)?;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    view.tick(&link).map_err(|_| "tick")?;
+    Ok(commands
+        .try_recv()
+        .ok()
+        .and_then(|command| link.fixture_step_command(command))
+        .is_some())
+}
+
 #[test]
 fn a_key_released_during_a_step_sends_no_further_step() -> TestResult {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
-    let key = |state| {
-        [NormalizedInputEvent::Key {
+    let key = |view: &mut PlayView, link: &PlayLink, down: bool| {
+        let events = [NormalizedInputEvent::Key {
             code: KeyCode::ARROW_RIGHT,
             modifiers: Modifiers::NONE,
-            state,
+            state: if down {
+                ButtonState::Pressed
+            } else {
+                ButtonState::Released
+            },
             repeat: false,
-        }]
+        }];
+        view.observe_arrow_releases(&events);
+        view.walk_input(link, &events);
+        Ok(())
     };
-    for released in [true, false] {
-        let (link, mut commands, _) = crate::play::play_channel();
-        let mut view = standing([400; 8], &[])?;
-        assert!(view.walk_input(&link, &key(ButtonState::Pressed)));
-        view.pump_step(&link)?;
-        assert_eq!(
-            link.fixture_step_command(commands.try_recv()?),
-            Some(StepDir::East)
-        );
-        let mut moved = moved_to(101, 200, 7);
-        moved.step_wait_ms = 400;
-        view.apply(&moved)?;
-        std::thread::sleep(std::time::Duration::from_millis(250));
-        view.pump_step(&link)?;
-        assert!(commands.try_recv().is_err(), "the step is still drawn");
-        if released {
-            view.observe_arrow_releases(&key(ButtonState::Released));
-        }
-        std::thread::sleep(std::time::Duration::from_millis(400));
-        view.pump_step(&link)?;
-        assert_eq!(commands.try_recv().is_err(), released);
-    }
+    assert!(walks_on(key, false)?);
+    assert!(!walks_on(key, true)?);
     Ok(())
 }
 
 #[test]
 fn a_joystick_released_during_a_step_sends_no_further_step() -> TestResult {
     use crate::play::feature_0233_touch_controls::state::{Layout, Phase};
-    let (link, mut commands, _) = crate::play::play_channel();
-    let mut view = standing([300; 8], &[])?;
-    let center = Layout::new(view.scene().view()).center;
-    view.touch_input(&link, 1, Phase::Started, center)?;
-    view.touch_input(&link, 1, Phase::Moved, [center[0] + 48., center[1]])?;
-    view.pump_touch_step(&link);
-    view.pump_step(&link)?;
-    assert_eq!(
-        link.fixture_step_command(commands.try_recv()?),
-        Some(StepDir::East)
-    );
-    let mut moved = moved_to(101, 200, 7);
-    moved.step_wait_ms = 300;
-    view.apply(&moved)?;
-    view.pump_touch_step(&link);
-    view.touch_input(&link, 1, Phase::Ended, center)?;
-    std::thread::sleep(std::time::Duration::from_millis(320));
-    view.pump_touch_step(&link);
-    view.pump_step(&link)?;
-    assert!(commands.try_recv().is_err());
+    let joystick = |view: &mut PlayView, link: &PlayLink, down: bool| {
+        let center = Layout::new(view.scene().view()).center;
+        if down {
+            view.touch_input(link, 1, Phase::Started, center)?;
+            view.touch_input(link, 1, Phase::Moved, [center[0] + 48., center[1]])?;
+        } else {
+            view.touch_input(link, 1, Phase::Ended, center)?;
+        }
+        Ok(())
+    };
+    assert!(walks_on(joystick, false)?);
+    assert!(!walks_on(joystick, true)?);
     Ok(())
 }
 

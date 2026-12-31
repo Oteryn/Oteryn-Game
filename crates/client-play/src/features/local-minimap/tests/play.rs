@@ -366,7 +366,7 @@ fn minimap_rectangle_captures_clicks_before_world_selection() -> Result<(), Batc
         play.steps.long_walk.as_ref().map(|walk| walk.goal()),
         Some(ActorPosition {
             x: 86,
-            y: 189,
+            y: 187,
             floor: 7
         })
     );

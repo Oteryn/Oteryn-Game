@@ -87,21 +87,21 @@ mod tests {
         let anchor = TileCoord::new(31928, 31894);
         assert_eq!(
             project(&marks, own, anchor, 7, 1),
-            vec![TileCoord::new(60, 48)]
+            vec![TileCoord::new(60, 56)]
         );
         assert!(project(&marks, own, anchor, 8, 1).is_empty());
         assert_eq!(
             project(&marks, TileCoord::new(10, 10), anchor, 7, 2),
-            vec![TileCoord::new(80, 88)]
+            vec![TileCoord::new(80, 96)]
         );
         // In the middle of a tile of 32 pixels.
         assert_eq!(
             project(&marks, own, anchor, 7, -8),
-            vec![TileCoord::new(60, 48)]
+            vec![TileCoord::new(60, 56)]
         );
         assert_eq!(
             project(&marks, TileCoord::new(19, 30), anchor, 7, -8),
-            vec![TileCoord::new(92, 48)]
+            vec![TileCoord::new(92, 56)]
         );
         assert!(project(&marks, TileCoord::new(0, 0), anchor, 7, 1).is_empty());
         assert!(project(&marks, TileCoord::new(i32::MIN, 0), anchor, 7, 1).is_empty());

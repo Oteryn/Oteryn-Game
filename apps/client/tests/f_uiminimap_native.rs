@@ -43,7 +43,7 @@ fn minimap_fog_and_player_marker_follow_the_zoomed_floor_projection() -> Result<
     assert_eq!(
         quads
             .iter()
-            .filter(|q| q.position == [60., 48.] && q.size == [4.; 2])
+            .filter(|q| q.position == [60., 56.] && q.size == [4.; 2])
             .map(|q| q.uv)
             .collect::<Vec<_>>(),
         [fog],
@@ -51,7 +51,7 @@ fn minimap_fog_and_player_marker_follow_the_zoomed_floor_projection() -> Result<
     let last = quads.last().ok_or(BatchError::InvalidView)?;
     assert_eq!(
         (last.position, last.size, last.uv),
-        ([65., 43.], [2., 6.], marker)
+        ([65., 51.], [2., 6.], marker)
     );
 
     play.apply_pushed(&Pushed {
@@ -68,7 +68,7 @@ fn minimap_fog_and_player_marker_follow_the_zoomed_floor_projection() -> Result<
         .ok_or(BatchError::InvalidView)?;
     assert_eq!(
         (moved.position, moved.size, moved.uv),
-        ([61., 47.], [2., 6.], marker)
+        ([61., 55.], [2., 6.], marker)
     );
 
     play.navigate_minimap(MinimapNavigation::Pan(-1, 1))?;
@@ -81,7 +81,7 @@ fn minimap_fog_and_player_marker_follow_the_zoomed_floor_projection() -> Result<
         .ok_or(BatchError::InvalidView)?;
     assert_eq!(
         (panned.position, panned.size, panned.uv),
-        ([65., 43.], [2., 6.], marker)
+        ([65., 51.], [2., 6.], marker)
     );
 
     play.navigate_minimap(MinimapNavigation::FloorUp)?;
@@ -104,7 +104,7 @@ fn minimap_fog_and_player_marker_follow_the_zoomed_floor_projection() -> Result<
         .ok_or(BatchError::InvalidView)?;
     assert_eq!(
         (last.position, last.size, last.uv),
-        ([61., 47.], [2., 6.], marker)
+        ([61., 55.], [2., 6.], marker)
     );
     Ok(())
 }

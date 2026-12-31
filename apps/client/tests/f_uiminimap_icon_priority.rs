@@ -228,11 +228,11 @@ async fn check_projection() -> TestResult {
         (60., vec![[153, 153, 153, 255]]),
         (64., vec![[51, 0, 204, 255], [0, 255, 0, 255]]),
     ] {
-        assert_eq!(pixels_at([x, 48.], [4.; 2]), [[0, 0, 0, 255]]);
-        assert_eq!(pixels_at([x, 48.], [1.; 2]), colors);
+        assert_eq!(pixels_at([x, 56.], [4.; 2]), [[0, 0, 0, 255]]);
+        assert_eq!(pixels_at([x, 56.], [1.; 2]), colors);
     }
     assert_eq!(
-        pixels_at([63., 49.], [1.; 2]),
+        pixels_at([63., 57.], [1.; 2]),
         [[255, 0, 0, 255], [0, 255, 0, 255]]
     );
 
@@ -245,11 +245,11 @@ async fn check_projection() -> TestResult {
     })
     .await?;
     view.navigate_minimap(MinimapNavigation::FloorUp)?;
-    assert!(view.minimap_click(63.5, 49.5));
+    assert!(view.minimap_click(63.5, 57.5));
     view.tick(&link).map_err(|error| format!("{error:?}"))?;
     assert!(!link.target_walk_state().pending);
     view.navigate_minimap(MinimapNavigation::Centre)?;
-    assert!(view.minimap_click(63.5, 49.5));
+    assert!(view.minimap_click(63.5, 57.5));
     view.tick(&link).map_err(|error| format!("{error:?}"))?;
     let frame = tokio::time::timeout(Duration::from_secs(3), read_frame(&mut peer)).await??;
     let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
