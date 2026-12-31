@@ -88,7 +88,9 @@ pub(super) fn install(app: &mut App) {
             Update,
             (
                 keyboard,
-                project.after(super::cyclopedia::Projection),
+                project
+                    .after(super::cyclopedia::Projection)
+                    .run_if(crate::bevy_shell::frame_pacing::InterfacePace::turn),
                 update_communication,
                 services::update,
                 communication_buttons,

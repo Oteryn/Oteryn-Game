@@ -130,7 +130,9 @@ pub(super) fn install(app: &mut App) {
             Update,
             (
                 close_menu,
-                projection::project.before(super::projection::prepare_item_appearances),
+                projection::project
+                    .before(super::projection::prepare_item_appearances)
+                    .run_if(crate::bevy_shell::frame_pacing::InterfacePace::turn),
                 editor::project,
                 cooldown::project,
                 projection::parameter_feedback,
