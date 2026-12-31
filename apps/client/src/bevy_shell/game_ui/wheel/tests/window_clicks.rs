@@ -115,7 +115,7 @@ fn enter_applies_and_closes_and_escape_drops_the_points() -> TestResult {
             assert!(is_open(&live.client)?, "the server has not answered yet");
             let taken = super::batch16_clicks::allocation(false, 8, spread(1), None)?;
             live.server.accept(id, &taken)?;
-            current(&mut live, 8, spread(1))?;
+            super::batch16_clicks::reread(&mut live, 8, spread(1))?;
             live.client.wait("the closed window", |app| {
                 control(app, &Kind::Close).is_none()
             })?;

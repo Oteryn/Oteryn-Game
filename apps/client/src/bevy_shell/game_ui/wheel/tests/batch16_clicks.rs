@@ -138,6 +138,12 @@ pub(super) fn allocation(
 /// Serves the reads that follow every change: the allocation and the Atelier, here without gems,
 /// and then the preview of `dispatch-progression`, `gameplay_transport/wheel_presentation.rs`.
 pub(super) fn current(live: &mut Live, revision: u64, points: [u16; 36]) -> TestResult {
+    reread(live, revision, points)?;
+    changeable(live)
+}
+
+/// The same reads for a window that closes with the answer.
+pub(super) fn reread(live: &mut Live, revision: u64, points: [u16; 36]) -> TestResult {
     let id = live.asks_for("the current points", WHEEL, &[8, 0])?;
     let read = allocation(false, revision, points, None)?;
     live.server.accept(id, &read)?;
@@ -152,12 +158,16 @@ pub(super) fn current(live: &mut Live, revision: u64, points: [u16; 36]) -> Test
     .map_err(|error| format!("{error:?}"))?;
     let id = live.asks_for("the gems", atelier::COMMAND_TYPE_ATELIER_QUERY, &[])?;
     live.server.accept(id, &atelier)?;
-    previewed(live, revision, points)
+    preview_answered(live, revision, points)
 }
 
 /// The client asks what these points give; the server finds them valid.
 pub(super) fn previewed(live: &mut Live, revision: u64, points: [u16; 36]) -> TestResult {
     preview_answered(live, revision, points)?;
+    changeable(live)
+}
+
+fn changeable(live: &mut Live) -> TestResult {
     // Reset is enabled only while the points can be changed.
     live.client.wait("the wheel can be changed", |app| {
         control(app, &Kind::Reset)

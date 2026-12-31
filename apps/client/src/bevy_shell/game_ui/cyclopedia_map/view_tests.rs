@@ -175,6 +175,8 @@ fn a_mark_can_be_walked_to_and_edited() -> TestResult {
             client.wait("the mark editor", |app| {
                 has_text(app, "Map mark: 110, 108, floor 7")
             })?;
+            // The click belongs to the map, not to the window behind it.
+            assert!(!has_text(&mut client.app, "Reset window layout"));
         }
         Ok(())
     })

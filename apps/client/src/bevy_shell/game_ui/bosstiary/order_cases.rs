@@ -91,7 +91,7 @@ fn a_boss_picked_again_after_another_one_is_the_boss_entered() -> TestResult {
     }
     click(&mut app, Kind::Request(Intent::Enter))?;
     outbox.bevy_bosstiary_result(&accepted(vec![5, 3]));
-    for _ in 0..3 {
+    for _ in 0..5 {
         app.update();
     }
     let expected = encode_boss_key(SECOND).map_err(|error| format!("{error:?}"))?;

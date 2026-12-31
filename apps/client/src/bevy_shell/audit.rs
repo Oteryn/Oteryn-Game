@@ -56,10 +56,12 @@ fn takes_screenshot(owner: &HostOwner, keys: &ButtonInput<KeyCode>) -> bool {
     ]) && !owner.settings.preferences.chosen_key("F12", chat)
 }
 
+type WaitsForKey = Or<(With<CapturesKeys>, With<LocksInput>)>;
+
 /// The windows that wait for the key of an action: the pressed key is only their answer.
 #[derive(SystemParam)]
 pub(super) struct KeyCapture<'w, 's> {
-    windows: Query<'w, 's, (), Or<(With<CapturesKeys>, With<LocksInput>)>>,
+    windows: Query<'w, 's, (), WaitsForKey>,
     editor: Option<Res<'w, EditorState>>,
 }
 impl KeyCapture<'_, '_> {

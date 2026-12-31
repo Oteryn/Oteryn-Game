@@ -60,17 +60,24 @@ fn click(app: &mut App, label: &str, button: PointerButton) -> TestResult {
     });
     app.world_mut().flush();
     if button == PointerButton::Secondary && label.starts_with("Item") {
-        let world = app.world_mut();
-        let window_menu = world
-            .query::<&Name>()
-            .iter(world)
-            .any(|name| name.as_str() == "window.menu");
-        assert!(!window_menu, "the menu of the window opened as well");
+        assert!(
+            window_menu(app).is_none(),
+            "the menu of the window opened as well"
+        );
         choose(app, "Show in Market")?;
         // The closed menu fences the window below until its frame ends.
         app.update();
     }
     Ok(())
+}
+
+/// The layer with the menu of the window itself, which another part of the window opens.
+fn window_menu(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(&Name, &ChildOf)>()
+        .iter(world)
+        .find_map(|(name, parent)| (name.as_str() == "window.menu").then_some(parent.parent()))
 }
 
 /// Chooses a line of the row's menu.
@@ -141,6 +148,10 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
 
     click(&mut app, "Item 42:", PointerButton::Primary)?;
     click(&mut app, "Kill XP:", PointerButton::Secondary)?;
+    if let Some(menu) = window_menu(&mut app) {
+        app.world_mut().despawn(menu);
+        app.update();
+    }
     assert!(commands.try_recv().is_err());
 
     let book = market::Reply::Book {

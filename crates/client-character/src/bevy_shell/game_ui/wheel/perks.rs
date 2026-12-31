@@ -142,6 +142,7 @@ pub fn build(commands: &mut Commands, skins: &Skins, page: Entity) -> View {
     let picture = commands
         .spawn((
             Round,
+            crate::bevy_shell::ui::window_layout::ContentMenu,
             RelativeCursorPosition::default(),
             Node {
                 position_type: PositionType::Absolute,
