@@ -212,12 +212,12 @@ fn a_slider_has_a_step_at_each_end_that_moves_it_by_one() -> TestResult {
         )?;
         let widths: Vec<f32> = found.iter().map(Rect::width).collect();
         assert_eq!(widths, [12., 151., 12.]);
-        assert_eq!(client.option_number("sound.master")?, 100);
+        assert_eq!(client.option_number("sound.master")?, 25);
         for (step, volume) in [
-            ("sound.master.more", 100),
-            ("sound.master.less", 99),
-            ("sound.master.less", 98),
-            ("sound.master.more", 99),
+            ("sound.master.more", 26),
+            ("sound.master.less", 25),
+            ("sound.master.less", 24),
+            ("sound.master.more", 25),
         ] {
             client.option_click(step)?;
             for _ in 0..3 {
