@@ -60,14 +60,37 @@ impl PreferenceStore {
         previous: &ReferencePreferences,
         source: Replacement,
     ) -> io::Result<()> {
-        self.preferences = Self::publish_replacement(&self.path, previous, source)?;
+        let mut installed = None;
+        let result = Self::publish_replacement_into(&self.path, previous, source, &mut installed);
+        match result {
+            Ok(replacement) => self.preferences = replacement,
+            Err(error) => {
+                // The next start reads the installed file, so this session follows it as well.
+                if let Some(replacement) = installed {
+                    self.preferences = replacement;
+                }
+                return Err(error);
+            }
+        }
         Ok(())
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn publish_replacement(
         path: &Path,
         previous: &ReferencePreferences,
         source: Replacement,
+    ) -> io::Result<ReferencePreferences> {
+        Self::publish_replacement_into(path, previous, source, &mut None)
+    }
+
+    /// `installed` holds the options once they are the active file, even when keeping the
+    /// earlier ones as a backup fails afterwards.
+    pub(super) fn publish_replacement_into(
+        path: &Path,
+        previous: &ReferencePreferences,
+        source: Replacement,
+        installed: &mut Option<ReferencePreferences>,
     ) -> io::Result<ReferencePreferences> {
         let _lock = crate::atomic_file::lock(path)?;
         let retained = Self::finish_pending_backup(path)?;
@@ -150,6 +173,7 @@ impl PreferenceStore {
                 let staging = path.with_added_extension("pending-backup");
                 crate::atomic_file::publish_durable_at(&staging, &backup, Some(generation))?;
                 crate::atomic_file::publish_durable(path, &bytes)?;
+                *installed = Some(replacement.clone());
                 crate::atomic_file::durable_rename(&staging, &ready)?;
                 #[cfg(any(test, feature = "test-support"))]
                 check_backup_write()?;
@@ -365,6 +389,14 @@ fn restore_propagates_each_durable_rename_failure() -> io::Result<()> {
             Some(io::ErrorKind::PermissionDenied),
             "{extension}"
         );
+        // Whatever failed, the running client shows what the next start will read.
+        if path.is_file() {
+            assert_eq!(
+                state.preferences.ui_scale,
+                PreferenceStore::read_transfer(&path)?.ui_scale,
+                "{extension}"
+            );
+        }
     }
     Ok(())
 }

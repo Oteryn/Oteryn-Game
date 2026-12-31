@@ -83,7 +83,17 @@ impl PreferenceStore {
         source: Replacement,
     ) -> io::Result<()> {
         let previous = previous.clone();
-        self.enqueue(move |path| Self::publish_replacement(&path, &previous, source).map(Some))?;
+        self.enqueue(move |path| {
+            let mut installed = None;
+            match Self::publish_replacement_into(&path, &previous, source, &mut installed) {
+                Ok(replacement) => vec![Ok(Some(replacement))],
+                Err(error) => installed
+                    .map(|replacement| Ok(Some(replacement)))
+                    .into_iter()
+                    .chain([Err(error)])
+                    .collect(),
+            }
+        })?;
         self.replacing = true;
         Ok(())
     }
@@ -127,6 +137,11 @@ impl PreferenceStore {
         self.replacing
     }
 
+    /// Later edits are measured against what is shown while the options load.
+    pub(in super::super) fn show_while_loading(&mut self, preferences: ReferencePreferences) {
+        self.preferences = preferences;
+    }
+
     pub(in super::super) fn loading(&self) -> bool {
         self.loading
     }
@@ -142,7 +157,7 @@ impl PreferenceStore {
             return self.enqueue(move |path| {
                 let result = save(path, recover_malformed);
                 complete(result.is_ok());
-                result
+                vec![result]
             });
         }
         let mut waiting = self
@@ -165,13 +180,13 @@ impl PreferenceStore {
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .take();
                 let Some((save, recover, completions)) = waiting else {
-                    return Ok(None);
+                    return vec![Ok(None)];
                 };
                 let result = save(path, recover);
                 for complete in completions {
                     complete(result.is_ok());
                 }
-                result
+                vec![result]
             });
         }
         Ok(())
@@ -179,7 +194,7 @@ impl PreferenceStore {
 
     fn enqueue(
         &mut self,
-        save: impl FnOnce(PathBuf) -> SaveResult + Send + 'static,
+        save: impl FnOnce(PathBuf) -> Vec<SaveResult> + Send + 'static,
     ) -> io::Result<()> {
         if self.queued >= MAX_PENDING_WRITES {
             return Err(io::Error::new(
@@ -192,7 +207,7 @@ impl PreferenceStore {
         Ok(())
     }
 
-    fn chain(&mut self, save: impl FnOnce(PathBuf) -> SaveResult + Send + 'static) {
+    fn chain(&mut self, save: impl FnOnce(PathBuf) -> Vec<SaveResult> + Send + 'static) {
         let path = self.path.clone();
         let previous = self.save_task.take();
         self.save_task = Some(bevy_tasks::IoTaskPool::get().spawn(async move {
@@ -200,7 +215,7 @@ impl PreferenceStore {
                 Some(previous) => previous.await,
                 None => Vec::new(),
             };
-            results.push(save(path));
+            results.extend(save(path));
             results
         }));
     }

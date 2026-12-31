@@ -56,6 +56,17 @@ impl SettingsState {
             // The load is the first result; the saves queued behind it follow.
             load_failed = loading && results.first().is_some_and(Result::is_err);
             unchanged = replacing && !completion.replaced;
+            if load_failed && !completion.replaced {
+                let mut defaults = self.preferences.clone();
+                defaults.keep_presentation(&ReferencePreferences::default());
+                if let Some(engine) = defaults.miscellaneous.startup_engine {
+                    defaults.graphics.engine = engine;
+                }
+                if let Some(store) = self.store.as_mut() {
+                    store.show_while_loading(defaults.clone());
+                }
+                self.accept_replaced(defaults);
+            }
             failure = failure.or_else(|| results.into_iter().find_map(Result::err));
             saved = self.session_save.is_none() && self.feedback == "Saving preferences…";
         }

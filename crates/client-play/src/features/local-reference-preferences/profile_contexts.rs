@@ -61,7 +61,7 @@ impl HotkeyProfiles {
 }
 
 impl ReferencePreferences {
-    fn capture_hotkeys(&mut self) -> Result<(), PreferenceError> {
+    pub(super) fn capture_hotkeys(&mut self) -> Result<(), PreferenceError> {
         let preset = self
             .hotkey_contexts
             .presets
@@ -77,7 +77,7 @@ impl ReferencePreferences {
         Ok(())
     }
 
-    fn load_hotkeys(&mut self) -> Result<(), PreferenceError> {
+    pub(super) fn load_hotkeys(&mut self) -> Result<(), PreferenceError> {
         let preset = self
             .hotkey_contexts
             .presets

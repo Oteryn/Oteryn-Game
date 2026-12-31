@@ -7,14 +7,28 @@ impl ReferencePreferences {
     /// fields from an ordered restore or character load, including nested options.
     pub fn rebase_edits(&mut self, before: &Self, after: &Self) -> io::Result<()> {
         let miscellaneous = self.miscellaneous;
-        let mut target = serde_json::to_value(&*self)?;
-        overlay(
-            Items::Whole,
-            &mut target,
-            &serde_json::to_value(before)?,
-            serde_json::to_value(after)?,
-        );
+        // The active key maps stand for one preset and chat mode. When the sides look at
+        // different ones, each key first goes back to the preset it belongs to.
+        let shown = |side: &Self| {
+            (
+                side.hotkey_contexts.selected.clone(),
+                side.hotkey_contexts.chat_on,
+            )
+        };
+        let switched = shown(before) != shown(after) || shown(before) != shown(self);
+        let filed = |side: &Self| -> io::Result<serde_json::Value> {
+            let mut side = side.clone();
+            if switched {
+                side.capture_hotkeys().map_err(io::Error::other)?;
+            }
+            Ok(serde_json::to_value(&side)?)
+        };
+        let mut target = filed(self)?;
+        overlay(Items::Whole, &mut target, &filed(before)?, filed(after)?);
         let mut merged: Self = serde_json::from_value(target)?;
+        if switched {
+            merged.load_hotkeys().map_err(io::Error::other)?;
+        }
         merged.impact_records =
             std::array::from_fn(
                 |i| match after.impact_records[i].cmp(&before.impact_records[i]) {
@@ -198,6 +212,59 @@ fn review_3376_effect_opacity_merges_per_index() -> io::Result<()> {
         PreferenceStore::read_transfer(&path)?.effect_opacity[..2],
         [21, 38]
     );
+    Ok(())
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[test]
+fn a_key_stays_in_its_preset_when_another_client_switches_presets()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("preferences.json");
+    let id = "0009-highscores-open";
+    let mut seed = PreferenceStore::load(path.clone())?;
+    let mut start = seed.preferences().clone();
+    start.add_hotkey_profile("Copy")?;
+    start.select_hotkey_profile("Default")?;
+    seed.apply(start)?;
+    let mut first = PreferenceStore::load(path.clone())?;
+    let mut second = PreferenceStore::load(path.clone())?;
+    let mut own = first.preferences().clone();
+    own.rebind(id, "SUPER+SHIFT+J")?;
+    first.apply(own)?;
+    let mut other = second.preferences().clone();
+    other.select_hotkey_profile("Copy")?;
+    second.apply(other)?;
+    let mut saved = PreferenceStore::read_transfer(&path)?;
+    assert_eq!(saved.hotkey_contexts.selected, "Copy");
+    assert_eq!(saved.keybindings.get(id), None);
+    saved.select_hotkey_profile("Default")?;
+    assert_eq!(
+        saved.keybindings.get(id).map(String::as_str),
+        Some("SUPER+SHIFT+J")
+    );
+    Ok(())
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[test]
+fn an_unknown_item_costs_its_own_shortcut_and_no_later_save() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("preferences.json");
+    let mut store = PreferenceStore::load(path.clone())?;
+    let mut edited = store.preferences().clone();
+    let object = |definition| CustomAction::Object {
+        definition,
+        target: crate::play::ObjectTarget::SelfActor,
+    };
+    edited.custom_hotkeys.insert("F9".into(), object(u32::MAX));
+    edited.custom_hotkeys.insert("F8".into(), object(1));
+    edited.ui_scale = 125;
+    store.apply(edited)?;
+    let saved = PreferenceStore::read_transfer(&path)?;
+    assert_eq!(saved.ui_scale, 125);
+    assert!(!saved.custom_hotkeys.contains_key("F9"));
+    assert!(saved.custom_hotkeys.contains_key("F8"));
     Ok(())
 }
 

@@ -206,9 +206,14 @@ impl SettingsState {
         if self.background_preferences || store.saving() {
             return store.replace_in_background(&self.preferences, source);
         }
-        store.replace_from(&self.preferences, source)?;
+        let before = store.preferences().clone();
+        let result = store.replace_from(&self.preferences, source);
         let restored = store.preferences().clone();
-        self.accept_transferred(restored).map_err(io::Error::other)
+        if result.is_err() && restored == before {
+            return result;
+        }
+        let accepted = self.accept_transferred(restored).map_err(io::Error::other);
+        result.and(accepted)
     }
 
     /// An import, a restore or a reset brings its own rendering engine, and the next start uses
