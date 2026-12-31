@@ -177,7 +177,7 @@ impl Scene {
         &mut self,
         map: &oteryn_session::world_map::WorldMapViewSnapshot,
     ) -> Result<World, BatchError> {
-        let store = self.cache.open(&World::vacant()?);
+        let store = self.cache.open(World::vacant()?.as_ref());
         store.settle_world();
         let world = World::from_live_map(map, Some(store))?;
         self.cache.forget_evicted();

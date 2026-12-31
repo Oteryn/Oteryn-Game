@@ -103,10 +103,10 @@ impl SceneCache {
             let side = cells.cell_px as usize;
             let stride = size.x as usize * 4;
             for cell in scene.changed_cells(seen) {
-                let corner = cells.corner(cell).as_usizevec2();
+                let [left, top] = cells.corner(cell).to_array().map(|at| at as usize);
                 let mut pixels = Vec::with_capacity(side * side * 4);
-                for line in corner.y..corner.y + side {
-                    let from = line * stride + corner.x * 4;
+                for line in top..top + side {
+                    let from = line * stride + left * 4;
                     let range = from..from + side * 4;
                     let Some(source) = atlas.rgba().get(range.clone()) else {
                         break;
