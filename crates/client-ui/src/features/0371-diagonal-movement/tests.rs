@@ -1,5 +1,5 @@
 use super::*;
-use oteryn_input_actions::KeyCode;
+use oteryn_input_actions::{KeyCode, Modifier};
 #[test]
 fn negotiated_profile_exposes_only_native_keypad_diagonals() -> Result<(), String> {
     for (code, direction) in [
@@ -174,5 +174,32 @@ fn a_held_modifier_stops_the_walk_until_its_key_goes_up() -> Result<(), Box<dyn 
     assert_eq!(chord.direction(false, true), None);
     chord.observe(&[key(ButtonState::Released, control)?]);
     assert_eq!(chord.direction(false, true), Some(StepDir::North));
+    Ok(())
+}
+
+#[test]
+fn overlapping_modifiers_stop_the_walk_until_the_last_one_goes_up()
+-> Result<(), Box<dyn std::error::Error>> {
+    let control = Modifiers::one(Modifier::Control);
+    let both = control.with(Modifier::Shift);
+    // Left Ctrl with left Shift, then both Ctrl keys. A release repeats its press's modifiers.
+    for (second, held) in [(225, both), (228, control)] {
+        let mut chord = ArrowChord::default();
+        down(&mut chord, KeyCode::ARROW_UP, Instant::now());
+        for (code, state, modifiers, walks) in [
+            (224, ButtonState::Pressed, control, false),
+            (second, ButtonState::Pressed, held, false),
+            (224, ButtonState::Released, control, false),
+            (second, ButtonState::Released, held, true),
+        ] {
+            chord.observe(&[NormalizedInputEvent::Key {
+                code: KeyCode::new(code)?,
+                state,
+                modifiers,
+                repeat: false,
+            }]);
+            assert_eq!(chord.direction(false, true).is_some(), walks);
+        }
+    }
     Ok(())
 }
