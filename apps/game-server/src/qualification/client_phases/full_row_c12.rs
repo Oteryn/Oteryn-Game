@@ -1279,6 +1279,19 @@ pub(super) async fn walk_exact_route(
             "C12_FULL_COMMAND session={session} command={command} operation=STEP direction={direction:?} from={from:?} expected={expected:?}"
         ));
         let mut step = client.step(direction).await?;
+        // The town walk's rule for a step refused without an obstacle: the same step again, at
+        // most five times, each with its evidence line.
+        for attempt in 1..=5 {
+            let stationary = tile(client.world_spatial().actor_position)? == from;
+            let Some(delay) = town_route_retry_delay(step.disposition, stationary, attempt) else {
+                break;
+            };
+            evidence(&format!(
+                "C12_STEP_REFUSED attempt={attempt} from={from:?} expected={expected:?} reply={step:?}"
+            ));
+            tokio::time::sleep(delay).await;
+            step = client.step(direction).await?;
+        }
         // A walking NPC or creature can stand on the next tile. Wait until it moves on and take
         // the same step again, as a player does. The one that blocked the step may have left the
         // tile before its answer arrived, so an empty tile is tried again twice. A tile that
