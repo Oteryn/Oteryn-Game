@@ -29,6 +29,7 @@ pub struct SettingsState {
     combat_modes_seen: Option<combat_modes::Seen>,
     room_retry: [Option<std::time::Instant>; 8],
     unconfirmed_rooms: [Option<bool>; 8],
+    room_refused: [bool; 8],
     restore_closed_rooms: bool,
     restore_guild_channel: bool,
     /// The mailbox and scope where the Guild tab was automatically opened.

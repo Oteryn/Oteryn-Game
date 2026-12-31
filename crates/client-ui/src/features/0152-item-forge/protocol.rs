@@ -68,13 +68,24 @@ pub fn request(p: &mut ItemForgePanel, c: ServerMechanicCommand) -> Option<Serve
     }
     p.submitted = submitted;
     p.pending = true;
-    p.feedback = None;
+    clear_feedback(p, submitted.is_some_and(paid));
     Some(c)
+}
+fn paid(request: Request) -> bool {
+    request.operation != oteryn_client_runtime::cui3::item_forge::Operation::QueryHistory
+}
+/// A read keeps what the server said about the last paid attempt.
+fn clear_feedback(p: &mut ItemForgePanel, paid: bool) {
+    if paid || !p.paid_feedback {
+        p.feedback = None;
+        p.paid_feedback = false;
+    }
 }
 pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
     let was_pending = p.pending;
     p.pending = false;
     let submitted = p.submitted.take();
+    let submitted_mutation = submitted.is_some_and(paid);
     let reason = RefusalReason::decode(&r.payload);
     if reason.is_none()
         && !(r.status == CommandStatus::DuplicateReplay && r.payload.is_empty())
@@ -91,6 +102,7 @@ pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
             }) {
                 if !matches!(&reply, super::reply::Reply::Result(receipt) if receipt.operation == attempt.operation)
                 {
+                    p.paid_feedback = true;
                     p.feedback =
                         Some("Outcome did not match the attempt; retry the same occurrence".into());
                     if oteryn_client_runtime::forge_preview::resource_operation(attempt.operation) {
@@ -129,8 +141,9 @@ pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
                 }
             }
             p.decoded = Some(reply);
-            p.feedback = None;
+            clear_feedback(p, submitted_mutation);
         } else {
+            p.paid_feedback = submitted_mutation;
             p.feedback = Some(tr!("Invalid forge reply; refresh to retry").into());
             if was_pending
                 && submitted.is_some_and(|r| {
@@ -141,9 +154,6 @@ pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
             }
         }
     } else {
-        let submitted_mutation = submitted.is_some_and(|request| {
-            request.operation != oteryn_client_runtime::cui3::item_forge::Operation::QueryHistory
-        });
         if submitted_mutation && submitted == p.retry {
             match (r.status, reason) {
                 (
@@ -190,6 +200,7 @@ pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
         {
             p.resource_dialog.message(&feedback);
         }
+        p.paid_feedback = submitted_mutation;
         p.feedback = Some(feedback);
     }
 }

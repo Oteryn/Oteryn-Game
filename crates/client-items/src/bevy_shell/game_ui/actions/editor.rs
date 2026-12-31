@@ -361,10 +361,10 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>) {
         (Edit::NextSpells, "Next spells", MULTI),
         (Edit::Equip, "Equip", MULTI),
         (Edit::Use, "Use item", MULTI),
-        (Edit::CursorPosition, "Use position", MULTI),
+        (Edit::CursorPosition, "Use at cursor position", MULTI),
         (Edit::SelfActor, "Use on self", MULTI),
         (Edit::Target, "Use on target", MULTI),
-        (Edit::Cursor, "Use at cursor", MULTI),
+        (Edit::Cursor, "Use with crosshair", MULTI),
         (Edit::AimTarget, "Towards target", SPELLS),
         (Edit::AimFacing, "Facing", SPELLS),
         (Edit::AimCursor, "Towards cursor", SPELLS),
@@ -798,7 +798,12 @@ fn finish(
 pub fn install(app: &mut App) {
     app.add_systems(
         Update,
-        (keyboard, kinds::enter, capture::capture)
+        (
+            keyboard,
+            kinds::enter,
+            capture::capture,
+            capture::mark_capture,
+        )
             .chain()
             .before(project),
     );

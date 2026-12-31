@@ -166,7 +166,9 @@ impl ExchangeProjection for AccountExchange {
         {
             let panel = &mut mailbox.achievements;
             panel.pending = None;
-            panel.catalog.collecting = false;
+            if std::mem::take(&mut panel.catalog.collecting) {
+                panel.catalog.enabled = false;
+            }
             panel.error = match reason {
                 Release::QueueClosed => Some(tr!("Session ended")),
                 Release::Unavailable => Some(tr!("Feature unavailable in this session")),

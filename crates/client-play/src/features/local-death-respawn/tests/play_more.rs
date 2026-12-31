@@ -212,3 +212,43 @@ mod reply_feedback;
 
 #[path = "refused_logout.rs"]
 mod refused_logout;
+
+#[test]
+fn death_discards_a_queued_stow_of_a_whole_container() -> Result<(), String> {
+    use crate::play::mailbox::lock;
+    use oteryn_client_ui::stash::ContainerStow;
+    let (link, mut commands, outbox) = play_channel();
+    let preview = std::num::NonZeroU64::MIN;
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.stash.open = true;
+        mailbox.stash.selected = true;
+        mailbox.stash.container_selected = true;
+        mailbox.stash.container_stow = ContainerStow::Quoted {
+            id: preview,
+            quantity: 5,
+        };
+    }
+    link.stash_container_request(
+        &link.stash_panel(),
+        oteryn_session::container_batch::Request::Confirm { preview },
+    );
+    assert!(link.stash_panel().pending);
+    for health in [0, 150] {
+        outbox.vitals(Some(ActorVitals {
+            health,
+            max_health: 150,
+            ..Default::default()
+        }));
+    }
+    while let Ok(command) = outbox.death_command(&mut commands) {
+        if let crate::combat_input::PlayCommand::Feature(command) = command
+            && command.capability == oteryn_session::container_batch::CAPABILITY_STASH_CONTAINER_V1
+        {
+            return Err("the stow of the life before was sent".into());
+        }
+    }
+    assert!(!link.stash_panel().pending);
+    assert_eq!(link.stash_panel().container_stow, ContainerStow::Idle);
+    Ok(())
+}

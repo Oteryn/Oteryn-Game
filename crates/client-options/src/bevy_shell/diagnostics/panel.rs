@@ -1,7 +1,11 @@
 //! Retained diagnostic console. Opening a page never starts or stops recording.
 use super::{
     super::{
-        game_ui::{GameModal, modal::ModalGuard},
+        game_ui::{
+            GameModal, LocksInput,
+            modal::{CapturesKeys, ModalGuard},
+        },
+        owner::HostOwner,
         ui::Skins,
         window_drag::DraggableDialog,
     },
@@ -56,12 +60,26 @@ pub fn install(app: &mut App) {
         .add_systems(Update, (mount, refresh).chain());
 }
 
-fn shortcut(keys: Option<Res<ButtonInput<KeyCode>>>, mut view: ResMut<View>) {
+fn shortcut(
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    mut view: ResMut<View>,
+    waiting_for_key: Query<(), Or<(With<CapturesKeys>, With<LocksInput>)>>,
+    owner: Option<NonSend<HostOwner>>,
+) {
     let Some(keys) = keys else { return };
-    if keys.just_pressed(KeyCode::KeyD)
+    // The hotkey pages show this chord when it is pressed for an action.
+    if waiting_for_key.is_empty()
+        && keys.just_pressed(KeyCode::KeyD)
         && keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
         && keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight])
         && !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+        && !owner.is_some_and(|owner| {
+            let chat = owner
+                .play
+                .as_ref()
+                .is_some_and(|play| play.link.preference_chat_open());
+            owner.settings.preferences.chosen_key("CTRL+ALT+D", chat)
+        })
     {
         view.open = !view.open;
     }
@@ -421,6 +439,40 @@ mod tests {
         keys.press(KeyCode::KeyD);
         app.update();
         assert!(app.world().resource::<View>().open);
+    }
+
+    #[test]
+    fn a_key_pressed_for_an_action_leaves_the_console_closed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut owner = HostOwner::new(None)?;
+        owner.settings.preferences.assign_custom_hotkey(
+            "CTRL+ALT+D",
+            crate::play::CustomAction::Text {
+                text: "hello".into(),
+                send: true,
+            },
+        )?;
+        let mut app = App::new();
+        app.init_resource::<View>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_systems(Update, shortcut);
+        let press = |app: &mut App| {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset_all();
+            keys.press(KeyCode::ControlLeft);
+            keys.press(KeyCode::AltLeft);
+            keys.press(KeyCode::KeyD);
+            app.update();
+            app.world().resource::<View>().open
+        };
+        let waiting = app.world_mut().spawn(CapturesKeys).id();
+        assert!(!press(&mut app), "the hotkey page waits for a key");
+        app.world_mut().despawn(waiting);
+        app.insert_non_send(owner);
+        assert!(!press(&mut app), "the player gave this key to a text");
+        app.insert_non_send(HostOwner::new(None)?);
+        assert!(press(&mut app));
+        Ok(())
     }
 }
 

@@ -264,7 +264,7 @@ pub(super) fn project_tools(
                                     descending,
                                     confirmed: false,
                                 },
-                                ready,
+                                ready && !mode.active(),
                             );
                         }
                     }

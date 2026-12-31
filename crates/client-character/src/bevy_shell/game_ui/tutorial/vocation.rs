@@ -277,7 +277,7 @@ fn select_preset(owner: &mut HostOwner, vocation: &str) {
     let mut preferences = owner.settings.preferences.clone();
     if preferences.hotkey_contexts.presets.contains_key(vocation)
         && preferences.hotkey_contexts.selected != vocation
-        && preferences.select_hotkey_profile(vocation).is_ok()
+        && preferences.switch_hotkey_preset(vocation).is_ok()
     {
         owner.settings.apply(preferences);
     }

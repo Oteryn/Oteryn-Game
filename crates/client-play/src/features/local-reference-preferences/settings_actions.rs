@@ -206,9 +206,14 @@ impl SettingsState {
         if self.background_preferences || store.saving() {
             return store.replace_in_background(&self.preferences, source);
         }
-        store.replace_from(&self.preferences, source)?;
+        let before = store.preferences().clone();
+        let result = store.replace_from(&self.preferences, source);
         let restored = store.preferences().clone();
-        self.accept_transferred(restored).map_err(io::Error::other)
+        if result.is_err() && restored == before {
+            return result;
+        }
+        let accepted = self.accept_transferred(restored).map_err(io::Error::other);
+        result.and(accepted)
     }
 
     /// An import, a restore or a reset brings its own rendering engine, and the next start uses
@@ -290,6 +295,7 @@ impl SettingsState {
             combat_modes_seen: None,
             room_retry: [None; 8],
             unconfirmed_rooms: [None; 8],
+            room_refused: [false; 8],
             restore_closed_rooms: false,
             restore_guild_channel: false,
             guild_channel_session: None,
@@ -385,7 +391,11 @@ impl SettingsState {
                 .keyboard_delay_ms
                 .max(self.preferences.keyboard_delay_ms)
         };
-        self.control_input.route(&controls, events, chat_open, now)
+        let preferences = &self.preferences;
+        self.control_input
+            .route(&controls, events, chat_open, now, |code, modifiers| {
+                preferences.chosen_chord(code, modifiers, chat_open)
+            })
     }
 
     pub fn input(&mut self, events: &[NormalizedInputEvent]) -> (Vec<NormalizedInputEvent>, bool) {

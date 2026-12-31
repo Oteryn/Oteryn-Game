@@ -74,6 +74,17 @@ impl Outbox {
             intent,
             oteryn_session::ChatIntent::OpenRoom(_) | oteryn_session::ChatIntent::CloseRoom(_)
         );
+        if let oteryn_session::ChatIntent::OpenRoom(room) = intent
+            && matches!(
+                outcome.disposition,
+                oteryn_session::ChatDisposition::NotAllowed
+                    | oteryn_session::ChatDisposition::NotInvited
+                    | oteryn_session::ChatDisposition::NoVocation
+                    | oteryn_session::ChatDisposition::LevelTooLow
+            )
+        {
+            mailbox.chat_public.refused_open = Some(*room);
+        }
         if refused && management {
             mailbox.chat.console.forget_awaited();
             mailbox.chat.feedback = mailbox.chat_public.feedback.clone();

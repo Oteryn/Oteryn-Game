@@ -92,6 +92,7 @@ pub fn transfer(
     owner.settings.request_minimap_transfer(action.import, path);
     owner.settings.feedback = match owner.settings.apply_minimap_transfer(&mut play.view) {
         Ok(true) => tr!("Minimap transfer saved").into(),
+        Ok(false) if !action.import => "Exporting minimap…".into(),
         Ok(false) => "Importing minimap…".into(),
         Err(error) => lfmt!("Minimap transfer failed: {error}", error = error),
     };

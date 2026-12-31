@@ -1,7 +1,10 @@
 //! The "Edit Hotkey" window shows every chord the player presses (`logics/ActionHotkeys.lua`);
 //! Edit::Key saves the last one.
 use super::*;
-use crate::{bevy_shell::game_ui::shared::chord, play::ChordUse};
+use crate::{
+    bevy_shell::game_ui::{modal::CapturesKeys, shared::chord},
+    play::ChordUse,
+};
 
 pub fn reserved(chord: &str) -> bool {
     matches!(
@@ -35,6 +38,22 @@ fn warning(used: Option<ChordUse>) -> &'static str {
             "This hotkey is already in use in Hotkeys Manager and will be overwritten."
         }
         None => "",
+    }
+}
+
+/// While the key window waits, the pressed key does nothing else in the client.
+pub(super) fn mark_capture(
+    mut commands: Commands,
+    roots: Query<(Entity, Has<CapturesKeys>), With<EditorRoot>>,
+    state: Res<EditorState>,
+) {
+    let wanted = state.active() && state.kind == EditorKind::Hotkey;
+    for (root, marked) in &roots {
+        if wanted && !marked {
+            commands.entity(root).try_insert(CapturesKeys);
+        } else if marked && !wanted {
+            commands.entity(root).try_remove::<CapturesKeys>();
+        }
     }
 }
 
@@ -81,19 +100,12 @@ pub(super) fn capture(
     } else if reserved(&value) {
         Some(ChordUse::Keybind)
     } else {
+        let live = owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.preference_chat_open());
         slot_binding(slot).and_then(|binding| {
-            let mut prefs = owner.settings.preferences.clone();
-            let chat_on = owner
-                .play
-                .as_ref()
-                .is_some_and(|play| play.link.preference_chat_open());
-            // "Ok" takes the key in the live chat mode, so the warning reads that one too.
-            if assign::switches_context(&prefs, &binding, chat_on)
-                && prefs.select_hotkey_context(chat_on).is_err()
-            {
-                return Some(ChordUse::Keybind);
-            }
-            prefs.chord_use(binding.id, &value)
+            assign::chord_use(&owner.settings.preferences, binding.id, &value, live)
         })
     };
     state.key_blocked = value.is_empty() || used == Some(ChordUse::Keybind);

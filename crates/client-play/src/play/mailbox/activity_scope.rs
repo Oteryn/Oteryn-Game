@@ -47,7 +47,7 @@ impl Mailbox {
     pub(super) fn cancel_queued_requests(&mut self, owned: &BTreeSet<ExchangeSlot>) {
         let logout = self.logout_pending();
         self.bar_actions.item_cooldown_read = None;
-        self.bar_actions.deferred_item_read = None;
+        self.bar_actions.deferred_presses.clear();
         if !logout {
             self.bar_actions.item_cooldowns.clear();
             self.bar_actions.item_cooldown_rejected.clear();
@@ -421,17 +421,16 @@ mod tests {
         mailbox.npc_shop.live.weights.insert(42, Some(100));
         let read = || ItemCooldownRead {
             slot: std::num::NonZeroU32::MIN,
-            action: BarAction::Passive {
+            action: Some(BarAction::Passive {
                 ability: PassiveAbility::BattleInstinct,
-            },
-            edit: 0,
+            }),
             definitions: vec![],
             activate: true,
             ready: false,
             cursor: None,
         };
         mailbox.bar_actions.item_cooldown_read = Some(read());
-        mailbox.bar_actions.deferred_item_read = Some(read());
+        mailbox.bar_actions.deferred_presses.push_back(read());
         mailbox.cancel_activity_requests();
         assert!(!mailbox.battle.pending);
         assert!(mailbox.battle.pending_command.is_none());

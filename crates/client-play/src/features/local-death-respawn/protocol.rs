@@ -608,6 +608,7 @@ pub(in crate::play) fn receive_command(
         let feature_input = matches!(&command, PlayCommand::Feature(request) if matches!((request.capability, request.kind),
             (item_rotate::CAPABILITY_ITEM_ROTATE_V1, item_rotate::COMMAND_TYPE_ITEM_ROTATE)
             | (container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1, container_batch::COMMAND_TYPE_MANAGED_CONTAINER_MOVE)
+            | (container_batch::CAPABILITY_STASH_CONTAINER_V1, container_batch::COMMAND_TYPE_STASH_CONTAINER)
             | (quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1, quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE)));
         let movement_control = matches!(&command, PlayCommand::ServerMechanic(request) if matches!(request.capability, 64 | 82));
         if !blocked || !(world_input || movement_control || feature_input) {

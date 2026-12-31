@@ -18,6 +18,10 @@ impl SettingsState {
             }
             map.import_from(&path)?;
         } else {
+            #[cfg(bevy_shell)]
+            if map.start_background_export(&path)? {
+                return Ok(false);
+            }
             map.export_to(&path)?;
         }
         drop(map);

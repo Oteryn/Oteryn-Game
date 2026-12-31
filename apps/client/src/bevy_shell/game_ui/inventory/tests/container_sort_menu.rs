@@ -182,3 +182,52 @@ fn the_nested_choice_stays_when_another_choice_rebuilds_the_window() -> TestResu
         Ok(())
     })
 }
+
+#[test]
+fn a_refused_sort_is_told_on_the_screen_and_a_waiting_one_offers_no_second() -> TestResult {
+    scenario(|| {
+        let mut client = client(SIZES[1], false)?;
+        open(&mut client)?;
+        client.drain();
+        client.choose("Sort Ascending by Name")?;
+        sorted(&mut client)?;
+
+        open(&mut client)?;
+        let rows = client.menu_rows();
+        assert!(rows.iter().take(8).all(|row| row.ends_with(" (off)")));
+        assert!(rows.contains(&"Sort Nested Containers (off)".to_owned()));
+
+        client.outbox.bevy_sort_answer(vec![2]);
+        client.wait("the refusal", |app| {
+            let world = app.world_mut();
+            world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| text.0 == "The server refused the container sort")
+        })
+    })
+}
+
+#[test]
+fn a_menu_opened_first_in_manual_sort_mode_leaves_the_nested_choice_off() -> TestResult {
+    scenario(|| {
+        let mut client = client(SIZES[1], false)?;
+        client
+            .app
+            .world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .gameplay
+            .sort_recursive = true;
+        assert!(client.link()?.toggle_container_manual_sort());
+        open(&mut client)?;
+        client.choose("Use Manual Sort Mode")?;
+        assert!(!client.link()?.container_manual_sort_active());
+        open(&mut client)?;
+        client.drain();
+        client.choose("Sort Ascending by Name")?;
+        assert!(!sorted(&mut client)?.recursive);
+        Ok(())
+    })
+}

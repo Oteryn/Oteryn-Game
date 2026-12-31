@@ -25,7 +25,7 @@ pub(super) fn activate_multi(
             slot,
             next,
             scope: mailbox.bar_actions.scope,
-            edit: mailbox.bar_actions.edit,
+            action: mailbox.bar_actions.saved.0.get(&slot).cloned(),
             cursor: mailbox.bar_actions.cursor.clone(),
         })
     });
@@ -56,5 +56,5 @@ pub(in crate::play) fn bar_cast_current(mailbox: &Mailbox, fallback: &BarFallbac
     !mailbox.world_input_blocked()
         && !mailbox.activity_reset_commands
         && mailbox.bar_actions.scope == fallback.scope
-        && mailbox.bar_actions.edit == fallback.edit
+        && mailbox.bar_actions.saved.0.get(&fallback.slot) == fallback.action.as_ref()
 }

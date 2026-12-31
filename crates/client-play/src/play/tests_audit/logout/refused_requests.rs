@@ -532,6 +532,26 @@ fn a_dropped_coin_history_does_not_claim_the_next_purchase_history() -> Result<(
     })
 }
 
+/// The wall reads its details by itself; their loss must not lock Refresh and Claim.
+#[test]
+fn a_dropped_read_of_the_reward_details_leaves_the_wall_usable() -> Result<(), String> {
+    with_driver(|| {
+        for window in WINDOWS {
+            let fixture = Fixture::new();
+            lock(&fixture.link.mailbox).daily_reward.selected = true;
+            fixture.refuse_around(window, |f| f.link.daily_reward_details_request())?;
+            fixture
+                .link
+                .daily_reward_request(oteryn_client_ui::daily_reward::Intent::Refresh);
+            match fixture.next() {
+                Ok(PlayCommand::DailyReward(_)) => {}
+                other => return Err(format!("{window:?}: the wall is locked: {other:?}")),
+            }
+        }
+        Ok(())
+    })
+}
+
 /// The map exchange owns the panel, so its general reset leaves the warning read alone.
 #[cfg(bevy_shell)]
 #[test]

@@ -87,11 +87,7 @@ fn saved_spell(owner: &HostOwner, entries: &[SpellCatalogEntry], slot: usize) ->
             .iter()
             .find(|entry| entry.name == *name && entry.words == *words)
             .map(|entry| Picked::new(entry, *aim)),
-        Some(BarAction::Text {
-            text,
-            send_automatically: true,
-        }) => by_index(link.stored_spell(text)?),
-        Some(_) => None,
+        Some(action) => by_index(link.stored_spell(action.sent_text()?)?),
         None => by_index(link.slot_snapshot(slot)?.cast_index?.get()),
     }
 }
@@ -209,10 +205,13 @@ pub fn project(
     }
     if parameters_selected
         && state.catalog_key.is_none()
-        && let Some(BarAction::Text {
-            text,
-            send_automatically: true,
-        }) = owner.settings.preferences.bar_actions.0.get(&slot)
+        && let Some(text) = owner
+            .settings
+            .preferences
+            .bar_actions
+            .0
+            .get(&slot)
+            .and_then(BarAction::sent_text)
         && let Some(parameter) = play.link.stored_spell_parameter(text)
         && let Some((_, mut field)) = fields
             .iter_mut()

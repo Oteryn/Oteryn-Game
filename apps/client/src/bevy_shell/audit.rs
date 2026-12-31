@@ -37,6 +37,25 @@ pub(super) struct QueuedCapture {
     request: ManualCapture,
 }
 
+/// F12 alone, unless the player gave it to an action: with Ctrl, Alt or Shift it opens other
+/// windows.
+fn takes_screenshot(owner: &HostOwner, keys: &ButtonInput<KeyCode>) -> bool {
+    let chat = owner
+        .play
+        .as_ref()
+        .is_some_and(|play| play.link.preference_chat_open());
+    !keys.any_pressed([
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::AltLeft,
+        KeyCode::AltRight,
+        KeyCode::ShiftLeft,
+        KeyCode::ShiftRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]) && !owner.settings.preferences.chosen_key("F12", chat)
+}
+
 /// The windows that wait for the key of an action: the pressed key is only their answer.
 #[derive(SystemParam)]
 pub(super) struct KeyCapture<'w, 's> {
@@ -84,19 +103,8 @@ pub(super) fn capture_on_key(
         manual_pending.pop_front();
         expired = true;
     }
-    // F12 with a modifier is a hotkey of the player.
-    let pressed = keys.just_pressed(KeyCode::F12)
-        && !keys.any_pressed([
-            KeyCode::ControlLeft,
-            KeyCode::ControlRight,
-            KeyCode::ShiftLeft,
-            KeyCode::ShiftRight,
-            KeyCode::AltLeft,
-            KeyCode::AltRight,
-            KeyCode::SuperLeft,
-            KeyCode::SuperRight,
-        ])
-        && !capture.active();
+    let pressed =
+        keys.just_pressed(KeyCode::F12) && !capture.active() && takes_screenshot(&owner, &keys);
     let rejected =
         pressed && (manual_pending.len() >= MAX_PENDING_MANUAL_CAPTURES || writes.is_full());
     if pressed && !rejected {
@@ -424,6 +432,20 @@ mod screenshot_tests {
             .iter(app.world())
             .count();
         assert_eq!(count, 1, "ordinary F12 must capture without --ui-audit");
+        Ok(())
+    }
+
+    #[test]
+    fn f12_of_an_action_takes_no_screenshot() -> Result<(), Box<dyn std::error::Error>> {
+        let mut owner = HostOwner::new(None)?;
+        let mut keys = ButtonInput::default();
+        keys.press(KeyCode::F12);
+        assert!(takes_screenshot(&owner, &keys));
+        keys.press(KeyCode::ShiftLeft);
+        assert!(!takes_screenshot(&owner, &keys), "Shift+F12 is another key");
+        keys.release(KeyCode::ShiftLeft);
+        owner.settings.preferences.rebind("audio-up", "F12")?;
+        assert!(!takes_screenshot(&owner, &keys), "the player's louder key");
         Ok(())
     }
 

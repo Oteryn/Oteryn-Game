@@ -20,7 +20,9 @@ impl Filled {
                 .link
                 .slot_snapshot(slot)
                 .and_then(|snapshot| match snapshot.action {
-                    Some(BarAction::Spell { .. }) => Some(MenuChoice::AssignSpell),
+                    Some(BarAction::Spell { .. } | BarAction::ParameterSpell { .. }) => {
+                        Some(MenuChoice::AssignSpell)
+                    }
                     Some(
                         BarAction::Use { .. }
                         | BarAction::Equip { .. }

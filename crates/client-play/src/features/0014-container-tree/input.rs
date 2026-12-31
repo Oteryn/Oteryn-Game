@@ -92,11 +92,20 @@ impl PlayLink {
                 count: entry.count.get(),
                 equipped: false,
             };
+            // A bag opened from a browsed tile moves up onto that tile.
+            let field = mailbox.containers.views.as_ref().and_then(|views| {
+                views
+                    .views
+                    .iter()
+                    .find(|view| view.container_handle == parent)?
+                    .browse
+            });
+            let destination = match field {
+                Some(field) => oteryn_session::ItemMoveDestination::Ground(field.position),
+                None => oteryn_session::ItemMoveDestination::Container(parent, None),
+            };
             if mailbox.item_movement.begin(drag) {
-                let request = mailbox.item_movement.drop_on(
-                    Some(oteryn_session::ItemMoveDestination::Container(parent, None)),
-                    false,
-                );
+                let request = mailbox.item_movement.drop_on(Some(destination), false);
                 crate::play::feature_0004_item_view_move::input::send_move(
                     &mut mailbox,
                     &self.commands,

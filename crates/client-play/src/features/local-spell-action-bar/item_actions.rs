@@ -104,7 +104,20 @@ pub(in crate::play) fn shortcut_cursor(
     mailbox: &Mailbox,
     definition: NonZeroU32,
 ) -> Option<(Target, Selection)> {
+    use super::CursorPlace;
+    let place = mailbox.bar_actions.cursor_place;
+    if place == CursorPlace::OffMap {
+        return None;
+    }
     let (target, selection) = mailbox.bar_actions.cursor.clone()?;
+    // As with the crosshair, a potion is for the character and a rune or a tool for the tile.
+    if place == CursorPlace::Own
+        && potion(definition)
+        && !matches!(target, Target::Creature(_))
+        && let Some(own) = mailbox.bar_actions.own_actor
+    {
+        return Some((Target::Creature(own.entity), selection));
+    }
     let target = oteryn_client_ui::item_use::input::destination(
         shortcut_rune(mailbox, definition),
         Some(target),
@@ -203,9 +216,19 @@ impl crate::play::PlayLink {
 
 /// A retained container is carried only when its handle or parent belongs to the inventory tree.
 pub(in crate::play) fn carried_items(mailbox: &Mailbox) -> Vec<oteryn_session::ItemEntry> {
-    let Some(inventory) = mailbox.inventory.inventory.as_ref() else {
-        return Vec::new();
-    };
+    mailbox
+        .inventory
+        .inventory
+        .as_ref()
+        .map(|inventory| carried_in(inventory, mailbox.containers.views.as_ref()))
+        .unwrap_or_default()
+}
+
+/// The items of the inventory and of the open containers in it, not of a container on the ground.
+pub(in crate::play) fn carried_in(
+    inventory: &oteryn_session::CharacterInventory,
+    views: Option<&oteryn_session::container_tree::ContainerViews>,
+) -> Vec<oteryn_session::ItemEntry> {
     let mut items: Vec<_> = inventory
         .main_backpack
         .into_iter()
@@ -213,7 +236,7 @@ pub(in crate::play) fn carried_items(mailbox: &Mailbox) -> Vec<oteryn_session::I
         .chain(inventory.equipment.iter().map(|e| e.item))
         .collect();
     let mut handles: std::collections::BTreeSet<_> = items.iter().map(|item| item.handle).collect();
-    if let Some(views) = mailbox.containers.views.as_ref() {
+    if let Some(views) = views {
         let mut admitted = std::collections::BTreeSet::new();
         for _ in 0..views.views.len() {
             let before = admitted.len();

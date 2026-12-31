@@ -514,3 +514,67 @@ fn depot_search_find_item_sends_the_search_and_shows_where_it_is_stored()
     }
     Ok(())
 }
+
+/// A container the player arranges by hand is not sorted from the other window either.
+#[test]
+fn the_sort_window_sorts_nothing_in_manual_sort_mode() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::bevy_shell::owner::{ActivePlay, Phase};
+    use oteryn_client_runtime::container_tree::{ContainerView, ContainerViews};
+    let mut owner = HostOwner::new(None)?;
+    let (link, mut requests, outbox) = crate::play::play_channel();
+    link.use_shared_frontend();
+    owner.settings.preferences.gameplay.sort_recursive = true;
+    owner.settings.preferences.gameplay.warn_recursive_sort = false;
+    outbox.bevy_sort_fixture();
+    crate::play::PlayLink::bevy_items_fixture(
+        &outbox,
+        None,
+        Some(ContainerViews {
+            views: vec![ContainerView {
+                view_id: 0,
+                container_handle: 7.try_into()?,
+                parent_handle: None,
+                capacity: 20,
+                entries: vec![],
+                browse: None,
+            }],
+        }),
+        false,
+        false,
+    );
+    crate::play::PlayLink::bevy_manual_sort_fixture(&outbox, true);
+    assert!(link.toggle_container_manual_sort());
+    let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    view.use_shared_frontend();
+    owner.play = Some(ActivePlay { view, link });
+    owner.phase = Phase::Playing;
+    assert!(owner.request_container_tool(ContainerTool::Sort, None, None));
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .insert_non_send(owner)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    app.update();
+    let play = app.world().non_send::<HostOwner>().play.as_ref();
+    assert_eq!(
+        play.ok_or("play")?.link.container_sort_panel().fields[3],
+        "0"
+    );
+    let sorts: Vec<_> = app
+        .world_mut()
+        .query::<(Entity, &ToolControl, Has<bevy::ui::InteractionDisabled>)>()
+        .iter(app.world())
+        .filter_map(|(entity, control, off)| {
+            matches!(control.action, ToolAction::Sort { .. }).then_some((entity, off))
+        })
+        .collect();
+    assert_eq!(sorts.len(), 8);
+    for (button, off) in sorts {
+        assert!(off);
+        app.world_mut().trigger(Activate { entity: button });
+    }
+    assert!(requests.try_recv().is_err());
+    Ok(())
+}

@@ -31,6 +31,20 @@ impl ReferencePreferences {
         maps
     }
 
+    /// The keys of the presets and chat modes that are not the active one.
+    fn stored_key_maps(&self) -> Vec<(&KeyMap, &KeyMap)> {
+        let contexts = &self.hotkey_contexts;
+        let mut maps = Vec::new();
+        for (name, preset) in &contexts.presets {
+            for (chat_on, context) in [(true, &preset.chat_on), (false, &preset.chat_off)] {
+                if *name != contexts.selected || chat_on != contexts.chat_on {
+                    maps.push((&context.primary, &context.secondary));
+                }
+            }
+        }
+        maps
+    }
+
     /// What else uses `chord`, or `None` when the bar slot `id` can simply take it.
     pub fn chord_use(&self, id: &str, chord: &str) -> Option<ChordUse> {
         let chord = parse(chord).ok()?;
@@ -73,7 +87,7 @@ impl ReferencePreferences {
             .0
             .iter()
             .any(|(slot, value)| same(value, chord) && !u32::try_from(slot + 1).is_ok_and(own));
-        let by_map = |(primary, secondary): (&KeyMap, &KeyMap)| {
+        let in_map = |(primary, secondary): (&KeyMap, &KeyMap)| {
             REGISTERED_BINDINGS
                 .iter()
                 .filter(|(other, _)| other.starts_with(BAR_SLOT) && *other != id)
@@ -84,24 +98,11 @@ impl ReferencePreferences {
                     other.starts_with(BAR_SLOT) && other != id && same(value, chord)
                 })
         };
-        // A later slot takes the key in every chat mode of every preset (`take_chord`).
-        let elsewhere = bar_hotkeys::extra_slot(id).is_some()
-            && self
-                .hotkey_contexts
-                .presets
-                .iter()
-                .flat_map(|(name, preset)| {
-                    [(true, &preset.chat_on), (false, &preset.chat_off)]
-                        .map(|(chat_on, context)| (name, chat_on, context))
-                })
-                .any(|(name, chat_on, context)| {
-                    // The edited set is in the maps above; its copy here can be older.
-                    let edited = *name == self.hotkey_contexts.selected
-                        && chat_on == self.hotkey_contexts.chat_on;
-                    !edited && by_map((&context.primary, &context.secondary))
-                });
-        (by_slot_key || by_map((&self.keybindings, &self.secondary_keybindings)) || elsewhere)
-            .then_some(ChordUse::ActionBar)
+        // A later slot takes its key in every preset and chat mode, so all of them count.
+        let by_binding = in_map((&self.keybindings, &self.secondary_keybindings))
+            || bar_hotkeys::extra_slot(id).is_some()
+                && self.stored_key_maps().into_iter().any(in_map);
+        (by_slot_key || by_binding).then_some(ChordUse::ActionBar)
     }
 
     /// Gives the bar slot `id` this key and leaves its former owner without one.

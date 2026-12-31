@@ -181,6 +181,20 @@ fn a_hotkey_options_request_turns_the_open_options_to_the_hotkey_page()
 }
 
 #[test]
+fn a_key_the_closed_options_waited_for_is_not_waited_for_again()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = options_page(Page::GeneralHotkeys)?;
+    app.world_mut().resource_mut::<OptionsState>().binding = Some("0165-hireling-open");
+    app.update();
+    app.world_mut().non_send_mut::<HostOwner>().cancel();
+    app.update();
+    app.world_mut().non_send_mut::<HostOwner>().open_graphics();
+    app.update();
+    assert_eq!(app.world().resource::<OptionsState>().binding, None);
+    Ok(())
+}
+
+#[test]
 fn typing_an_action_name_filters_the_general_hotkey_list() -> Result<(), Box<dyn std::error::Error>>
 {
     let mut app = options_page(Page::GeneralHotkeys)?;

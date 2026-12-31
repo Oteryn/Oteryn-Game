@@ -19,6 +19,20 @@ pub(super) struct CacheIo {
     load: Option<(PathBuf, Load)>,
     retry_at: Option<Instant>,
     imports: BTreeMap<PathBuf, Import>,
+    /// The cells seen before this client has read the cache as its owner.
+    seen: BTreeMap<CellPosition, Seen>,
+    export: Option<Task<io::Result<()>>>,
+}
+
+/// Remembers what the player saw while a file is read.
+fn remember(seen: &mut BTreeMap<CellPosition, Seen>, cells: &[(CellPosition, Seen)]) {
+    for &(position, cell) in cells {
+        // A later glimpse without a colour keeps the colour seen before it.
+        if matches!(cell, Seen::Ground(_)) && matches!(seen.get(&position), Some(Seen::Colour(_))) {
+            continue;
+        }
+        seen.insert(position, cell);
+    }
 }
 
 impl Minimap {
@@ -33,7 +47,21 @@ impl Minimap {
     }
 
     pub(super) fn background_io_pending(&self) -> bool {
-        self.cache_io.load.is_some() || !self.cache_io.imports.is_empty()
+        self.cache_io.load.is_some()
+            || !self.cache_io.imports.is_empty()
+            || self.cache_io.export.is_some()
+    }
+
+    /// Whether the cache that another client holds is read again when it is free.
+    fn waits_for_cache(&self) -> bool {
+        self.path().is_some_and(|path| {
+            matches!(self.cache_access.get(&path), Some(CacheAccess::ReadOnly(error)) if error.kind() == io::ErrorKind::WouldBlock)
+        })
+    }
+
+    /// Another binding has its own cache.
+    pub(super) fn forget_seen(&mut self) {
+        self.cache_io.seen.clear();
     }
 
     pub(super) fn load_in_background(&mut self, path: PathBuf) {
@@ -73,11 +101,12 @@ impl Minimap {
                 }
                 match loaded {
                     Ok(Some(saved)) => {
-                        let observed = std::mem::replace(&mut self.cells, saved_cells(saved.cells));
-                        for (position, color) in observed {
-                            if self.cells.len() < MAX_CELLS || self.cells.contains_key(&position) {
-                                self.cells.insert(position, color);
-                            }
+                        self.cells = saved_cells(saved.cells);
+                        // Only what this client saw itself is newer than the file.
+                        let seen = std::mem::take(&mut self.cache_io.seen);
+                        self.apply_seen(&seen);
+                        if self.waits_for_cache() {
+                            self.cache_io.seen = seen;
                         }
                         self.load_failed = false;
                         self.markers = saved.markers;
@@ -92,7 +121,7 @@ impl Minimap {
             }
         }
         if let Some(path) = self.path()
-            && matches!(self.cache_access.get(&path), Some(CacheAccess::ReadOnly(error)) if error.kind() == io::ErrorKind::WouldBlock)
+            && self.waits_for_cache()
             && !self.background_io_owns_cache()
             && self.cache_io.retry_at.is_none_or(|at| at <= Instant::now())
         {
@@ -136,22 +165,59 @@ impl Minimap {
     }
 
     pub(super) fn record_seen(&mut self, cells: Vec<(CellPosition, Seen)>) {
-        if self.cache_io.imports.is_empty() {
-            return;
+        if self.cache_io.load.is_some() || self.waits_for_cache() {
+            remember(&mut self.cache_io.seen, &cells);
         }
         if let Some(path) = self.path()
             && let Some((_, seen)) = self.cache_io.imports.get_mut(&path)
         {
-            for (position, cell) in cells {
-                // A later glimpse without a colour keeps the colour seen during this import.
-                if matches!(cell, Seen::Ground(_))
-                    && matches!(seen.get(&position), Some(Seen::Colour(_)))
-                {
+            remember(seen, &cells);
+        }
+    }
+
+    fn apply_seen(&mut self, seen: &BTreeMap<CellPosition, Seen>) {
+        for (&position, &seen) in seen {
+            let read = self.cells.get(&position).copied();
+            let color = match seen {
+                Seen::Cleared => None,
+                Seen::Colour(color) => Some(color),
+                Seen::Ground(color) => read.or(Some(color)),
+            };
+            if color == read {
+                continue;
+            }
+            if let Some(color) = color {
+                if read.is_none() && self.cells.len() >= MAX_CELLS {
                     continue;
                 }
-                seen.insert(position, cell);
+                self.cells.insert(position, color);
+            } else {
+                self.cells.remove(&position);
             }
+            self.cells_dirty = true;
         }
+    }
+
+    /// Writes the export on a worker, so that a large map does not stop the frames.
+    pub(in crate::play) fn start_background_export(&mut self, path: &Path) -> io::Result<bool> {
+        if !self.background_save {
+            return Ok(false);
+        }
+        if self.cache_io.export.is_some() {
+            return Err(io::Error::other("Wait for minimap storage to finish"));
+        }
+        let portable = self.portable()?;
+        let path = path.to_owned();
+        self.cache_io.export = Some(
+            IoTaskPool::get().spawn(async move { portable.write_new(&path) }),
+        );
+        Ok(true)
+    }
+
+    pub(in crate::play) fn poll_background_export(&mut self) -> Option<io::Result<()>> {
+        let result = check_ready(self.cache_io.export.as_mut()?)?;
+        self.cache_io.export = None;
+        Some(result)
     }
 
     pub(in crate::play) fn poll_background_import(&mut self) -> Option<io::Result<()>> {
@@ -172,30 +238,20 @@ impl Minimap {
             completed.map(|(saved, seen)| {
                 // Ground seen while the import ran is newer than the file.
                 self.install_import(saved);
-                for (position, seen) in seen {
-                    let imported = self.cells.get(&position).copied();
-                    let color = match seen {
-                        Seen::Cleared => None,
-                        Seen::Colour(color) => Some(color),
-                        Seen::Ground(color) => imported.or(Some(color)),
-                    };
-                    if color == imported {
-                        continue;
-                    }
-                    if let Some(color) = color {
-                        if imported.is_none() && self.cells.len() >= MAX_CELLS {
-                            continue;
-                        }
-                        self.cells.insert(position, color);
-                    } else {
-                        self.cells.remove(&position);
-                    }
-                    self.cells_dirty = true;
-                }
+                self.apply_seen(&seen);
             })
         })
     }
     pub(super) fn detach_imports(&mut self) {
+        if let Some(task) = self.cache_io.export.take() {
+            IoTaskPool::get()
+                .spawn(async move {
+                    if let Err(error) = task.await {
+                        eprintln!("Minimap export failed: {error}");
+                    }
+                })
+                .detach();
+        }
         for (task, _) in std::mem::take(&mut self.cache_io.imports).into_values() {
             IoTaskPool::get()
                 .spawn(async move {

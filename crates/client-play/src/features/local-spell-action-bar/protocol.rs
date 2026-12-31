@@ -87,7 +87,7 @@ impl Outbox {
         state.item_cooldowns_selected = selected;
         state.item_cooldowns.clear();
         state.item_cooldown_read = None;
-        state.deferred_item_read = None;
+        state.deferred_presses.clear();
         state.item_cooldown_rejected.clear();
     }
     pub(in crate::play) fn bar_action_scope(&self) -> u64 {
@@ -133,7 +133,6 @@ impl Outbox {
                 .item_cooldown_rejected
                 .extend(request.definitions.iter().copied());
             state.item_cooldown_read = None;
-            state.deferred_item_read = None;
             let message = match result.status {
                 oteryn_session::CommandStatus::Accepted
                 | oteryn_session::CommandStatus::DuplicateReplay => {
@@ -148,7 +147,8 @@ impl Outbox {
             };
             mailbox.spell_bar.feedback = message.into();
             // The Bevy action hint also shows short-lived spell parameter feedback.
-            mailbox.bar_actions.parameter_feedback = Some((message.into(), std::time::Instant::now()));
+            mailbox.bar_actions.parameter_feedback =
+                Some((message.into(), std::time::Instant::now()));
         }
     }
 }
@@ -159,16 +159,18 @@ pub(super) fn send_parameter_cast(
     spell: std::num::NonZeroU32,
     parameter: Option<String>,
 ) {
-    let message = if let Some(command) =
-        oteryn_client_runtime::spell::parameter_cast(spell, parameter)
-    {
-        if commands.send(crate::combat_input::PlayCommand::Feature(command)).is_ok() {
-            return;
-        }
-        "Session unavailable"
-    } else {
-        "Spell parameter must fit in 128 UTF-8 bytes and contain no control characters."
-    };
+    let message =
+        if let Some(command) = oteryn_client_runtime::spell::parameter_cast(spell, parameter) {
+            if commands
+                .send(crate::combat_input::PlayCommand::Feature(command))
+                .is_ok()
+            {
+                return;
+            }
+            "Session unavailable"
+        } else {
+            "Spell parameter must fit in 128 UTF-8 bytes and contain no control characters."
+        };
     mailbox.bar_actions.parameter_feedback = Some((message.into(), std::time::Instant::now()));
 }
 

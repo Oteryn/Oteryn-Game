@@ -98,6 +98,8 @@ pub(super) fn settle_feature(mailbox: &mut Mailbox, command: &FeatureCommand, te
         }
         FeatureRoute::DailyRewardDetails => {
             if std::mem::take(&mut mailbox.daily_reward.details_pending) {
+                // The wall waits for its details with the same marker as for a claim.
+                mailbox.daily_reward.pending = false;
                 mailbox.daily_reward.details_attempted = false;
             }
         }
@@ -133,7 +135,7 @@ pub(super) fn settle_feature(mailbox: &mut Mailbox, command: &FeatureCommand, te
         | FeatureRoute::DeathOccurrence => mailbox.death.query_dropped(route),
         FeatureRoute::ItemCooldowns => {
             mailbox.bar_actions.item_cooldown_read = None;
-            mailbox.bar_actions.deferred_item_read = None;
+            mailbox.bar_actions.deferred_presses.clear();
         }
         FeatureRoute::Sanctions => {
             panel!(mailbox.sanctions, text);

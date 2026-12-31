@@ -73,7 +73,8 @@ impl Controls {
             highscores_generation: None,
             mouse: MouseActions::new()?,
             plain: Default::default(),
-            spells: SpellHotkeys::with_repeat_policy(RepeatPolicy::Ignore)?,
+            // The preference input lets the repeats of a held bar key through at their own pace.
+            spells: SpellHotkeys::with_repeat_policy(RepeatPolicy::Allow)?,
             satellite: false,
             container_tool: None,
             house: None,
@@ -148,6 +149,13 @@ impl HostOwner {
             .play
             .as_ref()
             .is_some_and(|p| p.link.preference_chat_open());
+        // The blocked route below keeps the loss of the window's focus from the play view.
+        let unfocused = NormalizedInputEvent::FocusChanged { focused: false };
+        if events.contains(&unfocused)
+            && let Some(play) = &mut self.play
+        {
+            play.view.cursor_spell_input(&[unfocused]);
+        }
         // Every reset reaches every stateful router, including releases suppressed by a modal.
         let reset = [NormalizedInputEvent::DeviceLost];
         let events = if blocked || self.input_locked() {
@@ -170,6 +178,7 @@ impl HostOwner {
                         && *modifiers == oteryn_input_actions::Modifiers::one(
                             oteryn_input_actions::Modifier::Alt,
                         )
+                        && !self.settings.preferences.chosen_chord(*code, *modifiers, chat)
             )
         {
             return;
@@ -225,6 +234,9 @@ impl HostOwner {
         }
         play.view.observe_creature_pointer(&routed);
         play.view.observe_bar_pointer(&play.link);
+        // A default key that the player gave away or that has no action says nothing to the
+        // handlers below, but the item hotkeys name the function keys themselves.
+        let unused = routed.is_empty() && custom.is_empty();
         let mut hotkey_options = false;
         for action in custom {
             match &action {
@@ -247,7 +259,27 @@ impl HostOwner {
             self.show_hotkey_options();
             return;
         }
-        if play.link.custom_hotkeys_input(&routed)
+        // The default key a changed one stands for can belong to another slot by now, so only a
+        // key pressed as it is counts here.
+        let pressed: Vec<_> = routed
+            .iter()
+            .filter(|event| controls.contains(event))
+            .cloned()
+            .collect();
+        let own_keys = if unused { &controls } else { &pressed };
+        let item_keys: Vec<_> = own_keys
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    NormalizedInputEvent::Key { code, modifiers, .. }
+                        if (58..=69).contains(&code.get())
+                            && *modifiers == oteryn_input_actions::Modifiers::NONE
+                )
+            })
+            .cloned()
+            .collect();
+        if play.link.custom_hotkeys_input(&pressed)
             || play.view.target_move_input(&play.link, &routed)
         {
             return;
@@ -335,7 +367,9 @@ impl HostOwner {
             || play.link.house_move_out_input(&routed)
             || play.link.house_transfer_input(&routed)
             || play.link.hireling_input(&routed)
-            || play.link.hotkey_equip_input(&routed)
+            || play.link.hotkey_equip_input(&item_keys)
+            || (oteryn_client_ui::hotkey_equip::open_key(&routed)
+                && play.link.hotkey_equip_input(&routed))
             || play.link.potion_durations_input(&routed)
         {
             return;

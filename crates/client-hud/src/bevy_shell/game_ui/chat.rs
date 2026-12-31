@@ -163,6 +163,7 @@ pub fn install(app: &mut App) {
             Update,
             (
                 keyboard,
+                submission::insert_text,
                 project,
                 mirror,
                 widgets::tab_colors,

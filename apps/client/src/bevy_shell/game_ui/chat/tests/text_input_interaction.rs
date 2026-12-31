@@ -520,5 +520,48 @@ fn focused_tab_cycles_once_across_bevy_and_native_input() -> TestResult {
         Some(true),
     );
     assert_eq!(tab_index(&owner)?, before + 1);
+    // A Tab that the player gave to something else changes no channel.
+    owner.settings.preferences.custom_hotkeys.insert(
+        "TAB".into(),
+        crate::play::CustomAction::Text {
+            text: "hi".into(),
+            send: false,
+        },
+    );
+    key(&mut app, KeyCode::Tab, Key::Tab, None);
+    app.update();
+    assert_eq!(tab_index(app.world().non_send::<HostOwner>())?, before + 1);
+    Ok(())
+}
+
+#[test]
+fn an_insert_text_key_fills_the_input_for_the_player_to_send() -> TestResult {
+    use bevy::ecs::system::RunSystemOnce;
+    let (mut app, editor, mut commands) = app()?;
+    {
+        let owner = app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        assert!(play.link.custom_hotkey_action(
+            &play.view,
+            &crate::play::CustomAction::Text {
+                text: "exiva \"Bryn".into(),
+                send: false,
+            },
+        ));
+    }
+    app.world_mut()
+        .run_system_once(submission::insert_text)
+        .map_err(|error| format!("{error:?}"))?;
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<EditableText>(editor)
+            .ok_or("editor")?
+            .value()
+            .to_string(),
+        "exiva \"Bryn"
+    );
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(editor));
+    assert!(sent(&mut commands).is_none(), "the player sends it");
     Ok(())
 }

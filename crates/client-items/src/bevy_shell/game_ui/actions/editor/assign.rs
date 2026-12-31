@@ -36,7 +36,7 @@ fn action_label(action: &BarAction) -> String {
         BarAction::Equip { definition, .. } => {
             lfmt!("Equip object {definition}", definition = definition)
         }
-        BarAction::Text { text, .. } => text.clone(),
+        BarAction::Text { text, .. } | BarAction::ParameterSpell { text } => text.clone(),
         BarAction::Passive { .. } => tr!("Passive ability").into(),
         BarAction::Multi { actions } => lfmt!("Multiaction ({} actions)", actions.len()),
     }
@@ -295,15 +295,12 @@ pub fn apply(
 }
 
 /// Whether the edit goes to the key set of the live chat mode, which Options does not show now.
-pub(super) fn switches_context(
+fn switches_context(
     prefs: &crate::play::ReferencePreferences,
     binding: &crate::play::PreferenceBinding,
     live_context: bool,
 ) -> bool {
-    !binding.is_extra_action_bar_slot()
-        && !prefs.manual_hotkey_profile
-        && !prefs.chat_context_hotkeys
-        && prefs.hotkey_contexts.chat_on != live_context
+    !binding.is_extra_action_bar_slot() && other_context(prefs, live_context)
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -325,4 +322,26 @@ pub fn spell_catalogue() -> Result<Vec<u8>, String> {
         target_or_direction: None,
     }])
     .map_err(|error| format!("{error:?}"))
+}
+
+/// Whether the keys that answer now are not the ones the options page shows.
+fn other_context(prefs: &crate::play::ReferencePreferences, live: bool) -> bool {
+    !prefs.manual_hotkey_profile
+        && !prefs.chat_context_hotkeys
+        && prefs.hotkey_contexts.chat_on != live
+}
+
+/// Who loses `chord` when the slot takes it, in the chat mode the slot is assigned in.
+pub(super) fn chord_use(
+    prefs: &crate::play::ReferencePreferences,
+    id: &str,
+    chord: &str,
+    live: bool,
+) -> Option<crate::play::ChordUse> {
+    if !other_context(prefs, live) {
+        return prefs.chord_use(id, chord);
+    }
+    let mut candidate = prefs.clone();
+    let _ = candidate.select_hotkey_context(live);
+    candidate.chord_use(id, chord)
 }

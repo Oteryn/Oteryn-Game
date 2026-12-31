@@ -13,6 +13,8 @@ impl crate::play::PlayLink {
             "Closed",
             "Waiting for server",
             "Container page request refused. Retrying…",
+            "Sort accepted",
+            "Waiting for the server",
         ];
         let mailbox = crate::play::mailbox::lock(&self.mailbox);
         let look = mailbox.screen_look.as_ref().map(|look| look.text.as_str());
@@ -30,6 +32,12 @@ impl crate::play::PlayLink {
             told(mailbox.item_movement.feedback.map(str::to_owned)),
             told(mailbox.browse_field.feedback.clone()),
             told(mailbox.world_context.feedback(std::time::Instant::now())),
+            // Without a sort the panel only says that the session has none.
+            told(
+                Some(&mailbox.properties.container_sort)
+                    .filter(|panel| panel.selected)
+                    .map(|panel| panel.feedback.clone()),
+            ),
             told(Some(mailbox.properties.container_sort.feedback.clone())),
         ]
     }

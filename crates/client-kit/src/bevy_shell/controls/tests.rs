@@ -335,6 +335,34 @@ fn alt_arrows_on_visible_minimap_do_not_step_or_cancel_walking()
 }
 
 #[test]
+fn an_action_on_alt_arrow_runs_beside_the_visible_minimap() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::play::{CustomAction, UtilityAction};
+    use oteryn_input_actions::{KeyCode, Modifier};
+    let mut host = HostOwner::new(None)?;
+    assert!(host.settings.preferences.panel_visible("minimap"));
+    let view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    let (link, _commands, _outbox) = play_channel();
+    install(&mut host, view, link);
+    let action = UtilityAction::ToggleFpsLagIndicator;
+    host.settings
+        .preferences
+        .assign_custom_hotkey("ALT+ARROWLEFT", CustomAction::Utility { action })?;
+    let before = host.settings.preferences.performance.show_fps;
+    host.route_input(
+        &[NormalizedInputEvent::Key {
+            code: KeyCode::ARROW_LEFT,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::one(Modifier::Alt),
+            repeat: false,
+        }],
+        false,
+    );
+    assert_ne!(host.settings.preferences.performance.show_fps, before);
+    Ok(())
+}
+
+#[test]
 fn corpse_looting_schemes_route_the_selected_mouse_gesture()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_session::{ActorPosition, EntityDetail, EntityKind, EntityRef, WorldSpatialEntity};
@@ -471,5 +499,58 @@ fn a_chosen_loyalty_key_toggles_the_skills_widget() -> Result<(), Box<dyn std::e
     );
     let play = host.play.as_ref().ok_or("play")?;
     assert_eq!(host.settings.take_skills_toggles(&play.link), 1);
+    Ok(())
+}
+
+/// F3 has no default action and F1 is given away here: both still equip their items, and the
+/// new key of the first bar slot does not.
+#[test]
+fn an_item_key_works_on_a_function_key_without_another_action()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut host = HostOwner::new(None)?;
+    let (link, mut commands, outbox) = play_channel();
+    let view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    outbox.bevy_equip_capabilities(false);
+    outbox.bevy_hotkey_equip_items(vec![256, 512]);
+    assert!(link.hotkey_equip_assign(0, 256));
+    assert!(link.hotkey_equip_assign(2, 512));
+    install(&mut host, view, link);
+    let mut preferences = host.settings.preferences.clone();
+    preferences.rebind("local-spell-action-bar-spell-1", "CTRL+ALT+SHIFT+F7")?;
+    host.settings.apply(preferences);
+    let mut press = |code: u16, modifiers: Modifiers| -> Result<_, Box<dyn std::error::Error>> {
+        host.route_input(
+            &[NormalizedInputEvent::Key {
+                code: oteryn_input_actions::KeyCode::new(code)?,
+                state: ButtonState::Pressed,
+                modifiers,
+                repeat: false,
+            }],
+            false,
+        );
+        let mut equipped = Vec::new();
+        while let Ok(command) = commands.try_recv() {
+            if let crate::combat_input::PlayCommand::ServerMechanic(command) = command
+                && command.capability == 179
+            {
+                equipped.push(command.payload);
+            }
+        }
+        outbox.bevy_hotkey_equip_result(
+            &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+                command_id: 1,
+                status: oteryn_client_runtime::server_mechanic::CommandStatus::Accepted,
+                server_sequence: 1,
+                payload: vec![8, 1],
+            },
+        );
+        Ok(equipped)
+    };
+    assert_eq!(press(60, Modifiers::NONE)?, [[0, 0, 2, 0]]);
+    assert_eq!(press(58, Modifiers::NONE)?, [[0, 0, 1, 0]]);
+    let moved = Modifiers::one(Modifier::Control)
+        .with(Modifier::Alt)
+        .with(Modifier::Shift);
+    assert!(press(64, moved)?.is_empty());
     Ok(())
 }

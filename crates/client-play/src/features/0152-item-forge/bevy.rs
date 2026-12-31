@@ -77,6 +77,12 @@ impl PlayLink {
         }
         if control == ForgeControl::Close {
             panel.open = false;
+            // The player has read what the window showed; an unresolved attempt may tell more.
+            if panel.retry.is_none() {
+                panel.feedback = None;
+                panel.paid_feedback = false;
+                panel.resource_dialog.reset();
+            }
             return true;
         }
         if !panel.selected || panel.pending {

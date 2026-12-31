@@ -347,6 +347,27 @@ fn key(app: &mut App, key: KeyCode) {
         .reset_all();
 }
 #[test]
+fn an_alt_key_given_to_an_action_leaves_the_minimap_alone() -> TestResult {
+    let mut app = fixture()?;
+    let before = camera(&app)?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .assign_custom_hotkey(
+            "ALT+HOME",
+            crate::play::CustomAction::Text {
+                text: "hi".into(),
+                send: true,
+            },
+        )?;
+    key(&mut app, KeyCode::Home);
+    assert_eq!(camera(&app)?, before);
+    key(&mut app, KeyCode::PageDown);
+    assert_ne!(camera(&app)?, before);
+    Ok(())
+}
+#[test]
 fn alt_navigation_shortcuts_respect_modal_and_hidden_sidebar() -> TestResult {
     let mut app = fixture()?;
     key(&mut app, KeyCode::ArrowLeft);

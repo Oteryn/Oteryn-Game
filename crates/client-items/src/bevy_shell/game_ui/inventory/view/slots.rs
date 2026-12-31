@@ -651,10 +651,14 @@ pub(super) fn container(
         },
         &entries,
         shown_slots(view, snapshot),
-        (!needs_refresh).then_some(ItemMoveDestination::Container(
-            view.container_handle,
-            page.map(|page| u32::from(page.offset)),
-        )),
+        (!needs_refresh).then_some(match view.browse {
+            // The window of a tile is no container: the server takes the item onto the tile.
+            Some(field) => ItemMoveDestination::Ground(field.position),
+            None => ItemMoveDestination::Container(
+                view.container_handle,
+                page.map(|page| u32::from(page.offset)),
+            ),
+        }),
         snapshot.selection,
     );
 }

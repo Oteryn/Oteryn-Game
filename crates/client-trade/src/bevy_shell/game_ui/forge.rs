@@ -168,6 +168,11 @@ impl State {
                 Tab::Fusion
             },
             pending: self.pending.take(),
+            // The result of an attempt whose window was closed still shows its items.
+            attempt: self
+                .attempt
+                .take()
+                .filter(|_| self.generation == generation),
             ..default()
         };
     }

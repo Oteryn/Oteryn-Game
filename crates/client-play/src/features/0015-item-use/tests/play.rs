@@ -3,6 +3,8 @@ use oteryn_client_runtime::world_interaction::{Action, Target};
 
 #[path = "activity_scope.rs"]
 mod activity_scope;
+#[path = "cursor_key.rs"]
+mod cursor_key;
 #[path = "q01_native_item_use.rs"]
 mod q01_native_item_use;
 

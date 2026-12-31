@@ -271,6 +271,12 @@ impl SidebarWidgets {
                 self.placements.push((widget, dock, before));
             }
         }
+        // One client may have closed the sidebar that the other put a module into.
+        for entry in &mut self.entries {
+            if entry.dock == Dock::Left && !self.left || entry.dock == Dock::Extra && !self.extra {
+                entry.dock = Dock::Right;
+            }
+        }
     }
 
     fn publish(&mut self, path: &Path) -> io::Result<()> {
@@ -332,6 +338,30 @@ fn read_revision(path: &Path) -> io::Result<Option<std::sync::Arc<[u8]>>> {
 }
 
 #[cfg(test)]
+#[test]
+fn a_module_never_stays_in_a_sidebar_another_client_closed() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("dock.json");
+    SidebarWidgets {
+        left: true,
+        ..default()
+    }
+    .save(&path)?;
+    let mut first = SidebarWidgets::load(&path)?;
+    let mut second = SidebarWidgets::load(&path)?;
+    first.left = false;
+    first.save(&path)?;
+    second.place(Widget::Skills, Dock::Left, None);
+    second.save(&path)?;
+    assert!(!second.left);
+    assert_eq!(
+        second.entry(Widget::Skills).map(|entry| entry.dock),
+        Some(Dock::Right),
+        "the module stays where the player sees it"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_huge_dock_file_is_read_up_to_the_limit_and_opens_the_default_panes() -> io::Result<()> {
     let folder = tempfile::tempdir()?;

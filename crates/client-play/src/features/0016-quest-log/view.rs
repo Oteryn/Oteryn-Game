@@ -101,6 +101,7 @@ impl PlayLink {
             mailbox.quest.tracker.set_auto_add(auto_add);
             mailbox.quest.tracker.auto_remove = auto_remove;
         }
+        // A tracker closed at logout stays closed and keeps its automatic settings.
         if open {
             self.open_quest_tracker();
         }

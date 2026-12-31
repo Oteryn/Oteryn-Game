@@ -23,6 +23,11 @@ impl Scene {
             })
     }
 
+    /// Whether the map in view has a tile at this place.
+    pub(crate) fn on_map(&self, tile: TileCoord) -> bool {
+        self.map_tile(self.world.center().2, tile).is_some()
+    }
+
     pub fn target_at(&self, tile: TileCoord) -> Option<Targetable> {
         // The own-actor highlight has no command identity; it must not hide an item below it.
         let on_tile = || {

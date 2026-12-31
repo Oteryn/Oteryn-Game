@@ -54,7 +54,7 @@ impl ExchangeRegistry {
             if let Some(read) = &mut mailbox.bar_actions.item_cooldown_read {
                 read.activate = false;
             }
-            mailbox.bar_actions.deferred_item_read = None;
+            mailbox.bar_actions.deferred_presses.clear();
             mailbox.world_context.clear_targeting();
             mailbox.world_context.rune_targeting = false;
             mailbox.item_movement.dragged = None;

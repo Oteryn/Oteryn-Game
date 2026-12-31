@@ -153,6 +153,49 @@ pub(super) fn routed_action(
         })
 }
 
+/// The keys of the walking itself: the letters and arrows stand for them already.
+fn walks(id: &str) -> bool {
+    id.starts_with("0013-paced-movement-") || id.starts_with("0371-diagonal-movement-")
+}
+
+impl ReferencePreferences {
+    /// Whether the player gave exactly this key to an action. Such a key is no walking letter,
+    /// no turn and no step of the minimap; the default key of a feature still gives way to them.
+    pub fn chosen_chord(
+        &self,
+        code: oteryn_input_actions::KeyCode,
+        modifiers: oteryn_input_actions::Modifiers,
+        chat_on: bool,
+    ) -> bool {
+        let wanted = Some((code, modifiers));
+        routed_action(self, code, modifiers, chat_on).is_some()
+            || self
+                .binding_maps(chat_on)
+                .is_ok_and(|(primary, secondary)| {
+                    primary
+                        .iter()
+                        .chain(secondary)
+                        .filter(|(id, _)| !walks(id))
+                        .any(|(_, chord)| super::bindings::parse_action_chord(chord) == wanted)
+                })
+    }
+
+    /// The same for a written key as `ALT+HOME`.
+    pub fn chosen_key(&self, chord: &str, chat_on: bool) -> bool {
+        super::bindings::parse_action_chord(chord)
+            .is_some_and(|(code, modifiers)| self.chosen_chord(code, modifiers, chat_on))
+    }
+
+    /// The utility action that a written key runs.
+    pub fn utility_of_key(&self, chord: &str, chat_on: bool) -> Option<super::UtilityAction> {
+        let (code, modifiers) = super::bindings::parse_action_chord(chord)?;
+        match routed_action(self, code, modifiers, chat_on)? {
+            CustomAction::Utility { action } => Some(action),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(any(test, feature = "test-support"))]
 #[test]
 fn chat_mode_keeps_numpad_digits_for_typing() -> Result<(), PreferenceError> {

@@ -129,6 +129,21 @@ fn journal_sorts_by_the_chosen_order() -> Result {
 }
 
 #[test]
+fn a_tracker_closed_at_logout_keeps_its_automatic_settings() -> Result {
+    let (first, _commands, _outbox) = host()?;
+    let link = &first.play.as_ref().ok_or("play")?.link;
+    let (_, auto_add, auto_remove) = link.quest_tracker_settings();
+    let (second, _commands, _outbox) = host()?;
+    let link = &second.play.as_ref().ok_or("play")?.link;
+    link.quest_restore_tracker(false, !auto_add, !auto_remove);
+    assert_eq!(
+        link.quest_tracker_settings(),
+        (false, !auto_add, !auto_remove)
+    );
+    Ok(())
+}
+
+#[test]
 fn tracker_automation_controls_drive_mission_mode() -> Result {
     let (host, _commands, outbox) = host()?;
     let mut state = quest_state();

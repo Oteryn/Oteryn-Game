@@ -37,6 +37,7 @@ pub fn preference_bindings() -> Result<Vec<PreferenceBinding>, PreferenceError> 
 /// (OTClient client_debug_info), so the Cyclopedia tracker and map have no default chord either.
 /// OTClient gives F1 and F2 to the first two bar slots and no key to the others
 /// (game_actionbar/json/cipsoft-default-options-minimal.json).
+/// F12 takes the screenshot, so the louder sound has no key of its own.
 const UNBOUND_BY_DEFAULT: &[&str] = &[
     "0009-highscores-open",
     "0043-vip-open",
@@ -49,6 +50,7 @@ const UNBOUND_BY_DEFAULT: &[&str] = &[
     "0225-boss-difficulty-open",
     "0233-player-typing-open",
     "0274-loyalty-skills-open",
+    "audio-up",
     "local-spell-action-bar-spell-3",
     "local-spell-action-bar-spell-4",
 ];

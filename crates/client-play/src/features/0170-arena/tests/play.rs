@@ -307,3 +307,55 @@ fn a_click_during_the_automatic_drome_poll_is_sent_after_it() -> Result<(), &'st
     assert_eq!(sent(&mut commands)?, wire(DromeAction::Leave)?);
     Ok(())
 }
+
+#[test]
+fn every_click_behind_the_automatic_drome_poll_is_sent_in_order() -> Result<(), &'static str> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_ui::arena::Intent;
+    use oteryn_session::arena::{ArenaAction, DromeAction, DromeResult};
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.arena_initialize(true);
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.arena.open = true;
+        mailbox.arena.drome = Some(DromeResult {
+            phase: 1,
+            ..Default::default()
+        });
+    }
+    let action = |action| Intent::Action(ArenaAction::Drome(action));
+    let refused = oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Rejected,
+        payload: Vec::new(),
+    };
+    let now = std::time::Instant::now();
+    link.arena_refresh(now);
+    commands.try_recv().map_err(|_| "the automatic poll")?;
+    link.arena_request(action(DromeAction::Leave));
+    link.arena_request(action(DromeAction::Status));
+    outbox.arena_result(&refused);
+    // This click comes after the answer and before the queue goes on.
+    link.arena_request(Intent::Catalogue);
+    let mut sent = Vec::new();
+    for _ in 0..3 {
+        link.arena_refresh(now);
+        let Ok(PlayCommand::Feature(command)) = commands.try_recv() else {
+            return Err("a click was lost");
+        };
+        sent.push(command);
+        outbox.arena_result(&refused);
+    }
+    let wire = |action| {
+        oteryn_session::arena::encode_match_request(ArenaAction::Drome(action))
+            .map_err(|_| "arena request")
+    };
+    assert_eq!(sent[0].payload, wire(DromeAction::Leave)?);
+    assert_eq!(sent[1].payload, wire(DromeAction::Status)?);
+    assert_eq!(
+        sent[2].kind,
+        oteryn_client_runtime::arena::COMMAND_TYPE_ARENA_CATALOGUE
+    );
+    Ok(())
+}

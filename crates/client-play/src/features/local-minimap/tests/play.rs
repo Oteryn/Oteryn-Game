@@ -864,3 +864,37 @@ fn live_minimap_uses_the_same_palette_cell_at_every_zoom() -> Result<(), BatchEr
     );
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn the_tooltip_names_the_mark_that_a_click_walks_to() -> Result<(), Box<dyn std::error::Error>> {
+    let play = zoomed_minimap_with_marks()?;
+    for (pixel, label, tile) in [
+        // Green lies on Red, but is transparent here.
+        ((62, 56), Some("Red"), (101, 200, 7)),
+        ((63, 57), Some("Green"), (102, 200, 7)),
+        ((65, 56), None, (105, 200, 7)),
+    ] {
+        assert_eq!(
+            play.minimap_mark_label(pixel.0, pixel.1).as_deref(),
+            label,
+            "{pixel:?}"
+        );
+        assert_eq!(play.minimap_position(pixel.0, pixel.1), Some(tile));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_click_on_the_own_cross_walks_nowhere_at_any_zoom() -> Result<(), BatchError> {
+    let mut play = minimap_view()?;
+    play.set_live_map(&snapshot(100))?;
+    for zoom in [1, 2, 4, 128] {
+        crate::play::feature_local_minimap::state::lock(&play.minimap).zoom = zoom;
+        assert!(play.minimap_click(62.0, 58.0));
+        assert!(play.inputs.is_empty(), "zoom {zoom}");
+    }
+    // Beside the cross the click still means the ground under the pointer.
+    assert_eq!(play.minimap_position(66, 56), Some((292, 200, 7)));
+    Ok(())
+}

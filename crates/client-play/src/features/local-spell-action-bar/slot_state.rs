@@ -43,11 +43,7 @@ fn slot_spell<'a>(
         Some(BarAction::Spell { name, words, .. }) => {
             ArchiveBindings::matching_spell(name, words, entries).map(|entry| (entry, None))
         }
-        Some(BarAction::Text {
-            text,
-            send_automatically: true,
-        }) => spoken_spell(text, entries),
-        Some(_) => None,
+        Some(action) => spoken_spell(action.sent_text()?, entries),
         None => {
             let index = NonZeroU32::new(u32::try_from(slot + 1).ok()?)?;
             let cast = mailbox.spell_bar.bar.spell(index)?.get();

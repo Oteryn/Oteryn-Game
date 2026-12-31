@@ -106,6 +106,7 @@ impl ItemForgePanel {
     /// again.
     fn rechoose(&mut self) {
         self.feedback = None;
+        self.paid_feedback = false;
         self.preview.refresh |= self.preview.pending.is_some() && self.preview.page.is_none();
         self.preview.invalidate();
     }
@@ -153,6 +154,7 @@ impl ItemForgePanel {
         self.preview.refresh = false;
         self.first_item = 0;
         self.second_item = 0;
+        self.paid_feedback = false;
         self.feedback=Some(if self.retry.is_some(){"Scope changed. Retry only the same unresolved attempt; refresh before a new action."}else{"Scope changed; refresh carried items and quotes"}.into());
     }
     pub fn observe(&mut self, live: Vec<ItemEntry>) {
