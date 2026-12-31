@@ -984,3 +984,25 @@ fn crop_fixture_preserves_previous_process_directory() -> TestResult {
     assert_one_test_passed(&child);
     Ok(())
 }
+
+#[test]
+fn f12_with_modifiers_takes_no_screenshot() -> TestResult {
+    let folder = TestDir::new()?;
+    let mut app = app(folder.path(), false)?;
+    for modifier in [KeyCode::ControlLeft, KeyCode::AltRight, KeyCode::ShiftLeft] {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(modifier);
+        keys.press(KeyCode::F12);
+        app.update();
+        let shots = app
+            .world_mut()
+            .query_filtered::<Entity, With<Screenshot>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(shots, 0);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    }
+    Ok(())
+}

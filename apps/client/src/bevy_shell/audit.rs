@@ -62,7 +62,16 @@ pub(super) fn capture_on_key(
         manual_pending.pop_front();
         expired = true;
     }
-    let pressed = keys.just_pressed(KeyCode::F12);
+    // F12 with a modifier belongs to other registered chords, such as the blessings.
+    let pressed = keys.just_pressed(KeyCode::F12)
+        && !keys.any_pressed([
+            KeyCode::ControlLeft,
+            KeyCode::ControlRight,
+            KeyCode::AltLeft,
+            KeyCode::AltRight,
+            KeyCode::ShiftLeft,
+            KeyCode::ShiftRight,
+        ]);
     let rejected =
         pressed && (manual_pending.len() >= MAX_PENDING_MANUAL_CAPTURES || writes.is_full());
     if pressed && !rejected {

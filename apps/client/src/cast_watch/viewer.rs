@@ -166,8 +166,10 @@ fn keyboard(
                 exit.write(AppExit::Success);
             }
             Key::Enter => {
-                if let Some(text) = viewer.draft.take() {
-                    viewer.link.chat(text);
+                if let Some(text) = viewer.draft.take()
+                    && let Some(unsent) = viewer.link.chat(text)
+                {
+                    viewer.draft.0 = unsent;
                 }
             }
             Key::Backspace => viewer.draft.backspace(),
