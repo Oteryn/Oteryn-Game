@@ -88,6 +88,20 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         match capability {
             98 | 799 => {
+                let refused =
+                    oteryn_client_ui::quick_loot::refusal_notice(&mailbox.discovery.loot, response);
+                // The loot keys work with every window closed: a refusal shows on screen.
+                if let Some(notice) = refused {
+                    #[cfg(not(bevy_shell))]
+                    {
+                        mailbox.action_feedback = Some(Some(notice));
+                    }
+                    #[cfg(bevy_shell)]
+                    mailbox.window_notice(
+                        crate::play::feature_local_text_messages::view::NoticeKind::System,
+                        notice.into(),
+                    );
+                }
                 if oteryn_client_ui::quick_loot::apply_result(&mut mailbox.discovery.loot, response)
                     && mailbox.local_preferences.game_window.loot_messages
                     && let Some(result) = &mailbox.discovery.loot.result

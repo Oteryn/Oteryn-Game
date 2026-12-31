@@ -292,3 +292,37 @@ async fn nested_equip() -> Result<(), Box<dyn std::error::Error + Send + Sync>> 
     tokio::time::timeout(LIMIT, task).await??;
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn a_refused_item_key_shows_the_reason_on_screen() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
+    let (link, _commands, outbox) = play_channel();
+    outbox.hotkey_equip_initialize(true);
+    outbox.hotkey_equip_items(vec![256]);
+    assert!(link.hotkey_equip_assign(0, 256));
+    assert!(link.hotkey_equip_input(&[NormalizedInputEvent::Key {
+        code: KeyCode::new(58)?,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::NONE,
+        repeat: false,
+    }]));
+    outbox.hotkey_equip_result(
+        &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+            command_id: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: vec![8, 9],
+        },
+    );
+    let mailbox = crate::play::mailbox::lock(&link.mailbox);
+    assert_eq!(
+        mailbox
+            .window_notices
+            .iter()
+            .map(|notice| notice.text.as_str())
+            .collect::<Vec<_>>(),
+        ["The server refused the equip action"]
+    );
+    Ok(())
+}
