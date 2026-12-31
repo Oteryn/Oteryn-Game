@@ -89,6 +89,8 @@ pub struct State {
     want: Want,
     /// The last request for a list, so that a refused one is not repeated by itself.
     asked: Option<Want>,
+    /// The next page of the list that request leaves behind.
+    left_next: Option<u32>,
     asked_categories: bool,
     /// A search chooses its first result, as OTClient does.
     choose_first: bool,

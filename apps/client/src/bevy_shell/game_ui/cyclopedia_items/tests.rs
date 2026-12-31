@@ -852,6 +852,8 @@ fn item_valuation_uses_confirmed_market_or_entered_unit_price() -> TestResult {
 
 #[path = "batch24_value.rs"]
 mod batch24_value;
+#[path = "batch35_lists.rs"]
+mod batch35_lists;
 #[path = "filter_cases.rs"]
 mod filter_cases;
 #[path = "input_message_tests.rs"]

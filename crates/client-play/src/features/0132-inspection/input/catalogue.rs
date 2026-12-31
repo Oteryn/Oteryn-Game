@@ -163,6 +163,16 @@ impl PlayLink {
             panel.category = category.into();
         }
     }
+    /// Puts back the filter and the next page of the list that a refused browse left in place.
+    #[cfg(bevy_shell)]
+    pub fn item_catalogue_restore(&self, search: &str, category: &str, next: Option<u32>) {
+        self.item_catalogue_filter(search, category);
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.discovery.inspection;
+        if !panel.pending {
+            panel.catalogue_next = next;
+        }
+    }
     #[cfg(bevy_shell)]
     pub fn request_equipment_details(&self) {
         let mut mailbox = lock(&self.mailbox);

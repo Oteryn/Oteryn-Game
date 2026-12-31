@@ -6,6 +6,7 @@ pub(super) fn drive(
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     areas: Query<(&ComputedNode, &ScrollPosition)>,
+    mut fields: Query<&mut EditableText>,
 ) {
     let Some(play) = owner
         .play
@@ -42,7 +43,15 @@ pub(super) fn drive(
     let state = &mut *state;
     traced(state, &panel);
     unlisted(state, &panel);
-    if browse(state, &panel, link) || details(state, &panel, link) {
+    let searched = state.want.search.clone();
+    let busy = browse(state, &panel, link);
+    // The field names the search whose rows are listed.
+    if state.want.search != searched
+        && let Ok(mut field) = fields.get_mut(view.search)
+    {
+        field.editor_mut().set_text(&state.want.search);
+    }
+    if busy || details(state, &panel, link) {
         return;
     }
     let current = loaded(&panel).is_some_and(|loaded| loaded == state.want);
@@ -58,6 +67,7 @@ pub(super) fn drive(
         if (state.at_end || state.rows.len() < 4)
             && panel.catalogue_next.is_some()
             && panel.catalogue_next == state.next
+            && !panel.catalogue_full()
         {
             state.paging = std::mem::take(&mut state.at_end);
             link.item_catalogue_request(1);
@@ -123,9 +133,12 @@ fn browse(state: &mut State, panel: &Panel, link: &crate::play::PlayLink) -> boo
         state.want = loaded(panel).unwrap_or_default();
         state.asked = None;
         state.choose_first = false;
+        let list = &state.want;
+        link.item_catalogue_restore(&list.search, &list.category, state.left_next);
         return false;
     }
     state.asked = Some(state.want.clone());
+    state.left_next = panel.catalogue_next;
     link.item_catalogue_filter(&state.want.search, &state.want.category);
     link.item_catalogue_request(0);
     true

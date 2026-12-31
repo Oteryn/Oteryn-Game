@@ -17,6 +17,9 @@ pub fn caption(key: &str) -> &str {
         "Class 3" => "Klasa 3",
         "Class 4" => "Klasa 4",
         "Search" => "Szukaj",
+        "The list is full. Type more of the name to see the other items" => {
+            "Lista jest pełna. Wpisz więcej z nazwy, aby zobaczyć pozostałe przedmioty"
+        }
         "No items found" => "Nie znaleziono przedmiotów",
         "Waiting for the server" => "Oczekiwanie na serwer…",
         "The item catalogue is unavailable in this session" => {
