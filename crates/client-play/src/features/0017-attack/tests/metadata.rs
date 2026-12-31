@@ -45,6 +45,16 @@ fn battle_profession_and_guild_filters_query_real_metadata_and_attack_the_filter
     prefs.battle_lists[0].guild = GuildFilter::SameGuild;
     let mut active = 0;
     link.sync_battle_list_state(&mut prefs.battle_lists, &mut active, 0);
+    let walk = |hold| {
+        let now = std::time::Instant::now();
+        crate::play::mailbox::lock(&link.mailbox)
+            .quiet_reads
+            .hold(hold, hold, now);
+    };
+    walk(true);
+    assert!(link.filtered_battle_rows(0).is_empty());
+    assert!(commands.try_recv().is_err(), "the next step goes first");
+    walk(false);
     assert!(link.filtered_battle_rows(0).is_empty());
     let crate::combat_input::PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
         return Err("metadata command".into());

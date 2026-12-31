@@ -167,6 +167,8 @@ pub(super) struct Mailbox {
     /// Tibia Global's Manual Sort Mode of this session (capability 510).
     pub(super) container_manual_sort: oteryn_client_ui::container_manual_sort::ManualSort,
     pub(super) equipment_selected: bool,
+    /// While the player walks, follow and shield are read in turn, one in each gap.
+    pub(super) live_state_shield_turn: bool,
     pub(super) actor_live_state: oteryn_client_ui::actor_live_state::state::ActorLiveState,
     pub(super) battle: oteryn_client_ui::battle::BattlePanel,
     // Preserve the original translation when a target is removed after an attack reply.

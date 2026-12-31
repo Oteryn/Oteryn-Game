@@ -11,6 +11,7 @@ pub(in crate::play) fn refresh(
 ) {
     if mailbox.battle.shutdown
         || mailbox.world_input_blocked()
+        || !mailbox.reads_may_go()
         || !mailbox
             .battle_lists
             .preferences
@@ -30,11 +31,14 @@ pub(in crate::play) fn refresh(
         &mut mailbox.battle.metadata,
         &visible,
         Instant::now(),
-    ) && commands
-        .send(crate::combat_input::PlayCommand::ServerMechanic(command))
-        .is_err()
-    {
-        mailbox.battle.metadata.send_failed();
+    ) {
+        mailbox.take_quiet_read();
+        if commands
+            .send(crate::combat_input::PlayCommand::ServerMechanic(command))
+            .is_err()
+        {
+            mailbox.battle.metadata.send_failed();
+        }
     }
 }
 impl Mailbox {

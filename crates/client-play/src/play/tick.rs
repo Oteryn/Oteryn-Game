@@ -110,7 +110,6 @@ impl PlayView {
         self.present_cyclopedia_discovery(link);
         self.project_arena_hazards(link, std::time::Instant::now())
             .map_err(|_| TickError::Render)?;
-        link.arena_refresh(std::time::Instant::now());
         // The tracker view is unrelated to map markers. Copy only the marks,
         // releasing the mailbox before taking the minimap lock.
         let marks = {
@@ -140,6 +139,7 @@ impl PlayView {
         self.sync_resource_hud(link);
         let icon_now = std::time::Instant::now();
         self.hold_quiet_reads(link, icon_now);
+        link.arena_refresh(icon_now);
         let party = link.party_skull_panel();
         // The server pushes changed icons; this read only covers what a push leaves out.
         if (self.preferences().creature_bars
@@ -201,7 +201,9 @@ impl PlayView {
             None
         };
         let now = std::time::Instant::now();
+        // The shared interface reads this state in turn with its other status icons.
         if battle.selected
+            && !self.shared_frontend
             && self
                 .battle_instinct_refresh
                 .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_secs(10))
