@@ -6,6 +6,7 @@ pub mod cave_rope;
 pub mod drunk;
 mod field_step_turn;
 pub mod monster_trap;
+mod slowest_stage;
 pub mod special_movement;
 pub mod step_in_effect;
 pub mod tile_mechanics;
@@ -476,6 +477,7 @@ struct TileRead {
     asks_store: bool,
     /// Another owner changed the Channel while the tile was read.
     overtaken: bool,
+    slowest: slowest_stage::SlowestStage,
 }
 
 impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
@@ -533,14 +535,18 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         witness: Option<MovementWitness>,
     ) -> (StepOutcome, Option<Duration>) {
         let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
+        let started = tokio::time::Instant::now();
         let mut moved = None;
+        let mut tile_read = TileRead::default();
+        let mut tries = 0;
         let result = within_operation(deadline, async {
             let mut retry = None;
             let mut overtaken = false;
             let mut expected = expected;
             let mut expected_generation = None;
-            let mut tile_read = TileRead::default();
             loop {
+                tries += 1;
+                tile_read.slowest.enter("settle");
                 let mut recollect_from = None;
                 let asked = tile_read.asks_store;
                 let result = self
@@ -582,6 +588,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             }
         })
         .await;
+        tile_read.slowest.report(started.elapsed(), tries);
         result.unwrap_or_else(|_| step_at_deadline(moved))
     }
 
@@ -634,6 +641,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         // Drain the preceding spell turn and any pending boss publication
         // before preflight. The preflight may itself wait for a busy holder.
         let mut tickets = StepTickets::default();
+        tile_read.slowest.enter("lane");
         loop {
             let permit = match self.host.try_spell_lane_permit().await.checkout_outcome() {
                 crate::durability::CheckoutOutcome::Acquired(permit) => permit,
@@ -675,6 +683,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
+        tile_read.slowest.enter("position");
         let (position, generation) = {
             let (runtime, states) = self
                 .root
@@ -722,6 +731,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             operator_event("event=step_rejected_pvp_locks");
             return (StepOutcome::rejected(), None);
         }
+        tile_read.slowest.enter("facts");
         self.host.refresh_cyclopedia_speed(actor, session).await;
         let equipment = self.read_movement_equipment(actor, session).await;
         // Source-qualified blood callbacks also need this read without optional
@@ -771,6 +781,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         // The cells that a step reads from the store, as the background knows them. While it is
         // valid, only a step onto one of them takes a connection.
         let mut step_ground;
+        tile_read.slowest.enter("turn");
         let (permit, mut runtime, mut states, objects, mut field_pass, erayo_ring) = loop {
             let permit = match self.host.try_spell_lane_permit().await.checkout_outcome() {
                 CheckoutOutcome::Acquired(permit) => permit,
@@ -1245,6 +1256,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 .is_ok_and(|step| step.destination() == self.host.erayo_stairs())
             })
         });
+        tile_read.slowest.enter("step");
         let outcome = if let Some((map, origin)) = erayo_entry
             && erayo_ring != Ok(true)
             && let Some(current) = turn.as_mut()
@@ -1410,6 +1422,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         }
         drop(turn);
         drop(tickets);
+        tile_read.slowest.enter("publication");
         // The committed STEP stands: a lane still busy after the queued retries leaves the
         // floor reset to the next Herald STEP's fail-closed drain; a failed checkout is
         // reported, never erased.

@@ -344,6 +344,18 @@ impl ChannelSessionStates {
             .await
     }
 
+    /// Before a rune takes the corpse on `cell` in its own transaction: a corpse that lies there in
+    /// memory alone and all unsaved loot are saved first, for a short time. The caller holds no
+    /// lane, lock or slot.
+    pub async fn corpses_on_are_stored(&self, cell: &[u8]) -> bool {
+        let Some(journal) = self.journal.get() else {
+            return true;
+        };
+        let deadline = tokio::time::Instant::now() + SAVED_BEFORE_COMMAND;
+        journal.store_corpses_on(cell);
+        journal.loot_saved(Corpses::Any, deadline).await
+    }
+
     pub fn note_rune_cast(&self, session: GameSessionId) {
         if let Ok(mut casts) = self.rune_casts.lock() {
             casts.insert(session);

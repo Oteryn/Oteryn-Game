@@ -21,6 +21,7 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::Remembered;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::StoredItems;
+use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::cues;
 pub use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::CarriedUse;
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::{
     Class, Outcome, Turn, class_of, plan_fluid, plan_use, refused,
@@ -337,15 +338,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     (&effect, vintage),
                     now,
                 );
-                if let Effect::Food {
-                    speech: Some(speech),
-                    ..
-                } = effect
-                {
-                    self.states
-                        .chat
-                        .publish_quest_speech(&runtime, actor, session, speech);
-                }
+                cues::publish(
+                    &self.states.chat,
+                    &runtime,
+                    states,
+                    actor,
+                    session,
+                    cues::of_use(&effect),
+                );
             }
             Outcome::Drink(definition, effect) => {
                 self.apply_drink_effect(&runtime, states, actor, command, &definition, effect);

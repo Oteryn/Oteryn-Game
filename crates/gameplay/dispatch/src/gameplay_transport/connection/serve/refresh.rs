@@ -1134,6 +1134,7 @@ where
     }
     match spatial_entities(stream, authority, session, step).await {
         Ok(()) => {
+            session.deferred_views = 0;
             *step = "party_skull";
             party_skull::refresh(stream, authority, session, false).await?;
             inventory_capacity::refresh(stream, authority, session).await?;
@@ -1145,10 +1146,11 @@ where
         // The discarded candidate consumed no appearance, visibility or item cursor. A busy
         // runtime lock ends a periodic read as `Changed`, which can repeat on a busy Channel.
         Err(
-            ObservationError::HolderBusy
+            cause @ (ObservationError::HolderBusy
             | ObservationError::SlowReads
-            | ObservationError::Changed { .. },
+            | ObservationError::Changed { .. }),
         ) => {
+            note_deferred_view(session, step, &cause);
             // The last published interest set still identifies the client's visible peers.
             *step = "party_skull";
             party_skull::refresh(stream, authority, session, false).await?;
@@ -1281,6 +1283,25 @@ where
         }
     }
     Ok(())
+}
+
+/// About two seconds of refreshes without a new view: the player sees a still picture.
+const STILL_VIEW_REFRESHES: u8 = 8;
+
+/// Logs once when a view stays still, until a refresh succeeds again.
+fn note_deferred_view(session: &mut ServeState, step: &str, cause: &ObservationError) {
+    session.deferred_views = session.deferred_views.saturating_add(1);
+    if session.deferred_views == STILL_VIEW_REFRESHES {
+        let cause = match cause {
+            ObservationError::HolderBusy => "holder_busy",
+            ObservationError::SlowReads => "slow_reads",
+            ObservationError::Changed { .. } => "changed",
+            _ => "other",
+        };
+        operator_event(&format!(
+            "event=visibility_refresh_deferred step={step} cause={cause}"
+        ));
+    }
 }
 
 async fn spatial_entities<S, A>(

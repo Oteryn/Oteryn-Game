@@ -28,6 +28,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{
     ItemKey, SessionItemView, ViewItem,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::loot_notice::with_sourced_plural;
+use oteryn_gameplay_items::look::scenery_text;
 use oteryn_protocol_oteryn::item_look::{
     ItemLookRefusal, ItemLookResult, MAX_ITEM_LOOK_TEXT_BYTES,
 };
@@ -107,6 +108,12 @@ pub fn describe_observed_item(
     examine_qualified_item(policy, observed)
 }
 
+fn donor_item_id(production_key: &str) -> Option<u16> {
+    production_key
+        .strip_prefix("oteryn:item.tibia.i")
+        .and_then(|id| id.parse().ok())
+}
+
 pub fn examine_qualified_item(
     policy: QualifiedItemPolicy<'_>,
     observed: ObservedLookItem<'_>,
@@ -121,10 +128,11 @@ pub fn examine_qualified_item(
     {
         return None;
     }
-    oteryn_gameplay_items::look::describe_item(
+    oteryn_gameplay_items::look::describe_item_of(
         &record.semantics,
         observed.item.count,
         observed.look_distance,
+        donor_item_id(&expected.production_key),
     )
     .map(|mut look| {
         look.text = with_sourced_plural(
@@ -825,14 +833,21 @@ pub fn examine_world_object<F: MapFacts>(
     {
         return Err(ItemLookRefusal::NotVisible);
     }
+    // Ground, borders and walls carry no item facts beside their name.
+    let scenery = |id| LookReply::plain(ItemLookResult::Text(scenery_text(id)));
     let MapDefinition::Item(reference) = entry.facts.definition else {
-        return Err(unavailable);
+        return match entry.facts.appearance_id {
+            0 => Err(unavailable),
+            id => Ok(scenery(id)),
+        };
     };
     let definition = typed_definition(index, reference).ok_or(unavailable)?;
-    let policy = generation
-        .native_gameplay()
-        .and_then(|native| native.item_policy(&definition.production_key, &definition.revision_ref))
-        .ok_or(unavailable)?;
+    let id = donor_item_id(&definition.production_key);
+    let Some(policy) = generation.native_gameplay().and_then(|native| {
+        native.item_policy(&definition.production_key, &definition.revision_ref)
+    }) else {
+        return id.map(scenery).ok_or(unavailable);
+    };
     let record = policy.record();
     let actual = &record.production_definition;
     if actual.family != definition.family
@@ -841,10 +856,6 @@ pub fn examine_world_object<F: MapFacts>(
     {
         return Err(unavailable);
     }
-    let id = definition
-        .production_key
-        .strip_prefix("oteryn:item.tibia.i")
-        .and_then(|id| id.parse().ok());
     let mut text = oteryn_gameplay_items::look::describe_item_with_reading(
         &record.semantics,
         NonZeroU32::new(entry.facts.count).ok_or(unavailable)?,
