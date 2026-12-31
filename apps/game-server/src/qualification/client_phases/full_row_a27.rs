@@ -583,7 +583,7 @@ async fn hotkey(c: &mut Client, id: u32, slot: Slot, worn: Option<u32>, left: u3
         .filter(|e| e.item_definition_ref == k)
         .map(|e| e.count.get())
         .sum();
-    // gap_audit/decisions.txt excludes Crystal's spurious jewellery warning.
+    // Crystal's jewellery warning here is a defect of its script, not a cue to copy.
     require(
         reply.outcome == Outcome::Moved && (actual, count) == (expected, left),
         (

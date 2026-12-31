@@ -3641,8 +3641,10 @@ async fn leave_sight(
     client: &mut DevClientSession,
     world: &BundleWorld,
     monster: TilePos,
+    challenged: &[oteryn_dev_client::EntityRef],
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(40);
+    let mut cleared = false;
     loop {
         let from = tile(client.world_spatial().actor_position)?;
         let occupied: Vec<_> = visible_blocking_tiles(client).into_iter().collect();
@@ -3650,6 +3652,11 @@ async fn leave_sight(
         let way = stand_off(world, from, monster, OUT_OF_SIGHT..=u16::MAX, &occupied);
         match way.as_deref() {
             Some([]) => return Ok(()),
+            // Bystanders shut the caster in; only the challenged monsters belong to the check.
+            None if !cleared => {
+                cleared = true;
+                creature_sweep::clear_other_creatures(client, challenged).await?;
+            }
             _ if late => {
                 return Err(format!(
                     "C17d did not leave the monster's sight on its floor after expiry: from={from:?} occupied={occupied:?}"
@@ -4288,7 +4295,7 @@ async fn challenge(
         // Challenge count, and its time has passed for all of them.
         with_idle_observer(&mut peer, unequip_hands(client)).await?;
         let monster_tile = tile(creature(&peer, monster)?.position)?;
-        with_idle_observer(&mut peer, leave_sight(client, world, monster_tile)).await?;
+        with_idle_observer(&mut peer, leave_sight(client, world, monster_tile, &challenged)).await?;
         monster = monster_hit_by(&mut peer, client, Attacker::OneOf(&challenged), 30)
             .await?
             .0;
@@ -5539,6 +5546,9 @@ async fn summons(
         "invalid-name-no-cost",
         companion_speech_refusal(client, "utevo res \"E2EF5 nonexistent creature\"").await?,
     );
+    // The cap is about the owner's two companions: the wild rats of the passage would kill the
+    // first one on the way.
+    creature_sweep::clear_other_creatures(client, &[rat]).await?;
     open_ground(client, world, &[rat]).await?;
     let (second, _) = summon_rat(client, world, book, mana, false).await?;
     spell_ready(client, spell).await?;

@@ -1,6 +1,6 @@
 //! What a player sees and hears after one action, in one record: every text, magic effect,
 //! missile, sound and number that reaches the client. A row compares it with the cues of Crystal
-//! (tools/qualification/cue_audit) and reports all missing cues in one error. An action that must
+//! (its tables lie in tools/qualification/cue_audit) and reports all missing cues in one error. An action that must
 //! show something and shows nothing is an error too.
 use super::*;
 use oteryn_dev_client::{ChatLine, DevClientSession, SessionEvent};

@@ -674,12 +674,21 @@ async fn dismiss(session: String, creature: oteryn_dev_client::EntityRef) -> Tes
 /// Take every creature in view out of the world, so that none of them keeps the character in a
 /// fight that its logout must wait for.
 pub(super) async fn clear_creatures(client: &DevClientSession) -> TestResult {
+    clear_other_creatures(client, &[]).await
+}
+
+/// The same, without the creatures in `keep`: the ones a row still watches.
+pub(super) async fn clear_other_creatures(
+    client: &DevClientSession,
+    keep: &[oteryn_dev_client::EntityRef],
+) -> TestResult {
     let creatures: Vec<_> = client
         .world_entities()
         .ok_or("world entity view absent")?
         .iter()
         .filter(|entity| entity.kind == oteryn_dev_client::EntityKind::Creature)
         .map(|entity| entity.entity)
+        .filter(|entity| !keep.contains(entity))
         .collect();
     for creature in creatures {
         let session = full_row_c12::uuid_text(client.join_snapshot().game_session_id.as_bytes());
