@@ -65,7 +65,7 @@ pub fn open(
         &ComputedNode,
         &UiGlobalTransform,
     )>,
-    (skins, scale): (Res<Skins>, Option<Res<UiScale>>),
+    (skins, scale, tool): (Res<Skins>, Option<Res<UiScale>>, Option<Res<ToolUi>>),
     mut commands: Commands,
 ) {
     let Ok((launch, false, node, place)) = buttons.get(event.entity) else {
@@ -108,6 +108,7 @@ pub fn open(
         };
         (!mode.active() && ready).then(|| entry(kind))
     };
+    let order = tool.and_then(|tool| tool.order(launch.generation, launch.handle));
     let mut rows = Vec::new();
     for (key, [up, down]) in [
         (
@@ -147,7 +148,7 @@ pub fn open(
     ] {
         for ((en, pl), descending) in [(up, false), (down, true)] {
             rows.push((
-                Item::entry(context_caption(en, pl)),
+                Item::check(context_caption(en, pl), order == Some((key, descending))),
                 sorting(Kind::Sort(key, descending)),
             ));
         }
@@ -255,6 +256,9 @@ fn choose(
                 return;
             }
             sort_container(play, entry.view, (key, descending), recursive);
+            if let Some(mut tool) = tool {
+                tool.keep_order(entry.generation, entry.handle, (key, descending));
+            }
         }
         Kind::Nested if !mode.active() => {
             let on = play.link.container_sort_panel().fields[3] == "1";
