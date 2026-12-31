@@ -5,7 +5,11 @@ pub fn weather_atlas(atlas: &AtlasImage, color: [u8; 3], strength: u8) -> AtlasI
         return atlas.clone();
     }
     let mut weather = atlas.clone();
-    tint(std::sync::Arc::make_mut(&mut weather.rgba), color, strength);
+    tint(
+        std::sync::Arc::make_mut(&mut weather.rgba).as_mut_slice(),
+        color,
+        strength,
+    );
     weather
 }
 
