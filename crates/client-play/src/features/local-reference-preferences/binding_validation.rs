@@ -17,9 +17,15 @@ pub(super) fn validate_map(
             continue;
         }
         let chord = parse(value)?;
-        if RESERVED_CHORDS
-            .iter()
-            .any(|reserved| parse(reserved).is_ok_and(|r| r == chord))
+        // An action may always get its own first key back.
+        let own = !secondary
+            && REGISTERED_BINDINGS.iter().any(|(known, default)| {
+                known == id && parse(default).is_ok_and(|default| default == chord)
+            });
+        if !own
+            && RESERVED_CHORDS
+                .iter()
+                .any(|reserved| parse(reserved).is_ok_and(|r| r == chord))
         {
             return Err(PreferenceError);
         }

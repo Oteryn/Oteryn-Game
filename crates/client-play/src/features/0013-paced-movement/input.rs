@@ -125,6 +125,23 @@ impl PlayView {
             .retain(|input| !matches!(input, crate::play::Input::TargetWalk(_)));
     }
 
+    /// [`Self::arrow`] for the automation, telling whether a step goes to the server.
+    #[cfg(bevy_shell)]
+    pub fn press_step(&mut self, direction: StepDir) -> crate::automation::StepPress {
+        use crate::automation::StepPress;
+        if self.death.dead
+            || crate::play::feature_0450_server_modal::view::active()
+            || self.step_waits()
+        {
+            return StepPress::Held;
+        }
+        if self.step_blocked(direction) {
+            return StepPress::Blocked;
+        }
+        self.arrow(direction);
+        StepPress::Sent
+    }
+
     /// Whether the client itself sees that no step goes `direction`: a creature stands there, or
     /// the server forecasts none and an object does. The forecast is as old as the player's last
     /// step, so a creature that came since closes a way it still shows. Raised items under the
