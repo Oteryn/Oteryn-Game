@@ -228,8 +228,8 @@ struct Step {
 }
 /// The second choice of a pair that one form button switches; it acts only while it is off.
 #[derive(Component)]
-struct Echo {
-    action: usize,
+pub(super) struct Echo {
+    pub(super) action: usize,
     mark: usize,
 }
 

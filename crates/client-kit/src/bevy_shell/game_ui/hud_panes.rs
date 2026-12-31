@@ -222,8 +222,6 @@ pub struct Resize {
 }
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TitleButton {
-    /// Locks a window in its place or frees it again.
-    Lock(Widget),
     Float(Widget),
     Minimise(Widget),
     Close(Widget),
@@ -417,7 +415,6 @@ pub fn frame(
         commands
             .entity(title)
             .try_insert(ContainerPart(view, Part::Title));
-        title::lock(commands, skins, widget, bar);
         containers::holder(commands, bar, view, Part::Tools);
     }
     // A container leaves its sidebar only by dragging.
@@ -427,7 +424,6 @@ pub fn frame(
             .entity(float)
             .try_insert((TitleButton::Float(widget), Button));
         commands.entity(bar).add_child(float);
-        title::lock(commands, skins, widget, bar);
     }
     title::content_buttons(commands, skins, widget, bar);
     for (button, key) in [
@@ -675,11 +671,6 @@ pub fn activate(
         return;
     };
     match *button {
-        TitleButton::Lock(widget) => {
-            if let Some(entry) = state.entry_mut(widget) {
-                entry.locked = !entry.locked;
-            }
-        }
         TitleButton::Float(widget) => {
             if let Some(entry) = state.entry_mut(widget) {
                 entry.floating = !entry.floating;

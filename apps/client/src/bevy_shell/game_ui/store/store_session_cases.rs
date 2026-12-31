@@ -25,7 +25,8 @@ fn store_history_page() -> ResultTest {
     });
     app.update();
     let shown = text(&mut app);
-    for part in ["1970-01-01, 00:00:01", "-100", "Test product", "Page 1/1"] {
+    let date = crate::bevy_shell::game_ui::store::offers::date(1);
+    for part in [&*date, "-100", "Test product", "Page 1/1"] {
         assert!(shown.contains(part), "{part}: {shown}");
     }
     for part in ["store:test", "server-revision", "010101"] {

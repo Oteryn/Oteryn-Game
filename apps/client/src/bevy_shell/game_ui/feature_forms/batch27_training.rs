@@ -197,6 +197,8 @@ fn the_window_opens_with_the_level_and_the_way_of_each_skill() -> TestResult {
                 &[
                     4,
                     6,
+                    18,
+                    21,
                     CAPABILITY_TRAINING_V1,
                     279,
                     wire::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,

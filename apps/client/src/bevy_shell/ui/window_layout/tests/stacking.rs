@@ -497,6 +497,7 @@ fn the_window_menu_zooms_75_to_200_percent_and_resets_the_layout() -> TestResult
         .filter_map(|child| app.world().get::<menu::Entry>(child))
         .map(|entry| match entry {
             menu::Entry::Zoom(label, _) | menu::Entry::Reset(label) => *label,
+            menu::Entry::Lock(_) => "Lock",
         })
         .collect();
     assert_eq!(

@@ -165,7 +165,8 @@ fn a_letter_takes_no_keys_until_its_text_arrives() -> TestResult {
             COMMAND_TYPE_ITEM_INSCRIPTION_READ,
             &request.encode().ok_or("request")?,
         )?;
-        live.client.click("the text", text_field)?;
+        let (_, place) = live.client.shown("the text", text_field)?;
+        live.client.player_click_at(place.center().round())?;
         live.client.type_text(&[(KeyCode::KeyX, "x")])?;
         live.client.app.update();
         assert_eq!(written(&mut live.client.app).as_deref(), Some(""));

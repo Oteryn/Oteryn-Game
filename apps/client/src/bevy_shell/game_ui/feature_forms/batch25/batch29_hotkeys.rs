@@ -23,6 +23,8 @@ use oteryn_session::{
 use std::{num::NonZeroU32, path::Path};
 
 const COMMAND: u32 = 348;
+/// The main backpack, itself an item that a key can equip.
+const BACKPACK: u32 = 2854;
 const FIRST: u32 = 3351;
 const SECOND: u32 = 3366;
 
@@ -46,7 +48,7 @@ fn started(size: [u32; 2], settings: &Path) -> TestResult<Live> {
     let entries = vec![item(2, SECOND)?, item(3, FIRST)?];
     let inventory = item_view::encode_character_inventory_with_equip_drop(
         &item_view::CharacterInventory {
-            main_backpack: Some(item(100, 2854)?),
+            main_backpack: Some(item(100, BACKPACK)?),
             entries: entries.clone(),
             equipment: Vec::new(),
         },
@@ -86,7 +88,7 @@ fn started(size: [u32; 2], settings: &Path) -> TestResult<Live> {
     client.wait("the carried items of the session", |app| {
         Live::play(app).is_some_and(|play| {
             let panel = play.link.hotkey_equip_panel();
-            panel.selected && panel.items == [FIRST, SECOND]
+            panel.selected && panel.items == [BACKPACK, FIRST, SECOND]
         })
     })?;
     Ok(Live { client, server })

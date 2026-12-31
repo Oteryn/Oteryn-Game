@@ -4,7 +4,11 @@ use super::{
     stack::{BAND, Tree, shown},
     viewport,
 };
-use crate::bevy_shell::{game_ui::GameModal, owner::HostOwner, ui::Skins};
+use crate::bevy_shell::{
+    game_ui::{GameModal, hud_panes::SidebarWidgets},
+    owner::HostOwner,
+    ui::Skins,
+};
 use bevy::{
     picking::{
         events::{PointerClick, PointerPress},
@@ -37,6 +41,8 @@ pub struct MenuLayer(&'static str);
 pub enum Entry {
     Zoom(&'static str, f32),
     Reset(&'static str),
+    /// Locks a sidebar window in its place, or frees it again.
+    Lock(bool),
 }
 
 #[derive(Component)]
@@ -63,7 +69,7 @@ const PADDING: f32 = 4.;
 const GAP: f32 = 2.;
 
 fn bounded(at: Vec2, screen: Vec2) -> Vec2 {
-    let rows = (ZOOMS.len() + 1) as f32;
+    let rows = (ZOOMS.len() + 2) as f32;
     let size = Vec2::new(BUTTON_WIDTH, rows * 20. + (rows - 1.) * GAP) + 2. * PADDING;
     at.clamp(Vec2::ZERO, (screen - size).max(Vec2::ZERO))
 }
@@ -101,6 +107,7 @@ pub fn open(
     screens: Query<&Window, With<PrimaryWindow>>,
     scale: Option<Res<UiScale>>,
     layouts: Res<WindowLayouts>,
+    widgets: Option<Res<SidebarWidgets>>,
 ) {
     if event.entity != event.original_event_target() || event.button != PointerButton::Secondary {
         return;
@@ -173,7 +180,14 @@ pub fn open(
     let entries = zooms
         .iter()
         .map(|&(label, zoom)| Entry::Zoom(label, zoom))
-        .chain([Entry::Reset(RESET)]);
+        .chain([Entry::Reset(RESET)])
+        .chain(widgets.iter().flat_map(|widgets| {
+            widgets
+                .entries
+                .iter()
+                .filter(|entry| entry.widget.window_id() == window)
+                .map(|entry| Entry::Lock(!entry.locked))
+        }));
     for entry in entries {
         let label = match entry {
             Entry::Zoom(label, _) => label.replacen(
@@ -184,6 +198,16 @@ pub fn open(
             Entry::Reset(label) => crate::bevy_shell::gameplay_dialogs::popup::context_caption(
                 label,
                 "Resetuj układ okien",
+            )
+            .to_owned(),
+            Entry::Lock(true) => crate::bevy_shell::gameplay_dialogs::popup::context_caption(
+                "Lock position",
+                "Zablokuj położenie",
+            )
+            .to_owned(),
+            Entry::Lock(false) => crate::bevy_shell::gameplay_dialogs::popup::context_caption(
+                "Unlock position",
+                "Odblokuj położenie",
             )
             .to_owned(),
         };
@@ -214,6 +238,7 @@ fn choose(
     owner: Option<NonSend<HostOwner>>,
     mut layouts: ResMut<WindowLayouts>,
     mut baseline: ResMut<super::SavedBaseline>,
+    widgets: Option<ResMut<SidebarWidgets>>,
 ) {
     let Ok((entry, id)) = entries.get(event.entity) else {
         return;
@@ -238,6 +263,17 @@ fn choose(
                 leprintln!("Could not save window layout: {error}", error = error);
             }
             commands.trigger(super::LayoutReset);
+        }
+        Entry::Lock(locked) => {
+            if let Some(entry) = widgets.and_then(|widgets| {
+                widgets
+                    .into_inner()
+                    .entries
+                    .iter_mut()
+                    .find(|entry| entry.widget.window_id() == id.0)
+            }) {
+                entry.locked = locked;
+            }
         }
     }
     close_all(&mut commands, &menus);

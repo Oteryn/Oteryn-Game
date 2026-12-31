@@ -273,15 +273,19 @@ fn the_edit_dialog_sends_description_icon_notice_and_group() -> TestResult {
             })?;
             live.client
                 .option_type("the description", |app| named(app, "vip.text"), "Healer")?;
-            for control in [
-                "vip.icon.next",
-                "vip.icon.next",
-                "vip.notify",
-                "vip.group",
-                "vip.save",
-            ] {
+            for control in ["vip.icon.next", "vip.icon.next", "vip.notify"] {
                 live.client.option_click(control)?;
             }
+            live.client.option_press("the first group", |app| {
+                let world = app.world_mut();
+                world
+                    .query::<(Entity, &Control)>()
+                    .iter(world)
+                    .find_map(|(entity, control)| {
+                        matches!(control.command, Action::Group(_, 1)).then_some(entity)
+                    })
+            })?;
+            live.client.option_click("vip.save")?;
 
             let edit = vip::Request {
                 number: ALICE,

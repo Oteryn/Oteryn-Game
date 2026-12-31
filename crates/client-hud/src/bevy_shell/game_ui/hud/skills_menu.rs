@@ -222,7 +222,11 @@ fn choose(
             if layout.order.contains(&family) {
                 layout.order.retain(|id| *id != family);
             } else {
-                layout.order.push(family);
+                // The row returns to its own place, not to the end of the list.
+                let at = layout.order.iter().position(|id| *id > family);
+                layout
+                    .order
+                    .insert(at.unwrap_or(layout.order.len()), family);
             }
         }),
         Choice::Defaults => change(&mut owner, |layout| *layout = default()),

@@ -124,11 +124,6 @@ pub const CENTRED: &[(&str, [u32; 2], Art)] = &[
         Art::new("images/icon-loot-container.png", 7, 9),
     ),
     ("widget-float", [12, 12], ADDITIONAL),
-    (
-        "widget-lock",
-        [12, 12],
-        Art::new("images/icon-locked.png", 8, 12),
-    ),
 ];
 const ADDITIONAL: Art = Art::new("images/skin/classic/icon-additionalwidget.png", 8, 8);
 /// The skills by their cell in the strip.

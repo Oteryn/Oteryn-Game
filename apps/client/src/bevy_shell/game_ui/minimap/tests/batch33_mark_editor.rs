@@ -3,7 +3,10 @@ use super::*;
 use crate::bevy_shell::click_harness::{
     Client, SIZES, TestResult as ClientResult, options_page::named, scenario,
 };
-use bevy::text::EditableText;
+use bevy::{
+    input::{ButtonState, keyboard::Key},
+    text::EditableText,
+};
 use std::path::Path;
 
 /// The harness puts the player here.
@@ -92,7 +95,9 @@ fn enter_in_the_text_saves_the_mark() -> ClientResult {
         let mut client = started(root.path())?;
         open(&mut client, "", "Tick")?;
         client.option_type("the text of the mark", label, "cave")?;
-        client.press_chord("Enter")?;
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            client.key(KeyCode::Enter, Key::Enter, state)?;
+        }
         client.wait("the closed window of the mark", |app| label(app).is_none())?;
         assert_eq!(marks(&client)?, [(PLAYER, "cave".to_owned(), 0)]);
         Ok(())

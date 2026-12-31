@@ -23,7 +23,7 @@ fn serve(book: &Book, kind: u32, payload: &[u8]) -> std::result::Result<Answer, 
             let request = quick::decode_request(payload).map_err(fault)?;
             quick::Page {
                 catalogue: book.page(request),
-                references: vec![NonZeroU32::new(42)],
+                references: vec![NonZeroU32::new(42), None, None],
             }
             .encode()
             .map(Answer::accept)

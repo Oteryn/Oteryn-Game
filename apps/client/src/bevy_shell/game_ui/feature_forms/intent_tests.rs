@@ -501,7 +501,8 @@ fn arena_buttons_map_to_drome_and_reward_actions() -> TestResult {
 fn guild_rows_map_to_members_and_invitations() -> TestResult {
     use oteryn_client_runtime::guild::{GuildCommand, guild::GuildIntent};
     let (mut app, mut commands, outbox) = capable()?;
-    press(&mut app, 10, ctrl())?;
+    with_link(&app, |link| link.open_guild())?;
+    app.update();
     assert!(form_open(&app, "Guild")?);
     drain(&mut commands);
     outbox.bevy_guild_listed();
@@ -590,7 +591,8 @@ fn guild_rows_map_to_members_and_invitations() -> TestResult {
 fn guild_chat_button_opens_the_guild_room() -> TestResult {
     use oteryn_client_runtime::guild::GuildCommand;
     let (mut app, mut commands, outbox) = capable()?;
-    press(&mut app, 10, ctrl())?;
+    with_link(&app, |link| link.open_guild())?;
+    app.update();
     drain(&mut commands);
     outbox.bevy_guild_listed();
     app.update();

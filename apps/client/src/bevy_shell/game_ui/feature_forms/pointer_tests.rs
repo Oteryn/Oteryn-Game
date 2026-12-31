@@ -29,7 +29,8 @@ fn guild_kick_and_join_clicks_queue_their_intents() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut client = client(size)?;
-            press(&mut client.app, 10, ctrl())?;
+            client.press_own_key("0040-guild-open")?;
+            client.app.update();
             assert!(form_open(&client.app, "Guild")?);
             client.outbox.bevy_guild_listed();
             for (name, index, row, wanted) in [

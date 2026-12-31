@@ -85,7 +85,7 @@ fn far_npc(
 ) -> TestResult {
     outbox.bevy_npc_dialogue_supported();
     outbox.bevy_world_look_selected();
-    place(view, actor(EntityKind::Npc, 104, 100))
+    place(view, actor(EntityKind::Npc, 105, 100))
 }
 
 /// One click on `tile`; the menu shows whether it opened one.
@@ -289,7 +289,7 @@ fn a_right_click_greets_a_near_npc_only_with_the_option() -> TestResult {
     for (option, prepare, tile, greets) in [
         (false, near_npc as Prepare, (103, 100), false),
         (true, near_npc as Prepare, (103, 100), true),
-        (true, far_npc as Prepare, (104, 100), false),
+        (true, far_npc as Prepare, (105, 100), false),
     ] {
         let mut f = fixture_with(1., false, false, prepare)?;
         f.app
@@ -320,7 +320,7 @@ fn a_left_click_greets_a_near_npc_and_does_not_walk_to_a_far_one() -> TestResult
     for preset in [MouseScheme::Regular, MouseScheme::LeftSmart] {
         for (prepare, tile, near) in [
             (near_npc as Prepare, (103, 100), true),
-            (far_npc as Prepare, (104, 100), false),
+            (far_npc as Prepare, (105, 100), false),
         ] {
             let mut f = fixture_with(1., false, false, prepare)?;
             let none = ModifiersState::empty();

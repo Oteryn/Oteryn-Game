@@ -97,7 +97,6 @@ pub const SLOTS: &[(&str, &str)] = &[
     ("widget-close", "×"),
     ("widget-container", "C"),
     ("widget-float", "^"),
-    ("widget-lock", "L"),
     ("widget-maximise", "+"),
     ("widget-menu", "≡"),
     ("widget-minimise", "−"),

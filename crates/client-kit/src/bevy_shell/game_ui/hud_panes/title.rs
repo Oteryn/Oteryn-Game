@@ -16,15 +16,6 @@ pub enum SkillsHeader {
     Menu,
 }
 
-/// `UIMiniWindow` gives every window a lock.
-pub(super) fn lock(commands: &mut Commands, skins: &Skins, widget: Widget, bar: Entity) {
-    let lock = art::fixed(commands, &skins.font, "widget-lock", Vec2::splat(12.));
-    commands
-        .entity(lock)
-        .try_insert((TitleButton::Lock(widget), Button));
-    commands.entity(bar).add_child(lock);
-}
-
 /// The buttons that only this widget has.
 pub(super) fn content_buttons(commands: &mut Commands, skins: &Skins, widget: Widget, bar: Entity) {
     match widget {

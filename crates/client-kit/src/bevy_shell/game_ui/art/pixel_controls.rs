@@ -126,7 +126,6 @@ pub(super) fn symbol(key: &str) -> Option<[u8; 7]> {
         "chat-server-messages" => [127, 65, 93, 65, 127, 16, 32],
         "chat-split" => [127, 73, 73, 73, 73, 73, 127],
         "widget-float" | "chat-float" | "minimap-float" => [31, 3, 5, 73, 81, 65, 127],
-        "widget-lock" => [28, 34, 34, 127, 119, 119, 127],
         "widget-menu" => [0, 127, 0, 127, 0, 127, 0],
         "minimap-floor-up" | "widget-up" => [8, 28, 62, 127, 8, 8, 8],
         "minimap-floor-down" => [8, 8, 8, 127, 62, 28, 8],

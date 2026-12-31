@@ -472,8 +472,18 @@ fn forge_convergence_clears_selection() -> Result<(), Error> {
 #[test]
 fn forge_shortcut_opens_and_requests_data() -> Result<(), Error> {
     let (mut app, mut commands, _) = fixture(panel()?)?;
+    // The forge has no key of its own; the player gives it one.
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let preferences = &mut owner.settings.preferences;
+        let chat = preferences.hotkey_contexts.chat_on;
+        for mode in [!chat, chat] {
+            preferences.select_hotkey_context(mode)?;
+            preferences.rebind("0152-item-forge-open", "CTRL+SHIFT+F9")?;
+        }
+    }
     let key = oteryn_input_actions::NormalizedInputEvent::Key {
-        code: oteryn_input_actions::KeyCode::new(9)?,
+        code: oteryn_input_actions::KeyCode::new(66)?,
         state: oteryn_input_actions::ButtonState::Pressed,
         modifiers: oteryn_input_actions::Modifiers::one(oteryn_input_actions::Modifier::Control)
             .with(oteryn_input_actions::Modifier::Shift),

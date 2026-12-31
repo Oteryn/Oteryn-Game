@@ -88,6 +88,17 @@ fn edge(app: &mut App, view: u8) -> Option<Entity> {
 fn title_button(app: &mut App, wanted: TitleButton) -> Option<Entity> {
     find::<TitleButton>(app, |button| *button == wanted)
 }
+/// Right-clicks the title of bag A and chooses the line that locks or frees it.
+fn choose_lock(client: &mut Client, lock: bool) -> TestResult {
+    use crate::bevy_shell::ui::window_layout::menu::Entry;
+    client.player_right_click("the title", |app| title(app, 0))?;
+    client.click("the lock line", |app| {
+        find::<Entry>(app, |entry| *entry == Entry::Lock(lock))
+    })?;
+    // The closed menu fences the windows until its frame ends.
+    client.app.update();
+    Ok(())
+}
 /// Whether the slots of a window show, and their height in rows of slots.
 fn body(app: &mut App, view: u8) -> Option<(Display, f32)> {
     let world = app.world_mut();
@@ -243,8 +254,7 @@ fn a_double_click_on_the_title_minimises_and_a_lock_holds_the_window() -> TestRe
         client.wait("bag A minimised", |app| {
             body(app, 0).is_some_and(|(display, _)| display == Display::None)
         })?;
-        let lock = TitleButton::Lock(Widget::Container(0));
-        client.click("lock", |app| title_button(app, lock))?;
+        choose_lock(&mut client, true)?;
         let before = client
             .app
             .world()
@@ -266,6 +276,15 @@ fn a_double_click_on_the_title_minimises_and_a_lock_holds_the_window() -> TestRe
             .copied();
         assert!(before.is_some_and(|entry| entry.locked));
         assert_eq!(after, before);
+        choose_lock(&mut client, false)?;
+        assert!(
+            client
+                .app
+                .world()
+                .resource::<SidebarWidgets>()
+                .entry(Widget::Container(0))
+                .is_some_and(|entry| !entry.locked)
+        );
         Ok(())
     })
 }
