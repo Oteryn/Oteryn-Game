@@ -14,7 +14,7 @@ mod object_picker;
 mod rows;
 use capture::{capture, lock_input};
 use object_picker::project as objects;
-use rows::{MODES, Row, allowed, fitting, rows};
+use rows::{EQUIP, MODES, Row, allowed, fitting, rows};
 
 fn save(
     p: &mut ReferencePreferences,
@@ -59,9 +59,17 @@ fn action(
             2 => ObjectTarget::CurrentTarget,
             3 => ObjectTarget::Cursor,
             5 => ObjectTarget::CursorPosition,
+            EQUIP => ObjectTarget::Equip,
             _ => ObjectTarget::Use,
         },
     })
+}
+/// The custom hotkeys of a new character.
+pub(super) fn restore_defaults(prefs: &mut ReferencePreferences) {
+    prefs.custom_hotkeys.clear();
+    for (chord, action) in crate::play::default_custom_hotkeys() {
+        let _ = prefs.assign_custom_hotkey(&chord, action);
+    }
 }
 #[derive(Component)]
 struct Editor {
@@ -335,7 +343,8 @@ fn activate(
                         ObjectTarget::CurrentTarget => 2,
                         ObjectTarget::Cursor => 3,
                         ObjectTarget::CursorPosition => 5,
-                        _ => 4,
+                        ObjectTarget::Equip => EQUIP,
+                        ObjectTarget::Use => 4,
                     };
                     values[2] = definition.to_string();
                     values[3] = sub_type.to_string();
@@ -381,11 +390,14 @@ fn activate(
                 return;
             }
             editor.picking = false;
-            // As in OTClient, an object used on something starts with the crosshair.
-            if let Some(mode) = fitting(&owner, item) {
-                editor.mode = mode;
-            } else if !(1..=5).contains(&editor.mode) {
-                editor.mode = 4;
+            // As in OTClient, an object used on something starts with the crosshair. A key that
+            // equips goes on to equip the new object.
+            if editor.mode != EQUIP {
+                if let Some(mode) = fitting(&owner, item) {
+                    editor.mode = mode;
+                } else if !(1..=5).contains(&editor.mode) {
+                    editor.mode = 4;
+                }
             }
             values[2] = item.item_definition_ref.to_string();
             values[3] = item.sub_type.to_string();
@@ -424,12 +436,7 @@ fn activate(
             values[3] = "0".into();
         }
         Control::Reset => {
-            owner.edit_preferences(|prefs| {
-                prefs.custom_hotkeys.clear();
-                for (chord, action) in crate::play::default_custom_hotkeys() {
-                    let _ = prefs.assign_custom_hotkey(&chord, action);
-                }
-            });
+            owner.edit_preferences(restore_defaults);
             editor.selected = None;
             editor.mode = 0;
             editor.picking = false;
@@ -489,7 +496,7 @@ fn project(
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     mut editors: Query<&mut Editor>,
-    lists: Query<Entity, With<Listing>>,
+    lists: Query<(Entity, Ref<Listing>)>,
     mut captions: Query<(&mut Text, &mut TextColor), With<Caption>>,
     mut held: Local<Vec<Row>>,
 ) {
@@ -513,23 +520,30 @@ fn project(
     }
     editor.generation = owner.generation();
     for (mut text, mut color) in &mut captions {
-        color.0 = if editor.feedback.contains("conflict") {
+        let shown = if editor.feedback.contains("conflict") {
             Color::srgb(1., 0.3, 0.3)
         } else {
             source::TEXT_COLOR
         };
-        text.0 = format!(
+        if color.0 != shown {
+            color.0 = shown;
+        }
+        let caption = format!(
             "Action: {} | Send automatically: {} | {}",
             MODES[editor.mode], editor.send, editor.feedback
         );
+        if text.0 != caption {
+            text.0 = caption;
+        }
     }
     let carried = owner
         .play
         .as_ref()
         .map_or_else(Vec::new, |play| object_picker::carried(&play.link));
     let current = rows(p, &carried);
-    if current != *held || lists.iter().any(|_| held.is_empty()) {
-        for list in &lists {
+    // The page builds a new, empty list each time it opens.
+    if current != *held || lists.iter().any(|(_, list)| list.is_added()) {
+        for (list, _) in &lists {
             commands.entity(list).despawn_children();
             for row in &current {
                 rows::spawn(&mut commands, list, &skins, row);

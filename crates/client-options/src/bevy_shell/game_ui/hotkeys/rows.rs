@@ -5,7 +5,7 @@ use super::*;
 use oteryn_client_ui::world_interaction::menu::Action;
 
 /// What a key can do; the index is the editor's mode.
-pub(super) const MODES: [&str; 10] = [
+pub(super) const MODES: [&str; 11] = [
     "Text",
     "Use on self",
     "Use on target",
@@ -16,7 +16,10 @@ pub(super) const MODES: [&str; 10] = [
     "Attack next battle target",
     "Attack previous battle target",
     "Toggle chase mode",
+    "Equip object",
 ];
+/// The mode after those of the special actions.
+pub(super) const EQUIP: usize = 10;
 /// `HotkeyColors` of OTClient.
 const TEXT: Color = Color::srgb_u8(0x88, 0x88, 0x88);
 const TEXT_SENT: Color = Color::srgb_u8(0xFF, 0xFF, 0xFF);
@@ -130,12 +133,16 @@ pub(super) fn fitting(owner: &HostOwner, item: &ItemEntry) -> Option<usize> {
 /// Whether the radio row can be chosen: the uses need an object, and one whose type is known
 /// takes only the uses of that type.
 pub(super) fn allowed(owner: &HostOwner, definition: &str, mode: usize) -> bool {
-    if !(1..=5).contains(&mode) {
+    if !(1..=5).contains(&mode) && mode != EQUIP {
         return true;
     }
     let Some(definition) = definition.trim().parse::<u32>().ok().filter(|id| *id > 0) else {
         return false;
     };
+    // Whether an object can be worn is for the server to say.
+    if mode == EQUIP {
+        return true;
+    }
     owner
         .play
         .as_ref()

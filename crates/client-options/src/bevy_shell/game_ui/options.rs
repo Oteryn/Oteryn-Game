@@ -235,6 +235,9 @@ fn reset_sections(
     if page == Page::Shortcuts {
         draft.toolbar_order.clone_from(&defaults.toolbar_order);
     }
+    if page == Page::CustomHotkeys {
+        super::hotkeys::restore_defaults(draft);
+    }
     if page == Page::Interface {
         draft.miscellaneous.interface_theme = defaults.miscellaneous.interface_theme;
     }
