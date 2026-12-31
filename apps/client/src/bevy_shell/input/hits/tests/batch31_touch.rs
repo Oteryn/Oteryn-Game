@@ -159,50 +159,68 @@ fn by_mouse(size: [u32; 2], mode: Option<u8>, tile: TileCoord) -> TestResult<Vec
     Ok(asked(&mut client))
 }
 
-#[test]
-fn a_tap_in_each_mode_sends_what_the_mouse_sends_and_nothing_after_it() -> TestResult {
-    scenario(|| {
-        for size in SIZES {
-            for (mode, tile) in TAPS {
-                let expected = match mode {
-                    None | Some(0) => Asked::Attack(MONSTER),
-                    Some(1) => Asked::World(Action::Look, Target::Creature(MONSTER)),
-                    Some(2) => Asked::Follow(
-                        encode_target_move_intent(TargetMoveIntent::Follow(MONSTER))
-                            .map_err(|error| format!("{error:?}"))?,
-                    ),
-                    _ => Asked::World(Action::Use, Target::Item(corpse_handle()?)),
+/// Taps in these modes, each with a client of its own.
+fn taps(size: [u32; 2], modes: std::ops::Range<usize>) -> TestResult {
+    scenario(move || {
+        for (mode, tile) in TAPS.into_iter().take(modes.end).skip(modes.start) {
+            let expected = match mode {
+                None | Some(0) => Asked::Attack(MONSTER),
+                Some(1) => Asked::World(Action::Look, Target::Creature(MONSTER)),
+                Some(2) => Asked::Follow(
+                    encode_target_move_intent(TargetMoveIntent::Follow(MONSTER))
+                        .map_err(|error| format!("{error:?}"))?,
+                ),
+                _ => Asked::World(Action::Use, Target::Item(corpse_handle()?)),
+            };
+            let mut client = client(size, MouseScheme::LeftSmart)?;
+            let point = client.tile_pixel(tile)?;
+            if let Some(index) = mode {
+                let button = mode_button(&client, index)?;
+                client.tap(1, button)?;
+                let early = asked(&mut client);
+                assert!(early.is_empty(), "the button of mode {index}: {early:?}");
+            }
+            client.tap(2, point)?;
+            let tapped = [expected];
+            assert_eq!(
+                asked(&mut client),
+                tapped,
+                "{size:?}: a tap in mode {mode:?}"
+            );
+            // The mouse has no button of its own for the follow mode; its key is Ctrl+F.
+            if mode != Some(2) {
+                // Open and Use of an item are the same message to the server.
+                let clicked = match mode {
+                    Some(3) => [Asked::World(Action::Open, Target::Item(corpse_handle()?))],
+                    _ => tapped,
                 };
-                let mut client = client(size, MouseScheme::LeftSmart)?;
-                let point = client.tile_pixel(tile)?;
-                if let Some(index) = mode {
-                    let button = mode_button(&client, index)?;
-                    client.tap(1, button)?;
-                    let early = asked(&mut client);
-                    assert!(early.is_empty(), "the button of mode {index}: {early:?}");
-                }
-                client.tap(2, point)?;
-                let tapped = [expected];
                 assert_eq!(
-                    asked(&mut client),
-                    tapped,
-                    "{size:?}: a tap in mode {mode:?}"
+                    by_mouse(size, mode, tile)?,
+                    clicked,
+                    "mode {mode:?} by mouse"
                 );
-                // The mouse has no button of its own for the follow mode; its key is Ctrl+F.
-                if mode != Some(2) {
-                    // Open and Use of an item are the same message to the server.
-                    let clicked = match mode {
-                        Some(3) => [Asked::World(Action::Open, Target::Item(corpse_handle()?))],
-                        _ => tapped,
-                    };
-                    assert_eq!(
-                        by_mouse(size, mode, tile)?,
-                        clicked,
-                        "mode {mode:?} by mouse"
-                    );
-                }
             }
         }
         Ok(())
     })
+}
+
+#[test]
+fn an_ordinary_tap_and_an_attack_send_what_the_mouse_sends_in_a_small_window() -> TestResult {
+    taps(SIZES[0], 0..2)
+}
+
+#[test]
+fn a_tap_to_look_follow_or_use_sends_what_the_mouse_sends_in_a_small_window() -> TestResult {
+    taps(SIZES[0], 2..TAPS.len())
+}
+
+#[test]
+fn an_ordinary_tap_and_an_attack_send_what_the_mouse_sends_in_a_large_window() -> TestResult {
+    taps(SIZES[1], 0..2)
+}
+
+#[test]
+fn a_tap_to_look_follow_or_use_sends_what_the_mouse_sends_in_a_large_window() -> TestResult {
+    taps(SIZES[1], 2..TAPS.len())
 }

@@ -31,6 +31,11 @@ fn label((name, _): (&str, u8), quantity: u32) -> String {
     format!("{} × {quantity}", item_facts::key_label(name))
 }
 
+/// What the server's search finds an item by.
+fn kind_of(key: &str) -> &'static str {
+    if key == RINGS.0 { "ring" } else { "club" }
+}
+
 /// The server's stash: `execute` and `browse` in the item dispatch's gameplay_transport/stash.rs,
 /// encoded by `encode_command_reply` in the dispatch core. The first withdrawal finds no room.
 fn stash_server(
@@ -59,7 +64,7 @@ fn stash_server(
     let search = filter.map(|filter| filter.search).unwrap_or_default();
     let rows = [row(RINGS, 7), row(HAMMER, 12), row(MACE, *maces)]
         .into_iter()
-        .filter(|row| row.definition_key.contains(&search))
+        .filter(|row| kind_of(&row.definition_key).contains(&search))
         .collect();
     let reply = wire::encode_stash_reply(&StashReply {
         outcome,

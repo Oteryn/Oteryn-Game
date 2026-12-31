@@ -279,35 +279,42 @@ fn the_door_list_is_saved_for_the_door_that_was_named() -> TestResult {
         Ok(())
     })
 }
-#[test]
-fn a_rank_line_is_saved_with_the_loaded_revision_and_never_with_an_old_one_after_a_reload()
--> TestResult {
-    scenario(|| {
-        for size in SIZES {
-            let mut live = guests(size)?;
-            // The subowner changed the list in between: the server keeps the newer one.
-            let ranks = ["@Explorers", "Officer@Explorers"];
-            lines(&mut live, ranks)?;
-            saved(
-                &mut live,
-                (VILLAGE_1, 4),
-                ranks,
-                (HouseDisposition::Conflict, 0),
-            )?;
-            noticed(
-                &mut live,
-                "The server refused the action: catalogue changed; refresh before retrying",
-            )?;
-            press(&mut live, Act::Back)?;
-            press(&mut live, Act::Lists)?;
-            let id = asked(&mut live, VILLAGE_1, HouseAclSelector::Guest)?;
-            loaded(&mut live, id, 6, "Leader@Explorers")?;
-            let ranks = ["Leader@Explorers", "Officer@Explorers"];
-            lines(&mut live, ranks)?;
-            saved(&mut live, (VILLAGE_1, 6), ranks, (HouseDisposition::Ok, 7))?;
-        }
+/// A rank line is saved with the loaded revision and never with an old one after a reload.
+fn rank_line_after_a_reload(size: [u32; 2]) -> TestResult {
+    scenario(move || {
+        let mut live = guests(size)?;
+        // The subowner changed the list in between: the server keeps the newer one.
+        let ranks = ["@Explorers", "Officer@Explorers"];
+        lines(&mut live, ranks)?;
+        saved(
+            &mut live,
+            (VILLAGE_1, 4),
+            ranks,
+            (HouseDisposition::Conflict, 0),
+        )?;
+        noticed(
+            &mut live,
+            "The server refused the action: catalogue changed; refresh before retrying",
+        )?;
+        press(&mut live, Act::Back)?;
+        press(&mut live, Act::Lists)?;
+        let id = asked(&mut live, VILLAGE_1, HouseAclSelector::Guest)?;
+        loaded(&mut live, id, 6, "Leader@Explorers")?;
+        let ranks = ["Leader@Explorers", "Officer@Explorers"];
+        lines(&mut live, ranks)?;
+        saved(&mut live, (VILLAGE_1, 6), ranks, (HouseDisposition::Ok, 7))?;
         Ok(())
     })
+}
+
+#[test]
+fn a_rank_line_is_saved_with_the_revision_of_the_reload_in_a_small_window() -> TestResult {
+    rank_line_after_a_reload(SIZES[0])
+}
+
+#[test]
+fn a_rank_line_is_saved_with_the_revision_of_the_reload_in_a_large_window() -> TestResult {
+    rank_line_after_a_reload(SIZES[1])
 }
 
 /// A line without a guild is named and not sent.

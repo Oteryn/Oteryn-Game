@@ -83,8 +83,15 @@ impl Client {
         what: &str,
         find: impl Fn(&mut App) -> Option<Entity>,
     ) -> TestResult {
-        self.option_reach(what, &find)?;
-        self.click(what, find)
+        self.wait(what, |app| find(app).is_some())?;
+        // What already shows needs no wheel, and the frames that let a page come to rest.
+        let shows = find(&mut self.app).is_some_and(|entity| self.place(entity).is_ok());
+        if !shows || self.reach(what, &find).is_err() {
+            self.option_reach(what, &find)?;
+            self.reach(what, &find)?;
+        }
+        self.button(ButtonState::Pressed)?;
+        self.button(ButtonState::Released)
     }
 
     /// Clicks OK and waits until the game has the keyboard and the pointer again.
