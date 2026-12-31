@@ -58,6 +58,8 @@ fn minimap_fog_and_player_marker_follow_the_zoomed_floor_projection() -> Result<
         own: Some(ActorPosition { x: 99, ..origin }),
         ..Pushed::default()
     })?;
+    // A step of the player shows the player again: OTClient `minimap.lua` `onPositionChange`.
+    assert_eq!(play.minimap_camera(), (99, 200, 7, 4, true));
     let moved = play
         .scene()
         .sprites()
@@ -66,11 +68,24 @@ fn minimap_fog_and_player_marker_follow_the_zoomed_floor_projection() -> Result<
         .ok_or(BatchError::InvalidView)?;
     assert_eq!(
         (moved.position, moved.size, moved.uv),
-        ([56., 40.], [12.; 2], marker)
+        ([56., 44.], [12.; 2], marker)
+    );
+
+    play.navigate_minimap(MinimapNavigation::Pan(-1, 1))?;
+    assert_eq!(play.minimap_camera(), (95, 204, 7, 4, false));
+    let panned = play
+        .scene()
+        .sprites()
+        .instances()
+        .last()
+        .ok_or(BatchError::InvalidView)?;
+    assert_eq!(
+        (panned.position, panned.size, panned.uv),
+        ([60., 40.], [12.; 2], marker)
     );
 
     play.navigate_minimap(MinimapNavigation::FloorUp)?;
-    assert_eq!(play.minimap_camera(), (96, 204, 6, 4, false));
+    assert_eq!(play.minimap_camera(), (95, 204, 6, 4, false));
     assert!(
         !play
             .scene()

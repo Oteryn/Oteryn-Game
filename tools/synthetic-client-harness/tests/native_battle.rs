@@ -61,7 +61,7 @@ async fn scenario() -> Result<(), Error> {
     let key = NormalizedInputEvent::Key {
         code: KeyCode::new(5)?,
         state: ButtonState::Pressed,
-        modifiers: Modifiers::one(Modifier::Alt),
+        modifiers: Modifiers::one(Modifier::Control),
         repeat: false,
     };
     assert!(link.battle_input(std::slice::from_ref(&key)));

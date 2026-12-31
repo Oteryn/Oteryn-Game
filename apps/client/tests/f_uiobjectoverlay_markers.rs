@@ -62,11 +62,14 @@ fn f_uiobjectoverlay_draws_current_floor_markers_and_selects_the_overlapping_act
     let pixel = (y * atlas.width() as usize + x) * 4;
     assert_eq!(&atlas.rgba()[pixel..pixel + 4], &[220, 40, 40, 255]);
 
-    view.click(door)?;
+    let marked = |view: &PlayView, tile| view.scene().clone().select_tile(tile);
     assert_eq!(
-        view.scene().target().map(|target| target.kind),
+        marked(&view, door)?.map(|target| target.kind),
         Some(TargetKind::Object)
     );
+    // A plain click walks there and selects only actors, as in OTClient.
+    view.click(door)?;
+    assert_eq!(view.scene().target(), None);
     view.apply_pushed(&Pushed {
         own: Some(ActorPosition {
             x: object.x,
@@ -91,11 +94,8 @@ fn f_uiobjectoverlay_draws_current_floor_markers_and_selects_the_overlapping_act
         ..Pushed::default()
     })?;
     assert_eq!(view.marker_count(), 1);
-    view.click(below)?;
     assert_eq!(
-        view.scene()
-            .target()
-            .map(|target| (target.kind, target.tile)),
+        marked(&view, below)?.map(|target| (target.kind, target.tile)),
         Some((TargetKind::Object, below))
     );
     Ok(())

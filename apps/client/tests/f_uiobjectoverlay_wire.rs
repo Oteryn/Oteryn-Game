@@ -47,10 +47,10 @@ fn f_uiobjectoverlay_recorded_legacy_delta_updates_the_door_marker_only() -> Tes
             .any(|quad| quad.position == neighbor_before)
     );
     for tile in [door, neighbor] {
-        view.click(tile)?;
         assert_eq!(
             view.scene()
-                .target()
+                .clone()
+                .select_tile(tile)?
                 .map(|target| (target.tile, target.kind)),
             Some((tile, TargetKind::Object))
         );
@@ -88,7 +88,7 @@ fn f_uiobjectoverlay_recorded_map_delta_keeps_the_door_target_at_its_tile() -> T
     assert!(!neighbor_quads.is_empty());
     // Crystal 201189f8 data/items/items.xml:3542-3549 defines 1629 closed and 1630 open.
     // The captured map dictionary serves those appearances as definitions 1 and 1631.
-    assert_map_door(&mut view, door, 0, 1)?;
+    assert_map_door(&view, door, 0, 1)?;
     outbox.push(vec![SessionEvent::WorldMap(AppliedDelta {
         server_sequence: 2,
         base_revision: 1,
@@ -96,7 +96,7 @@ fn f_uiobjectoverlay_recorded_map_delta_keeps_the_door_target_at_its_tile() -> T
         value: delta,
     })]);
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
-    assert_map_door(&mut view, door, 1, 1631)?;
+    assert_map_door(&view, door, 1, 1631)?;
     assert_eq!(
         view.scene()
             .sprites()
@@ -110,14 +110,9 @@ fn f_uiobjectoverlay_recorded_map_delta_keeps_the_door_target_at_its_tile() -> T
     Ok(())
 }
 
-fn assert_map_door(
-    view: &mut PlayView,
-    door: TileCoord,
-    revision: u64,
-    definition: u32,
-) -> TestResult {
-    view.click(door)?;
-    let target = view.scene().target().ok_or("missing door target")?;
+fn assert_map_door(view: &PlayView, door: TileCoord, revision: u64, definition: u32) -> TestResult {
+    // A look or a use on the tile takes this target.
+    let target = view.scene().target_at(door).ok_or("missing door target")?;
     assert_eq!((target.tile, target.kind), (door, TargetKind::Object));
     let Some(item @ GroundItem::Map { item: map_item, .. }) = target.item else {
         return Err("missing map-carried door item".into());

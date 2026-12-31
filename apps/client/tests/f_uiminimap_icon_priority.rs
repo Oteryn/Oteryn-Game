@@ -221,12 +221,15 @@ async fn check_projection() -> TestResult {
             })
             .collect::<Vec<_>>()
     };
-    for (x, rgb) in [
-        (56., [0, 204, 0, 255]),
-        (60., [153, 153, 153, 255]),
-        (64., [51, 0, 204, 255]),
+    // Four tiles share a cell of four pixels, so each tile is one pixel over the black cell.
+    // The green north mark also covers the pixel of the water tile.
+    for (x, colors) in [
+        (56., vec![[0, 204, 0, 255]]),
+        (60., vec![[153, 153, 153, 255]]),
+        (64., vec![[51, 0, 204, 255], [0, 255, 0, 255]]),
     ] {
-        assert_eq!(pixels_at([x, 48.], [4.; 2]), [[0, 0, 0, 255], rgb]);
+        assert_eq!(pixels_at([x, 48.], [4.; 2]), [[0, 0, 0, 255]]);
+        assert_eq!(pixels_at([x, 48.], [1.; 2]), colors);
     }
     assert_eq!(
         pixels_at([63., 49.], [1.; 2]),
