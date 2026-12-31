@@ -177,15 +177,22 @@ pub(super) fn apply_window(
     }
 }
 
-// Logical pixels already exclude monitor DPI. Scale the layout and hit targets
-// together and leave the user's saved zoom relative to this baseline.
+/// How many screen pixels one pixel of the interface covers. The original draws its pictures and
+/// letters pixel for pixel, whatever scale the desktop has: a part of a pixel blurs every icon.
+/// Only a screen with room for the whole layout twice doubles it.
+pub(super) fn whole_scale(physical: UVec2) -> f32 {
+    let fit = (physical.x as f32 / 1270.).min(physical.y as f32 / 900.);
+    fit.floor().max(1.)
+}
+
+// Only a window too small for the layout shrinks it. The saved zoom is relative to this.
 pub(super) fn responsive_scale(size: Vec2, zoom: f32) -> f32 {
-    let fit = (size.x / 1270.).min(size.y / 900.);
+    let fit = (size.x / 1270.).min(size.y / 900.).min(1.);
     // Keep native-sized icons near the reference resolution, but blend
     // back to proportional sizing instead of jumping 5% on a one-pixel resize.
     let blend = ((0.10 - (fit - 1.).abs()) / 0.05).clamp(0., 1.);
     let fit = fit + (1. - fit) * blend;
-    (fit.clamp(0.75, 2.5) * zoom * 100.).round() / 100.
+    (fit.max(0.75) * zoom * 100.).round() / 100.
 }
 
 #[test]
@@ -193,14 +200,36 @@ fn responsive_scale_tracks_both_axes_and_zoom() {
     for (width, height, zoom, expected) in [
         (1270., 1205., 1.22, 1.22),
         (1280., 720., 1., 0.8),
-        (1920., 1080., 1., 1.2),
-        (2560., 1440., 1., 1.6),
-        (3840., 2160., 1., 2.4),
-        (3440., 1440., 1., 1.6),
-        (1920., 1080., 1.25, 1.5),
+        (1920., 1080., 1., 1.),
+        (2560., 1440., 1., 1.),
+        (1920., 1080., 1.25, 1.25),
         (0., 0., 1., 0.75),
     ] {
         assert_eq!(responsive_scale(Vec2::new(width, height), zoom), expected);
+    }
+}
+
+#[test]
+fn a_scaled_desktop_does_not_blur_the_interface() {
+    use bevy::window::WindowResolution;
+    for (width, height, pixels) in [
+        (1024, 720, 1.),
+        (1596, 1423, 1.),
+        (1920, 1080, 1.),
+        (2560, 1440, 1.),
+        (3840, 2160, 2.),
+    ] {
+        for desktop in [1., 1.25, 1.5, 2.] {
+            let mut resolution = WindowResolution::new(width, height);
+            resolution.set_scale_factor(desktop);
+            resolution.set_scale_factor_override(Some(whole_scale(resolution.physical_size())));
+            assert_eq!(
+                resolution.scale_factor(),
+                pixels,
+                "{width}x{height} {desktop}"
+            );
+            assert_eq!(resolution.physical_size(), UVec2::new(width, height));
+        }
     }
 }
 
@@ -232,6 +261,10 @@ pub(super) fn project_window(
         });
     }
     if let Ok(mut window) = window.single_mut() {
+        let whole = whole_scale(window.physical_size());
+        if window.physical_width() > 0 && window.resolution.scale_factor_override() != Some(whole) {
+            window.resolution.set_scale_factor_override(Some(whole));
+        }
         let graphics = owner.settings.preferences.graphics;
         let display = (graphics.fullscreen, graphics.monitor);
         let display_changed = *previous_display != Some(display);

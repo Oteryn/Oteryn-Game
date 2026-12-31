@@ -25,10 +25,15 @@ impl<S: SessionStream> Session<S> {
         self.ensure_usable()?;
         // If the caller drops this future, a partial frame or its reply can remain on the wire.
         self.command_result_pending = true;
+        let sent = std::time::Instant::now();
         let result = self
             .exchange_command_result(command_type, payload, acquire, exchange, None)
             .await;
         self.command_result_pending = false;
+        if framing::exchange_trace_enabled() {
+            let took = sent.elapsed().as_millis();
+            eprintln!("motion wire type={command_type} took={took}");
+        }
         result
     }
 

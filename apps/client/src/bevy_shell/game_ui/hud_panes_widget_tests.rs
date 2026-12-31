@@ -620,3 +620,46 @@ fn battle_filter_host_is_outside_the_creature_scroll_area() -> TestResult {
     }
     Ok(())
 }
+
+/// Measured in the original at one pixel per pixel: two rows of frame edge, twelve rows of
+/// buttons that touch each other, the dividing line below them.
+#[test]
+fn a_widget_title_lies_where_the_original_draws_it() -> TestResult {
+    let mut app = laid_out_app(1920, 1080)?;
+    let bar = entity_with::<TitleBar>(&mut app, |bar| bar.widget == Widget::BattleList)?;
+    let area = rect(&app, bar)?;
+    assert_eq!(area.height(), 15.);
+    let mut found = Vec::new();
+    for (entity, slot) in app
+        .world_mut()
+        .query::<(Entity, &art::ArtSlot)>()
+        .iter(app.world())
+    {
+        if app.world().get::<ChildOf>(entity).map(ChildOf::parent) == Some(bar) {
+            found.push((slot.key.clone(), entity));
+        }
+    }
+    let mut left = Vec::new();
+    for (key, entity) in found {
+        let icon = rect(&app, entity)?;
+        assert_eq!(
+            (icon.min.y - area.min.y, icon.max.y - area.min.y),
+            (2., 14.),
+            "{key}"
+        );
+        left.push((area.max.x - icon.min.x, key));
+    }
+    left.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let left: Vec<_> = left.iter().map(|(x, key)| (*x, key.as_str())).collect();
+    assert_eq!(
+        left[1..],
+        [
+            (64., "widget-float"),
+            (52., "battle-sort"),
+            (40., "battle-fold"),
+            (24., "widget-minimise"),
+            (12., "widget-close"),
+        ]
+    );
+    Ok(())
+}

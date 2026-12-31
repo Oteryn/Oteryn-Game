@@ -46,6 +46,9 @@ pub const HEADER: f32 = 15.;
 #[derive(Component)]
 pub struct BattleFilterHost;
 pub const BORDER: f32 = 4.;
+/// The titles of the original: the battle list stands out from the other widgets.
+const TITLE_MAIN: Color = Color::srgb(223. / 255., 223. / 255., 223. / 255.);
+const TITLE: Color = Color::srgb(144. / 255., 144. / 255., 144. / 255.);
 pub const MINIMISED: f32 = 19.;
 pub const MIN_CONTENT: f32 = 38.;
 pub const MAX_CONTENT: f32 = 600.;
@@ -360,9 +363,10 @@ pub fn frame(
             Node {
                 width: percent(100.),
                 height: px(HEADER),
+                // Two rows of frame edge, twelve of buttons, one dividing line.
+                padding: UiRect::top(px(2.)),
                 border: UiRect::bottom(px(1.)),
                 flex_shrink: 0.,
-                column_gap: px(2.),
                 align_items: AlignItems::Center,
                 ..default()
             },
@@ -397,14 +401,21 @@ pub fn frame(
             Node {
                 flex_grow: 1.,
                 min_width: px(0.),
+                // The line is a row taller than the buttons: capitals keep two rows above them.
+                margin: UiRect::new(px(4.), px(2.), px(-1.), px(0.)),
                 overflow: Overflow::clip_x(),
                 ..default()
             },
         ))
         .id();
-    commands
-        .entity(title)
-        .try_insert((Pickable::IGNORE, TextColor(Color::srgb_u8(224, 222, 216))));
+    commands.entity(title).try_insert((
+        Pickable::IGNORE,
+        TextColor(if widget == Widget::BattleList {
+            TITLE_MAIN
+        } else {
+            TITLE
+        }),
+    ));
     commands.entity(bar).add_child(title);
     if let Some(view) = container {
         commands
@@ -417,6 +428,11 @@ pub fn frame(
         commands.entity(bar).add_child(lock);
         containers::holder(commands, bar, view, Part::Tools);
     }
+    let float = art::fixed(commands, &skins.font, "widget-float", Vec2::splat(12.));
+    commands
+        .entity(float)
+        .try_insert((TitleButton::Float(widget), Button));
+    commands.entity(bar).add_child(float);
     if widget == Widget::BattleList {
         for (marker, key, label) in [
             (BattleHeader::Menu, "battle-sort", "Battle list menu"),
@@ -446,7 +462,6 @@ pub fn frame(
         }
     }
     for (button, key) in [
-        (TitleButton::Float(widget), "widget-float"),
         (TitleButton::Minimise(widget), "widget-minimise"),
         (TitleButton::Close(widget), "widget-close"),
     ] {
@@ -457,6 +472,12 @@ pub fn frame(
         }
         let slot = art::fixed(commands, &skins.font, key, Vec2::splat(12.));
         commands.entity(slot).try_insert((button, Button));
+        if matches!(button, TitleButton::Minimise(_)) {
+            commands
+                .entity(slot)
+                .entry::<Node>()
+                .and_modify(|mut node| node.margin.left = px(4.));
+        }
         commands.entity(bar).add_child(slot);
     }
     let scrollable = matches!(

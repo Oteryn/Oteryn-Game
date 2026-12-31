@@ -116,7 +116,6 @@ pub(super) fn holder(commands: &mut Commands, parent: Entity, view: u8, part: Pa
             ContainerPart(view, part),
             Node {
                 flex_shrink: 0.,
-                column_gap: px(2.),
                 align_items: AlignItems::Center,
                 ..default()
             },
