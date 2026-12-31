@@ -279,6 +279,11 @@ async fn exercise(h: &Harness) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
+    // A quest row names a committed revision; the fresh root starts below the first one.
+    sqlx::query("UPDATE game_character_roots SET character_revision=2 WHERE character_id=encode($1,'hex')::uuid AND character_revision=1")
+        .bind(id(41).as_slice())
+        .execute(&mut *tx)
+        .await?;
     for (suffix, value) in [("questline", 22_i64), ("mission08", 1)] {
         sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,GREATEST(character_revision,2) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
             .bind(id(41).as_slice())

@@ -141,6 +141,13 @@ fn brokul_nine_idols_and_book_postgres() -> TestResult {
             super::cwarlock_fixtures::kill(&j.owner, &j.admitted, boss, &first.creature, 7100)
                 .await?;
             super::creature_death_fixtures::drain_deaths(&j.owner, &j.admitted, &[]).await?;
+            // The owner cycle runs the death script that credits everyone who hurt the boss.
+            j.owner.quests().run_due_scripts().await;
+            assert!(
+                j.owner
+                    .settle_script_debts(j.admitted.game_session_id, false)
+                    .await
+            );
             assert_eq!(stage(j.h, track).await?, Some(7));
             super::creature_death_fixtures::drain_deaths(&j.owner, &j.admitted, &[]).await?;
             let books:i64=sqlx::query_scalar("SELECT count(*) FROM game_boss_reward_items WHERE definition_production_key='oteryn:item.tibia.i28702'").fetch_one(&j.h.pool).await?;
