@@ -226,6 +226,14 @@ pub(in crate::play) fn points_code(
     import(&mut copy, code.trim())?;
     Ok(copy.build_code())
 }
+/// Whether the code is one of Tibia for a character of another vocation.
+#[cfg(bevy_shell)]
+pub(in crate::play) fn other_vocation(
+    panel: &oteryn_client_ui::wheel_allocation::WheelPanel,
+    code: &str,
+) -> bool {
+    points_code(panel, code) == Err(tibia_codes::OTHER_VOCATION)
+}
 fn update_book(
     path: &Path,
     edit: impl FnOnce(&mut PresetBook) -> Result<(), &'static str>,

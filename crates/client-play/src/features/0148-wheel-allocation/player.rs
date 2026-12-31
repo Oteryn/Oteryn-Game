@@ -263,6 +263,11 @@ impl PlayLink {
         super::super::view::presets::points_code(&lock(&self.mailbox).wheel, code).is_ok()
     }
 
+    /// Whether the code was made for a character of another vocation.
+    pub fn wheel_code_of_other_vocation(&self, code: &str) -> bool {
+        super::super::view::presets::other_vocation(&lock(&self.mailbox).wheel, code)
+    }
+
     /// Loads a preset into the draft, after saving the draft into the preset `save`.
     pub fn wheel_switch_preset(&self, name: &str, save: Option<String>) -> bool {
         let mut m = lock(&self.mailbox);

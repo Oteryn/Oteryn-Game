@@ -8,6 +8,9 @@ const ORDER: [usize; 36] = [
 ];
 const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
+/// The refusal of a code that belongs to another vocation.
+pub(super) const OTHER_VOCATION: &str = "Code does not match this vocation";
+
 fn metadata(panel: &WheelPanel) -> Result<(&'static str, u32), &'static str> {
     let reply = diagram::metadata(panel).ok_or("Refresh the Wheel first")?;
     let prefix = match reply
@@ -58,7 +61,7 @@ pub(super) fn import(panel: &mut WheelPanel, code: &str) -> Result<(), &'static 
         .strip_prefix(&prefix[..1])
         .and_then(|code| code.split_at_checked(1))
         .filter(|(version, _)| matches!(*version, "0" | "1"))
-        .ok_or("Code does not match this vocation")?;
+        .ok_or(OTHER_VOCATION)?;
     let stripped = body.trim_end_matches('=');
     // A 60-byte planner record plus DEFLATE framing fits in 128 encoded bytes.
     let max_length = if version == "1" { 128 } else { 56 };
