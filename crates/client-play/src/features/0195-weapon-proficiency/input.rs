@@ -43,6 +43,10 @@ impl PlayLink {
         if !oteryn_client_ui::weapon_proficiency::tick_due(&mailbox.weapon_proficiency, now) {
             return;
         }
+        // Behind a closed window its pages can wait for a gap in the walk.
+        if !mailbox.weapon_proficiency.open && !mailbox.reads_may_go() {
+            return;
+        }
         let mut prepared = mailbox.weapon_proficiency.clone();
         let command = oteryn_client_ui::weapon_proficiency::tick(&mut prepared, now);
         Self::submit_proficiency(&mut mailbox, &self.commands, prepared, command);

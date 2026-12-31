@@ -177,7 +177,7 @@ fn project(
     if let Some(full) = panel.complete {
         state.observe(now, full.experience, full.level, full.level_percent);
     }
-    if !offline && play.link.quiet_read() {
+    if !offline {
         play.link.poll_skill_progress(Duration::from_secs(5));
     }
     if !offline
@@ -188,6 +188,7 @@ fn project(
         && state
             .details_refresh
             .is_none_or(|last| now.saturating_sub(last) >= Duration::from_secs(30))
+        && play.link.quiet_read()
     {
         play.link.rest_status_request();
         play.link.potion_durations_request();

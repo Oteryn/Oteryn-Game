@@ -68,7 +68,8 @@ fn project(
                 && asked[group.0].is_none_or(|(generation, at)| {
                     generation != owner.generation()
                         || now.saturating_sub(at) >= Duration::from_secs(10)
-                });
+                })
+                && play.link.quiet_read();
             if refresh {
                 asked[group.0] = Some((owner.generation(), now));
             }

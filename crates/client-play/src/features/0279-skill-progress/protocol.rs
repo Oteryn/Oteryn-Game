@@ -68,6 +68,7 @@ impl PlayLink {
             && mailbox
                 .skill_progress_last_request
                 .is_none_or(|last| last.elapsed() >= interval)
+            && mailbox.reads_may_go()
         {
             self.enqueue_skill_progress(mailbox);
         }

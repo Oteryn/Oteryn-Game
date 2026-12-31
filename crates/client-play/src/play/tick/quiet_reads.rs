@@ -14,6 +14,9 @@ const ANSWER: Duration = Duration::from_millis(150);
 /// A long walk without room for a read still lets one through this often.
 const STARVED: Duration = Duration::from_secs(8);
 
+/// A player who turns to another key stands for a moment; the walk goes on.
+const PAUSE: Duration = Duration::from_millis(300);
+
 #[derive(Debug, Default)]
 pub(in crate::play) struct QuietReads {
     held_since: Option<Instant>,
@@ -68,7 +71,10 @@ impl PlayView {
             || self.steps.wanted.is_some()
             || self.steps.held.direction(true, true).is_some()
             || !left.is_zero();
-        walking && (self.in_flight || left < answer.saturating_mul(2))
+        let stopped_now = self.walk.is_some_and(|(_, start)| {
+            now.saturating_duration_since(start) < self.steps.wait + PAUSE
+        });
+        (walking || stopped_now) && (self.in_flight || left < answer.saturating_mul(2))
     }
 }
 

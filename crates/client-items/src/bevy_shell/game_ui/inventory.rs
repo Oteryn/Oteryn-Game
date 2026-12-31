@@ -189,6 +189,8 @@ pub struct InventoryUi {
     pub looked_with_both: bool,
     /// The play session whose sort menu started from the saved option.
     pub sort_seeded: Option<u64>,
+    /// The play session whose main backpack was opened as its own window.
+    pub backpack_opened: Option<u64>,
 }
 impl InventoryUi {
     /// The presentation state of an open container window.

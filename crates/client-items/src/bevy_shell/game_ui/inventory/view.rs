@@ -160,6 +160,7 @@ pub fn project(
         ui.windows.clear();
     }
     play.link.container_refresh_pages();
+    open_backpack(&mut ui, play, generation);
     let containers = play.link.container_panel();
     presentation::retain(&mut ui, &owner, containers.views.as_ref());
     // The picture in a window's title is the container's own item, seen where it was opened from.
@@ -293,7 +294,9 @@ pub fn project(
                     .any(|view| view.container_handle == backpack.handle)
             })
         });
-        if !open && !inventory.entries.is_empty() {
+        // Closed by the player, the backpack stays closed.
+        let asked = ui.backpack_opened == Some(snapshot.generation);
+        if !open && !asked && !inventory.entries.is_empty() {
             fallback = true;
             let panel = panel(
                 &mut commands,
@@ -388,6 +391,35 @@ pub fn project(
         context(&mut commands, &skins, slot, position, snapshot.more);
     }
     previous.0 = Some(snapshot);
+}
+/// Opens the main backpack once a session, so that it has its own window as every container.
+fn open_backpack(
+    ui: &mut InventoryUi,
+    play: &crate::bevy_shell::owner::ActivePlay,
+    generation: u64,
+) {
+    if ui.backpack_opened == Some(generation) {
+        return;
+    }
+    let Some(backpack) = play
+        .link
+        .inventory_panel()
+        .inventory
+        .and_then(|inventory| inventory.main_backpack)
+    else {
+        return;
+    };
+    let Some(views) = play.link.container_panel().views else {
+        return;
+    };
+    if views
+        .views
+        .iter()
+        .any(|view| view.container_handle == backpack.handle)
+        || play.link.container_open(backpack.handle)
+    {
+        ui.backpack_opened = Some(generation);
+    }
 }
 fn rows(slots: usize) -> u8 {
     u8::try_from(slots.div_ceil(slots::COLUMNS))
