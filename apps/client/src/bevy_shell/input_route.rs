@@ -2,7 +2,7 @@
 #[cfg(feature = "live-ui")]
 use super::input::live_editor_key;
 use super::{
-    game_ui::{GameRegions, modal::ModalGuard, viewport::WorldViewport},
+    game_ui::{GameRegions, modal::ModalGuard, parts::list::List, viewport::WorldViewport},
     input::{ChatComposer, belongs_to_window, hits, route_other},
     owner::HostOwner,
     primary_button::TakesEnter,
@@ -19,6 +19,7 @@ pub(in crate::bevy_shell) struct WorldInputUi<'w, 's> {
     pub(in crate::bevy_shell) guard: ModalGuard<'w, 's>,
     pub(in crate::bevy_shell) hits: hits::WorldPointerHits<'w, 's>,
     pub(in crate::bevy_shell) takes_enter: Query<'w, 's, (), TakesEnter>,
+    pub(in crate::bevy_shell) lists: Query<'w, 's, &'static List>,
     #[cfg(feature = "live-ui")]
     pub(in crate::bevy_shell) editor: Option<Res<'w, super::ui::toolbar::editor::Editor>>,
 }
@@ -206,7 +207,8 @@ pub(in crate::bevy_shell) fn route(
                     if belongs_to_window(&ui.guard, &event, editor) {
                         continue;
                     }
-                    route_other(&mut owner, &focus, &ui.takes_enter, event, blocked, editor);
+                    let focused = (&ui.takes_enter, &ui.lists);
+                    route_other(&mut owner, &focus, focused, event, blocked, editor);
                 }
             }
         }
