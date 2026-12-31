@@ -115,7 +115,7 @@ const TASK: [f32; 2] = [144., 100.];
 const TALISMAN: f32 = 122.;
 const PATH: f32 = 224.;
 
-pub(super) fn panes(commands: &mut Commands, skins: &Skins) -> Panes {
+pub(super) fn panes(commands: &mut Commands, skins: &Skins, tab: Tab) -> Panes {
     let root = commands
         .spawn((
             Root,
@@ -197,7 +197,7 @@ pub(super) fn panes(commands: &mut Commands, skins: &Skins) -> Panes {
                 ..default()
             },
             bevy::ui_widgets::ScrollArea,
-            crate::bevy_shell::game_ui::dialog::RememberScroll("task_board", 0),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("task_board", tab as u32),
             ChildOf(frame),
         ))
         .id();

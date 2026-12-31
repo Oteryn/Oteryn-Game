@@ -186,3 +186,34 @@ fn a_creature_that_is_not_on_the_board_is_chosen_by_its_name() -> TestResult {
     assert_eq!((request.action, request.selection), (14, 0));
     Ok(())
 }
+
+#[test]
+fn another_page_does_not_open_where_the_last_one_was_scrolled_to() -> TestResult {
+    fn page(app: &mut App) -> Result<Entity, Box<dyn std::error::Error>> {
+        app.world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find_map(|(entity, name)| (name.as_str() == "task_board.page").then_some(entity))
+            .ok_or_else(|| "page".into())
+    }
+    let (mut app, _commands, _outbox) = extra_fixture(panel())?;
+    crate::bevy_shell::game_ui::dialog::install_scroll_memory(&mut app);
+    extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Shop)))?;
+    let shop = page(&mut app)?;
+    app.world_mut()
+        .entity_mut(shop)
+        .insert(ScrollPosition(Vec2::new(0., 120.)));
+    for (tab, expected) in [(Tab::Weekly, 0.), (Tab::Shop, 120.)] {
+        extra_click(
+            &mut app,
+            |kind| matches!(kind, Kind::Tab(shown) if *shown == tab),
+        )?;
+        let page = page(&mut app)?;
+        let at = app
+            .world()
+            .get::<ScrollPosition>(page)
+            .map_or(0., |at| at.0.y);
+        assert_eq!(at, expected);
+    }
+    Ok(())
+}

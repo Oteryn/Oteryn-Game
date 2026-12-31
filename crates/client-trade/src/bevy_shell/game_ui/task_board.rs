@@ -286,7 +286,7 @@ fn project(
     let Some(panel) = &state.seen else {
         return;
     };
-    let panes = layout::panes(&mut commands, &skins);
+    let panes = layout::panes(&mut commands, &skins, state.tab);
     layout::tabs(&mut commands, &skins, panes.tabs, &state);
     extras::questions(&mut commands, &skins, panes.head, &state, panel);
     extras::search_controls(
