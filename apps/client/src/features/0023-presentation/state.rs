@@ -400,7 +400,7 @@ impl VisualCue {
 
 #[path = "ui_sound.rs"]
 pub mod ui_sound;
-pub use ui_sound::UiSound;
+pub use ui_sound::{Landing, UiSound};
 
 #[path = "device.rs"]
 mod device;

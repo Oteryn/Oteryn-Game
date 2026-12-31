@@ -1,8 +1,11 @@
-//! Local notification tones derived from confirmed protocol events; no server cue IDs invented.
+//! Local sounds derived from confirmed protocol events, played from the original recordings.
+use super::SoundChannel;
 use crate::play::{PlayLink, PlayView, mailbox};
-use oteryn_session::{ChatLine, SessionEvent};
+use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+use oteryn_session::{
+    ChatLine, ItemMoveDestination, ItemMoveOutcome, ServerMessage, SessionEvent,
+};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(usize)]
 pub enum UiSound {
     Interaction,
     Party,
@@ -15,13 +18,87 @@ pub enum UiSound {
     Private,
     PrivateWithoutTab,
     System,
+    VipLeft,
+    Advance,
+    Potion,
+    /// An item put down in its new place; the recording depends on the place.
+    Moved(Landing),
+}
+/// Where a moved item landed, as far as the recordings tell the places apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Landing {
+    Bag,
+    Ground,
+    Head,
+    Neck,
+    Body,
+    Hand,
+    Legs,
+    Feet,
+    Finger,
+    Ammo,
 }
 impl UiSound {
+    /// The recording of the original client, by the number of its sound catalogue.
+    pub fn recording(self) -> u32 {
+        match self {
+            Self::Interaction => 2774,
+            Self::Vip => 2807,
+            Self::VipLeft => 2806,
+            Self::Advance => 2772,
+            Self::Potion => 2787,
+            Self::Moved(place) => match place {
+                Landing::Bag => 2786,
+                Landing::Neck => 2788,
+                Landing::Body => 2789,
+                Landing::Hand => 2790,
+                Landing::Ground => 2794,
+                Landing::Legs => 2795,
+                Landing::Head => 2796,
+                Landing::Ammo => 2797,
+                Landing::Finger => 2798,
+                Landing::Feet => 2801,
+            },
+            Self::Party | Self::PartyMessage => 2778,
+            Self::PrivateWithoutTab => 2783,
+            Self::System => 2777,
+            Self::Chat | Self::Guild | Self::Global | Self::Npc | Self::Private => 2782,
+        }
+    }
+    /// The volume and switch the sound obeys.
+    pub fn channel(self) -> SoundChannel {
+        match self {
+            Self::Moved(_) => SoundChannel::MoveItem,
+            Self::Potion => SoundChannel::Eating,
+            _ => SoundChannel::Ui,
+        }
+    }
+    /// The sound of a move the server has confirmed.
+    pub(in crate::play) fn moved(
+        destination: ItemMoveDestination,
+        outcome: ItemMoveOutcome,
+    ) -> Option<Self> {
+        (outcome == ItemMoveOutcome::Moved).then_some(Self::Moved(match destination {
+            ItemMoveDestination::MainBackpack | ItemMoveDestination::Container(..) => Landing::Bag,
+            ItemMoveDestination::Ground(_) => Landing::Ground,
+            ItemMoveDestination::Equipment(slot) => match slot {
+                EquipmentSlot::Head => Landing::Head,
+                EquipmentSlot::Necklace => Landing::Neck,
+                EquipmentSlot::Armor => Landing::Body,
+                EquipmentSlot::RightHand | EquipmentSlot::LeftHand => Landing::Hand,
+                EquipmentSlot::Legs => Landing::Legs,
+                EquipmentSlot::Feet => Landing::Feet,
+                EquipmentSlot::Ring => Landing::Finger,
+                EquipmentSlot::Ammo => Landing::Ammo,
+            },
+        }))
+    }
+    /// The tone heard when the installed sounds lack the recording.
     pub fn frequency(self) -> f32 {
         match self {
-            Self::Interaction => 440.0,
+            Self::Interaction | Self::Potion | Self::Moved(_) => 440.0,
             Self::Party => 660.0,
-            Self::Vip => 880.0,
+            Self::Vip | Self::VipLeft | Self::Advance => 880.0,
             Self::PartyMessage => 660.0,
             Self::Guild
             | Self::Global
@@ -60,6 +137,11 @@ pub(in crate::play) fn observe(mailbox: &mut mailbox::Mailbox, events: &[Session
                 ChatLine::System { .. } | ChatLine::Dropped => None,
                 _ => Some(UiSound::Chat),
             },
+            SessionEvent::ServerMessage(delta)
+                if matches!(delta.value, ServerMessage::Advance(_)) =>
+            {
+                Some(UiSound::Advance)
+            }
             SessionEvent::ServerMessage(_) => Some(UiSound::System),
             SessionEvent::NpcConversation(delta) if !delta.value.lines.is_empty() => {
                 Some(UiSound::Npc)
@@ -68,25 +150,35 @@ pub(in crate::play) fn observe(mailbox: &mut mailbox::Mailbox, events: &[Session
                 Some(UiSound::Interaction)
             }
             SessionEvent::VipPresence(delta) => {
-                let mut announce = false;
+                let mut announce = None;
                 for entry in &delta.value.entries {
                     let old = mailbox.ui_vip_status.insert(entry.entry, entry.status);
-                    announce |= entry.announce
-                        && old != Some(entry.status)
-                        && entry.status != oteryn_session::VipPresenceStatus::Unconfirmed;
+                    if entry.announce && old != Some(entry.status) {
+                        match entry.status {
+                            oteryn_session::VipPresenceStatus::Unconfirmed => {}
+                            // A friend who comes is heard before one who leaves.
+                            oteryn_session::VipPresenceStatus::Offline => {
+                                announce = announce.or(Some(UiSound::VipLeft));
+                            }
+                            _ => announce = Some(UiSound::Vip),
+                        }
+                    }
                 }
                 mailbox
                     .ui_vip_status
                     .retain(|id, _| delta.value.entries.iter().any(|entry| entry.entry == *id));
-                announce.then_some(UiSound::Vip)
+                announce
             }
             _ => None,
         };
-        if let Some(cue) = cue
-            && mailbox.ui_sounds.len() < 32
-        {
-            mailbox.ui_sounds.push(cue);
+        if let Some(cue) = cue {
+            hear(mailbox, cue);
         }
+    }
+}
+pub(in crate::play) fn hear(mailbox: &mut mailbox::Mailbox, cue: UiSound) {
+    if mailbox.ui_sounds.len() < 32 {
+        mailbox.ui_sounds.push(cue);
     }
 }
 impl PlayView {
@@ -108,17 +200,52 @@ impl PlayView {
                     UiSound::Global => (UiSound::Chat, audio.global && audio.ui_sounds[3]),
                     UiSound::Npc => (UiSound::Chat, audio.npc && audio.ui_sounds[3]),
                     UiSound::Private => (UiSound::Chat, audio.private && audio.ui_sounds[3]),
-                    UiSound::PrivateWithoutTab => (
-                        UiSound::Chat,
-                        audio.private_without_tab && audio.ui_sounds[3],
-                    ),
-                    UiSound::System => (UiSound::Chat, audio.system && audio.ui_sounds[3]),
-                    UiSound::Interaction | UiSound::Party | UiSound::Vip | UiSound::Chat => {
-                        (cue, audio.ui_sounds[cue as usize])
+                    UiSound::PrivateWithoutTab => {
+                        (cue, audio.private_without_tab && audio.ui_sounds[3])
                     }
+                    UiSound::System => (cue, audio.system && audio.ui_sounds[3]),
+                    UiSound::Advance => (cue, audio.system && audio.ui_sounds[3]),
+                    // Their own switch and volume are applied when they play.
+                    UiSound::Moved(_) => (cue, audio.move_item),
+                    UiSound::Potion => (cue, audio.eating),
+                    UiSound::Interaction => (cue, audio.ui_sounds[0]),
+                    UiSound::Party => (cue, audio.ui_sounds[1]),
+                    UiSound::Vip | UiSound::VipLeft => (cue, audio.ui_sounds[2]),
+                    UiSound::Chat => (cue, audio.ui_sounds[3]),
                 };
                 (enabled && !audio.muted).then_some(tone)
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_confirmed_move_sounds_by_its_place_and_a_refused_one_is_silent() {
+        let onto = |slot| {
+            UiSound::moved(ItemMoveDestination::Equipment(slot), ItemMoveOutcome::Moved)
+                .map(UiSound::recording)
+        };
+        assert_eq!(EquipmentSlot::ALL.map(onto), [
+            Some(2796),
+            Some(2788),
+            Some(2789),
+            Some(2790),
+            Some(2790),
+            Some(2795),
+            Some(2801),
+            Some(2798),
+            Some(2797),
+        ]);
+        let bag = ItemMoveDestination::MainBackpack;
+        assert_eq!(
+            UiSound::moved(bag, ItemMoveOutcome::Moved),
+            Some(UiSound::Moved(Landing::Bag))
+        );
+        assert_eq!(UiSound::moved(bag, ItemMoveOutcome::NoRoom), None);
+        assert_eq!(UiSound::Moved(Landing::Bag).channel(), SoundChannel::MoveItem);
     }
 }

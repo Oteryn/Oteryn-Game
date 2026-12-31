@@ -63,6 +63,8 @@ impl Outbox {
                 Ok(())
             }
             Ok(Response::PotionUtterance(utterance)) => {
+                use crate::play::feature_0023_presentation::state::ui_sound::{UiSound, hear};
+                hear(&mut mailbox, UiSound::Potion);
                 oteryn_client_ui::potion_utterance::apply_utterance(
                     &mut mailbox.world_context,
                     utterance,

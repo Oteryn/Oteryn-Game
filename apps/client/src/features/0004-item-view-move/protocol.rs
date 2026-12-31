@@ -1,4 +1,5 @@
 use crate::play::{Outbox, PlayLink, mailbox::lock};
+use crate::play::feature_0023_presentation::state::ui_sound;
 use oteryn_session::{CharacterInventory, SessionEvent};
 use crate::{combat_input::PlayCommand, play::mailbox::{
     Mailbox, logout::{ExchangeCommand, ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection,
@@ -83,6 +84,9 @@ impl ExchangeProjection for Move {
         };
         let feedback = oteryn_client_ui::localization::tr(inventory::feedback(Some(response)));
         mailbox.connection.notices.confirm(ExchangeSlot::ItemMove, feedback);
+        if let Some(sound) = ui_sound::UiSound::moved(self.request.destination, response.outcome) {
+            ui_sound::hear(mailbox, sound);
+        }
         if current {
             match self.feedback {
                 Feedback::Item => {
