@@ -49,6 +49,17 @@ pub(in crate::play) fn submit(
         }
     }
     let panel = &mut mailbox.properties.mail;
+    // The server delivers to the first line of the stored text, not of the one in the editor.
+    if intent == Intent::Post
+        && let Ok(handle) = super::protocol::handle(&panel.fields[0])
+        && !match &mailbox.properties.mail_stored {
+            Some((item, text)) if *item == handle.get() => text.lines().eq(panel.fields[2].lines()),
+            _ => panel.fields[2].is_empty(),
+        }
+    {
+        panel.feedback = tr!("Press Write to save the text before posting").into();
+        return;
+    }
     match super::protocol::command(panel, intent) {
         Ok(command) => {
             if oteryn_client_ui::mail::request(panel, command.kind)
@@ -83,6 +94,36 @@ impl PlayLink {
             read(properties, &self.commands);
         }
         properties.mail.open = true;
+    }
+    /// A row picked inside the writing window. The editor's text belongs to the item it was
+    /// typed for, so another item starts with its own; a text typed before any choice stays.
+    pub fn mail_pick(&self, field: usize, handle: &str, typed: String) {
+        let mut mailbox = lock(&self.mailbox);
+        let properties = &mut mailbox.properties;
+        if field == 1 {
+            properties.mail.fields[1] = handle.to_owned();
+            properties.mail.fields[2] = typed;
+            return;
+        }
+        let (Ok(new), old) = (
+            super::protocol::handle(handle),
+            super::protocol::handle(&properties.mail.fields[0]).ok(),
+        ) else {
+            return;
+        };
+        if old == Some(new) {
+            return;
+        }
+        if properties.mail.pending {
+            properties.mail_deferred = Some(new);
+            return;
+        }
+        properties.mail_deferred = None;
+        edit(&mut properties.mail, 0, handle.to_owned());
+        if old.is_none() {
+            edit(&mut properties.mail, 2, typed);
+        }
+        read(properties, &self.commands);
     }
     pub fn mail_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if self.staff_input(events) {
@@ -172,6 +213,9 @@ pub(in crate::play) fn inscription_result(
     }
     panel.pending = false;
     let reply = inscription::apply_result(&mut properties.mail_inscription, command, result);
+    if let (Some(reply), Known::Read { handle, .. }) = (&reply, &properties.mail_inscription.known) {
+        properties.mail_stored = Some((*handle, reply.text.clone()));
+    }
     panel.feedback = match reply {
         Some(reply) if !reply.writable => {
             panel.fields[2] = reply.text;
