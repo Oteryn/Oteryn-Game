@@ -58,7 +58,7 @@ mod window_surface;
 use app_build::build_app;
 #[cfg(test)]
 use app_build::smoke_exit;
-#[cfg(test)]
+#[cfg(any(test, feature = "live-ui"))]
 use bevy::window::PrimaryWindow;
 use bevy::{asset::AssetPlugin, image::ImagePlugin, prelude::*};
 use owner::HostOwner;
