@@ -11,6 +11,10 @@ struct Guard {
     parcel: bool,
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "malformed embedded content is a build defect"
+)]
 static GUARDS: LazyLock<Vec<Guard>> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../../../../content/quests/carried-transport-guards.json"

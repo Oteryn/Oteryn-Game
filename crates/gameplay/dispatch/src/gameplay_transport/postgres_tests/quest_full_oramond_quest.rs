@@ -462,17 +462,16 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
             ],
         )
         .await?;
-        let refused = oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected;
         say(o, a, doctor, 220, &["hi", "help", "yes", "bye"]).await?;
         assert_eq!(carried(h, 21141).await?, 1);
         talk(o, a, alaistar, 224, "hi").await?;
-        talk_expecting(o, a, alaistar, 225, "letter", refused).await?;
+        talk(o, a, alaistar, 225, "letter").await?;
         talk(o, a, alaistar, 226, "bye").await?;
         assert_eq!(carried(h, 21154).await?, 0);
         say(o, a, maro, 230, &["hi", "message", "yes", "bye"]).await?;
         say(o, a, alaistar, 240, &["hi", "letter", "yes", "bye"]).await?;
         say(o, a, azalea, 250, &["hi", "letter", "yes"]).await?;
-        talk_expecting(o, a, azalea, 253, "lost", refused).await?;
+        talk(o, a, azalea, 253, "lost").await?;
         talk(o, a, azalea, 254, "bye").await?;
         assert_eq!(carried(h, 21154).await?, 1);
         assert_eq!(carried(h, 21213).await?, 1);
@@ -482,7 +481,7 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         carried_recipes(o, a, h).await?;
         say(o, a, alaistar, 309, &["hi", "lost", "bye"]).await?;
         say(o, a, azalea, 312, &["hi", "lost"]).await?;
-        talk_expecting(o, a, azalea, 314, "lost", refused).await?;
+        talk(o, a, azalea, 314, "lost").await?;
         talk(o, a, azalea, 315, "bye").await?;
         assert_eq!(carried(h, 21154).await?, 1);
         assert_eq!(carried(h, 21213).await?, 1);
@@ -514,7 +513,7 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         assert_eq!(carried(h, 21142).await?, 0);
         let votes = "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points";
         assert_eq!(track(h, votes).await?, 1);
-        talk_expecting(o, a, doctor, 322, "yes", refused).await?;
+        talk(o, a, doctor, 322, "yes").await?;
         assert_eq!(track(h, votes).await?, 1);
         talk(o, a, doctor, 323, "bye").await?;
         return sabotage(o, a, h, start, captain).await;

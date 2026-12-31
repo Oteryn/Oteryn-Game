@@ -601,9 +601,13 @@ pub(super) async fn exercise(
     );
     assert_eq!(State::read(h).await?, expected);
     assert!(
-        owner.runtime.lock().await.spawn_point_creatures()[0]
-            .2
-            .is_none(),
+        owner
+            .runtime
+            .lock()
+            .await
+            .spawn_point_creatures()
+            .iter()
+            .all(|row| row.2.is_none()),
         "a refused visit leaves no defender"
     );
     let fragment_chests = [

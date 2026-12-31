@@ -781,6 +781,8 @@ async fn play(route: &mut Route<'_, '_, '_>, h: &Harness) -> TestResult {
     };
 
     route.arrived(at).await?;
+    // The way in ends on the Dream Master's own cell, so the visitor makes room first.
+    route.walk(pos(32844, 32229, 14), 0).await?;
     let (owner, admitted) = (&mut route.owner, &mut route.admitted);
     let [npc] = super::classic_quests_fixtures::install_positions(
         owner,

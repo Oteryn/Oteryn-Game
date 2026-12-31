@@ -41,7 +41,7 @@ impl Raid {
                 digest[index + 2],
                 digest[index + 3],
             ]);
-            (u64::from(draw) * u64::from(total) >> 32) < u64::from(wins)
+            ((u64::from(draw) * u64::from(total)) >> 32) < u64::from(wins)
         };
         hits(0, self.tick_sample).then(|| hits(4, self.boss_sample))
     }

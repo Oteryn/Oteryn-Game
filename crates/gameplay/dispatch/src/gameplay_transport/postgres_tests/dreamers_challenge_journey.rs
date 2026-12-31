@@ -767,9 +767,7 @@ impl Journey<'_, '_, '_> {
         );
         self.walk(pos(32760, 32330, 14), 0).await?;
         self.arrived(pos(32844, 32238, 14)).await?;
-        self.walk(pos(32840, 32226, 14), 0).await?;
-        self.arrived(pos(32844, 32228, 14)).await?;
-        self.check("Nightmare entrance").await
+        Ok(())
     }
 
     async fn finish(&mut self, placement: Position) -> TestResult {
@@ -780,6 +778,11 @@ impl Journey<'_, '_, '_> {
             [placement],
         )
         .await?;
+        // Crystal movement_sacrifice_teleport.lua:12 lands on the Dream Master's own cell.
+        self.walk(pos(32840, 32226, 14), 0).await?;
+        self.arrived(placement).await?;
+        self.check("Nightmare entrance").await?;
+        self.walk(pos(32844, 32229, 14), 0).await?;
         let accepted = NpcIntentDisposition::Ok;
         self.talk(npc, &[("hi", accepted), ("nightmare knights", accepted)])
             .await?;
