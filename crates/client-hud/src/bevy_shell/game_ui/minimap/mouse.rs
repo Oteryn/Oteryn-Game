@@ -28,10 +28,7 @@ fn hold(owner: &mut HostOwner, dragging: bool) {
 pub(super) fn drag_end(_: On<PointerDragEnd>, mut owner: NonSendMut<HostOwner>) {
     hold(&mut owner, false);
 }
-pub(super) fn cancel(
-    _: On<bevy::picking::events::PointerCancel>,
-    mut owner: NonSendMut<HostOwner>,
-) {
+pub fn cancel(_: On<bevy::picking::events::PointerCancel>, mut owner: NonSendMut<HostOwner>) {
     hold(&mut owner, false);
 }
 pub(super) fn drag(
@@ -85,7 +82,7 @@ pub(super) fn drag(
             delta.y as i32,
         ));
 }
-pub(super) fn scroll(
+pub fn scroll(
     mut event: On<PointerScroll>,
     nodes: Query<&MiniImage>,
     mut owner: NonSendMut<HostOwner>,

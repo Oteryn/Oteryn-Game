@@ -61,7 +61,7 @@ impl Current {
         self.0.get(name)?.height.map(f32::from)
     }
     #[cfg(any(test, feature = "test-support"))]
-    pub(in crate::bevy_shell) fn from_json(raw: &str) -> Option<Self> {
+    pub fn from_json(raw: &str) -> Option<Self> {
         parse(raw).map(Self)
     }
     #[cfg(feature = "live-ui")]

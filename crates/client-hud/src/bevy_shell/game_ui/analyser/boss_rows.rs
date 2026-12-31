@@ -7,7 +7,7 @@ use oteryn_client_ui_bevy as source;
 pub struct BossLink(pub u64, pub String);
 
 /// Any text shorter than two letters lists every boss, as in OTClient.
-pub(super) fn search(
+pub fn search(
     owner: NonSend<HostOwner>,
     fields: Query<(&ConfigField, &bevy::text::EditableText), Changed<bevy::text::EditableText>>,
 ) {

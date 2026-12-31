@@ -593,7 +593,7 @@ pub(super) fn overflow_colors(
     }
 }
 #[derive(Component)]
-pub(super) struct Placeholder;
+pub struct Placeholder;
 
 #[derive(Component)]
 pub struct ComposerFeedback;
@@ -601,7 +601,7 @@ pub struct ComposerFeedback;
 mod input_hint;
 mod tools;
 pub(super) use input_hint::composer_feedback;
-pub(super) use input_hint::{auto_release, placeholder, tab_colors, tab_cycle};
+pub use input_hint::{auto_release, placeholder, tab_colors, tab_cycle};
 pub(super) use tools::tools;
 
 /// The input frame of the chat; in Chat Auto a press anywhere else gives the keyboard back
@@ -816,12 +816,12 @@ include!(concat!(
     "/../../apps/client/build_support/otclient/console/speech.rs"
 ));
 
-pub(super) fn next_mode(mode: Mode) -> Mode {
+pub fn next_mode(mode: Mode) -> Mode {
     transitions(mode).map_or(Mode::Say, |row| row.clicked)
 }
 
 /// Preserve the selected local voice when addressing a private recipient or channel.
-pub(super) fn after_local_send(mode: Mode, text: &str) -> Mode {
+pub fn after_local_send(mode: Mode, text: &str) -> Mode {
     let Some(row) = transitions(mode) else {
         return mode;
     };
@@ -837,7 +837,7 @@ pub(super) fn after_local_send(mode: Mode, text: &str) -> Mode {
 }
 
 /// The mode button's icon.
-pub(super) fn mode_art(mode: Mode) -> ArtSlot {
+pub fn mode_art(mode: Mode) -> ArtSlot {
     match mode {
         Mode::Whisper => ArtSlot::ChatWhisper,
         Mode::Yell => ArtSlot::ChatYell,

@@ -61,6 +61,14 @@ pub struct Card {
     pub actor_level: Option<u32>,
 }
 
+impl Card {
+    pub fn detail(&mut self, field: &'static str, value: String) {
+        if let Some((_, current)) = self.fields.iter_mut().find(|(key, _)| *key == field) {
+            *current = value;
+        }
+    }
+}
+
 pub fn matches_search(name: &str, words: &str, needle: &str) -> bool {
     needle.is_empty()
         || name.to_lowercase().contains(needle)

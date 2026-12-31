@@ -9,7 +9,7 @@ use std::{
 };
 
 #[derive(Event)]
-pub(super) struct CopyReport(pub String);
+pub struct CopyReport(pub String);
 
 #[derive(Resource, Default)]
 pub(super) struct CopyTask {

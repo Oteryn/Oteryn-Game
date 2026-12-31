@@ -95,17 +95,17 @@ pub struct ChatRoot;
 #[derive(Component)]
 pub struct Tabs;
 #[derive(Component)]
-struct UnreadTab;
+pub struct UnreadTab;
 /// The tab bar: scroll buttons, the tabs, and the channel list and close buttons.
 #[derive(Component)]
 struct TabRow;
 /// The input row: mode button, text field and Chat On/Off.
 #[derive(Component)]
-struct ComposeRow;
+pub struct ComposeRow;
 #[derive(Component)]
 pub struct Transcript;
 #[derive(Component)]
-struct TranscriptRoot;
+pub struct TranscriptRoot;
 #[derive(Component)]
 pub struct HistoryScroll;
 /// The read-only copy of one console tab beside the transcript.
@@ -468,7 +468,7 @@ fn settle_scroll(mut logs: Query<(&ComputedNode, &mut ScrollPosition), ScrolledL
 
 // Queries describe independent retained console widgets, not separate chat owners.
 #[allow(clippy::too_many_arguments)]
-fn project(
+pub fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,

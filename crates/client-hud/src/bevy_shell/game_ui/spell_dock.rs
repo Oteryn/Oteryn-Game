@@ -297,13 +297,6 @@ fn spell_term(value: &'static str) -> &'static str {
         _ => tr(value),
     }
 }
-impl Card {
-    fn detail(&mut self, field: &'static str, value: String) {
-        if let Some((_, current)) = self.fields.iter_mut().find(|(key, _)| *key == field) {
-            *current = value;
-        }
-    }
-}
 fn listed(entry: &SpellCatalogEntry) -> Entry {
     (
         entry.cast_index,

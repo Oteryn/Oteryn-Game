@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 #[require(Hovered)]
 pub struct Step {
     pub target: Entity,
-    pub(super) direction: i8,
+    pub direction: i8,
     /// When the arrow scrolls again while it is held down.
     next: Option<Instant>,
 }

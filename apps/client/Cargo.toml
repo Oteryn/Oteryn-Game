@@ -26,7 +26,7 @@ required-features = ["bevy-shell"]
 
 [features]
 dev-tools = ["live-ui", "dep:bevy-inspector-egui", "dep:bevy_remote"]
-live-ui = ["bevy-shell", "oteryn-client-play/live-ui", "oteryn-client-kit/live-ui", "oteryn-client-character/live-ui", "oteryn-client-cyclopedia/live-ui", "oteryn-client-hud/live-ui", "oteryn-client-items/live-ui"]
+live-ui = ["bevy-shell", "oteryn-client-play/live-ui", "oteryn-client-kit/live-ui", "oteryn-client-character/live-ui", "oteryn-client-cyclopedia/live-ui", "oteryn-client-hud/live-ui", "oteryn-client-items/live-ui", "oteryn-client-options/live-ui", "oteryn-client-trade/live-ui"]
 system-profile = ["bevy-shell", "bevy_ecs/trace", "bevy/track_location", "dep:bevy_utils", "dep:tracing", "oteryn-client-kit/system-profile", "oteryn-client-options/system-profile"]
 parallel-ecs = ["bevy-shell", "bevy/multi_threaded", "oteryn-client-options/parallel-ecs"]
 bevy-shell = ["oteryn-client-play/bevy-shell", "dep:bevy_ecs", "dep:bevy", "dep:bevy_tasks", "dep:oteryn-client-ui-bevy", "dep:rodio", "dep:winit", "oteryn-input-platform/native-winit", "oteryn-client-kit/bevy-shell", "oteryn-client-character/bevy-shell", "oteryn-client-cyclopedia/bevy-shell", "oteryn-client-hud/bevy-shell", "oteryn-client-items/bevy-shell", "oteryn-client-options/bevy-shell", "oteryn-client-trade/bevy-shell"]

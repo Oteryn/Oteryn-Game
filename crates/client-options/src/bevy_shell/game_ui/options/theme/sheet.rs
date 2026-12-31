@@ -20,7 +20,7 @@ macro_rules! roles {
     ($($role:ident: $($part:ident)+,)*) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize)]
         #[serde(rename_all = "snake_case")]
-        pub(in crate::bevy_shell) enum Role { $($role),* }
+        pub enum Role { $($role),* }
         impl Role {
             const ALL: &'static [Self] = &[$(Self::$role),*];
             fn parts(self) -> u8 {

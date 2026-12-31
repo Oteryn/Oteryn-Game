@@ -47,7 +47,7 @@ pub const HEADER: f32 = 15.;
 pub struct BattleFilterHost;
 pub const BORDER: f32 = 4.;
 pub const MINIMISED: f32 = 19.;
-pub(super) const MIN_CONTENT: f32 = 38.;
+pub const MIN_CONTENT: f32 = 38.;
 pub const MAX_CONTENT: f32 = 600.;
 /// The add and remove sidebar arrows beside the game window.
 pub(super) const ARROW: Vec2 = Vec2::new(9., 27.);
@@ -732,7 +732,7 @@ use heights::body_height;
 #[derive(Default)]
 struct Seen {
     pub views: Vec<u8>,
-    panel: Option<bool>,
+    pub panel: Option<bool>,
 }
 /// Whether a container or corpse was opened, a new view appeared, or the inventory panel is shown
 /// again. Only that opens a closed Containers widget, so its close button stays in force.

@@ -613,7 +613,7 @@ pub fn setup(
     commands.insert_resource(skins);
 }
 pub mod controls;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use controls::activate;
 use controls::{action_button, toggle};
 // Bevy injects the independent ECS queries/resources in this system signature.

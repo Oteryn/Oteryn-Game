@@ -50,7 +50,7 @@ impl Widget {
         !matches!(self, Self::AnalyticsSelector)
     }
     /// The settings panel id that also decides whether the widget is shown.
-    pub(super) fn panel(self) -> Option<&'static str> {
+    pub fn panel(self) -> Option<&'static str> {
         match self {
             Self::BattleList => Some("battle"),
             Self::Vip => Some("vip"),

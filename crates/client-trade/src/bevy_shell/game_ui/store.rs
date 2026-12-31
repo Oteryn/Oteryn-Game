@@ -98,13 +98,13 @@ pub struct Overlay;
 #[derive(Component)]
 pub struct Field(pub usize);
 #[derive(Clone, PartialEq, Eq)]
-struct Snapshot {
+pub struct Snapshot {
     pub store: StorePanel,
     pub history: purchase_history::Panel,
-    coin_checkout: bool,
+    pub coin_checkout: bool,
 }
 impl Snapshot {
-    fn read(link: &crate::play::PlayLink) -> Self {
+    pub fn read(link: &crate::play::PlayLink) -> Self {
         Self {
             store: link.store_panel(),
             history: link.discovery_panel().history,

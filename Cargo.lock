@@ -5555,6 +5555,7 @@ dependencies = [
  "oteryn-client-ui-bevy",
  "oteryn-renderer",
  "oteryn-session",
+ "rustix 1.1.7",
  "serde",
  "serde_json",
  "tempfile",

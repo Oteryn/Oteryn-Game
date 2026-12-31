@@ -22,6 +22,9 @@ use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 #[allow(unused_imports)]
 #[cfg(test)]
+use oteryn_client_runtime::cui3::store::CoinHistoryPage;
+#[allow(unused_imports)]
+#[cfg(test)]
 use oteryn_client_runtime::cui3::store::StoreHistoryPage;
 #[allow(unused_imports)]
 #[cfg(test)]

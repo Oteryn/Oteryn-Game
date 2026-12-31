@@ -491,7 +491,7 @@ pub fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) 
 #[derive(Component)]
 pub struct VitalsGrid;
 #[derive(Component)]
-pub(super) struct ResourceLine;
+pub struct ResourceLine;
 
 // Keep the numbers intact even in the 176 px sidebar with the largest UI font.
 fn resource_caption(parts: &[String], polish: bool, delta: i8) -> String {

@@ -30,11 +30,11 @@ pub struct XpFill;
 pub struct SelectedSkills;
 /// The place of one skill, by its family.
 #[derive(Component)]
-pub(super) struct SkillCell(pub usize);
+pub struct SkillCell(pub usize);
 #[derive(Component)]
 pub struct SkillText(pub usize);
 #[derive(Component)]
-pub(super) struct SkillFill(pub usize);
+pub struct SkillFill(pub usize);
 
 /// The skill families in the order of OTClient's stats bar.
 const SKILL_ORDER: [usize; 8] = [0, 4, 2, 5, 1, 6, 3, 7];

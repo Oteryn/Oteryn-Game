@@ -41,8 +41,7 @@ mod dragdrop;
 pub mod editor;
 pub mod menu;
 mod skin;
-#[cfg(any(test, feature = "test-support"))]
-use menu::{Filled, menu_items};
+
 use menu::{close_menu, edit_click};
 pub mod projection;
 

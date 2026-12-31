@@ -16,7 +16,7 @@ use bevy::{
 use oteryn_client_ui::party::{Intent, PartyPanel};
 use oteryn_client_ui_bevy as source;
 use oteryn_session::EntityRef;
-mod combat;
+pub mod combat;
 pub mod rename;
 mod widgets;
 #[derive(Resource, Default)]

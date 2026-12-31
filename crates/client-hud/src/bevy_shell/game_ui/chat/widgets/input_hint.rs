@@ -3,7 +3,7 @@ use super::*;
 
 /// Tab and Shift+Tab in the chat input switch channels, as in the game view, instead of
 /// moving the focus.
-pub(in crate::bevy_shell::game_ui::chat) fn tab_cycle(
+pub fn tab_cycle(
     mut event: On<bevy::input_focus::FocusedInput<bevy::input::keyboard::KeyboardInput>>,
     owner: NonSend<HostOwner>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
@@ -30,7 +30,7 @@ const NEW_LINE_TAB: Color = Color::srgb_u8(223, 223, 223);
 
 /// The selected tab's caption is white and the others grey; an unread one turns light and,
 /// after a second, red.
-pub(in crate::bevy_shell::game_ui::chat) fn tab_colors(
+pub fn tab_colors(
     controls: Query<(&Control, Has<bevy::ui::Checked>, Has<UnreadTab>, &Children)>,
     mut captions: Query<&mut TextColor, With<source::ButtonCaption>>,
     time: Option<Res<Time<Real>>>,
@@ -76,7 +76,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn tab_colors(
 }
 
 /// Shows the input hint while the message field is empty, also while it has the keyboard.
-pub(in crate::bevy_shell::game_ui::chat) fn placeholder(
+pub fn placeholder(
     owner: NonSend<HostOwner>,
     fields: Query<(&Field, &EditableText)>,
     mut hints: Query<(&mut Visibility, &mut Text), With<Placeholder>>,
@@ -149,7 +149,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn composer_feedback(
 }
 
 /// Chat Auto: a mouse press outside the input (on the map or any other UI) ends typing.
-pub(in crate::bevy_shell::game_ui::chat) fn auto_release(
+pub fn auto_release(
     owner: NonSend<HostOwner>,
     buttons: Option<Res<ButtonInput<MouseButton>>>,
     mut focus: ResMut<InputFocus>,

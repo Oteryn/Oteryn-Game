@@ -585,10 +585,7 @@ pub fn project(
 }
 /// The combined status line: custom hotkeys, item movement, the HUD status, audio, the
 /// movement keys and movement feedback.
-pub(super) fn status_line(
-    play: &crate::bevy_shell::owner::ActivePlay,
-    audio: Option<&str>,
-) -> String {
+pub fn status_line(play: &crate::bevy_shell::owner::ActivePlay, audio: Option<&str>) -> String {
     let settings = play.view.preferences().audio;
     let audio = format!(
         "Audio {}%{} ({})",

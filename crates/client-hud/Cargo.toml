@@ -35,6 +35,9 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 tempfile = "=3.27.0"
 
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["process"] }
+
 [target.'cfg(windows)'.dependencies]
 bevy = { version = "=0.20.1", default-features = false, features = ["std", "multi_threaded", "async_executor", "bevy_asset", "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_sprite_render", "bevy_ui_render", "bevy_ui_widgets", "ui_picking", "png", "x11", "system_clipboard", "bevy_log", "default_font"] }
 bevy_tasks = { version = "=0.20.1", default-features = false, features = ["multi_threaded"] }

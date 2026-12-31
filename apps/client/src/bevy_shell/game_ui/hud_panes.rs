@@ -13,6 +13,21 @@ use super::super::ui::window_layout::WindowId;
 use super::super::ui::window_layout::WindowLayouts;
 #[allow(unused_imports)]
 #[cfg(test)]
+use super::art;
+#[allow(unused_imports)]
+#[cfg(test)]
+use bevy::picking::events::PointerDrag;
+#[allow(unused_imports)]
+#[cfg(test)]
+use bevy::picking::events::PointerDragEnd;
+#[allow(unused_imports)]
+#[cfg(test)]
+use bevy::picking::events::PointerDragStart;
+#[allow(unused_imports)]
+#[cfg(test)]
+use bevy::picking::pointer::PointerButton;
+#[allow(unused_imports)]
+#[cfg(test)]
 use bevy::picking::pointer::PointerId;
 #[allow(unused_imports)]
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! Client log output: one redacted formatter feeding stderr, a rolling daily file and the
 //! in-memory ring a crash file reads.
 use crate::crash_report::{LineLevel, Utc, record_log_line, redact};
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use bevy::log::tracing_subscriber::layer::SubscriberExt;
 use bevy::{
     app::App,

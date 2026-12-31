@@ -924,8 +924,7 @@ fn project(
 use super::outfit_preview as preview;
 
 pub mod actions;
-#[cfg(any(test, feature = "test-support"))]
-use actions::intent;
+
 use actions::{activate, edit, send};
 
 pub mod labels;

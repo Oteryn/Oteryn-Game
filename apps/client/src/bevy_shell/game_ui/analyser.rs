@@ -25,6 +25,9 @@ use oteryn_client_ui::analyser::display::Rate;
 #[allow(unused_imports)]
 #[cfg(test)]
 use oteryn_client_ui::analyser::display::Section;
+#[allow(unused_imports)]
+#[cfg(test)]
+use output::CopyReport;
 
 #[cfg(test)]
 mod tests;

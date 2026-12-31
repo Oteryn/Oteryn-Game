@@ -6,9 +6,9 @@ use super::*;
 use oteryn_client_ui::party::{ListSort, party::PartyListEntity};
 use std::collections::BTreeMap;
 #[derive(Resource, Default)]
-pub(super) struct Artwork {
-    pub(super) assets: Option<super::super::outfit_preview::Assets>,
-    pub(super) attempted: bool,
+pub struct Artwork {
+    pub assets: Option<super::super::outfit_preview::Assets>,
+    pub attempted: bool,
 }
 impl Artwork {
     pub(super) fn images(

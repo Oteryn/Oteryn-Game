@@ -5,7 +5,7 @@ mod highs;
 mod labels;
 pub mod menu;
 mod navigation;
-mod output;
+pub mod output;
 pub mod targets;
 use output::CopyReport;
 pub mod tracker;
@@ -128,7 +128,7 @@ fn remember(owner: NonSend<HostOwner>, mut last: Local<Option<(u64, serde_json::
 #[derive(Component)]
 pub struct ConfigField(pub usize, pub Tool);
 #[derive(Clone, Copy)]
-enum ConfigKind {
+pub enum ConfigKind {
     BossOrder(bool),
     Copy,
     Save(bool),
@@ -152,7 +152,7 @@ enum ConfigKind {
     NpcPrices,
 }
 #[derive(Component)]
-struct ConfigControl {
+pub struct ConfigControl {
     pub generation: u64,
     pub tool: Tool,
     pub kind: ConfigKind,
