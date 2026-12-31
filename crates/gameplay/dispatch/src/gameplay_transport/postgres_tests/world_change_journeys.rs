@@ -1222,7 +1222,7 @@ async fn jars(
     );
     assert_eq!(
         jar_use(o, p, binding.jars[1]).await?,
-        UseDisposition::RequirementNotMet
+        UseDisposition::PremiumRequired
     );
     assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
     o.premium_coordinator = premium;

@@ -1996,7 +1996,20 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         } else {
             // Crystal movements_lava.lua:23-26 moves every winner onto one tile with
             // teleportTo, which ignores the players who already stand there.
-            let policy = if yalahar_mechanism.is_some()
+            // It also moves a player onto the cell where a townsman stands. Another player or
+            // a creature there still closes an ordinary landing, and so does a zone lock.
+            let npc_landing = default_policy == QuestTeleportPolicy::Strict
+                && !blocked
+                && destination.is_some_and(|to| {
+                    let stands = |npc: bool| {
+                        runtime.current_bottom_actor_on_cell_matching(local(to), |other| {
+                            other != actor && runtime.npc_key(other).is_some() == npc
+                        })
+                    };
+                    matches!(stands(true), Ok(Some(_))) && matches!(stands(false), Ok(None))
+                });
+            let policy = if npc_landing
+                || yalahar_mechanism.is_some()
                 || matches!(
                     callback.effects.shared_trial,
                     Some(oteryn_gameplay_quests::quest::world_callbacks::SharedTrial::Exit { .. })

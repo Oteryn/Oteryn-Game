@@ -280,7 +280,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .execute(&mut *tx)
         .await?;
     for (suffix, value) in [("questline", 22_i64), ("mission08", 1)] {
-        sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,GREATEST(character_revision,1) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+        sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,GREATEST(character_revision,2) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
             .bind(id(41).as_slice())
             .bind(format!("{FRONTIER}{suffix}"))
             .bind("oteryn:quest.the_new_frontier_quest")

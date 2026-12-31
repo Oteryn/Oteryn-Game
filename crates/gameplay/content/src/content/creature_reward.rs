@@ -189,6 +189,8 @@ impl CreatureRewardTable {
         }
         // Crystal 201189f8 creaturescripts_lokathmor.lua:7-9. A scripted
         // body replaces an absent corpse, never an admitted loot table.
+        // Malformed embedded data is a build defect.
+        #[allow(clippy::expect_used)]
         static BODIES: std::sync::LazyLock<HashMap<String, u32>> = std::sync::LazyLock::new(|| {
             serde_json::from_str(include_str!(
                 "../../../../../content/encounters/bosses/r4_secret_library_bodies.json"

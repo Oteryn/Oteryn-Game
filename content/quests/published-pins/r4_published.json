@@ -7389,6 +7389,27 @@
     },
     {
       "kind": "content_train_successor",
+      "quest": "oteryn:quest.tibia_tales",
+      "unit": "8d57876f51450399a161496c4b34d1ab16ccf7f57b3102302774cd5f05585e45",
+      "train": "614137e7fbf6c3ab8e7f61566e593492146a7227bb097f5109981cc71516e722",
+      "note": "Quest repair batch. Measured with tibia_tales_before_fountain on 39b3c63787 and 13d8a703fa."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.tibia_tales",
+      "unit": "4bc3fe57d6e18a10a467d3944a6cbebcf592554d1ac35c7722db35973ddedd92",
+      "train": "614137e7fbf6c3ab8e7f61566e593492146a7227bb097f5109981cc71516e722",
+      "note": "Quest repair batch. Measured with tibia_tales_before_fountain on 39b3c63787 and 13d8a703fa."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.tibia_tales",
+      "unit": "2eba49556020cb1512ae0ab1bb5725e0b1164db8a44a4803adda4a79c6ce0a9b",
+      "train": "614137e7fbf6c3ab8e7f61566e593492146a7227bb097f5109981cc71516e722",
+      "note": "Quest repair batch. Measured with tibia_tales_before_fountain on 39b3c63787 and 13d8a703fa."
+    },
+    {
+      "kind": "content_train_successor",
       "quest": "oteryn:quest.the_new_frontier_quest",
       "unit": "61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f",
       "train": "94ed969aa372aac3cfb0dbe67f68f1e12d552ff7709d651092464ed8e0e058c9",

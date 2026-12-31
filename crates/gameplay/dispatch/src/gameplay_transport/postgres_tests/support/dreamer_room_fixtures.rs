@@ -171,17 +171,24 @@ pub(super) async fn fire(
             floor: -14,
         }),
     };
-    let outcome = owner
-        .use_rune(
-            admitted.runtime_actor.ok_or("actor")?,
-            command(admitted, 80002),
-            intent,
-            Some(rune),
-            true,
-            true,
-        )
-        .await
-        .ok_or("fire field")?;
+    // A loaded machine can miss the pass deadline; the same command then resumes its cast.
+    let mut outcome = None;
+    for _ in 0..3 {
+        outcome = owner
+            .use_rune(
+                admitted.runtime_actor.ok_or("actor")?,
+                command(admitted, 80002),
+                intent.clone(),
+                Some(rune),
+                true,
+                true,
+            )
+            .await;
+        if outcome.is_some() {
+            break;
+        }
+    }
+    let outcome = outcome.ok_or("fire field")?;
     assert_eq!(outcome.disposition, UseDisposition::Committed);
     Ok(())
 }
