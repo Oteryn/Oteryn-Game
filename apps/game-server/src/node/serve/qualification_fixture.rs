@@ -508,6 +508,44 @@ pub(super) async fn inspect_damage(
     Some(format!("damage {total} {corpse}"))
 }
 
+/// Take one creature out of the world without a death, a corpse or a reward. A living monster beside
+/// a disconnected character keeps that character in the fight, so it is never released.
+#[cfg(any(test, feature = "qualification-spawn"))]
+pub(super) async fn dismiss(
+    config: &NodeConfig,
+    owners: Option<SpawnOwners<'_>>,
+    request: &[u8],
+) -> Option<String> {
+    if !config.qualification_fixture {
+        return None;
+    }
+    let text = std::str::from_utf8(request).ok()?.strip_suffix('\n')?;
+    let mut fields = text.strip_prefix("dismiss ")?.split(' ');
+    parse_operation_id(fields.next()?.as_bytes())?;
+    let identity = super::super::operator_files::hex_bytes::<16>(fields.next()?).ok()?;
+    let generation = fields.next()?.parse::<std::num::NonZeroU64>().ok()?.get();
+    if fields.next().is_some() {
+        return None;
+    }
+    let mut runtime = owners?.runtime.lock().await;
+    let actor = runtime
+        .positioned_actor_census()
+        .ok()?
+        .into_iter()
+        .find(|(actor, _, session)| {
+            session.is_none()
+                && actor.actor_local_generation() == generation
+                && actor.placement_identity() == identity
+        })?
+        .0;
+    let key = runtime.current_live_creature_identity(actor).ok()?;
+    let key = std::str::from_utf8(key).ok()?.to_owned();
+    runtime
+        .remove_quest_capture_subject(actor, &key, true)
+        .ok()?;
+    Some("dismissed".to_owned())
+}
+
 #[cfg(any(test, feature = "qualification-spawn"))]
 async fn spawn_placed(
     root: &DurabilityRoot,
@@ -1072,9 +1110,12 @@ async fn prepare_build(
             .map_err(qualification_build::debug)?;
             if !matches!(
                 uuid_text(record.account_id.as_bytes()).as_str(),
-                "01934f10-7c00-7000-8000-000000000004" | "01934f10-7c00-7000-8000-000000000023"
+                "01934f10-7c00-7000-8000-000000000004"
+                    | "01934f10-7c00-7000-8000-000000000023"
+                    | "01934f10-7c00-7000-8000-000000000094"
+                    | "01934f10-7c00-7000-8000-000000000095"
             ) {
-                return Err("qualification Premium requires the I07 or G23 fixture account".into());
+                return Err("qualification Premium requires an approved fixture account".into());
             }
             return grant_premium(root, premium, *record.account_id.as_bytes(), deadline).await;
         }
@@ -1559,6 +1600,7 @@ async fn prepare_items(
     let index = native
         .item_index()
         .ok_or("qualification Item index missing")?;
+    let mut unknown = Vec::new();
     for (ordinal, &(id, quantity)) in item_ids.iter().enumerate() {
         let key = format!("oteryn:item.tibia.i{id}");
         let definition = TypedDefinitionRef {
@@ -1586,6 +1628,10 @@ async fn prepare_items(
         }
         let item = generation_item_facts(native, &definition)
             .map_err(|error| format!("qualification Item {key}: {error:?}"))?;
+        if exact && item.stack == crate::durability::item_transfer::ItemStackClass::Unknown {
+            unknown.push(id);
+            continue;
+        }
         let pieces = if exact {
             let stackable =
                 item.stack != crate::durability::item_transfer::ItemStackClass::NonStackable;
@@ -1630,8 +1676,13 @@ async fn prepare_items(
                 quest_transition: None,
                 key_number: None,
             };
-            mint_fixture_item(root, authority, proof, fence, native, deadline, request).await?;
+            mint_fixture_item(root, authority, proof, fence, native, deadline, request)
+                .await
+                .map_err(|error| format!("qualification Item {id}: {error}"))?;
         }
+    }
+    if !unknown.is_empty() {
+        return Err(format!("qualification Item {unknown:?}: UnknownStackClass").into());
     }
     Ok(())
 }

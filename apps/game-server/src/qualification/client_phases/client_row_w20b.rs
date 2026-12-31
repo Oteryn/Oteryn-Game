@@ -5,6 +5,7 @@
 //! `crates/session/src/tests/e2e_w20b.rs`. A cast the starter cannot afford is printed as FAIL.
 use super::*;
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode};
+use oteryn_protocol_oteryn::item_view::EquipmentSlot;
 use oteryn_protocol_oteryn::world_spatial_entities::{
     EntityFields, EntityLight, EntityLights, WorldSpatialEntitiesDelta,
     encode_world_spatial_entities_delta_with_fields,
@@ -68,6 +69,13 @@ pub(super) async fn connect_player_caster(
             "w20b-sorcerer",
         )
         .await?;
+    }
+    // Every newcomer wears a lit torch. It is brighter than `utevo lux` and would hide the spell.
+    let torch = client.inventory().is_some_and(|view| {
+        view.equipment.iter().any(|entry| entry.slot == EquipmentSlot::Ammo)
+    });
+    if torch {
+        full_row_a20::take_off(&mut client).await?;
     }
     Ok(client)
 }

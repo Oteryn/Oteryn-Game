@@ -253,6 +253,15 @@ PY
   evidence "control_socket service_user_peer=closed"
 }
 
+settled() { # command: ask again, at most three times, while the outcome stays ambiguous (exit 7)
+  local attempt code=7
+  for attempt in 1 2 3; do
+    if "$@"; then return 0; else code=$?; fi
+    [[ $code == 7 ]] || return "$code"
+    evidence "bootstrap_outcome=ambiguous retry=same_operation_id attempt=$attempt"
+  done
+  return "$code"
+}
 character_bootstrap() { # §4.5 Characters from real Platform intents
   node_running "$NODE_PID" "$node_log" || return 1
   local index=0 account operation name requested_vocation failed=0 vocation="${NODE_BOOT_PROFILE^}"
@@ -307,7 +316,7 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
         || { failed=1; continue; }
     fi
     # An exact retry of the same operation id is idempotent.
-    ops_within 60 character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
+    settled ops_within 60 character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
   [[ $failed == 0 ]] || fail "Character bootstrap"
   evidence "characters=${#BOOTSTRAP_ACCOUNTS[@]} source=platform_intents path=control_socket retry=idempotent"
@@ -732,7 +741,7 @@ pvp_character_bootstrap() { # the arena pair and the prepared fixtures, from rea
     pvp_ops_within 60 character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" \
       || { [[ $? == 7 ]] && evidence "bootstrap_outcome=ambiguous retry=same_operation_id"; } \
       || { failed=1; continue; }
-    pvp_ops_within 60 character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || failed=1
+    settled pvp_ops_within 60 character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
   [[ $failed == 0 ]] || pvp_fail "PvP Character bootstrap"
   [[ "$(echo "SELECT count(*) FROM game_character_roots WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == "${#PVP_ACCOUNT_IDS[@]}" ]] || fail "PvP World Characters"

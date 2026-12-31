@@ -367,6 +367,8 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
     let (mut target, mut kills) = (None, 0_usize);
     let mut lowest_health = u64::MAX;
     let mut next_heal = tokio::time::Instant::now();
+    let mana = provisioning::item_reference(&provisioning::item_index()?, 237)?;
+    let mut next_drink = next_heal;
     let mut next_spell = next_heal;
     // A player follows the opponent, and clicks it again when no hit has shown for a while.
     let modes = FightModes {
@@ -385,6 +387,20 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
         if let Some(vitals) = client.actor_vitals().copied() {
             let health = u64::from(vitals.health);
             lowest_health = lowest_health.min(health);
+            if vitals.mana < vitals.max_mana / 2
+                && tokio::time::Instant::now() >= next_drink
+                && let Some(handle) = client.inventory().and_then(|inventory| {
+                    inventory
+                        .entries
+                        .iter()
+                        .find(|entry| entry.item_definition_ref == mana)
+                        .map(|entry| entry.handle)
+                })
+            {
+                character_prep::use_item_unless_busy(client, handle, Duration::from_secs(2))
+                    .await?;
+                next_drink = tokio::time::Instant::now() + Duration::from_secs(1);
+            }
             if health * 10 < u64::from(vitals.max_health) * 7
                 && tokio::time::Instant::now() >= next_heal
             {
@@ -475,7 +491,37 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
 
 async fn svargrond(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     prepare_fighter(clients, "W17.full").await?;
+    character_prep::declare_seeded(
+        "W17.full",
+        "body armour, legs, boots, helmet, physical royal axe and 90 strong mana potions",
+        "nobody enters the last pit without armour; every fight is played",
+    );
     let mut seed = connect_character(clients, 0xb9, FIGHTER).await?;
+    // The set carries its own weapon, so the build's axe leaves the hands first.
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    full_e2ef5::unequip(
+        &mut seed,
+        &[EquipmentSlot::RightHand, EquipmentSlot::LeftHand],
+    )
+    .await?;
+    // Pieces a level 250 knight may wear, with the grants in ascending order.
+    let armour = [
+        (3366, EquipmentSlot::Armor),
+        (4033, EquipmentSlot::Feet),
+        // Orcus is immune to the fire component of a phantasmal axe.
+        (7434, EquipmentSlot::RightHand),
+        (13999, EquipmentSlot::Legs),
+        (31577, EquipmentSlot::Head),
+    ];
+    // One admission takes one grant.
+    let kit: Vec<_> = std::iter::once((237, 90))
+        .chain(armour.iter().map(|&(id, _)| (id, 1)))
+        .collect();
+    character_prep::grant_items(&seed, &kit).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    let mut seed = connect_character(clients, 0xb9, FIGHTER).await?;
+    full_row_w02::wear_armour(&mut seed, &armour).await?;
     let earlier = carried(&seed)?;
     character_prep::grant_items(&seed, &[(PLATINUM, FEE_IN_PLATINUM)]).await?;
     harness_support::seed_logout(&mut seed).await?;
