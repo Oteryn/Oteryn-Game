@@ -112,7 +112,6 @@ mod refusal_details;
 mod resource_hud;
 pub use hud_layout::{HudAction, HudDock, HudLayout, HudPane, HudPanel};
 mod ordered_step;
-mod quiet_reads;
 mod session_initialize;
 mod session_loop;
 mod session_stepper;
