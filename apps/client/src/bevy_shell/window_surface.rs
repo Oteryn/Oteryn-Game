@@ -6,6 +6,9 @@
 //! It rejects it whenever anything still holds the last picture of the window, and a camera that
 //! was switched off does: the camera of the map is off until the map has its place on the screen.
 //! Bevy lets only the drawing cameras go of the window, so here every camera lets go of it.
+//!
+//! A driver that resets or updates takes the whole device with it. Bevy starts its renderer again
+//! on a new one then, and reads every picture again from the copy the client keeps.
 use bevy::{
     camera::NormalizedRenderTarget,
     prelude::*,
@@ -13,6 +16,8 @@ use bevy::{
         Render, RenderApp, RenderSystems,
         camera::ExtractedCamera,
         error_handler::{ErrorType, RenderError, RenderErrorHandler, RenderErrorPolicy},
+        renderer::{RenderAdapterInfo, RenderInstance},
+        settings::{Backends, WgpuSettings},
         view::{ExtractedWindow, SurfaceData, ViewTarget, create_surfaces},
     },
 };
@@ -21,11 +26,25 @@ use std::time::{Duration, Instant};
 /// So many new surfaces in one burst; after that the window really cannot be drawn.
 const ATTEMPTS: u8 = 5;
 const BURST: Duration = Duration::from_secs(5);
+/// So long a driver may take to come back.
+const PATIENCE: Duration = Duration::from_secs(15);
+/// The time between two looks for it.
+const PAUSE: Duration = Duration::from_millis(500);
+/// So long after a renewal an error may still be one of the lost device.
+const SETTLE: Duration = Duration::from_secs(1);
 
 #[derive(Resource)]
 struct Attempts {
     since: Instant,
     count: u8,
+}
+
+/// The graphics device went away.
+#[derive(Resource)]
+struct Lost {
+    since: Instant,
+    next_look: Instant,
+    renewed: Option<Instant>,
 }
 
 pub(super) fn install(app: &mut App) {
@@ -58,10 +77,81 @@ fn may_hold_a_window(camera: Option<&ExtractedCamera>) -> bool {
 }
 
 fn handle(error: &RenderError, main: &mut World, render: &mut World) -> RenderErrorPolicy {
-    if !is_surface(error) || !may_retry(main, Instant::now()) {
+    let now = Instant::now();
+    if matches!(error.ty, ErrorType::DeviceLost) || is_after_loss(main, now) {
+        return renew(error, main, render, now, is_back);
+    }
+    if !is_surface(error) || !may_retry(main, now) {
         return RenderErrorHandler::default().0(error, main, render);
     }
     warn!("The window gets a new surface");
+    forget_surfaces(render);
+    RenderErrorPolicy::Ignore
+}
+
+/// The lost device can leave other errors behind it. They must not end the client either.
+fn is_after_loss(main: &World, now: Instant) -> bool {
+    main.get_resource::<Lost>().is_some_and(|lost| {
+        lost.renewed
+            .is_none_or(|renewed| now.duration_since(renewed) <= SETTLE)
+    })
+}
+
+/// Bevy asks again every frame while the picture stands still.
+fn renew(
+    error: &RenderError,
+    main: &mut World,
+    render: &mut World,
+    now: Instant,
+    is_back: impl FnOnce(&RenderAdapterInfo) -> bool,
+) -> RenderErrorPolicy {
+    let mut lost = main
+        .remove_resource::<Lost>()
+        .filter(|lost| lost.renewed.is_none())
+        .unwrap_or(Lost {
+            since: now,
+            next_look: now,
+            renewed: None,
+        });
+    let policy = if now.duration_since(lost.since) > PATIENCE {
+        RenderErrorHandler::default().0(error, main, render)
+    } else if now < lost.next_look {
+        RenderErrorPolicy::StopRendering
+    } else {
+        lost.next_look = now + PAUSE;
+        let adapter = main.get_resource::<RenderAdapterInfo>();
+        // Bevy panics when it finds no adapter, so it starts only once the driver is back.
+        if !adapter.is_none_or(is_back) {
+            RenderErrorPolicy::StopRendering
+        } else {
+            let mut settings = WgpuSettings::default();
+            if let Some(adapter) = adapter {
+                settings.backends = Some(Backends::from(adapter.backend));
+            }
+            if may_retry(main, now) {
+                warn!("The graphics device was lost; the renderer starts again");
+                forget_surfaces(render);
+                lost.renewed = Some(now);
+                RenderErrorPolicy::Recover(settings.into())
+            } else {
+                RenderErrorHandler::default().0(error, main, render)
+            }
+        }
+    };
+    main.insert_resource(lost);
+    policy
+}
+
+/// Windows offers its slow software adapter while the driver of the real one is away.
+fn is_back(adapter: &RenderAdapterInfo) -> bool {
+    let instance = RenderInstance::new(Default::default());
+    bevy_tasks::block_on(instance.enumerate_adapters(Backends::from(adapter.backend)))
+        .iter()
+        .any(|found| found.get_info().device_type == adapter.device_type)
+}
+
+/// Bevy makes a window without a surface a new one.
+fn forget_surfaces(render: &mut World) {
     let mut windows = render.query::<(Entity, &mut ExtractedWindow)>();
     let mut lost = Vec::new();
     for (entity, mut window) in windows.iter_mut(render) {
@@ -78,7 +168,6 @@ fn handle(error: &RenderError, main: &mut World, render: &mut World) -> RenderEr
     for entity in targets {
         render.entity_mut(entity).remove::<ViewTarget>();
     }
-    RenderErrorPolicy::Ignore
 }
 
 fn is_surface(error: &RenderError) -> bool {
@@ -145,6 +234,72 @@ mod tests {
         main.init_resource::<Messages<AppExit>>();
         assert!(matches!(
             handle(&refused("In Queue::submit"), &mut main, &mut render),
+            RenderErrorPolicy::StopRendering
+        ));
+        assert!(closes(&main));
+    }
+
+    #[test]
+    fn a_lost_graphics_device_starts_the_renderer_again() {
+        let (mut main, mut render) = (World::new(), World::new());
+        main.init_resource::<Messages<AppExit>>();
+        let gone = RenderError {
+            ty: ErrorType::DeviceLost,
+            description: "the driver was reset".into(),
+            source: None,
+        };
+        assert!(matches!(
+            handle(&gone, &mut main, &mut render),
+            RenderErrorPolicy::Recover(_)
+        ));
+        // What the lost device still reports belongs to the same loss.
+        assert!(matches!(
+            handle(&refused("In Queue::submit"), &mut main, &mut render),
+            RenderErrorPolicy::Recover(_)
+        ));
+        assert!(!closes(&main));
+        // Much later the same report is an error of the new device.
+        assert!(!is_after_loss(&main, Instant::now() + SETTLE * 2));
+        // A device that goes away again and again ends the client.
+        for _ in 2..ATTEMPTS {
+            handle(&gone, &mut main, &mut render);
+        }
+        assert!(!closes(&main));
+        handle(&gone, &mut main, &mut render);
+        assert!(closes(&main));
+    }
+
+    #[test]
+    fn the_client_waits_for_a_driver_that_is_still_away() {
+        let (mut main, mut render) = (World::new(), World::new());
+        main.init_resource::<Messages<AppExit>>();
+        let start = Instant::now();
+        let waiting = |looked| Lost {
+            since: start,
+            next_look: looked,
+            renewed: None,
+        };
+        let gone = RenderError {
+            ty: ErrorType::DeviceLost,
+            description: String::new(),
+            source: None,
+        };
+        main.insert_resource(waiting(start + PAUSE));
+        // Between two looks nothing happens, and the client stays open.
+        assert!(matches!(
+            renew(&gone, &mut main, &mut render, start, |_| true),
+            RenderErrorPolicy::StopRendering
+        ));
+        assert!(!closes(&main));
+        assert!(matches!(
+            renew(&gone, &mut main, &mut render, start + PAUSE, |_| true),
+            RenderErrorPolicy::Recover(_)
+        ));
+        // A driver that never comes back ends the client.
+        main.insert_resource(waiting(start));
+        let late = start + PATIENCE * 2;
+        assert!(matches!(
+            renew(&gone, &mut main, &mut render, late, |_| true),
             RenderErrorPolicy::StopRendering
         ));
         assert!(closes(&main));

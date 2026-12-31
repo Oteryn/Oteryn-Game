@@ -347,6 +347,11 @@ fn a_combo_box_answers_pointer_wheel_and_keys() -> TestResult {
                 ["2", "1"],
                 "the wheel stops at the last option"
             );
+            // With Ctrl the wheel zooms the window and leaves the option.
+            client.key(KeyCode::ControlLeft, Key::Control, ButtonState::Pressed)?;
+            client.wheel_over("the combo box", |_| Some(combo), 1.)?;
+            client.key(KeyCode::ControlLeft, Key::Control, ButtonState::Released)?;
+            assert_eq!(log(&client), ["2", "1"]);
 
             // The box has the focus since its menu closed.
             press_key(&mut client, KeyCode::Enter, Key::Enter)?;
@@ -568,6 +573,10 @@ fn an_amount_follows_buttons_digits_and_slider() -> TestResult {
             client.wheel_over("the slider", |app| part(app, 1), 1.)?;
             let value = |client: &Client| client.app.world().get::<Amount>(root).map(Amount::value);
             assert_eq!(value(&client), Some(middle + 1));
+            client.key(KeyCode::ControlLeft, Key::Control, ButtonState::Pressed)?;
+            client.wheel_over("the slider", |app| part(app, 1), 1.)?;
+            client.key(KeyCode::ControlLeft, Key::Control, ButtonState::Released)?;
+            assert_eq!(value(&client), Some(middle + 1), "Ctrl zooms the window");
             frames(&mut client, 2);
             assert_eq!(field_text(&client, field)?, (middle + 1).to_string());
 

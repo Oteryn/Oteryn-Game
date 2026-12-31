@@ -6,7 +6,10 @@ pub mod strips;
 use super::{
     super::{
         owner::HostOwner,
-        ui::{Skins, window_layout::Scaled},
+        ui::{
+            Skins,
+            window_layout::{self, Scaled},
+        },
     },
     GameRegions, art,
     shared::{MINIMAP_SIZE as SIZE, MINIMAP_TARGET_SIZE as TARGET_SIZE},
@@ -150,6 +153,8 @@ pub fn project(
     let image = commands
         .spawn((
             MiniImage(generation),
+            // Its own menu and Ctrl+wheel (the floor) replace those of the window around it.
+            (window_layout::ContentMenu, window_layout::ContentWheel),
             mouse::DragState::default(),
             ImageNode {
                 rect: Some(Rect::from_corners(Vec2::ZERO, SIZE.as_vec2())),

@@ -79,3 +79,26 @@ fn a_right_click_on_the_status_bar_changes_its_style_place_and_skills() -> TestR
         })
     })
 }
+
+#[test]
+fn a_skill_on_the_status_bar_has_its_polish_name() -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+    scenario(|| {
+        with_language(Language::Pl, || -> TestResult {
+            let mut client = Client::new(SIZES[1], |owner, outbox| {
+                outbox.bevy_hud_skills_fixture()?;
+                let mut prefs = owner.settings.preferences.clone();
+                prefs.status_bar_skills = [false, false, false, false, true, false, false, false];
+                owner.settings.apply(prefs);
+                Ok(())
+            })?;
+            client.wait("the axe skill in Polish", |app| {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<&Text, With<super::super::top_bar::SkillText>>()
+                    .iter(world)
+                    .any(|text| text.0.starts_with("Topór "))
+            })
+        })
+    })
+}

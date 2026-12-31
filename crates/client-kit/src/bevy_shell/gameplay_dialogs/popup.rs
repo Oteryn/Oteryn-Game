@@ -248,12 +248,16 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
     let root = commands
         .spawn((
             PopupMenu { anchor },
+            // A menu higher than the window scrolls to its last entries.
+            bevy::ui_widgets::ScrollArea,
             GlobalZIndex(261),
             source::frame(look.frame.clone(), [PADDING; 4]),
             Node {
                 position_type: PositionType::Absolute,
                 left: px(anchor.x),
                 top: px(anchor.y),
+                max_height: vh(100.),
+                overflow: Overflow::scroll_y(),
                 padding: UiRect::all(px(PADDING)),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(ENTRY_SPACING),
@@ -271,6 +275,7 @@ pub fn spawn(commands: &mut Commands, look: &Look, anchor: Vec2, items: &[Item])
                         Node {
                             height: px(1.),
                             width: percent(100.),
+                            flex_shrink: 0.,
                             ..default()
                         },
                         BackgroundColor(Color::srgb_u8(112, 112, 112)),

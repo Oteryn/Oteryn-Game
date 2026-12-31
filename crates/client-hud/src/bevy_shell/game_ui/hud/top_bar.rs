@@ -454,7 +454,9 @@ pub(super) fn project_skills(
                         .map_or_else(|| "—".to_owned(), |levels| levels[label.0].to_string()),
                     None => snapshot.skills[label.0].level.to_string(),
                 };
-                let name = oteryn_client_ui::skill_progress::SKILL_LABELS[label.0];
+                let name = super::skills::skill_caption(
+                    oteryn_client_ui::skill_progress::SKILL_LABELS[label.0],
+                );
                 format!("{name} {level}")
             });
         if text.0 != next {

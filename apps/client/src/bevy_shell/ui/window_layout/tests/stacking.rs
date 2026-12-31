@@ -292,6 +292,11 @@ pub(in crate::bevy_shell) fn ui_layout(app: &mut App, size: UVec2) {
 }
 
 fn click_menu_row(app: &mut App, row: usize) -> TestResult {
+    press_at(app, Vec2::new(180., 77. + 22. * row as f32))
+}
+
+/// Moves the pointer there, presses and releases the left button.
+fn press_at(app: &mut App, position: Vec2) -> TestResult {
     use bevy::{
         camera::RenderTarget,
         picking::pointer::{PointerAction, PointerInput},
@@ -305,7 +310,7 @@ fn click_menu_row(app: &mut App, row: usize) -> TestResult {
         target: RenderTarget::default()
             .normalize(Some(primary))
             .ok_or("primary target")?,
-        position: Vec2::new(180., 77. + 22. * row as f32),
+        position,
     };
     for action in [
         PointerAction::Move { delta: Vec2::ZERO },
@@ -696,5 +701,72 @@ fn window_menu_ignores_custom_focusable_battle_rows_and_their_children() -> Test
             .count(),
         1
     );
+    Ok(())
+}
+
+/// The presses that reached the content of the window.
+#[derive(Resource, Default)]
+struct Pressed(u32);
+
+#[test]
+fn an_open_window_menu_takes_the_press_and_escape_and_goes_with_its_window() -> TestResult {
+    let mut app = app();
+    app.insert_resource(skins());
+    ui_layout(&mut app, UVec2::new(301, 201));
+    app.world_mut().spawn((
+        Window {
+            resolution: (301, 201).into(),
+            ..default()
+        },
+        bevy::window::PrimaryWindow,
+    ));
+    let menus = |app: &mut App| {
+        let world = app.world_mut();
+        world.query::<&menu::WindowMenu>().iter(world).count()
+    };
+    let (market, panel) = window(&mut app, "market", 157);
+    show(&mut app, market)?;
+
+    app.init_resource::<Pressed>();
+    app.world_mut()
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: px(301.),
+                height: px(201.),
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .observe(|_: On<PointerPress>, mut pressed: ResMut<Pressed>| pressed.0 += 1);
+    right_click(&mut app, panel);
+    assert_eq!(menus(&mut app), 1);
+    app.update();
+    // The menu is 128 x 138 pixels at (173, 63); this point is left of it.
+    press_at(&mut app, Vec2::new(40., 40.))?;
+    assert_eq!(menus(&mut app), 0, "the press closes the menu");
+    assert_eq!(app.world().resource::<Pressed>().0, 0, "and does no more");
+    press_at(&mut app, Vec2::new(40., 40.))?;
+    assert_eq!(app.world().resource::<Pressed>().0, 1);
+
+    right_click(&mut app, panel);
+    app.world_mut()
+        .write_message(bevy::input::keyboard::KeyboardInput {
+            key_code: KeyCode::Escape,
+            logical_key: bevy::input::keyboard::Key::Escape,
+            state: bevy::input::ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+    app.update();
+    assert_eq!(menus(&mut app), 0, "Escape closes the menu");
+    assert!(open(&app, market), "and not the window under it");
+
+    right_click(&mut app, panel);
+    assert_eq!(menus(&mut app), 1);
+    app.world_mut().entity_mut(market).despawn();
+    app.update();
+    assert_eq!(menus(&mut app), 0, "the menu of a closed window");
     Ok(())
 }

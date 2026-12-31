@@ -457,6 +457,7 @@ pub(super) fn build(
         .entity(header)
         .try_insert((
             Pickable::default(),
+            crate::bevy_shell::ui::window_layout::ContentMenu,
             menu::Header {
                 generation,
                 tool,

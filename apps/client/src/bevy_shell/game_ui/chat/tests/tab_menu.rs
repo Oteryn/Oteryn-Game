@@ -215,3 +215,36 @@ fn the_own_private_tab_opens_the_window_that_invites_and_excludes() -> TestResul
         client.option_reads("Own channel: 100")
     })
 }
+
+/// A component put on again every frame makes the skins and the layout work for nothing.
+#[test]
+fn a_resting_chat_writes_nothing_to_its_tabs_and_field() -> TestResult {
+    scenario(|| {
+        let mut client = heard(SIZES[1])?;
+        client.wait("the tabs", |app| tab(app, &local()).is_some())?;
+        for _ in 0..3 {
+            client.app.update();
+        }
+        let ticks = |app: &mut App| {
+            let world = app.world_mut();
+            let checked: Vec<Entity> = world
+                .query_filtered::<Entity, (With<Control>, With<bevy::ui::Checked>)>()
+                .iter(world)
+                .collect();
+            checked
+                .into_iter()
+                .filter_map(|entity| {
+                    let ticks = world
+                        .entity(entity)
+                        .get_change_ticks::<bevy::ui::Checked>()?;
+                    Some((entity, ticks.changed))
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = ticks(&mut client.app);
+        assert!(!before.is_empty());
+        client.app.update();
+        assert_eq!(ticks(&mut client.app), before);
+        Ok(())
+    })
+}
