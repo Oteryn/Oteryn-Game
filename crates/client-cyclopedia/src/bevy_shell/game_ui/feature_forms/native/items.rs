@@ -251,6 +251,11 @@ fn columns(body: &mut Body, page: Entity) -> Entity {
     columns
 }
 
+/// The text of the letter: it takes keys only while no request of the window waits, as
+/// OTClient opens its text window only with the text that the server sent.
+#[derive(Component)]
+pub(in super::super) struct LetterText;
+
 fn build_mail(body: &mut Body, page: Entity) {
     let lists = columns(body, page);
     let items = body.panel(lists, 240., tr!("Selected item"));
@@ -267,6 +272,11 @@ fn build_mail(body: &mut Body, page: Entity) {
             text.allow_newlines = true;
             text.visible_lines = Some(6.);
         });
+    // The item's text is still on its way and would replace what the player types.
+    letter.try_insert(LetterText);
+    if body.target.pending {
+        letter.try_insert(InteractionDisabled);
+    }
     letter.entry::<Node>().and_modify(|mut node| {
         node.height = px(104.);
         node.overflow = Overflow::clip();
