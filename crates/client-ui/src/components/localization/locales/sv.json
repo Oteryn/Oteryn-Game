@@ -1737,6 +1737,7 @@
   "Do you really want to deliver {}x item {}?": "Vill du verkligen leverera {}x föremål {}?",
   "Do you really want to deliver {}x {}?": "Vill du verkligen leverera {}x {}?",
   "No open vessel takes this gem.": "Inget öppet kärl tar ädelstenen.",
+  "The selected vessel does not take this gem.": "Det valda kärlet tar inte ädelstenen.",
   "Vessel contains no gem": "Kärlet är tomt",
   "Dust converted to slivers.": "Stoft omvandlat till skärvor.",
   "Slivers converted to an exalted core.": "Skärvor omvandlade till en upphöjd kärna.",

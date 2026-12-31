@@ -1737,6 +1737,7 @@
   "Do you really want to deliver {}x item {}?": "Möchtest du wirklich {}x Gegenstand {} liefern?",
   "Do you really want to deliver {}x {}?": "Möchtest du wirklich {}x {} liefern?",
   "No open vessel takes this gem.": "Kein offenes Gefäß nimmt diese Gemme auf.",
+  "The selected vessel does not take this gem.": "Das gewählte Gefäß nimmt diese Gemme nicht auf.",
   "Vessel contains no gem": "Das Gefäß enthält keine Gemme",
   "Dust converted to slivers.": "Staub in Splitter umgewandelt.",
   "Slivers converted to an exalted core.": "Splitter in einen erhabenen Kern umgewandelt.",

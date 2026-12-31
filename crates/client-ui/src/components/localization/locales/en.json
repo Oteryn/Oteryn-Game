@@ -1737,6 +1737,7 @@
   "Do you really want to deliver {}x item {}?": "Do you really want to deliver {}x item {}?",
   "Do you really want to deliver {}x {}?": "Do you really want to deliver {}x {}?",
   "No open vessel takes this gem.": "No open vessel takes this gem.",
+  "The selected vessel does not take this gem.": "The selected vessel does not take this gem.",
   "Vessel contains no gem": "Vessel contains no gem",
   "Dust converted to slivers.": "Dust converted to slivers.",
   "Slivers converted to an exalted core.": "Slivers converted to an exalted core.",

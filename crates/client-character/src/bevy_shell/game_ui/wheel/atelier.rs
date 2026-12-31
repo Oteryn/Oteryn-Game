@@ -302,20 +302,21 @@ fn details(panel: &WheelPanel, state: &State) -> Option<Details> {
     let vessels = wording::vessels(panel);
     let slot = |found: Option<usize>| found.and_then(|slot| u8::try_from(slot).ok());
     let held = slot(vessels.iter().position(|vessel| vessel.gem == Some(gem.id)));
-    // The vessel the player chose, else an empty one, else the first one that takes the gem.
+    // Only the vessel the player chose; without one an empty vessel, else the first that takes
+    // the gem.
     // The four vessels of an older server belong to the gem's domain.
     let fits = |index: usize| {
         vessels.get(index).is_some_and(|vessel| {
             vessel.takes(gem.quality) && (panel.atelier_v2 || usize::from(gem.domain) == index)
         })
     };
-    let target = state
-        .gems
-        .vessel
-        .map(usize::from)
-        .filter(|index| fits(*index))
-        .or_else(|| (0..vessels.len()).find(|index| fits(*index) && vessels[*index].gem.is_none()))
-        .or_else(|| (0..vessels.len()).find(|index| fits(*index)));
+    let target = if let Some(chosen) = state.gems.vessel.map(usize::from) {
+        Some(chosen).filter(|index| fits(*index))
+    } else {
+        (0..vessels.len())
+            .find(|index| fits(*index) && vessels[*index].gem.is_none())
+            .or_else(|| (0..vessels.len()).find(|index| fits(*index)))
+    };
     let offer = panel
         .reshape_offer
         .filter(|offer| offer.gem == gem.id)
@@ -559,7 +560,13 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
             gem.ready && gem.offer.is_none() && gem.target.is_some(),
         );
         let hint = gem.target.map_or_else(
-            || tr!("No open vessel takes this gem.").to_owned(),
+            || {
+                if draw.state.gems.vessel.is_some() {
+                    tr!("The selected vessel does not take this gem.").to_owned()
+                } else {
+                    tr!("No open vessel takes this gem.").to_owned()
+                }
+            },
             |slot| lfmt!("Puts the gem into vessel {}.", slot + 1),
         );
         commands.entity(entity).try_insert(HoverText(hint));

@@ -1737,6 +1737,7 @@
   "Do you really want to deliver {}x item {}?": "Czy na pewno oddać {}x przedmiot {}?",
   "Do you really want to deliver {}x {}?": "Czy na pewno oddać {}x {}?",
   "No open vessel takes this gem.": "Żadne otwarte naczynie nie przyjmie tego klejnotu.",
+  "The selected vessel does not take this gem.": "Wybrane naczynie nie przyjmie tego klejnotu.",
   "Vessel contains no gem": "Naczynie jest puste",
   "Dust converted to slivers.": "Zamieniono pył na odłamki.",
   "Slivers converted to an exalted core.": "Zamieniono odłamki na rdzeń.",

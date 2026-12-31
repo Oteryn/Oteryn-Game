@@ -1737,6 +1737,7 @@
   "Do you really want to deliver {}x item {}?": "¿Seguro que quieres entregar {}x objeto {}?",
   "Do you really want to deliver {}x {}?": "¿Seguro que quieres entregar {}x {}?",
   "No open vessel takes this gem.": "Ningún recipiente abierto admite esta gema.",
+  "The selected vessel does not take this gem.": "El recipiente elegido no admite esta gema.",
   "Vessel contains no gem": "El recipiente no contiene gema",
   "Dust converted to slivers.": "Polvo convertido en esquirlas.",
   "Slivers converted to an exalted core.": "Esquirlas convertidas en un núcleo exaltado.",
