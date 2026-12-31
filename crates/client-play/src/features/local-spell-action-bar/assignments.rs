@@ -237,10 +237,13 @@ pub(crate) struct ItemCooldownRead {
         oteryn_client_runtime::world_interaction::Target,
         oteryn_client_runtime::world_interaction::Selection,
     )>,
+    pub cursor_place: CursorPlace,
+    /// The learned spell of the slot at the press, when `action` is `None`.
+    pub spell: Option<NonZeroU32>,
 }
 /// What the pointer is on, for the items used at the cursor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum CursorPlace {
+pub enum CursorPlace {
     #[default]
     Tile,
     /// The tile of the own character, whom the creatures in view leave out.

@@ -223,12 +223,22 @@ impl PlayView {
         if self.inputs.is_empty() && self.steps.wanted.is_none() {
             self.chase_cancelled = false;
         }
+        self.send_inputs(link);
+        self.pump_step(link).map_err(|_| TickError::Render)
+    }
+
+    /// A spell key goes out at once: a hotkey pressed after it must not reach the server first.
+    pub fn cast_now(&mut self, link: &PlayLink, spell: std::num::NonZeroU32) {
+        self.cast(spell);
+        self.send_inputs(link);
+    }
+
+    /// Sends the queued presses and clicks that wait for nothing.
+    fn send_inputs(&mut self, link: &PlayLink) {
         // A walk target waits for the answer to the last one without holding the rest.
         let mut waiting_walk = None;
         while let Some(&input) = self.inputs.front() {
-            if link.bar_activation_pending()
-                || (matches!(input, Input::Cast(_)) && link.bar_item_read_pending())
-            {
+            if link.bar_activation_pending() {
                 break;
             }
             match input {
@@ -250,6 +260,5 @@ impl PlayView {
         if let Some(walk) = waiting_walk {
             self.inputs.push_front(walk);
         }
-        self.pump_step(link).map_err(|_| TickError::Render)
     }
 }

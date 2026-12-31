@@ -12,6 +12,7 @@ pub struct BarFallback {
     /// What the slot held at the press; an edit elsewhere on the bar does not cancel the rest.
     pub action: Option<crate::play::BarAction>,
     pub cursor: Option<(Target, Selection)>,
+    pub cursor_place: crate::play::CursorPlace,
 }
 
 /// An NPC shop intent paired with the mailbox request that authorized it.

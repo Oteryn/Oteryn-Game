@@ -191,10 +191,16 @@ fn back_walks_through_the_pages_of_the_boss_window() -> TestResult {
             go(&mut client, Subject::Character, Subject::Bosstiary)?;
             let first = client.app.world().non_send::<HostOwner>().boss_tab;
             let shown = |app: &App, page| app.world().non_send::<HostOwner>().boss_tab == page;
-            client.click("the boss slots", |app| boss_page(app, BossTab::Slots))?;
-            client.wait("the boss slots", |app| shown(app, BossTab::Slots))?;
+            // Each of the three boss icons of the strip opens the window at its own page.
+            let other = if first == BossTab::Slots {
+                BossTab::Catalogue
+            } else {
+                BossTab::Slots
+            };
+            client.click("the other boss page", |app| boss_page(app, other))?;
+            client.wait("the other boss page", |app| shown(app, other))?;
             client.click("Back", |app| button_captioned(app, "Back"))?;
-            client.wait("the page before the slots", |app| shown(app, first))?;
+            client.wait("the page before the other", |app| shown(app, first))?;
             assert_eq!(open_tab(&mut client.app), Some(Subject::Bosstiary));
             client.click("Back", |app| button_captioned(app, "Back"))?;
             client.wait("the tab before the boss window", |app| {

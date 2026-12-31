@@ -117,11 +117,10 @@ impl Outbox {
             if refreshed == Some(true) {
                 return Ok(None);
             }
-            let remaining = until
-                .checked_duration_since(tokio::time::Instant::now())
-                .ok_or(oteryn_session::SessionError::Timeout(
-                    "NPC shop quote refresh",
-                ))?;
+            let Some(remaining) = until.checked_duration_since(tokio::time::Instant::now()) else {
+                // A later catalogue still arrives as an ordinary push; the session is well.
+                return Ok(None);
+            };
             session
                 .serve(remaining.min(Duration::from_millis(20)))
                 .await?;
@@ -156,7 +155,11 @@ impl Outbox {
             Ok(None)
         };
         // A failed exchange can hand the session to an activity scope transition.
-        let publish_events = refresh.is_ok() && balances.is_ok();
+        // Without such a transition play goes on, also after an unanswered request.
+        let publish_events = [refresh.as_ref().err(), balances.as_ref().err()]
+            .into_iter()
+            .flatten()
+            .all(|error| matches!(error, oteryn_session::SessionError::LogoutInterrupted { .. }));
         if publish_events {
             events.extend(session.drain());
         }

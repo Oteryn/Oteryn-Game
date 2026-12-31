@@ -298,7 +298,8 @@ fn the_guilds_of_a_list_are_saved_after_the_window_closed() -> TestResult {
             }
             members_saved(&mut live, 4, vec![FRIEND])?;
             if reopened {
-                sale(&mut live, &HouseSaleRequest::catalogue(String::new()))?;
+                let own_list = sale(&mut live, &HouseSaleRequest::catalogue(String::new()))?;
+                own_houses(&mut live, own_list, Vec::new(), false)?;
             }
             let (_, payload) = live.request(COMMAND_TYPE_HOUSE_GUILD_ACL)?;
             let intent = decode_house_guild_acl(&payload).map_err(|error| format!("{error:?}"))?;

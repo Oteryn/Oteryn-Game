@@ -425,6 +425,8 @@ mod tests {
             activate: true,
             ready: false,
             cursor: None,
+            cursor_place: Default::default(),
+            spell: None,
         };
         mailbox.bar_actions.item_cooldown_read = Some(read());
         mailbox.bar_actions.deferred_presses.push_back(read());

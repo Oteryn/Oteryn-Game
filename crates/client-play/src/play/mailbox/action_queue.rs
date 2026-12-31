@@ -147,7 +147,12 @@ impl Mailbox {
                     register_move(self, commands, request, Feedback::Item);
                 }
                 Some(Queued::Bulk(requests)) => {
-                    bulk::register(self, commands, requests);
+                    // The mark of a move asked for later must not refuse this earlier transfer.
+                    let later = std::mem::take(&mut self.item_movement.pending);
+                    if !bulk::register(self, commands, requests) {
+                        self.item_movement.pending = later;
+                        self.item_movement.feedback = Some(tr!("Not sent. Try again."));
+                    }
                 }
                 Some(Queued::Command(command)) => {
                     if commands.send(command).is_err() {

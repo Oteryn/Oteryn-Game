@@ -89,11 +89,13 @@ impl PlayView {
             ReplyFailure::Refused => tr!("The server refused the death occurrence query."),
             ReplyFailure::Invalid => tr!("The server sent an invalid death occurrence reply."),
             ReplyFailure::Expired => tr!("The death occurrence reply has expired."),
+            ReplyFailure::Unanswered => tr!("The server did not answer the death occurrence query."),
         });
         let report_feedback = self.death.report_failure.map(|failure| match failure {
             ReplyFailure::Refused => tr!("The server refused the death report query."),
             ReplyFailure::Invalid => tr!("The server sent an invalid death report reply."),
             ReplyFailure::Expired => tr!("The death report reply has expired."),
+            ReplyFailure::Unanswered => tr!("The server did not answer the death report query."),
         });
         let protection_feedback = self
             .death

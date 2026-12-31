@@ -162,6 +162,10 @@ pub fn project(
         Some(VipPresenceStatus::Offline) => 2,
         _ => 1,
     };
+    let groups = snapshot
+        .as_ref()
+        .map(Snapshot::all_groups)
+        .unwrap_or_default();
     let mut order = Vec::new();
     for (entity, row, mut node) in &mut rows {
         let Some(contact) = contacts.get(&row.entry).copied() else {
@@ -177,9 +181,7 @@ pub fn project(
             node.display = display;
         }
         let group_name = row.group.and_then(|id| {
-            snapshot
-                .as_ref()?
-                .groups
+            groups
                 .iter()
                 .find(|group| group.group == id)
                 .map(|group| group.name.as_str())
@@ -245,7 +247,7 @@ pub fn project(
         let id = contacts
             .get(&icon.0)
             .and_then(|c| c.icon)
-            .filter(|id| *id <= 19);
+            .filter(|id| *id <= super::model::MOST_ICON);
         let rect = id.map(|id| Rect::new(f32::from(id) * 12., 0., f32::from(id + 1) * 12., 12.));
         let color = if id.is_some() {
             Color::WHITE

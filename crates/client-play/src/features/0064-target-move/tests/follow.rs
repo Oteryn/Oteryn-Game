@@ -70,3 +70,32 @@ fn the_follow_key_ends_the_following_of_the_same_creature() -> Result<(), Box<dy
     }
     Ok(())
 }
+
+#[test]
+fn an_attack_ends_the_following_that_the_server_ends_with_it() {
+    let (link, _commands, _) = play_channel();
+    enable_combat(&link);
+    let followed = EntityRef {
+        identity: [3; 16],
+        generation: 7,
+    };
+    for attack in [true, false] {
+        crate::play::mailbox::lock(&link.mailbox)
+            .actor_live_state
+            .follow = Some(Ok(Some(followed)));
+        link.request_combat(if attack {
+            crate::combat_input::CombatCommand::Attack(EntityRef {
+                identity: [4; 16],
+                generation: 1,
+            })
+        } else {
+            crate::combat_input::CombatCommand::Modes(oteryn_session::FightModes::DEFAULT)
+        });
+        assert_eq!(
+            crate::play::mailbox::lock(&link.mailbox)
+                .actor_live_state
+                .follow_target(),
+            (!attack).then_some(followed)
+        );
+    }
+}

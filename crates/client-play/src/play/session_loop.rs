@@ -110,7 +110,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
             read_initial_features = true;
         }
-        if !outbox.logout_pending() && std::mem::take(&mut read_initial_features) {
+        if !outbox.logout_waits() && std::mem::take(&mut read_initial_features) {
             // An initial recovery receipt clears the admission mailbox. Wait for
             // the destination to be presented and initialized before querying.
             if query_returner && let Some(id) = outbox.register_initial_returner() {
@@ -141,8 +141,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
         }
         let scope_waiting = outbox.scope_waiting();
-        if !scope_waiting && !outbox.logout_pending() && std::mem::take(&mut read_command_receipts)
-        {
+        if !scope_waiting && !outbox.logout_waits() && std::mem::take(&mut read_command_receipts) {
             let recovered = async {
                 outbox.recover_npc_sale(&mut session).await?;
                 outbox.recover_bed_sleep(&mut session).await
@@ -167,7 +166,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             publish(&mut session, &outbox, &mut held);
         }
         if !scope_waiting
-            && !outbox.logout_pending()
+            && !outbox.logout_waits()
             && let Some(id) = proficiency_admission.register(&outbox)
         {
             match admitted_exchange(&mut session, &outbox, &mut held, &mut modal, id).await {
@@ -179,17 +178,20 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
             }
         }
-        if !scope_waiting && !outbox.logout_pending() {
+        if !scope_waiting && !outbox.logout_waits() {
             modal.drive_registered();
         }
-        if !scope_waiting && !outbox.logout_pending() && session.feature_selected(451) {
+        if !scope_waiting && !outbox.logout_waits() && session.feature_selected(451) {
             outbox.register_personal_map_marks();
         }
 
-        if !outbox.logout_pending() {
+        if !outbox.logout_waits() {
             outbox.register_server_info_quest_observation();
         }
-        let (exchange, command) = if let Some(exchange) = outbox.next_registered_exchange() {
+        let (exchange, command) = if let Some(exchange) = (!outbox.logout_carried())
+            .then(|| outbox.next_registered_exchange())
+            .flatten()
+        {
             (Some(exchange), None)
         } else {
             outbox.enqueue_eligible_ordered_exchange();

@@ -7,7 +7,7 @@ use super::mailbox::{
 };
 use super::{PlayLink, mailbox::lock, step_direction};
 use crate::input::StepDir;
-use oteryn_session::{StepDirection, StepDisposition, StepOutcome};
+use oteryn_session::{CommandStatus, StepDirection, StepDisposition, StepOutcome};
 use tokio::time::Instant;
 
 #[derive(Debug)]
@@ -32,6 +32,19 @@ impl StepAttempt {
             recovery: None,
             projection: Box::new(self),
         }
+    }
+}
+
+fn unanswered() -> StepOutcome {
+    StepOutcome {
+        command_id: 0,
+        status: CommandStatus::Rejected,
+        disposition: StepDisposition::Rejected,
+        step_wait_ms: 0,
+        result_server_sequence: 0,
+        world_spatial_delta: None,
+        world_object_overlay_delta: None,
+        gate_message_id: None,
     }
 }
 
@@ -72,10 +85,18 @@ impl ExchangeProjection for StepAttempt {
         outcome: ExchangeOutcome,
         _: bool,
     ) {
-        if outcome == ExchangeOutcome::Released(Release::Stale)
-            && let Some(last) = self.last.take()
-        {
-            mailbox.apply_step_outcome(*last);
+        match outcome {
+            ExchangeOutcome::Released(Release::Stale) => {
+                if let Some(last) = self.last.take() {
+                    mailbox.apply_step_outcome(*last);
+                }
+            }
+            // No answer will come. The step counts as refused, so the keys move the player
+            // again; if the server did take it, its own delta places the player.
+            ExchangeOutcome::Released(Release::Uncertain) => {
+                mailbox.apply_step_outcome(self.last.take().map_or_else(unanswered, |last| *last));
+            }
+            _ => {}
         }
     }
 

@@ -127,6 +127,8 @@ fn restore(link: &crate::play::PlayLink, modes: SavedCombatModes, live: SavedCom
         if link.commands.send(PlayCommand::Battle(command)).is_err() {
             mailbox.battle.pending = false;
             mailbox.battle.pending_command = None;
+        } else {
+            mailbox.battle.sending(command);
         }
     }
 }

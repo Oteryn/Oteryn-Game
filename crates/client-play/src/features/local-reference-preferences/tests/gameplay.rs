@@ -289,3 +289,61 @@ fn stow_prompt_defaults_on_for_old_files_and_round_trips_off()
     assert!(!saved.gameplay.confirm_stow_container);
     Ok(())
 }
+
+/// Walking stops the chase with a command that names every mode; it must not undo a newer one.
+#[test]
+fn a_walk_keeps_the_secure_mode_that_waits_for_its_answer() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::combat_input::{CombatCommand, PlayCommand};
+    use oteryn_session::{ActorCombatState, ChaseMode, FightModes};
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    let modes = FightModes {
+        chase: ChaseMode::Chase,
+        secure: true,
+        ..FightModes::DEFAULT
+    };
+    outbox.battle_publish(
+        Some(ActorCombatState {
+            target: Some(oteryn_session::EntityRef {
+                identity: [7; 16],
+                generation: 1,
+            }),
+            modes,
+            in_fight: true,
+        }),
+        Some(0),
+        &[],
+    );
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.properties.pvp_expert.selected = true;
+        mailbox.properties.pvp_expert.fields = [
+            (modes.fight_mode as u32).to_string(),
+            (modes.chase as u32).to_string(),
+            "0".into(),
+            "0".into(),
+        ];
+    }
+    link.pvp_expert_request(oteryn_client_ui::pvp_expert::Intent::Apply);
+    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+    let mut play = view()?;
+    play.arrow(crate::input::StepDir::North);
+    play.tick(&link).map_err(|_| "tick failed")?;
+    let PlayCommand::Combat(CombatCommand::Modes(sent)) = commands.try_recv()? else {
+        return Err("the walk did not stop the chase".into());
+    };
+    assert_eq!(
+        sent,
+        FightModes {
+            chase: ChaseMode::Stand,
+            secure: false,
+            ..modes
+        }
+    );
+    assert_eq!(
+        link.battle_panel().combat.map(|combat| combat.modes.chase),
+        Some(ChaseMode::Stand),
+        "the next mode button would bring the chase back"
+    );
+    Ok(())
+}

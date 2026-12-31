@@ -69,6 +69,8 @@ pub(super) fn begin(
         activate,
         ready: false,
         cursor: mailbox.bar_actions.cursor.clone(),
+        cursor_place: mailbox.bar_actions.cursor_place,
+        spell: None,
     };
     if activate && activation_pending(mailbox) {
         defer(mailbox, request);
@@ -81,6 +83,7 @@ pub(super) fn begin(
         if activate && pending.slot == slot && pending.action == request.action {
             pending.activate = true;
             pending.cursor = request.cursor;
+            pending.cursor_place = request.cursor_place;
         } else if activate {
             defer(mailbox, request);
         }
@@ -116,7 +119,10 @@ pub(in crate::play) fn spell_waits(link: &PlayLink, slot: NonZeroU32) -> bool {
     if mailbox.world_input_blocked() || !activation_pending(&mailbox) {
         return false;
     }
+    crate::play::feature_0287_actor_spell_catalog::view::resolve_archive_bindings(&mut mailbox);
+    let spell = mailbox.spell_bar.bar.spell(slot);
     let cursor = mailbox.bar_actions.cursor.clone();
+    let cursor_place = mailbox.bar_actions.cursor_place;
     defer(
         &mut mailbox,
         ItemCooldownRead {
@@ -126,6 +132,8 @@ pub(in crate::play) fn spell_waits(link: &PlayLink, slot: NonZeroU32) -> bool {
             activate: true,
             ready: false,
             cursor,
+            cursor_place,
+            spell,
         },
     );
     true
@@ -139,13 +147,17 @@ fn current(mailbox: &Mailbox, request: &ItemCooldownRead) -> bool {
             .0
             .get(&(request.slot.get() as usize - 1))
             == request.action.as_ref()
+        && (request.action.is_some() || mailbox.spell_bar.bar.spell(request.slot) == request.spell)
 }
 fn run(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, request: ItemCooldownRead) {
     let cursor = std::mem::replace(&mut mailbox.bar_actions.cursor, request.cursor);
+    let place = std::mem::replace(&mut mailbox.bar_actions.cursor_place, request.cursor_place);
     super::assignments::activate_without_item_read(mailbox, commands, request.slot);
     mailbox.bar_actions.cursor = cursor;
+    mailbox.bar_actions.cursor_place = place;
 }
 impl PlayLink {
+    #[cfg(any(test, feature = "test-support"))]
     pub(in crate::play) fn bar_item_read_pending(&self) -> bool {
         lock(&self.mailbox).bar_actions.item_cooldown_read.is_some()
     }

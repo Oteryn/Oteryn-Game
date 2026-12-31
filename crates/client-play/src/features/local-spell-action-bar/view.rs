@@ -29,7 +29,7 @@ mod slot_state;
 use crate::play::PlayView;
 use crate::spell::SPELL_SLOTS;
 pub(crate) use assignments::BarActionsState;
-pub(in crate::play) use assignments::CursorPlace;
+pub use assignments::CursorPlace;
 pub(in crate::play) use assignments::ItemCooldownRead;
 #[cfg(any(test, feature = "test-support"))]
 pub(in crate::play) use assignments::activate_shared as activate_extra_shared;

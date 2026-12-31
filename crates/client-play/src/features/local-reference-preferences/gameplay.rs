@@ -53,10 +53,12 @@ impl PlayView {
             && state.target.is_some()
             && state.modes.chase == oteryn_session::ChaseMode::Chase
         {
+            // The command names every mode: those the player just chose must not go back.
+            let modes = link.pending_pvp_modes().unwrap_or(state.modes);
             link.request_combat(crate::combat_input::CombatCommand::Modes(
                 oteryn_session::FightModes {
                     chase: oteryn_session::ChaseMode::Stand,
-                    ..state.modes
+                    ..modes
                 },
             ));
             self.chase_cancelled = true;

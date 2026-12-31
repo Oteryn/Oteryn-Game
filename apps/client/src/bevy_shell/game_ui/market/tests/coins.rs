@@ -117,6 +117,7 @@ fn coin_market_accept_requires_confirm_and_bound_session() -> TestResult {
     let confirm = named(&mut app, "coin_market.action.6")?;
     app.world_mut().trigger(Activate { entity: confirm });
     assert!(commands.try_recv().is_err());
+    app.update();
     let refresh = named(&mut app, "coin_market.action.0")?;
     app.world_mut().trigger(Activate { entity: refresh });
     assert_eq!(request(&mut commands)?, book);

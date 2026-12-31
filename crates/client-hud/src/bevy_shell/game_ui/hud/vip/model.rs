@@ -1,5 +1,7 @@
 //! Immutable projection of the canonical VIP response; absent metadata stays absent.
 use serde::Deserialize;
+/// The last contact icon that the server keeps; it lowers a higher number to this one.
+pub const MOST_ICON: u8 = 10;
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Contact {
     pub entry: u64,
@@ -12,7 +14,7 @@ pub struct Contact {
 impl Contact {
     pub fn editable(&self) -> bool {
         self.description.is_some()
-            && self.icon.is_some_and(|icon| icon <= 19)
+            && self.icon.is_some_and(|icon| icon <= MOST_ICON)
             && self.notify.is_some()
             && self.groups.as_ref().is_some_and(|groups| groups.len() <= 8)
     }
@@ -39,6 +41,20 @@ pub struct Snapshot {
     pub shown: Option<bool>,
 }
 impl Snapshot {
+    /// The groups a contact may belong to: the three that every account has and the own ones.
+    /// The server lists only the own ones, numbered from 4.
+    pub fn all_groups(&self) -> Vec<Group> {
+        let mut groups: Vec<_> = [(1, "Enemies"), (2, "Friends"), (3, "Trading Partners")]
+            .into_iter()
+            .filter(|(id, _)| self.groups.iter().all(|group| group.group != *id))
+            .map(|(group, name)| Group {
+                group,
+                name: super::vip_label(name).into(),
+            })
+            .collect();
+        groups.extend(self.groups.iter().cloned());
+        groups
+    }
     pub fn read(panel: &oteryn_client_ui::vip::VipPanel) -> Result<Self, &'static str> {
         let raw = panel.view.as_deref().ok_or("Loading VIP list…")?;
         let value: Self =

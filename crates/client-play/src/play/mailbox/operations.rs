@@ -184,7 +184,11 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         if !mailbox.world_input_blocked() {
             mailbox.cancel_walk_for_combat(command);
-            let _ = self.commands.send(PlayCommand::Combat(command));
+            let sent = self.commands.send(PlayCommand::Combat(command)).is_ok();
+            if sent && matches!(command, CombatCommand::Modes(_)) {
+                // The next mode button starts from these modes.
+                mailbox.battle.sending(command);
+            }
         }
     }
 

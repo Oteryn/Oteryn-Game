@@ -120,7 +120,7 @@ pub(super) fn activate(
                 groups: contact.as_ref().and_then(|entry| entry.groups.clone()),
                 contact,
                 group: None,
-                catalog: snapshot.groups,
+                catalog: snapshot.all_groups(),
                 feedback: String::new(),
             });
         }
@@ -167,7 +167,7 @@ pub(super) fn activate(
                 .filter(|draft| draft.serial == serial && current(&owner, draft))
                 && let Some(icon) = draft.icon.as_mut()
             {
-                *icon = icon.saturating_add_signed(delta).min(19);
+                *icon = icon.saturating_add_signed(delta).min(model::MOST_ICON);
             }
         }
         Action::Notify(serial) => {

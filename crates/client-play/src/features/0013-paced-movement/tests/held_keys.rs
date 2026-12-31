@@ -387,3 +387,33 @@ fn a_joystick_against_a_creature_stops_the_route_of_the_server_once() -> TestRes
     );
     Ok(())
 }
+
+#[test]
+fn a_step_without_an_answer_lets_the_player_walk_again() -> TestResult {
+    use oteryn_session::SessionError;
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    let mut view = standing([0; 8], &[])?;
+    view.arrow(StepDir::East);
+    view.tick(&link).map_err(|_| "tick")?;
+    let crate::combat_input::PlayCommand::RegisteredExchange { epoch, serial } =
+        commands.try_recv()?
+    else {
+        return Err("no step".into());
+    };
+    let step = outbox
+        .take_ordered_exchange(epoch, serial)
+        .ok_or("the step")?;
+    let given_up =
+        outbox.hold_registered_reply(step.id, Err(SessionError::LogoutInterrupted { sent: true }));
+    assert!(given_up.is_err());
+    view.tick(&link).map_err(|_| "tick")?;
+    assert!(!view.in_flight, "the step still waits for an answer");
+    view.steps.unlock();
+    view.arrow(StepDir::South);
+    view.tick(&link).map_err(|_| "tick")?;
+    assert_eq!(
+        link.fixture_step_command(commands.try_recv()?),
+        Some(StepDir::South)
+    );
+    Ok(())
+}

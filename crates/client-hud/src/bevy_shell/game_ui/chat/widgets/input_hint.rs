@@ -135,21 +135,25 @@ pub fn placeholder(
 pub(in crate::bevy_shell::game_ui::chat) fn composer_feedback(
     owner: NonSend<HostOwner>,
     time: Option<Res<Time<Real>>>,
-    mut shown: Local<(String, std::time::Duration)>,
+    mut shown: Local<(String, std::time::Duration, u64)>,
     mut widgets: Query<(&mut Text, &mut Node), With<ComposerFeedback>>,
 ) {
     let now = time.map(|time| time.elapsed()).unwrap_or_default();
-    let value = owner
-        .play
-        .as_ref()
-        .map(|play| play.link.chat_panel())
+    let panel = owner.play.as_ref().map(|play| play.link.chat_panel());
+    let refusals = panel.as_ref().map_or(0, |panel| panel.console.refusals);
+    let value = panel
         .filter(|panel| panel.console.presentation.feedback && panel.console.filters.information)
         .and_then(|panel| panel.feedback)
         .unwrap_or_default();
-    if shown.0 != value {
+    // The same refusal of a second line is shown again.
+    if shown.0 != value || shown.2 != refusals {
         // As long as OTClient shows a status message of this length.
         let visible = (value.chars().count() as u64 * 50).max(4000);
-        *shown = (value, now + std::time::Duration::from_millis(visible));
+        *shown = (
+            value,
+            now + std::time::Duration::from_millis(visible),
+            refusals,
+        );
     }
     let display = if shown.0.is_empty() || now >= shown.1 {
         Display::None

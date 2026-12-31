@@ -35,6 +35,7 @@ pub(super) enum ReplyFailure {
     Refused,
     Invalid,
     Expired,
+    Unanswered,
 }
 
 impl ReplyFailure {
@@ -484,9 +485,24 @@ fn accepted(result: &GatedCommandResult) -> bool {
 }
 
 impl DeathState {
-    /// The session stopped this query before its answer: the next poll asks again.
-    pub(in crate::play) fn query_dropped(&mut self, route: FeatureRoute) {
+    /// The session stopped this query before its answer: the next poll asks again. A query the
+    /// server left `unanswered` is not repeated by itself.
+    pub(in crate::play) fn query_dropped(&mut self, route: FeatureRoute, unanswered: bool) {
         if !std::mem::take(&mut self.pending) {
+            return;
+        }
+        if unanswered {
+            match (route, &mut self.occurrence_query) {
+                (FeatureRoute::DeathOccurrence, Some((_, query))) => {
+                    *query = OccurrenceQuery::Finished;
+                    self.occurrence_failure = Some(ReplyFailure::Unanswered);
+                }
+                (FeatureRoute::DeathReport, _) => {
+                    self.report_finished = true;
+                    self.report_failure = Some(ReplyFailure::Unanswered);
+                }
+                _ => {}
+            }
             return;
         }
         if route == FeatureRoute::DeathOccurrence {

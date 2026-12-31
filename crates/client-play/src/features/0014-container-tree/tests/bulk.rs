@@ -357,3 +357,43 @@ fn move_contents_during_a_step_goes_out_after_its_answer() -> Result<(), Box<dyn
     assert_eq!(requests[0].source, item.handle);
     Ok(())
 }
+
+#[test]
+fn a_drag_after_move_contents_does_not_lose_the_transfer() -> Result<(), Box<dyn std::error::Error>>
+{
+    use oteryn_session::container_tree::{ContainerView, ContainerViews};
+    let (link, mut commands, outbox) = play_channel();
+    let view = |view_id, handle: u64, entries| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(ContainerView {
+            view_id,
+            container_handle: handle.try_into()?,
+            parent_handle: None,
+            capacity: 20,
+            entries,
+            browse: None,
+        })
+    };
+    let item = oteryn_session::ItemEntry {
+        appearance_id: 0,
+        handle: 11.try_into()?,
+        item_definition_ref: 42.try_into()?,
+        count: 7.try_into()?,
+        sub_type: 0,
+    };
+    outbox.container_initialize(Some(ContainerViews {
+        views: vec![view(0, 10, vec![item])?, view(1, 20, vec![])?],
+    }));
+    assert!(link.container_activate(0));
+    assert!(link.try_ordered_step(crate::input::StepDir::East));
+    commands.try_recv()?;
+    assert!(link.container_move_all_to(1));
+    // The mark that a drag behind the transfer sets while it waits.
+    crate::play::mailbox::lock(&link.mailbox).item_movement.pending = true;
+    outbox.stepped(moved_to(101, 200, 0));
+    let _ = link.poll();
+    let requests = outbox
+        .fixture_bulk_requests(commands.try_recv()?)
+        .ok_or("the transfer was lost")?;
+    assert_eq!(requests.len(), 1);
+    Ok(())
+}

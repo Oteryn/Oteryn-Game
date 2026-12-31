@@ -12,6 +12,7 @@ pub(super) fn settle_mechanic(
     mailbox: &mut Mailbox,
     command: &ServerMechanicCommand,
     text: &'static str,
+    unanswered: bool,
 ) {
     match MechanicRoute::of(command) {
         MechanicRoute::BrowseField => {
@@ -65,7 +66,8 @@ pub(super) fn settle_mechanic(
         MechanicRoute::TeamFinder => {
             let panel = &mut mailbox.discovery.teams;
             // A shown page follows the server's changes by itself.
-            panel.refresh_due |= panel.pending == Some(TEAM_PAGE_QUERY)
+            panel.refresh_due |= !unanswered
+                && panel.pending == Some(TEAM_PAGE_QUERY)
                 && !panel.later_page
                 && panel.result.is_some();
             settle(&mut panel.pending, &mut panel.feedback, text);

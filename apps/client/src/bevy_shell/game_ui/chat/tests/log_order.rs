@@ -182,6 +182,15 @@ fn an_unsent_line_is_explained_for_four_seconds_and_not_in_the_log() -> TestResu
         assert!(!shows(&live.client.app, ANSWER));
         live.client.wait("the answer to pass", |app| {
             overlay(app).is_some_and(|(_, display)| display == Display::None)
+        })?;
+        {
+            let play = Live::play(&live.client.app).ok_or("play")?;
+            crate::play::feature_0007_chat::protocol::edit_chat_fixture(&play.link, |panel| {
+                panel.console.refusals += 1;
+            });
+        }
+        live.client.wait("the same answer to the next line", |app| {
+            overlay(app) == Some((ANSWER.into(), Display::Flex))
         })
     })
 }

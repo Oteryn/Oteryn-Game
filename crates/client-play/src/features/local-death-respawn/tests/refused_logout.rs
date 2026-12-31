@@ -53,6 +53,25 @@ fn a_new_death_is_reported_while_an_older_query_has_no_answer() -> Result {
     Ok(())
 }
 
+/// Play goes on; a query that repeats itself would hold every command behind its next wait.
+#[test]
+fn a_death_query_the_server_left_unanswered_is_not_repeated() -> Result {
+    use crate::play::mailbox::{lock, logout::unsent::Fate};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.death_protection_initialize(true);
+    outbox.death_report_extensions(true, false, false);
+    let query = outbox.death_command(&mut commands)?;
+    assert_eq!(query, protection_query());
+    lock(&link.mailbox).settle_unsent(query, Fate::Unknown);
+    assert!(outbox.death_command(&mut commands).is_err());
+    push_respawn(&outbox, Some(receipt_id(3)));
+    let query = outbox.death_command(&mut commands)?;
+    assert_eq!(query, report_query());
+    lock(&link.mailbox).settle_unsent(query, Fate::Unknown);
+    assert!(outbox.death_command(&mut commands).is_err());
+    Ok(())
+}
+
 /// The worker took the query, and the logout fence stopped its first write.
 fn stopped_query(prepare: impl FnOnce(&Fixture) -> Result) -> std::result::Result<Fixture, String> {
     let fixture = Fixture::new();

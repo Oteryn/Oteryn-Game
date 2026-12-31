@@ -27,6 +27,7 @@ pub(super) fn activate_multi(
             scope: mailbox.bar_actions.scope,
             action: mailbox.bar_actions.saved.0.get(&slot).cloned(),
             cursor: mailbox.bar_actions.cursor.clone(),
+            cursor_place: mailbox.bar_actions.cursor_place,
         })
     });
     activate_action(mailbox, commands, action, fallback);
@@ -44,10 +45,15 @@ impl crate::play::Outbox {
         };
         let (commands, mut queued) = tokio::sync::mpsc::unbounded_channel();
         let cursor = std::mem::replace(&mut mailbox.bar_actions.cursor, fallback.cursor);
+        let place = std::mem::replace(
+            &mut mailbox.bar_actions.cursor_place,
+            fallback.cursor_place,
+        );
         with_notice(&mut mailbox, |mailbox| {
             activate_multi(mailbox, &commands, fallback.slot, fallback.next, actions);
         });
         mailbox.bar_actions.cursor = cursor;
+        mailbox.bar_actions.cursor_place = place;
         queued.try_recv().ok()
     }
 }

@@ -562,6 +562,15 @@ impl<S: SessionStream> Session<S> {
             .send_registered_result(COMMAND_TYPE_ITEM_MOVE_INTENT, &payload, progress)
             .await;
         let result = self.poison_on_error(result)?;
+        if result.is_busy() {
+            return Ok((
+                result.command_id,
+                item_movement::MoveResponse {
+                    outcome: ItemMoveOutcome::Rejected,
+                    detail: None,
+                },
+            ));
+        }
         let reply = (|| {
             let (payload, detail) = if self
                 .is_selected(refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1)

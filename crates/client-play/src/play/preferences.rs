@@ -11,7 +11,7 @@ pub use super::feature_local_reference_preferences::settings::{
     help_text, preference_bindings, rescale_ui_rect, scale_ui_rect, screenshot,
 };
 pub use super::feature_local_spell_action_bar::view::{
-    BarAction, BarDock, BarGesture, BarLayout, ItemUseMode, SpellAim,
+    BarAction, BarDock, BarGesture, BarLayout, CursorPlace, ItemUseMode, SpellAim,
 };
 
 /// Persisted passive names are stable. Readers map unrecognized names to `Unknown`

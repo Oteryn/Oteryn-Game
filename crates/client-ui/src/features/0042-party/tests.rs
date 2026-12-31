@@ -17,6 +17,48 @@ fn result(disposition: party::PartyDisposition) -> party::PartyResult {
     }
 }
 
+/// Kick and Pass leader do not act on a member that a list filter took away.
+#[test]
+fn hiding_a_members_row_ends_its_selection() {
+    let mut state = result(party::PartyDisposition::Ok);
+    state.members.push(party::PartyEntry {
+        channel: None,
+        list: vec![party::PartyListEntity {
+            entity: EntityRef {
+                identity: [8; 16],
+                generation: 1,
+            },
+            name: "Member".into(),
+            vocation: 1,
+            summon: false,
+            distance: 1,
+            health_percent: Some(100),
+            mana_percent: Some(100),
+            skull: Some(0),
+            portrait: None,
+            portrait_colours: [[0; 3]; 4],
+        }],
+        handle: 8,
+        name: "Member".into(),
+        leader: false,
+        expires_at: 0,
+        party_spell_remaining_ms: None,
+    });
+    let mut panel = PartyPanel {
+        selected: true,
+        own_character_name: "Leader".into(),
+        state: Some(state),
+        selected_member: Some(8),
+        ..PartyPanel::default()
+    };
+    panel.list_action(ListAction::ToggleGroup(6));
+    assert!(panel.can_manage_member(), "its own row is still shown");
+    panel.list_action(ListAction::ToggleGroup(1));
+    assert!(!panel.can_manage_member());
+    panel.list_action(ListAction::ToggleGroup(1));
+    assert!(!panel.can_manage_member(), "the player selects it again");
+}
+
 #[test]
 fn shared_xp_uses_existing_server_route() {
     let mut panel = PartyPanel {

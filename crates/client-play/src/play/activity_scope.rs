@@ -560,10 +560,12 @@ mod tests {
                 outbox.reset_unbound_scope();
             }
             assert!(!outbox.logout_pending());
+            assert!(outbox.logout_waits(), "reads of the client would go first");
             assert_eq!(outbox.scope_command(&receiver), Ok(PlayCommand::Logout));
             assert!(outbox.logout_pending());
             // It leaves once; a refusal does not repeat it.
             outbox.logout_refused(None);
+            assert!(!outbox.logout_waits());
             assert_eq!(outbox.scope_command(&receiver), Err(TryRecvError::Empty));
         }
     }

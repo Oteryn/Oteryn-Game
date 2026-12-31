@@ -449,7 +449,7 @@ impl HostOwner {
         play.view.aim_spell_input(&play.link, &routed);
         play.view.walk_input(&play.link, &routed);
         for spell in spells {
-            play.view.cast(spell);
+            play.view.cast_now(&play.link, spell);
         }
         if crate::input::logout_key(&routed) {
             // Without the player's own option the key does not ask. A stalled logout opens the

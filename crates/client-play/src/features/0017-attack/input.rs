@@ -200,6 +200,10 @@ impl crate::play::mailbox::Mailbox {
     fn replace_walk(&mut self) {
         oteryn_client_ui::target_move::cancel(&mut self.target_walk);
         self.held_walks_replaced = true;
+        // The server ends its follow route with the same command.
+        if let Some(Ok(followed)) = &mut self.actor_live_state.follow {
+            *followed = None;
+        }
     }
 }
 

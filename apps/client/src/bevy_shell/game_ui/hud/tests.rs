@@ -422,7 +422,7 @@ fn activating_current_battle_target_stops_attacking() -> TestResult {
     app.world_mut().trigger(Activate { entity: button });
     assert_eq!(
         commands.try_recv()?,
-        PlayCommand::Battle(CombatCommand::Stop)
+        PlayCommand::StopAttacking(row(7).entity)
     );
     Ok(())
 }
@@ -885,7 +885,7 @@ fn battle_unarmed_primary_click_toggles_attack() -> TestResult {
         primary_battle_click(&mut app, entity);
         match commands.try_recv()? {
             PlayCommand::Battle(CombatCommand::Attack(id)) => assert!(!attacking && id == target),
-            PlayCommand::Battle(CombatCommand::Stop) => assert!(attacking),
+            PlayCommand::StopAttacking(id) => assert!(attacking && id == target),
             _ => return Err("expected attack toggle".into()),
         }
         assert!(commands.try_recv().is_err());

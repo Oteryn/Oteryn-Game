@@ -44,6 +44,7 @@ impl PlayLink {
         let waiting = std::mem::take(&mut mailbox.chat.pending);
         if !enqueue_message(&mut mailbox, &self.commands, mode, "", Some(&completion)) {
             mailbox.chat.pending |= waiting;
+            mailbox.chat.console.refusals = mailbox.chat.console.refusals.wrapping_add(1);
             return None;
         }
         let retained = if mailbox.chat.text.starts_with('*') && mailbox.chat.text != text {

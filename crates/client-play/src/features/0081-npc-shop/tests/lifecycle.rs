@@ -24,6 +24,8 @@ struct ShopPeer {
     fail_request: bool,
     /// Purchase command ids the inventory reports; `Some` selects capability 629.
     delivered: Option<Vec<u64>>,
+    /// The server sends nothing: each wait lasts as long as it may.
+    idle: bool,
 }
 
 impl Default for ShopPeer {
@@ -37,6 +39,7 @@ impl Default for ShopPeer {
             calls: Vec::new(),
             fail_request: false,
             delivered: None,
+            idle: false,
         }
     }
 }
@@ -156,7 +159,10 @@ impl Stepper for ShopPeer {
         }))
     }
 
-    async fn serve(&mut self, _: Duration) -> Result<(), SessionError> {
+    async fn serve(&mut self, wait: Duration) -> Result<(), SessionError> {
+        if self.idle {
+            tokio::time::sleep(wait).await;
+        }
         if let Some(window) = self.late_window.take() {
             self.events
                 .push(window.await.map_err(|_| SessionError::SessionUnusable)?);
@@ -604,5 +610,38 @@ async fn purchase_attribution() -> TestResult {
     link.npc_trade_request(buy, 1);
     run(&outbox, &mut legacy, commands.try_recv()?).await?;
     assert_eq!(link.npc_shop_panel().live.purchase_text(), None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_quote_that_never_comes_ends_the_wait_but_not_the_session() -> TestResult {
+    tokio::time::pause();
+    let mut peer = ShopPeer {
+        reply: NpcIntentDisposition::Stale,
+        idle: true,
+        ..Default::default()
+    };
+    let (link, mut commands, outbox) = setup(&peer);
+    Entry::Trade.submit(&link);
+    run(&outbox, &mut peer, commands.try_recv()?).await?;
+    assert!(!is_pending(&link));
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_unanswered_balance_keeps_the_events_that_came_before_it() -> TestResult {
+    let (send, receive) = oneshot::channel();
+    let mut peer = ShopPeer {
+        balances: Some(receive),
+        ..Default::default()
+    };
+    let (link, mut commands, outbox) = setup(&peer);
+    Entry::SellAll.submit(&link);
+    peer.events.push(catalogue(8));
+    send.send(Err(SessionError::LogoutInterrupted { sent: true }))
+        .map_err(|_| "balance receiver dropped")?;
+    let _ = run(&outbox, &mut peer, commands.try_recv()?).await;
+    outbox.push(peer.drain());
+    assert_eq!(link.npc_shop_panel().live.quotes()[0].revision, 8);
     Ok(())
 }

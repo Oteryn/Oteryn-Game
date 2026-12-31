@@ -25,6 +25,10 @@ pub fn attach(
     definition: Option<u32>,
     panel: &TaskBoardPanel,
 ) {
+    if definition.is_some() {
+        // The right click belongs to the row also while its menu cannot open.
+        commands.entity(entity).try_insert(ContentMenu);
+    }
     if let Some(definition) = definition
         && panel.selected
         && !panel.pending
@@ -37,7 +41,6 @@ pub fn attach(
                     revision: state.revision,
                     definition,
                 },
-                ContentMenu,
                 Pickable::default(),
             ))
             .observe(delivery_market);

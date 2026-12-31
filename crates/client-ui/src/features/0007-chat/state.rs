@@ -124,6 +124,8 @@ pub struct Console {
     /// Counts the drafts lost with a selected channel that the server ended. An editor holding
     /// text from an older count clears it, and that text is not sent.
     pub drafts: u64,
+    /// Counts the lines that the client did not send, so the same reason is shown again.
+    pub refusals: u64,
     /// The latest of them still has to leave the composer text ([`ChatPanel::discard_ended_draft`]).
     draft_ended: bool,
     /// The latest NPC conversation, kept for the NPC tab after the conversation closed.
@@ -182,6 +184,7 @@ impl Default for Console {
             asked_at: None,
             barred_rooms: Default::default(),
             drafts: 0,
+            refusals: 0,
             draft_ended: false,
             npc_lines: Vec::new(),
             npc_serial: 0,

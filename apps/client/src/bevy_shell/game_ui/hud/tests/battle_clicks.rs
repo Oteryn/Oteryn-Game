@@ -155,7 +155,7 @@ fn clicking_a_battle_row_attacks_it_and_clicking_it_again_disengages() -> TestRe
     primary_battle_click(&mut app, button);
     assert!(matches!(
         commands.try_recv()?,
-        PlayCommand::Battle(CombatCommand::Stop)
+        PlayCommand::StopAttacking(id) if id == target.entity
     ));
     outbox.bevy_hud_fixture(&[other, target], None);
     app.update();

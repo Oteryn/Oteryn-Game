@@ -334,18 +334,18 @@ fn activate(
             if play.view.battle_row_use_with(&play.link, target) {
                 return;
             }
-            play.link.battle_request(
-                if play
-                    .link
-                    .battle_panel()
-                    .combat
-                    .is_some_and(|combat| combat.target == Some(target))
-                {
-                    Action::Stop
-                } else {
-                    Action::Attack(target)
-                },
-            );
+            let attacking = play
+                .link
+                .battle_panel()
+                .combat
+                .is_some_and(|combat| combat.target == Some(target));
+            if attacking {
+                // The server may refuse this target and keep the last one: only an attack on
+                // this creature ends.
+                play.link.request_context_combat(target, true);
+            } else {
+                play.link.battle_request(Action::Attack(target));
+            }
         }
         Command::Stop => play.link.battle_request(Action::Stop),
         Command::Fight(mode) => play.link.battle_request(Action::Fight(mode)),
@@ -621,10 +621,7 @@ pub struct VipMetadata {
     pub description: bool,
 }
 fn vip_icon_text(icon: Option<u8>) -> &'static str {
-    const ICONS: [&str; 20] = [
-        "", "♥", "☠", "ϟ", "⊕", "★", "$", "▲", "×", "✓", "●", "◆", "♠", "♣", "♦", "♫", "☼", "☾",
-        "⚑", "!",
-    ];
+    const ICONS: [&str; 11] = ["", "♥", "☠", "ϟ", "⊕", "★", "$", "▲", "×", "✓", "●"];
     icon.and_then(|index| ICONS.get(usize::from(index)).copied())
         .unwrap_or("")
 }

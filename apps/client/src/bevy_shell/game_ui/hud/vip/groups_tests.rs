@@ -220,3 +220,48 @@ fn vip_group_editor_waits_for_real_clipboard_and_cancel_discards_a_late_value() 
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+/// The server never lists the three groups that every account has.
+#[test]
+fn vip_contacts_use_the_groups_that_every_account_has() -> TestResult {
+    let (mut app, mut commands, outbox) = super::super::tests::app()?;
+    let raw = CONTACTS.replace(
+        r#""groups":[{"group":1,"name":"Friends"}]"#,
+        r#""groups":[{"group":4,"name":"Hunters"}]"#,
+    );
+    publish(&outbox, &raw, 4, VipPresenceStatus::Online);
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .vip_list
+        .grouped = true;
+    app.update();
+    app.update();
+    let shown = |app: &mut App, name: &str| {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == name)
+    };
+    assert!(shown(&mut app, "Enemies"), "the contact has its heading");
+    assert!(
+        control(&mut app, |action| matches!(action, Action::GroupRename(1))).is_err(),
+        "a fixed group is not renamed"
+    );
+    click(&mut app, |action| matches!(action, Action::Edit(73)))?;
+    let group = control(&mut app, |action| matches!(action, Action::Group(_, 3)))?;
+    app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+        source: group,
+        value: true,
+        is_final: true,
+    });
+    // The server keeps only the icons up to the tenth.
+    for _ in 0..12 {
+        click(&mut app, |action| matches!(action, Action::Icon(_, 1)))?;
+    }
+    click(&mut app, |action| matches!(action, Action::Save(_)))?;
+    let edit = request(&mut commands)?;
+    assert_eq!(edit.groups, [1, 3]);
+    assert_eq!(edit.icon, 10);
+    Ok(())
+}

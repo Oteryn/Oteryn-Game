@@ -732,6 +732,17 @@ impl Outbox {
         lock(&self.0).logout_pending()
     }
 
+    /// A logout that a scope handoff overtook goes out next, now that the destination shows.
+    pub(in crate::play) fn logout_carried(&self) -> bool {
+        let mailbox = lock(&self.0);
+        mailbox.exchanges.logout_carried && !mailbox.scope_pending && !mailbox.scope_initialize
+    }
+
+    /// The player is leaving: no read of the client's own goes out before the logout.
+    pub(in crate::play) fn logout_waits(&self) -> bool {
+        self.logout_pending() || self.logout_carried()
+    }
+
     pub(in crate::play) fn logout_refused(&self, result: Option<LogoutResult>) {
         ExchangeRegistry::refused(&mut lock(&self.0), result);
         self.flush_support_settlements();

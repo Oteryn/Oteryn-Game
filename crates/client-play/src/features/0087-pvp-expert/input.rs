@@ -34,6 +34,18 @@ pub(in crate::play) fn submit(
     }
 }
 impl PlayLink {
+    /// The modes of a request that waits for its answer; its fields stay as they were sent.
+    pub(in crate::play) fn pending_pvp_modes(&self) -> Option<oteryn_session::FightModes> {
+        let mailbox = lock(&self.mailbox);
+        let panel = &mailbox.properties.pvp_expert;
+        let command = panel
+            .pending
+            .then(|| super::protocol::command(panel, Intent::Apply).ok())
+            .flatten()?;
+        oteryn_client_runtime::pvp_expert::decode_expert_fight_modes(&command.payload)
+            .ok()
+            .map(|sent| sent.modes)
+    }
     pub fn pvp_expert_edit(&self, field: usize, value: String) {
         edit(&mut lock(&self.mailbox).properties.pvp_expert, field, value);
     }

@@ -137,13 +137,15 @@ pub fn project(
             text.0.clone_from(&message);
         }
     }
+    let groups = snapshot
+        .as_ref()
+        .map(Snapshot::all_groups)
+        .unwrap_or_default();
     let mut projected = Vec::new();
     for entry in entries {
         let mut added = false;
-        if owner.settings.preferences.vip_list.grouped
-            && let Ok(snapshot) = &snapshot
-        {
-            for group in &snapshot.groups {
+        if owner.settings.preferences.vip_list.grouped {
+            for group in &groups {
                 if entry
                     .groups
                     .as_ref()

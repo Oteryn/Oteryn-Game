@@ -663,6 +663,7 @@ fn browse_walk_away_clears_feedback_on_bar_drain() -> Case {
                         scope: mailbox.bar_actions.scope,
                         action: mailbox.bar_actions.saved.0.get(&0).cloned(),
                         cursor: None,
+                        cursor_place: Default::default(),
                     }
                 };
                 case.link

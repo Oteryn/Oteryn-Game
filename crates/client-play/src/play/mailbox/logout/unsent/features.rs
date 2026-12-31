@@ -18,7 +18,12 @@ macro_rules! panel {
     }};
 }
 
-pub(super) fn settle_feature(mailbox: &mut Mailbox, command: &FeatureCommand, text: &'static str) {
+pub(super) fn settle_feature(
+    mailbox: &mut Mailbox,
+    command: &FeatureCommand,
+    text: &'static str,
+    unanswered: bool,
+) {
     let route = FeatureRoute::of(command);
     match route {
         FeatureRoute::Property(route) => settle_property(mailbox, route, text),
@@ -116,7 +121,7 @@ pub(super) fn settle_feature(mailbox: &mut Mailbox, command: &FeatureCommand, te
         }
         FeatureRoute::HirelingManagement => {
             panel!(mailbox.hireling_management, text);
-            if std::mem::take(&mut mailbox.hireling_management_refresh_pending) {
+            if std::mem::take(&mut mailbox.hireling_management_refresh_pending) && !unanswered {
                 mailbox.hireling_management_refresh_queued = true;
             }
         }
@@ -132,7 +137,19 @@ pub(super) fn settle_feature(mailbox: &mut Mailbox, command: &FeatureCommand, te
         }
         FeatureRoute::DeathProtection
         | FeatureRoute::DeathReport
-        | FeatureRoute::DeathOccurrence => mailbox.death.query_dropped(route),
+        | FeatureRoute::DeathOccurrence => mailbox.death.query_dropped(route, unanswered),
+        // The presses behind the read are the player's own and go on without it.
+        FeatureRoute::ItemCooldowns if unanswered => {
+            let bar = &mut mailbox.bar_actions;
+            if let Some(read) = bar.item_cooldown_read.take() {
+                bar.item_cooldown_rejected.extend(&read.definitions);
+                if read.activate {
+                    let message = tr!("Item cooldown query was not answered. No action sent.");
+                    bar.parameter_feedback = Some((message.into(), std::time::Instant::now()));
+                    mailbox.spell_bar.feedback = message.into();
+                }
+            }
+        }
         FeatureRoute::ItemCooldowns => {
             mailbox.bar_actions.item_cooldown_read = None;
             mailbox.bar_actions.deferred_presses.clear();

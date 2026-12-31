@@ -102,10 +102,15 @@ impl Mailbox {
 
     pub(in crate::play) fn settle_unsent(&mut self, command: PlayCommand, fate: Fate) {
         let text = fate.text();
+        // The server left it without an answer and play goes on. A read that repeats itself at
+        // once would keep the player's own commands waiting for its next deadline.
+        let unanswered = fate == Fate::Unknown && !self.logout_pending();
         match command {
-            PlayCommand::Feature(command) => features::settle_feature(self, &command, text),
+            PlayCommand::Feature(command) => {
+                features::settle_feature(self, &command, text, unanswered);
+            }
             PlayCommand::ServerMechanic(command) => {
-                mechanics::settle_mechanic(self, &command, text);
+                mechanics::settle_mechanic(self, &command, text, unanswered);
             }
             PlayCommand::HudStamina(id) => self.hud_resource.stamina_dropped(id),
             PlayCommand::SkillsCombat(tab) => self.hud_resource.combat_dropped(tab),
@@ -199,7 +204,7 @@ impl Mailbox {
             PlayCommand::Vip(_) => {
                 settle(&mut self.vip.pending, &mut self.vip.feedback, text);
             }
-            PlayCommand::Guild(command) => self.settle_guild(&command, text),
+            PlayCommand::Guild(command) => self.settle_guild(&command, text, unanswered),
             PlayCommand::Hireling(_) => {
                 settle(
                     &mut self.hireling.pending,
@@ -238,8 +243,15 @@ impl Mailbox {
         }
     }
 
-    fn settle_guild(&mut self, command: &GuildCommand, text: &'static str) {
+    fn settle_guild(&mut self, command: &GuildCommand, text: &'static str, unanswered: bool) {
         match command {
+            GuildCommand::GuestRooms if unanswered => {
+                oteryn_client_ui::chat_guild_guest::rooms_result(
+                    &mut self.chat.console,
+                    None,
+                    Instant::now(),
+                );
+            }
             GuildCommand::GuestRooms => self.chat.console.guests.refresh(),
             GuildCommand::SetMessage(_) => {
                 settle(&mut self.chat.pending, &mut self.chat.feedback, text);
