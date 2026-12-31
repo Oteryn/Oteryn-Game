@@ -74,11 +74,12 @@ pub struct SubjectButton {
 pub struct History {
     generation: u64,
     current: Option<Subject>,
-    previous: Vec<Subject>,
+    /// The left tabs, and the page of the boss window that was open there.
+    previous: Vec<(Subject, BossTab)>,
 }
 impl History {
-    pub(super) fn visit(&mut self, generation: u64, from: Subject, to: Subject) {
-        if self.current != Some(from) || self.generation != generation {
+    fn visit(&mut self, generation: u64, from: (Subject, BossTab), to: Subject) {
+        if self.current != Some(from.0) || self.generation != generation {
             self.previous.clear();
         }
         self.generation = generation;
@@ -172,15 +173,16 @@ fn activate(
     if !button.from.is_open(&owner, houses.as_deref()) {
         return;
     }
-    let to = match button.to {
-        Destination::Open(to) => to,
+    let left = (button.from, owner.boss_tab);
+    let (to, boss_page) = match button.to {
+        Destination::Open(to) => (to, routes.get(event.entity).ok().map(|route| route.0)),
         Destination::Back
             if history.generation == button.generation && history.current == Some(button.from) =>
         {
-            let Some(to) = history.previous.last() else {
+            let Some((to, page)) = history.previous.last() else {
                 return;
             };
-            *to
+            (*to, Some(*page))
         }
         Destination::Back => return,
     };
@@ -218,9 +220,9 @@ fn activate(
         Subject::Bosstiary => {
             if !owner.settings.preferences.panel_visible("bosstiary") {
                 open_toolbar(&mut owner, Control::Panel("bosstiary"));
-                if let Ok(route) = routes.get(event.entity) {
-                    owner.boss_tab = route.0;
-                    owner.boss_slots_due = route.0 == BossTab::Slots
+                if let Some(page) = boss_page {
+                    owner.boss_tab = page;
+                    owner.boss_slots_due = page == BossTab::Slots
                         && owner
                             .play
                             .as_ref()
@@ -234,7 +236,7 @@ fn activate(
         history.previous.pop();
         history.current = Some(to);
     } else {
-        history.visit(button.generation, button.from, to);
+        history.visit(button.generation, left, to);
     }
 }
 
@@ -309,13 +311,14 @@ pub fn update_history(
         .find(|tab| !shown.contains(tab) && tab.is_open(&owner, houses.as_deref()))
     {
         for old in shown.drain(..) {
+            let page = owner.boss_tab;
             close_tab(&mut owner, houses.as_deref_mut(), old);
             let old = if old == Subject::Bestiary && charms.as_ref().is_some_and(|page| page.0) {
                 Subject::Charms
             } else {
                 old
             };
-            history.visit(owner.generation(), old, opened);
+            history.visit(owner.generation(), (old, page), opened);
         }
         shown.push(opened);
     }

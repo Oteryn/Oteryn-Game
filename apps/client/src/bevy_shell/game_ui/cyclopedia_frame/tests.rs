@@ -1,11 +1,15 @@
 //! The Cyclopedia window as the player uses it: its tab icons, Back, Close and the balances.
-use super::super::cyclopedia_navigation::{Destination, SubjectButton};
+use super::super::{
+    bosstiary::TabButton,
+    cyclopedia_navigation::{Destination, SubjectButton},
+};
 use super::*;
 use crate::{
     bevy_shell::{
         click_harness::{
             Client, SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
         },
+        owner::{BossTab, HostOwner},
         ui::{Control, toolbar::grid::ControlButton},
     },
     combat_input::PlayCommand,
@@ -46,6 +50,15 @@ pub(in crate::bevy_shell::game_ui) fn go(
             })
     })?;
     client.wait("the tab", |app| open_tab(app) == Some(to))
+}
+
+/// The entity of the icon that opens this page inside the boss window.
+fn boss_page(app: &mut App, page: BossTab) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &TabButton)>()
+        .iter(world)
+        .find_map(|(entity, button)| (button.1 == page).then_some(entity))
 }
 
 /// The tab whose Close button is in the only Cyclopedia window.
@@ -138,6 +151,32 @@ fn every_tab_opens_in_the_same_window() -> TestResult {
             open(&mut client)?;
             let (entity, _) = client.shown("Back", button)?;
             assert!(!back(&client, entity), "the closed window kept its history");
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn back_opens_the_page_of_the_boss_window_that_was_left() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = Client::new(size, |_, _| Ok(()))?;
+            open(&mut client)?;
+            go(&mut client, Subject::Character, Subject::Bosstiary)?;
+            for page in [BossTab::Slots, BossTab::Encounter] {
+                let shown = |app: &mut App| app.world().non_send::<HostOwner>().boss_tab == page;
+                client.click("the boss page", |app| boss_page(app, page))?;
+                client.wait("the boss page", shown)?;
+                go(&mut client, Subject::Bosstiary, Subject::Map)?;
+                client.click("Back", |app| button_captioned(app, "Back"))?;
+                client.wait("the boss window", |app| {
+                    open_tab(app) == Some(Subject::Bosstiary)
+                })?;
+                assert!(
+                    shown(&mut client.app),
+                    "Back opened another page than {page:?}"
+                );
+            }
         }
         Ok(())
     })
