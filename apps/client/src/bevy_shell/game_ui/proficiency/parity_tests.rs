@@ -100,6 +100,14 @@ fn equipped_weapon_hud_opens_live_track_and_flags_an_unspent_perk() -> Result {
         .get::<ChildOf>(entity)
         .ok_or("HUD track")?
         .parent();
+    let hint = app
+        .world()
+        .get::<crate::bevy_shell::game_ui::parts::HoverText>(button)
+        .ok_or("the hint of the bar")?;
+    assert_eq!(
+        hint.0,
+        "Proficiency progress: 0 / 100\n100 XP to the next level"
+    );
     app.world()
         .non_send::<HostOwner>()
         .play

@@ -1,7 +1,8 @@
 //! Equipped-weapon progress and the shortcut's unspent-perk indicator.
 use super::*;
 
-use super::super::StatusBar;
+use super::super::{StatusBar, parts::HoverText};
+use oteryn_client_runtime::weapon_proficiency::ProficiencyCatalogueEntry;
 use oteryn_client_ui::weapon_proficiency::{mastery_target, progress_level, progress_percent};
 
 #[derive(Component)]
@@ -73,6 +74,7 @@ fn project(
                     progress_percent(entry)
                 ),
                 next_level_percent(entry),
+                level_hint(entry),
             ))
         });
         // Release the mailbox guard before enqueuing a request.
@@ -87,7 +89,7 @@ fn project(
             node.display = display;
         }
     }
-    let Some((definition, label, progress)) = track else {
+    let Some((definition, label, progress, hint)) = track else {
         for (entity, _) in &mut tracks {
             commands.entity(entity).despawn();
         }
@@ -107,6 +109,7 @@ fn project(
             && text.0 != label
         {
             text.0 = label;
+            commands.entity(entity).try_insert(HoverText(hint));
         }
     } else {
         let button = commands
@@ -114,6 +117,7 @@ fn project(
                 Track(owner.generation(), definition),
                 oteryn_client_ui_bevy::button(skin.buttons.clone(), 240.),
             ))
+            .try_insert(HoverText(hint))
             .observe(open)
             .id();
         let text = commands
@@ -143,18 +147,34 @@ fn project(
         commands.entity(bar.0).add_child(button);
     }
 }
-fn next_level_percent(
-    entry: &oteryn_client_runtime::weapon_proficiency::ProficiencyCatalogueEntry,
-) -> u32 {
+/// The experience inside the level and that of the whole level; nothing after the last one.
+fn level_step(entry: &ProficiencyCatalogueEntry) -> Option<(u32, u32)> {
     let mut previous = 0;
     for &threshold in entry.thresholds.iter().take(entry.levels.len() + 2) {
         if entry.experience < threshold {
-            return ((u64::from(entry.experience - previous) * 100)
-                / u64::from(threshold - previous)) as u32;
+            return Some((entry.experience - previous, threshold - previous));
         }
         previous = threshold;
     }
-    100
+    None
+}
+fn next_level_percent(entry: &ProficiencyCatalogueEntry) -> u32 {
+    level_step(entry).map_or(100, |(gained, whole)| {
+        (u64::from(gained) * 100 / u64::from(whole)) as u32
+    })
+}
+fn level_hint(entry: &ProficiencyCatalogueEntry) -> String {
+    level_step(entry).map_or_else(
+        || tr!("The last level is reached.").into(),
+        |(gained, whole)| {
+            lfmt!(
+                "Proficiency progress: {} / {}\n{} XP to the next level",
+                gained,
+                whole,
+                whole - gained
+            )
+        },
+    )
 }
 fn open(event: On<Activate>, owner: NonSend<HostOwner>, guard: ModalGuard, tracks: Query<&Track>) {
     let Some(play) = &owner.play else { return };

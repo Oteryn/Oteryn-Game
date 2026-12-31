@@ -1852,5 +1852,18 @@
  "Bow, Crossbow and Holy Magic": "Bow, Crossbow and Holy Magic",
  "Melee All-Rounder": "Melee All-Rounder",
  "Fist Fighting and Healing Magic": "Fist Fighting and Healing Magic",
+ "You need at least {} gold to reveal gems of this quality.": "You need at least {} gold to reveal gems of this quality.",
+ "You have no unrevealed gems of this quality.": "You have no unrevealed gems of this quality.",
+ "You must be inside a temple to reveal gems.": "You must be inside a temple to reveal gems.",
+ "You can carry a maximum of 225 revealed gems. Destroy some to reveal more.": "You can carry a maximum of 225 revealed gems. Destroy some to reveal more.",
+ "A lesser gem has one random basic mod.": "A lesser gem has one random basic mod.",
+ "A regular gem has two random basic mods.": "A regular gem has two random basic mods.",
+ "A greater gem has two random basic mods and one supreme mod.": "A greater gem has two random basic mods and one supreme mod.",
+ "You need at least {} gold to enhance mods of this quality.": "You need at least {} gold to enhance mods of this quality.",
+ "You need at least {} lesser fragments to enhance mods of this quality.": "You need at least {} lesser fragments to enhance mods of this quality.",
+ "You need at least {} greater fragments to enhance mods of this quality.": "You need at least {} greater fragments to enhance mods of this quality.",
+ "Proficiency progress: {} / {}\n{} XP to the next level": "Proficiency progress: {} / {}\n{} XP to the next level",
+ "The last level is reached.": "The last level is reached.",
+ "Last updated {} h ago": "Last updated {} h ago",
   "Press Write to save the text before posting": "Press Write to save the text before posting"
 }

@@ -678,17 +678,19 @@ fn show_information(commands: &mut Commands, skins: &Skins, column: Entity, show
             ..default()
         },
     );
-    if let Some((points, name)) = &shown.slice {
-        label(commands, skins, text, points.clone(), None);
-        label(commands, skins, text, name.clone(), None);
+    if let Some(slice) = &shown.slice {
+        for line in slice {
+            label(commands, skins, text, line.clone(), None);
+        }
+    } else {
+        label(
+            commands,
+            skins,
+            text,
+            tr!("Fill or empty a slice with a\nright-click."),
+            Some(DIM),
+        );
     }
-    label(
-        commands,
-        skins,
-        text,
-        tr!("Fill or empty a slice with a\nright-click."),
-        Some(DIM),
-    );
     button(
         commands,
         skins,

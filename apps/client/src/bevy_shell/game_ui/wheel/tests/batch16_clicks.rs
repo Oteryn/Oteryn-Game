@@ -81,11 +81,29 @@ fn nodes() -> Vec<Node> {
                 minimum_points,
                 unlock_from: unlock_from.to_vec(),
                 name: name.into(),
-                per_point: Vec::new(),
-                full_slot: Vec::new(),
+                per_point: gives(name, "Mitigation multiplier: +0.03 percentage points"),
+                full_slot: gives(name, "+0.75% life leech"),
             },
         )
         .collect()
+}
+
+/// Only this slice tells what it gives.
+fn gives(name: &str, gain: &str) -> Vec<String> {
+    (name == "Life Leech")
+        .then(|| gain.to_owned())
+        .into_iter()
+        .collect()
+}
+
+#[test]
+fn a_pointed_slice_tells_what_it_gives() -> TestResult {
+    scenario(|| {
+        let mut live = open(SIZES[0])?;
+        slice_says(&mut live, 34, "0 / 150", "Life Leech")?;
+        reads(&mut live, "Mitigation multiplier: +0.03 percentage points")?;
+        reads(&mut live, "+0.75% life leech")
+    })
 }
 
 fn revelations() -> Vec<Revelation> {

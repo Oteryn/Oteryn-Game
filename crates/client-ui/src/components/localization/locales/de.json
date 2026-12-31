@@ -1852,5 +1852,18 @@
  "Bow, Crossbow and Holy Magic": "Bogen, Armbrust und heilige Magie",
  "Melee All-Rounder": "Vielseitiger Nahkämpfer",
  "Fist Fighting and Healing Magic": "Faustkampf und Heilmagie",
+ "You need at least {} gold to reveal gems of this quality.": "Du brauchst mindestens {} Gold, um Edelsteine dieser Qualität zu enthüllen.",
+ "You have no unrevealed gems of this quality.": "Du hast keine unenthüllten Edelsteine dieser Qualität.",
+ "You must be inside a temple to reveal gems.": "Du musst in einem Tempel sein, um Edelsteine zu enthüllen.",
+ "You can carry a maximum of 225 revealed gems. Destroy some to reveal more.": "Du kannst höchstens 225 enthüllte Edelsteine besitzen. Zerstöre einige, um weitere zu enthüllen.",
+ "A lesser gem has one random basic mod.": "Ein kleiner Edelstein hat eine zufällige einfache Modifikation.",
+ "A regular gem has two random basic mods.": "Ein normaler Edelstein hat zwei zufällige einfache Modifikationen.",
+ "A greater gem has two random basic mods and one supreme mod.": "Ein großer Edelstein hat zwei zufällige einfache Modifikationen und eine höchste Modifikation.",
+ "You need at least {} gold to enhance mods of this quality.": "Du brauchst mindestens {} Gold, um Modifikationen dieser Qualität zu verbessern.",
+ "You need at least {} lesser fragments to enhance mods of this quality.": "Du brauchst mindestens {} kleine Fragmente, um Modifikationen dieser Qualität zu verbessern.",
+ "You need at least {} greater fragments to enhance mods of this quality.": "Du brauchst mindestens {} große Fragmente, um Modifikationen dieser Qualität zu verbessern.",
+ "Proficiency progress: {} / {}\n{} XP to the next level": "Waffenbeherrschung: {} / {}\n{} EP bis zur nächsten Stufe",
+ "The last level is reached.": "Die letzte Stufe ist erreicht.",
+ "Last updated {} h ago": "Vor {} Std. aktualisiert",
   "Press Write to save the text before posting": "Drücken Sie Schreiben, um den Text vor dem Versenden zu speichern"
 }

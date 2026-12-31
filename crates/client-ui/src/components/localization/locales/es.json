@@ -1852,5 +1852,18 @@
  "Bow, Crossbow and Holy Magic": "Arco, ballesta y magia sagrada",
  "Melee All-Rounder": "Combatiente cuerpo a cuerpo versátil",
  "Fist Fighting and Healing Magic": "Combate sin armas y magia de curación",
+ "You need at least {} gold to reveal gems of this quality.": "Necesitas al menos {} de oro para revelar gemas de esta calidad.",
+ "You have no unrevealed gems of this quality.": "No tienes gemas sin revelar de esta calidad.",
+ "You must be inside a temple to reveal gems.": "Debes estar dentro de un templo para revelar gemas.",
+ "You can carry a maximum of 225 revealed gems. Destroy some to reveal more.": "Puedes llevar un máximo de 225 gemas reveladas. Destruye algunas para revelar más.",
+ "A lesser gem has one random basic mod.": "Una gema menor tiene un mod básico aleatorio.",
+ "A regular gem has two random basic mods.": "Una gema normal tiene dos mods básicos aleatorios.",
+ "A greater gem has two random basic mods and one supreme mod.": "Una gema mayor tiene dos mods básicos aleatorios y un mod supremo.",
+ "You need at least {} gold to enhance mods of this quality.": "Necesitas al menos {} de oro para mejorar mods de esta calidad.",
+ "You need at least {} lesser fragments to enhance mods of this quality.": "Necesitas al menos {} fragmentos menores para mejorar mods de esta calidad.",
+ "You need at least {} greater fragments to enhance mods of this quality.": "Necesitas al menos {} fragmentos mayores para mejorar mods de esta calidad.",
+ "Proficiency progress: {} / {}\n{} XP to the next level": "Progreso de pericia: {} / {}\n{} XP para el siguiente nivel",
+ "The last level is reached.": "Se ha alcanzado el último nivel.",
+ "Last updated {} h ago": "Actualizado hace {} h",
   "Press Write to save the text before posting": "Pulsa Escribir para guardar el texto antes de enviarlo"
 }
