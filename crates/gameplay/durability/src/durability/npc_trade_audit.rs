@@ -199,6 +199,9 @@ pub struct OneItemNpcTradeV1 {
     /// The original source target carried by this newly minted decoration kit.
     #[prost(message, optional, tag = "18")]
     pub house_furniture_kit: Option<OneItemHouseFurnitureKitV1>,
+    /// An ordinary shop's furniture: every item MINT line is a decoration kit that holds it.
+    #[prost(message, optional, tag = "24")]
+    pub shop_kit_target: Option<OneItemTypedDefinitionRevisionV1>,
 }
 
 /// Resource usage of one trade: each line is a participant; a whole burn adds its location
@@ -232,9 +235,22 @@ pub fn npc_trade_usage(value: &OneItemNpcTradeV1) -> TransactionResourceUsage {
             + 2 * u64::from(value.bank_debit.is_some())
             + 2 * (children + bags)
             + u64::from(value.house_furniture_kit.is_some())
-            + filled_mints(value),
+            + filled_mints(value)
+            + shop_kits(value),
         events: 1,
     }
+}
+
+/// Each bought decoration kit writes the furniture it holds.
+fn shop_kits(value: &OneItemNpcTradeV1) -> u64 {
+    if value.shop_kit_target.is_none() {
+        return 0;
+    }
+    value
+        .lines
+        .iter()
+        .filter(|line| line.kind == LINE_ITEM_MINT)
+        .count() as u64
 }
 
 /// Each bought container that is not empty writes its own fluid state.
@@ -850,13 +866,15 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     }
     hireling::check_package(value)?;
     hireling::check_kit(value)?;
+    hireling::check_shop_kits(value)?;
+    let bulk = packed || ordinary_bulk(value) || currency.is_some();
     check_npc_trade_usage(
         side,
         sell_all,
         value.hireling_package.is_some(),
-        value.house_furniture_kit.is_some(),
+        value.house_furniture_kit.is_some() || (value.shop_kit_target.is_some() && !bulk),
         hireling_sell,
-        (packed || ordinary_bulk(value) || currency.is_some(), packed),
+        (bulk, packed),
         &npc_trade_usage(value),
     )
 }

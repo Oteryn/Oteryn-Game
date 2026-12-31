@@ -473,7 +473,7 @@ impl CheckedBundle {
                 entry_start: self.start,
                 overlay: ChannelOverlay::for_scope(Arc::clone(&self.base), scope),
                 facts,
-                floors,
+                floors: Arc::new(floors),
                 spell_tiles,
                 herald_rune_fields: Default::default(),
             }
@@ -692,14 +692,26 @@ impl BundleWorld {
     /// Give another test case its own Channel map state on the same qualified bundle.
     #[cfg(any(test, feature = "test-support"))]
     pub fn fresh_channel_for_test(&self) -> Result<Self, BootRefusal> {
+        self.for_scope(self.map.overlay.runtime_scope())
+    }
+
+    /// The same World for another Channel: it shares what this boot read and checked and starts
+    /// with its own overlay, doors, map phases and other changing facts. The caller must serve
+    /// both Channels from the same item definitions and the same reset day.
+    pub fn for_channel(
+        &self,
+        world_id: WorldId,
+        channel_id: ChannelId,
+    ) -> Result<Self, BootRefusal> {
+        self.for_scope(RuntimeScopeRefV1::channel(world_id, channel_id))
+    }
+
+    fn for_scope(&self, scope: RuntimeScopeRefV1) -> Result<Self, BootRefusal> {
         let map = BundleMap {
             entry_start: self.map.entry_start,
-            overlay: ChannelOverlay::for_scope(
-                Arc::clone(&self.base),
-                self.map.overlay.runtime_scope(),
-            ),
-            facts: self.map.facts.fresh_for_test(),
-            floors: self.map.floors.clone(),
+            overlay: ChannelOverlay::for_scope(Arc::clone(&self.base), scope),
+            facts: self.map.facts.for_channel(),
+            floors: Arc::clone(&self.map.floors),
             spell_tiles: Arc::new(self.map.spell_tiles.fork_without_phases()),
             herald_rune_fields: Default::default(),
         }
@@ -983,7 +995,7 @@ pub struct BundleMap {
     pub entry_start: TilePos,
     pub overlay: ChannelOverlay,
     pub facts: BundleFacts,
-    pub floors: FloorTable,
+    pub floors: Arc<FloorTable>,
     /// The spell tile facts of the bundle (BUNDLE-TILES-1).
     pub spell_tiles: Arc<BundleSpellTiles>,
     herald_rune_fields: std::sync::RwLock<BTreeSet<TilePos>>,
@@ -1263,10 +1275,10 @@ impl BundleCollisionData {
                 Some(_) => self.map.facts.activity_region_with_exit(bounds, exit),
                 None => self.map.facts.activity_region(bounds),
             },
-            floors: match exit {
+            floors: Arc::new(match exit {
                 Some(_) => self.map.floors.activity_region_with_exit(bounds, exit),
                 None => self.map.floors.activity_region(bounds),
-            },
+            }),
             spell_tiles,
             herald_rune_fields: Default::default(),
         }
@@ -1345,7 +1357,7 @@ impl BundleCollisionIndexExt for BundleCollisionIndex {
             entry_start: source.map.entry_start,
             overlay: ChannelOverlay::for_scope(Arc::clone(&source.base), scope),
             facts: source.map.facts.activity_copy(bounds),
-            floors: source.map.floors.clone(),
+            floors: Arc::clone(&source.map.floors),
             spell_tiles: Arc::new(source.map.spell_tiles.fork_without_phases()),
             herald_rune_fields: Default::default(),
         }
@@ -2861,6 +2873,87 @@ pub mod tests {
             ChannelId::decode(&id(2))?,
             door_items,
         )?)
+    }
+
+    #[test]
+    fn a_further_channel_shares_the_settled_map_and_starts_as_its_own_boot_would()
+    -> Result<(), Box<dyn Error>> {
+        let world = WorldId::decode(&id(1))?;
+        let (first, second) = (ChannelId::decode(&id(2))?, ChannelId::decode(&id(3))?);
+        // Every kind of state that a running Channel changes.
+        let change = |world: &BundleWorld| -> Result<(), Box<dyn Error>> {
+            let key = crate::map::view::placement_key(DOOR_AT, 0).ok_or("ground key")?;
+            let after = crate::map::view::EntryFacts {
+                definition: oteryn_protocol_oteryn::world_map::MapDefinition::Item(
+                    std::num::NonZeroU32::MIN,
+                ),
+                terrain_kind: None,
+                appearance_id: 1,
+                blocks_projectile: false,
+                pickupable: false,
+                bound: false,
+                count: 1,
+                sub_type: 0,
+            };
+            assert!(world.facts().install_terrain_state(key, 1, after));
+            assert!(world.facts().emit_movement_effect(DOOR_AT, 1));
+            let toggled = world
+                .facts()
+                .doors()
+                .toggle(door_key(), 0, false, u32::MAX, true);
+            assert!(toggled.is_some());
+            world
+                .map
+                .herald_rune_fields
+                .write()
+                .map_err(|_| "rune fields")?
+                .insert(DOOR_AT);
+            Ok(())
+        };
+        let source = door_world_in(world, first, door_items)?;
+        // The first Channel already changed when the second one is made.
+        change(&source)?;
+        let channel = source.for_channel(world, second)?;
+        let booted = door_world_in(world, second, door_items)?;
+        assert_eq!(channel, booted);
+        assert_eq!(format!("{:?}", channel.map), format!("{:?}", booted.map));
+        assert!(Arc::ptr_eq(&source.base, &channel.base));
+        assert!(Arc::ptr_eq(&source.blocked, &channel.blocked));
+        assert!(Arc::ptr_eq(&source.map.floors, &channel.map.floors));
+        assert!(source.facts().shares_settled_facts(channel.facts()));
+        assert_eq!(source.facts().doors().revision(door_key()), 1);
+        assert_eq!(channel.facts().doors().revision(door_key()), 0);
+        let before = format!("{:?}", source.map);
+        change(&channel)?;
+        assert_ne!(format!("{:?}", channel.map), format!("{:?}", booted.map));
+        assert_eq!(format!("{:?}", source.map), before);
+
+        // A second Channel can change first as well.
+        let source = door_world_in(world, first, door_items)?;
+        let before = format!("{:?}", source.map);
+        change(&source.for_channel(world, second)?)?;
+        assert_eq!(format!("{:?}", source.map), before);
+
+        // An open level door that has no action keeps its entry requirement.
+        let (bytes, load) = bundle_with_house("oteryn:item.tibia.i30039", 0, "item:coin", 1, 0);
+        let boot = |channel| {
+            boot(&bytes, &pins(load.clone(), 2), world, channel, |key| {
+                (key == "oteryn:item.tibia.i30039")
+                    .then_some(ItemDefinition {
+                        reference: std::num::NonZeroU32::MIN,
+                        solid: Some(false),
+                        blocks_projectile: false,
+                        pickupable: false,
+                        door: true,
+                    })
+                    .or_else(|| items(key))
+            })
+        };
+        let (source, booted) = (boot(first)?, boot(second)?);
+        let channel = source.for_channel(world, second)?;
+        assert!(channel.facts().blocks_player_entry(DOOR_AT, |_| false));
+        assert_eq!(format!("{:?}", channel.map), format!("{:?}", booted.map));
+        Ok(())
     }
 
     #[test]

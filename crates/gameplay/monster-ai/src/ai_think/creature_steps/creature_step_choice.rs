@@ -25,6 +25,13 @@ impl CreatureMotion {
                 Some("AI_DANCE")
             }
             _ if at_distance => Some("AI_DANCE"),
+            MovementGoal::KeepDistance {
+                at: target,
+                distance,
+                ..
+            } if crate::movement::path_search::chebyshev(at, target) < i64::from(distance) => {
+                Some("AI_DISTANCE")
+            }
             _ => None,
         };
         let draw = match purpose {
@@ -55,7 +62,11 @@ impl CreatureMotion {
             self.route = None;
             return Some(step);
         }
+        // Crystal201189f `Creature::goToFollowCreature`: with sight the way never leads nearer.
         if self.follows_closely(at)
+            || matches!(self.goal, MovementGoal::KeepDistance { at: target, distance, .. }
+                if sight_clear
+                    && crate::movement::path_search::chebyshev(at, target) < i64::from(distance))
             || matches!(self.goal, MovementGoal::Chase { at: target, .. } if crate::movement::path_search::chebyshev(at, target) <= 1)
             || !matches!(
                 self.goal,

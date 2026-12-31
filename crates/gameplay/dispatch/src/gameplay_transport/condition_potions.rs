@@ -117,7 +117,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || (potion == PotionCondition::MagicShield && facts.level < POTIONS.shield_level)
             || !requirements_met(&record.semantics.use_requirements, facts)
         {
-            return Err(UseDisposition::RequirementNotMet);
+            use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::cues;
+            return cues::unmet(&self.states.chat, &runtime, (actor, session), item);
         }
         let expected = state.conditions.clone();
         let mana_shield_capacity =

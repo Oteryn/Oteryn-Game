@@ -99,6 +99,15 @@ pub async fn move_guards<'a>(
     }
 }
 
+/// Where a dropped item comes from and the picture of the Ground its way is read from.
+#[derive(Clone, Copy)]
+pub struct DropSource<'a> {
+    pub from: (i32, i32, i16),
+    pub scene: &'a LoopGroundOverlay,
+    /// A corpse that only lies on the floor has its own short throw.
+    pub floor_only_corpse: bool,
+}
+
 pub struct GroundDropProof<'a> {
     pub actor: ExactActorRef,
     pub fence: CurrentCharacterItemFence,
@@ -107,7 +116,7 @@ pub struct GroundDropProof<'a> {
     pub hops: Option<&'a [WorldTilePosition]>,
     pub script: Option<SourceItemOrigin>,
     pub control_lost: Option<&'a AtomicBool>,
-    pub corpse_source: Option<((i32, i32, i16), &'a LoopGroundOverlay)>,
+    pub source: Option<DropSource<'a>>,
     pub bundle: [u8; 32],
     pub frame: [u8; 32],
 }
@@ -251,13 +260,19 @@ impl GroundDropProof<'_> {
                     }
                 };
             }
-            let route = if let Some((from, scene)) = self.corpse_source {
-                if !corpse_throw_clear(scene, at.map, from, self.entry) {
+            let Some(source) = self.source else {
+                return false;
+            };
+            let route = if source.floor_only_corpse {
+                if !corpse_throw_clear(source.scene, at.map, source.from, self.entry) {
                     return false;
                 }
                 source_drop_cell(base, self.origin, self.entry)
                     .and_then(|_| route(cells, self.entry))
             } else {
+                if !throw_clear(source.scene, at.map, source.from, self.entry) {
+                    return false;
+                }
                 drop_position(base, cells, self.origin, self.entry)
             };
             route.is_ok_and(|route| route.as_deref() == self.hops)
@@ -303,7 +318,7 @@ pub async fn commit(
 
 #[cfg(test)]
 #[test]
-fn ground_teleport_drop_uses_landing_without_extending_reach() -> Result<(), String> {
+fn ground_teleport_drop_uses_landing_within_a_throw() -> Result<(), String> {
     use crate::map::boot::{
         boot,
         tests::{floor_items, floor_pins, teleport_bundle},
@@ -327,8 +342,13 @@ fn ground_teleport_drop_uses_landing_without_extending_reach() -> Result<(), Str
         drop_position(base, &cells, (0, 0, -8), at(0)),
         Ok(Some(vec![at(5)]))
     );
+    // Three tiles are within a throw: the teleport there refuses, not the distance.
     assert_eq!(
         drop_position(base, &cells, (0, 0, -8), at(3)),
+        Err(LoopMoveResult::Refused(LoopMoveRefusal::Blocked))
+    );
+    assert_eq!(
+        drop_position(base, &cells, (0, 0, -8), at(16)),
         Err(LoopMoveResult::TooFar)
     );
     assert_eq!(drop_position(base, &cells, (5, 1, -8), at(5)), Ok(None));
@@ -338,5 +358,59 @@ fn ground_teleport_drop_uses_landing_without_extending_reach() -> Result<(), Str
             Err(LoopMoveResult::Refused(LoopMoveRefusal::Blocked)),
         );
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn a_thrown_item_is_stopped_by_a_wall_on_the_live_ground() -> Result<(), String> {
+    use crate::map::boot::{
+        boot,
+        tests::{floor_bundle, floor_items, floor_pins},
+    };
+
+    let (runtime, _, _) = oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_player(0xbd);
+    let world = runtime.binding().world_id();
+    let channel = runtime.binding().channel_id().ok_or("channel fixture")?;
+    let scope = crate::foundation::RuntimeScopeRefV1::Channel {
+        world_id: world,
+        channel_id: channel,
+    };
+    let room =
+        crate::content::qualify_native_entry_room(world).map_err(|error| format!("{error:?}"))?;
+    let index = ItemDefinitionIndex::decode(
+        br#"{"schema":"OTERYN_NATIVE_ITEM_KEYS/v1","records":[["oteryn:item.tibia.i1950","definition-r1"]]}"#,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    // (1, 0) lies between the two tiles; the floor above is closed there.
+    let clear = |wall: bool, to: WorldTilePosition| -> Result<bool, String> {
+        let (bytes, pins) = floor_bundle();
+        let map = boot(&bytes, &floor_pins(pins), world, channel, |key| {
+            let mut item = floor_items(key)?;
+            item.blocks_projectile |= wall && key == "oteryn:item.tibia.i1950";
+            Some(item)
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        let scene = LoopGroundOverlay::build_with_native(
+            map.base().clone(),
+            scope,
+            &index,
+            ([7; 32], [8; 32], 2),
+            Vec::new(),
+            None,
+        );
+        let cells = map
+            .movement_cells(room.movement_cells())
+            .map_err(|error| format!("{error:?}"))?;
+        let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
+            return Err("bundle cells".into());
+        };
+        Ok(throw_clear(&scene, index.map(), (0, 0, -8), to))
+    };
+    let at = |x| WorldTilePosition { x, y: 0, floor: -8 };
+    assert!(clear(false, at(2))?);
+    assert!(!clear(true, at(2))?);
+    assert!(clear(true, at(1))?, "the wall's own tile is the target");
+    assert!(!clear(false, at(9))?, "outside the view of the source");
     Ok(())
 }

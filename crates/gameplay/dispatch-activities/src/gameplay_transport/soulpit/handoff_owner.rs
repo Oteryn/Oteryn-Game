@@ -396,7 +396,7 @@ impl NativeSoulpitOwner for NativeSoulpitHandoff {
             }
             let binding = registered.runtime.lock().await.binding();
             let actual = Some((binding.scope_generation().get(), binding.node_id()));
-            admission
+            let cleaned = admission
                 .root
                 .with_background_operation(
                     crate::gameplay_transport::soulpit::owner_runtime::cleanup_terminal(
@@ -404,16 +404,21 @@ impl NativeSoulpitOwner for NativeSoulpitHandoff {
                         &registered,
                     ),
                 )
-                .await
-                .map_err(|error| {
-                    SoulpitOwnerPassFailure::new(
-                        "cleanup_terminal",
-                        registered.generation,
-                        actual,
-                        error,
-                    )
-                    .for_scope(registered.scope)
-                })?;
+                .await;
+            if let Err(error) = cleaned {
+                // The empty Instance may be retired and unregistered between the list
+                // above and this cleanup. Then nothing is left to clean here.
+                if error.lost_owner() && admission.activity_runtimes.was_retired(&registered) {
+                    continue;
+                }
+                return Err(SoulpitOwnerPassFailure::new(
+                    "cleanup_terminal",
+                    registered.generation,
+                    actual,
+                    error,
+                )
+                .for_scope(registered.scope));
+            }
         }
         Ok(SoulpitWake::Scheduled(next))
     }
@@ -448,6 +453,15 @@ impl NativeSoulpitOwner for NativeSoulpitHandoff {
                     fail("activity_runtime_get", SoulpitRuntimeError::FenceNotVisible)
                 })?,
         };
+        // A room retired after the discovery read is gone, not broken: the next pass
+        // reads the bindings again.
+        let retired = |error: SoulpitRuntimeError| {
+            if error.lost_owner() && admission.activity_runtimes.was_retired(&registered) {
+                SoulpitRuntimeError::FenceNotVisible
+            } else {
+                error
+            }
+        };
         {
             let runtime = registered.runtime.lock().await;
             let actual = runtime.binding();
@@ -466,7 +480,9 @@ impl NativeSoulpitOwner for NativeSoulpitHandoff {
             {
                 return Err(fail(SoulpitRuntimeError::InvalidScope));
             }
-            runtime.owner_fence().map_err(|error| fail(error.into()))?;
+            runtime
+                .owner_fence()
+                .map_err(|error| fail(retired(error.into())))?;
         }
         let members = owner
             .soulpit_members(admission.character, admission.holder, binding)
@@ -485,7 +501,7 @@ impl NativeSoulpitOwner for NativeSoulpitHandoff {
             global_tick,
         )
         .await
-        .map_err(|error| fail("drive_registered", error))
+        .map_err(|error| fail("drive_registered", retired(error)))
     }
 
     async fn enter_soulpit<'a, 'f, 's, H>(

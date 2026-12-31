@@ -160,8 +160,8 @@ pub struct DoorBook {
 }
 
 impl DoorBook {
-    #[cfg(any(test, feature = "test-support"))]
-    pub(super) fn fresh_for_test(&self) -> Self {
+    /// Every door in its authored state, for another Channel of the same map.
+    pub(super) fn for_channel(&self) -> Self {
         let mut copy = self.activity_region(|_| true);
         copy.sealed = self.sealed;
         copy
@@ -395,7 +395,7 @@ impl DoorBook {
         }
     }
 
-    pub(super) fn open_at(&self, key: u64) -> bool {
+    pub fn open_at(&self, key: u64) -> bool {
         self.state(key, None)
             .is_some_and(|(_, state)| state & 3 == 1)
     }

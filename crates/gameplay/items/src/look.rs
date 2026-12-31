@@ -35,7 +35,7 @@ pub fn describe_item(
     count: NonZeroU32,
     look_distance: i32,
 ) -> Option<LookDescription<'_>> {
-    item_text_inner(semantics, count, look_distance, None, None)
+    item_text_inner(semantics, count, look_distance, None, None, None)
 }
 
 /// As `describe_item`, with the name of the item `id` when the definition has none.
@@ -45,7 +45,61 @@ pub fn describe_item_of(
     look_distance: i32,
     id: Option<u16>,
 ) -> Option<LookDescription<'_>> {
-    item_text_inner(semantics, count, look_distance, id, None)
+    item_text_inner(semantics, count, look_distance, id, None, None)
+}
+
+/// The facts of one live item instance, read by its owner. A fact that is `None` keeps the
+/// definition's own line.
+#[derive(Debug, Default)]
+pub struct LiveItem {
+    /// The door number of a key.
+    pub key_number: Option<u16>,
+    pub charges: Option<u32>,
+    pub remaining_ms: Option<u64>,
+    /// `(slot, name, remaining milliseconds)` of every applied imbuement.
+    pub imbuements: Option<Vec<(u8, String, u32)>>,
+    /// The forge classification and the tier with its effect.
+    pub classification: Option<(u8, String)>,
+    /// A container's weight together with its contents.
+    pub weight: Option<u64>,
+}
+
+/// As `describe_item_of`, for an item instance whose live facts are known.
+pub fn describe_live_item<'a>(
+    semantics: &'a ReferenceItemSemantics,
+    count: NonZeroU32,
+    look_distance: i32,
+    id: Option<u16>,
+    live: &LiveItem,
+) -> Option<LookDescription<'a>> {
+    item_text_inner(semantics, count, look_distance, id, None, Some(live))
+}
+
+/// Crystal `Item::parseShowDuration`: the two largest units, a zero second unit left out.
+fn remaining_time(remaining_ms: u64) -> String {
+    let unit =
+        |value: u64, name: &str| format!("{value} {name}{}", if value == 1 { "" } else { "s" });
+    let seconds = remaining_ms / 1000;
+    let (large, small) = match seconds {
+        86_400.. => (
+            unit(seconds / 86_400, "day"),
+            (seconds % 86_400 / 3600, "hour"),
+        ),
+        3600.. => (
+            unit(seconds / 3600, "hour"),
+            (seconds % 3600 / 60, "minute"),
+        ),
+        60.. => (unit(seconds / 60, "minute"), (seconds % 60, "second")),
+        _ => (unit(seconds, "second"), (0, "second")),
+    };
+    if small.0 == 0 {
+        format!(" that will expire in {large}")
+    } else {
+        format!(
+            " that will expire in {large} and {}",
+            unit(small.0, small.1)
+        )
+    }
 }
 
 /// Base-placement Look only. Borrow and bound untrusted text before copying it.
@@ -87,6 +141,7 @@ pub fn describe_item_with_reading<'a>(
         look_distance,
         item_id,
         Some((item_id, &instance_text[..end])),
+        None,
     )
 }
 
@@ -96,6 +151,7 @@ fn item_text_inner<'a>(
     look_distance: i32,
     id: Option<u16>,
     reading: Option<(Option<u16>, &'a str)>,
+    live: Option<&LiveItem>,
 ) -> Option<LookDescription<'a>> {
     use ReferenceItemField::Known;
     let presentation = match &semantics.presentation {
@@ -296,6 +352,38 @@ fn item_text_inner<'a>(
     if !attributes.is_empty() {
         text.push_str(&format!(" ({})", attributes.join(", ")));
     }
+    if let Some(key) = live.and_then(|live| live.key_number) {
+        text.push_str(&format!(" (Key:{key:04})"));
+    }
+    let full_duration = match &semantics.temporal {
+        Known(temporal) => match temporal.duration {
+            Known(duration) => Some(duration.0),
+            _ => None,
+        },
+        _ => None,
+    };
+    // An unused item keeps the definition's line: content does not say which items the donor
+    // would call full or brand-new (showCharges/showDuration).
+    let full_charges = match &semantics.charges {
+        Known(charges) => match charges.count {
+            Known(count) => Some(count),
+            _ => None,
+        },
+        _ => None,
+    };
+    let live_charges = live
+        .and_then(|live| live.charges)
+        .filter(|left| full_charges.is_none_or(|full| *left < full));
+    if let Some(charges) = live_charges {
+        let s = if charges == 1 { "" } else { "s" };
+        text.push_str(&format!(" that has {charges} charge{s} left"));
+    }
+    let live_remaining = live
+        .and_then(|live| live.remaining_ms)
+        .filter(|left| full_duration.is_none_or(|full| *left < full));
+    if let Some(remaining) = live_remaining {
+        text.push_str(&remaining_time(remaining));
+    }
     text.push('.');
     let distance_read =
         matches!(&semantics.readable_writeable, Known(facts) if facts.distance_read == Known(true));
@@ -318,18 +406,18 @@ fn item_text_inner<'a>(
             }
         }
     }
-    // These are definition facts, not remaining instance charges/duration or occupied slots.
-    // Content lacks Canary's showCharges/showDuration flags and the observation has no
-    // timed-instance snapshot, so do not claim an unused charge or an empty imbuement.
-    if let Known(charges) = &semantics.charges
-        && let Known(count) = charges.count
+    // Without live facts these are definition facts, not remaining instance charges/duration or
+    // occupied slots. Content lacks Canary's showCharges/showDuration flags, so an unused charge
+    // or an empty imbuement is not claimed.
+    if live_charges.is_none()
+        && let Some(count) = full_charges
     {
         text.push_str(&format!("\nMaximum charges: {count}."));
     }
-    if let Known(temporal) = &semantics.temporal
-        && let Known(duration) = temporal.duration
+    if live_remaining.is_none()
+        && let Some(duration) = full_duration
     {
-        text.push_str(&format!("\nFull duration: {} seconds.", duration.0 / 1000));
+        text.push_str(&format!("\nFull duration: {} seconds.", duration / 1000));
     }
     if let Known(equipment) = &semantics.equipment
         && let Known(patterns) = &equipment.patterns
@@ -359,7 +447,26 @@ fn item_text_inner<'a>(
         && let Known(slots) = imbuement.slot_count
         && slots != 0
     {
-        text.push_str(&format!("\nImbuement slots: {slots}."));
+        if let Some(applied) = live.and_then(|live| live.imbuements.as_ref()) {
+            let slots: Vec<_> = (0..slots)
+                .map(|slot| {
+                    // An imbuement that has run out leaves its slot empty.
+                    match applied.iter().find(|row| row.0 == slot && row.2 != 0) {
+                        Some((_, name, ms)) => {
+                            let minutes = ms / 60_000;
+                            format!("{name} {:02}:{:02}h", minutes / 60, minutes % 60)
+                        }
+                        None => "Empty Slot".into(),
+                    }
+                })
+                .collect();
+            text.push_str(&format!("\nImbuements: ({}).", slots.join(", ")));
+        } else {
+            text.push_str(&format!("\nImbuement slots: {slots}."));
+        }
+    }
+    if let Some((classification, tier)) = live.and_then(|live| live.classification.as_ref()) {
+        text.push_str(&format!("\nClassification: {classification} Tier: {tier}"));
     }
     let mut near_description = None;
     if look_distance <= 1 {
@@ -368,7 +475,9 @@ fn item_text_inner<'a>(
             && let Known(weight) = physical.weight
             && weight != 0
         {
-            let weight = u64::from(weight) * if stack { u64::from(count.get()) } else { 1 };
+            let weight = live
+                .and_then(|live| live.weight)
+                .unwrap_or(u64::from(weight) * if stack { u64::from(count.get()) } else { 1 });
             let subject = if stack { "They weigh" } else { "It weighs" };
             text.push_str(&format!(
                 "\n{subject} {}.{:02} oz.",
@@ -693,6 +802,80 @@ mod tests {
                 item_text(&facts, NonZeroU32::MIN, distance).unwrap(),
                 expected
             );
+        }
+        let live = |live: &LiveItem| {
+            describe_live_item(&facts, NonZeroU32::MIN, 1, None, live)
+                .unwrap()
+                .text
+        };
+        assert_eq!(live(&LiveItem::default()), expected);
+        assert_eq!(
+            live(&LiveItem {
+                charges: Some(10),
+                remaining_ms: Some(120_000),
+                ..Default::default()
+            }),
+            expected,
+            "an unused item keeps the definition's lines"
+        );
+        assert_eq!(
+            live(&LiveItem {
+                key_number: None,
+                charges: Some(1),
+                remaining_ms: Some(61_999),
+                imbuements: Some(vec![
+                    (0, "Basic Strike".into(), 71_940_000),
+                    (1, "Basic Void".into(), 0),
+                ]),
+                classification: Some((4, "1 (0.50% Onslaught)".into())),
+                weight: None,
+            }),
+            "You see sword (Atk:35, Def:20 +2, Arm:3) that has 1 charge left that will expire in 1 minute and 1 second.\nIt can only be used by knights of level 20 or higher.\nImbuements: (Basic Strike 19:59h, Empty Slot).\nClassification: 4 Tier: 1 (0.50% Onslaught)"
+        );
+    }
+
+    #[test]
+    fn a_key_shows_its_number_in_four_digits() {
+        let facts = semantics(F::Known("golden key".into()), F::Unknown);
+        let live = LiveItem {
+            key_number: Some(42),
+            ..Default::default()
+        };
+        let look = describe_live_item(&facts, NonZeroU32::MIN, -1, None, &live).unwrap();
+        assert_eq!(look.text, "You see golden key (Key:0042).");
+    }
+
+    #[test]
+    fn a_live_container_weighs_its_contents_only_from_near() {
+        let mut facts = semantics(F::Known("bag".into()), F::Unknown);
+        facts.physical = F::Known(oteryn_gameplay_content::content::ReferenceItemPhysical {
+            pickupable: F::Known(true),
+            weight: F::Known(800),
+            movable: F::Unknown,
+        });
+        let live = LiveItem {
+            weight: Some(12_345),
+            ..Default::default()
+        };
+        let text = |distance| {
+            describe_live_item(&facts, NonZeroU32::MIN, distance, None, &live)
+                .unwrap()
+                .text
+        };
+        assert_eq!(text(-1), "You see bag.\nIt weighs 123.45 oz.");
+        assert_eq!(text(2), "You see bag.");
+    }
+
+    #[test]
+    fn remaining_time_shows_the_two_largest_units() {
+        for (ms, expected) in [
+            (90_000_000, " that will expire in 1 day and 1 hour"),
+            (172_800_000, " that will expire in 2 days"),
+            (7_260_000, " that will expire in 2 hours and 1 minute"),
+            (120_000, " that will expire in 2 minutes"),
+            (59_999, " that will expire in 59 seconds"),
+        ] {
+            assert_eq!(remaining_time(ms), expected);
         }
     }
 }

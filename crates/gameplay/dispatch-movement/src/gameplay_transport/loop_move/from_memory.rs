@@ -34,7 +34,7 @@ use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::host::{MovementHost, MovementOwner};
 use crate::gameplay_transport::loop_move::{
     TILE_ITEMS_MAX, dreamer_ring, floor_assembly, ground_add, ground_teleport, in_reach,
-    item_move_current, items_on_tile, seed_drop,
+    item_move_current, items_on_tile, seed_drop, throw_clear,
 };
 use crate::map::overlay::{TilePos, map_revision};
 use crate::map::view::MapFacts as _;
@@ -60,7 +60,8 @@ use std::sync::Arc;
 use tokio::time::Instant;
 
 /// How far from a player a command may use an item on the Ground.
-pub const DROP_REACH: u32 = 8;
+/// A player reaches one tile, and a throw from there ends up to eight further.
+pub const DROP_REACH: u32 = 9;
 
 /// The rules of one admitted generation, owned, because the save runs after the command.
 pub struct CarriedItems(pub Arc<NativeGameplayState>);
@@ -475,8 +476,10 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             y: to.y.try_into().ok()?,
             floor: to.floor.try_into().ok()?,
         };
-        let ground = self.states.loop_ground.last_read()?;
+        let beside = in_reach(at, (to.x, to.y, to.floor));
+        let ground = self.states.loop_ground.throw_picture(beside)?;
         if hops.is_some()
+            || !throw_clear(&ground, map, at, to)
             || map.facts.house_tile(tile)
             || oteryn_gameplay_dispatch_core::gameplay_transport::mail::mailbox::mailbox_at(
                 map, index, tile,

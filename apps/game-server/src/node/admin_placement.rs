@@ -46,6 +46,17 @@ pub(super) fn validate(request: &Request, params: &PlacementParams) -> Result<()
     Ok(())
 }
 
+async fn several_channels(tx: &mut PgTransaction<'_>, world: &str) -> Result<bool, Reply> {
+    sqlx::query_scalar(
+        "SELECT count(*) > 1 FROM game_runtime_scope_assignments
+         WHERE scope_kind=1 AND state=1 AND world_id=$1::text::uuid",
+    )
+    .bind(world)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(read_error)
+}
+
 pub(super) async fn execute(
     root: &DurabilityRoot,
     tx: &mut PgTransaction<'_>,
@@ -68,6 +79,11 @@ pub(super) async fn execute(
     check_expiry(tx, &request.expires_at).await?;
     check_staff_step_up(tx, request).await?;
     check_owner_consent(tx, request, &params).await?;
+    // The database would take the lowest ready Channel for a destination that names none.
+    let (destination, named) = params.placement.destination();
+    if named.is_none() && several_channels(tx, destination).await? {
+        return Err(refused(E::AdmTargetUnavailable));
+    }
 
     let targets =
         [params.placement.source(), params.placement.destination()].map(|(world, channel)| {

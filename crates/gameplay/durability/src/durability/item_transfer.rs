@@ -1921,9 +1921,7 @@ pub async fn load_entries(
     .bind(i64::from(GAMEITEM01_CONTAINER_ENTRIES_MAX) + 1)
     .fetch_all(&mut **tx)
     .await?;
-    if rows.len() > GAMEITEM01_CONTAINER_ENTRIES_MAX as usize {
-        return Err(DurabilityError::InvalidStoredState);
-    }
+    check_entry_count(rows.len())?;
     rows.iter()
         .map(|row| {
             Ok(BackpackEntry {
@@ -1939,6 +1937,23 @@ pub async fn load_entries(
             })
         })
         .collect()
+}
+
+/// More stored entries than a container may hold refuse the read, and the refusal names itself:
+/// the caller sees only an invalid stored state.
+fn check_entry_count(entries: usize) -> std::result::Result<(), DurabilityError> {
+    if entries <= GAMEITEM01_CONTAINER_ENTRIES_MAX as usize {
+        return Ok(());
+    }
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    oteryn_error_codes::emit(
+        "oteryn-game-server",
+        &Line::new(Level::Warn, "durability", "container_entries_over_limit").field(
+            "limit",
+            FieldValue::U64(u64::from(GAMEITEM01_CONTAINER_ENTRIES_MAX)),
+        ),
+    );
+    Err(DurabilityError::InvalidStoredState)
 }
 
 fn decode_definition(
@@ -2590,6 +2605,20 @@ mod tests {
             container_capacity: None,
             container_slot_equip_pattern: false,
         }
+    }
+
+    #[test]
+    fn a_container_over_its_limit_names_itself_in_the_operator_log() {
+        let full = GAMEITEM01_CONTAINER_ENTRIES_MAX as usize;
+        let lines = oteryn_error_codes::capture(|| {
+            assert!(check_entry_count(full).is_ok());
+            assert!(matches!(
+                check_entry_count(full + 1),
+                Err(DurabilityError::InvalidStoredState)
+            ));
+        });
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("event=container_entries_over_limit"));
     }
 
     fn backpack_facts(capacity: u32) -> ItemDefinitionFacts {

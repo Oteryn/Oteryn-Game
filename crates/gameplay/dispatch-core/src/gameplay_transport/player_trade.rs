@@ -596,7 +596,7 @@ pub fn entity(actor: ExactActorRef) -> EntityRef {
 pub fn result(reason: Refusal) -> ResultCode {
     match reason {
         Refusal::TooFar => ResultCode::TooFar,
-        Refusal::NotTradeable => ResultCode::NotTradeable,
+        Refusal::NotTradeable | Refusal::TooManyItems => ResultCode::NotTradeable,
         Refusal::NoRoom | Refusal::Overweight => ResultCode::NoRoom,
         Refusal::Stale | Refusal::ClockReversed => ResultCode::Stale,
         Refusal::Transferring => ResultCode::PartnerBusy,

@@ -103,11 +103,20 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         let ordinary = async {
             let mut night_cycle = night_cycle::NightCycle::default();
+            let wake = MonotonicRespawnWake::from_origin(self.clock_origin);
             drive(
                 &self.runtime,
-                &MonotonicRespawnWake::from_origin(self.clock_origin),
+                &wake,
                 shutdown,
-                |runtime, utc_ms| night_cycle.tick_stag(self, runtime, utc_ms),
+                |runtime, utc_ms| {
+                    // Cosmetic: a busy effect owner leaves the flashes for the next window.
+                    if let Ok(mut states) = self.states.spell_states.try_lock() {
+                        states
+                            .sounds
+                            .record_spawn_flashes(runtime, wake.now().get());
+                    }
+                    night_cycle.tick_stag(self, runtime, utc_ms)
+                },
                 self.bundle_map(),
                 Some(self.movement_cells()),
             )
