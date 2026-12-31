@@ -3,6 +3,7 @@ use super::channel_journal::Unsaved;
 use super::owner_copy::Part;
 use super::timed_item::*;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::domain::timed_item::TimedValues;
 use crate::durability::character_build::CombatLoyaltyProjection;
 use crate::durability::character_equipment::{
     EquipmentError, EquipmentSnapshot, MovementEquipmentSnapshot,
@@ -30,6 +31,14 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_charge::charged_it
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::timed_item_clock::{
     FAIL_CLOCK_EFFECTS_REFRESH, RETIRED_EQUIPMENT_READ,
 };
+
+/// Whether `result` is an item that just took its next form, whose budget is `full`.
+fn ends_as(
+    full: Option<TimedValues>,
+    result: &oteryn_protocol_oteryn::timed_item::TimedItemResult,
+) -> bool {
+    result.remaining_ms == full.and_then(|full| full.remaining_ms())
+}
 
 /// Whether the clocks of a player hold nothing for the store. The last full checkpoint has to be
 /// one of this same fence: a first round, a new connection and a new owner all take the full one.
@@ -402,6 +411,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     Err(error @ TimedWriteError::Unavailable(_)) => return Err(error.into()),
                     Ok(_) | Err(_) => lane.clear_pending(),
                 }
+                self.states.tutorial_sessions.inventory_changed(session);
                 retired_equipment = true;
             }
         }
@@ -526,6 +536,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 continue;
             };
+            let next_form = request.target.as_ref().map(|target| target.full);
             match self
                 .root
                 .commit_timed_action_in_scope(
@@ -541,7 +552,11 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     if result.disposition
                         == oteryn_protocol_oteryn::timed_item::TimedDisposition::Ok =>
                 {
-                    if !result.retired {
+                    // The end of its time takes the item away or gives it another form. The
+                    // player did nothing, so nothing else shows it on the screen.
+                    if result.retired || next_form.is_some_and(|full| ends_as(full, &result)) {
+                        self.states.tutorial_sessions.inventory_changed(session);
+                    } else {
                         writing.time_passed();
                     }
                     retired_equipment |= result.retired;

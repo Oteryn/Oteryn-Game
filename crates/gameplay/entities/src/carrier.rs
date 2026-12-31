@@ -1268,6 +1268,8 @@ pub struct ScopeRuntimeV1 {
     /// SPAWN-CEILINGS-1: the owner window of the last gone scan and its remaining step budget,
     /// so the scan runs once per Channel window, not once per drive.
     spawn_drive_window: Option<SpawnDriveWindow>,
+    /// The respawn warning flashes still to be shown, by (due micros, x, y, floor).
+    spawn_flashes: BTreeSet<(u64, i32, i32, i16)>,
     house_owners: std::collections::BTreeMap<String, house_custody::HouseScopeOwner>,
     forced_player_steps: Vec<std::sync::Weak<forced_player_step::ForcedPlayerStep>>,
     /// Test only: the spawn records the respawn drives read (gone-scan points and deadline
@@ -1435,6 +1437,7 @@ impl ChannelRuntimeV1 {
             },
             spawn_activation: None,
             spawn_drive_window: None,
+            spawn_flashes: BTreeSet::new(),
             house_owners: std::collections::BTreeMap::new(),
             forced_player_steps: Vec::new(),
             #[cfg(any(test, feature = "test-support"))]
@@ -1804,7 +1807,10 @@ impl ChannelRuntimeV1 {
                 );
             }
             match outcome {
-                RespawnOutcome::Warned { .. } => report.warnings.push(cell),
+                RespawnOutcome::Warned { .. } => {
+                    self.queue_spawn_flashes(point, cell, now_micros);
+                    report.warnings.push(cell);
+                }
                 RespawnOutcome::Immediate => {}
                 RespawnOutcome::Blocked { .. } => report.blocked += 1,
                 RespawnOutcome::Retrying { .. } => report.retried += 1,

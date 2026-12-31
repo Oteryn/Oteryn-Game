@@ -170,11 +170,7 @@ impl Extra {
                 hash.update((s.source_row as u64).to_be_bytes());
                 hash.update(s.full_charges.unwrap_or(0).to_be_bytes());
                 if let Some(target) = &s.wrapped_target {
-                    hash.update(b"house-furniture-kit:v1");
-                    for value in [&target.family, &target.production_key, &target.revision_ref] {
-                        hash.update((value.len() as u64).to_be_bytes());
-                        hash.update(value.as_bytes());
-                    }
+                    shop_kit::digest_target(&mut hash, target);
                 }
             }
             Self::Package(s) => {

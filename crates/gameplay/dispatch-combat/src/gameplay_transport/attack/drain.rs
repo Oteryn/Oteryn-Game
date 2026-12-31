@@ -1856,6 +1856,17 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 due.waits();
                 continue;
             }
+            if let Some(weapon) = &mut entry.weapon
+                && let Some(ranged) = &mut weapon.ranged
+                && let Some(key) = weapon.item_key.as_deref()
+                && let Ok(sessions) = self.states.proficiencies.lock()
+            {
+                let tiles = sessions
+                    .get(&entry.session)
+                    .and_then(|track| track.active_attack_effects(key))
+                    .map_or(0, |effects| effects.attack_range);
+                ranged::RangedLoadout::set_range_bonus(ranged, tiles);
+            }
             due.at("soul_war_source");
             // An unavailable source read defers only its own attacker.
             let source_fact = if let Some(target_lineage) =

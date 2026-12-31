@@ -32,6 +32,15 @@ pub(crate) const fn indexed_feedback_text(
     detail: Option<SpellCastRefusalDetail>,
 ) -> &'static str {
     match detail {
+        Some(SpellCastRefusalDetail::NotLearned) => "You need to learn this spell first.",
+        Some(SpellCastRefusalDetail::Vocation) => "Your vocation cannot use this spell.",
+        Some(SpellCastRefusalDetail::Premium) => "You need a premium account.",
+        Some(SpellCastRefusalDetail::NeedsWeapon) => {
+            "You need to equip a weapon to use this spell."
+        }
+        Some(SpellCastRefusalDetail::NeedsShield) => {
+            "You need to equip a shield to use this spell."
+        }
         Some(SpellCastRefusalDetail::ProtectionZone) => {
             "This action is not permitted in a protection zone."
         }

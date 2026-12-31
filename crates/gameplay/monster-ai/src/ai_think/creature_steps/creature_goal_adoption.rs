@@ -99,7 +99,7 @@ impl CreatureAiTable {
                                 })
                                 .is_none()
                                 && crate::movement::path_search::chebyshev(at, target)
-                                    != i64::from(distance))
+                                    > i64::from(distance))
                     }
                     MovementGoal::WalkBack { spawn } => at != spawn,
                     _ => false,

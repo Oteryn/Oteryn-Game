@@ -7,6 +7,7 @@
 )]
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
+use crate::map::facts::CreatureRace;
 use crate::spell::combat_batch::{CombatBatchReceipt, OwnerCombatBatch, OwnerCombatChange};
 use crate::spell::native::CompiledNativeSpell;
 use crate::spell::{Carrier, Execution};
@@ -27,6 +28,8 @@ pub enum Cue {
     Damage {
         value: std::num::NonZeroU64,
         element: DamageElement,
+        /// The race of the target, which colours physical damage.
+        race: CreatureRace,
     },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,6 +225,7 @@ pub struct PreparedPresentation {
 struct DamageTarget {
     actor: ExactActorRef,
     position: MovementLocalPosition,
+    race: CreatureRace,
     sub_ordinal: u16,
 }
 
@@ -516,6 +520,7 @@ impl SpellPresentationOwner {
                 damage_targets.push(DamageTarget {
                     actor: effect.target,
                     position,
+                    race: CreatureRace::of(runtime, effect.target),
                     sub_ordinal: effect.sub_ordinal,
                 });
             }
@@ -683,6 +688,7 @@ impl SpellPresentationOwner {
                     cue: Cue::Damage {
                         value: health.committed_health_loss()?,
                         element,
+                        race: target.race,
                     },
                     actor: Some(target.actor),
                     position: target.position,
