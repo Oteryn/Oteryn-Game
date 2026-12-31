@@ -259,6 +259,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
             },
         ))
         .observe(super::input::changed)
+        .observe(super::input::mark)
         .id();
     commands.entity(frame).add_child(input);
     let range = commands

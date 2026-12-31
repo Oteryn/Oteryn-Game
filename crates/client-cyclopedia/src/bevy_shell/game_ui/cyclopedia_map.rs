@@ -333,7 +333,10 @@ fn pressed(
         return;
     };
     match *control {
-        Control::Mark(id) => state.marks ^= 1 << id,
+        Control::Mark(id) => {
+            state.marks ^= 1 << id;
+            state.show_all = state.marks == (1 << MARKS) - 1;
+        }
         Control::Rose(x, y) => {
             // `Cyclopedia.moveMap`: five tiles, or ten when a pixel shows two.
             let tiles = if state.zoom < 0 { 10 } else { 5 };

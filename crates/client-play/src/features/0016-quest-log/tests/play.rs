@@ -404,6 +404,50 @@ fn step_into_the_light_shows_the_completed_guardian_trial_in_the_native_quest_pa
 }
 
 #[test]
+fn another_quest_opens_at_its_first_mission() -> Result<(), String> {
+    use oteryn_client_runtime::quest_log::{QuestLine, QuestMission, decode_quest_log};
+    let (link, _commands, outbox) = play_channel();
+    {
+        let state = &mut mailbox::lock(&outbox.0).quest.state;
+        state.selected = true;
+        state.revision = Some(0);
+    }
+    let show = |revision: u64, quest_index| -> Result<(), String> {
+        let log = QuestLog {
+            map_marks: Vec::new(),
+            tracked: Vec::new(),
+            view: Some(QuestLogView::Line(QuestLine {
+                quest_index,
+                completed: false,
+                missions: [1, 2]
+                    .map(|mission_index| QuestMission {
+                        mission_index,
+                        name: format!("Mission {mission_index}"),
+                        text: "Objective".into(),
+                        done: false,
+                    })
+                    .into(),
+            })),
+        };
+        let payload = encode_quest_log(&log).map_err(|error| format!("{error:?}"))?;
+        outbox.push(vec![SessionEvent::QuestLog(AppliedDelta {
+            server_sequence: revision,
+            base_revision: revision - 1,
+            new_revision: revision,
+            value: decode_quest_log(&payload).map_err(|error| format!("{error:?}"))?,
+        })]);
+        Ok(())
+    };
+    show(1, 7)?;
+    assert!(link.quest_select_mission(7, 2));
+    show(2, 7)?;
+    assert_eq!(link.quest_panel().mission, Some(2));
+    show(3, 8)?;
+    assert_eq!(link.quest_panel().mission, Some(1));
+    Ok(())
+}
+
+#[test]
 fn a_reply_clears_the_busy_notice() {
     let (_link, _commands, outbox) = play_channel();
     {

@@ -125,6 +125,14 @@ pub(in crate::play) fn observe(mailbox: &mut mailbox::Mailbox, events: &[Session
                     room: oteryn_session::ChatRoom::World,
                     ..
                 } => Some(UiSound::Global),
+                // The player's own message, which the server sends back, is no news.
+                ChatLine::Private { speaker_name, .. }
+                    if !mailbox.party.own_character_name.is_empty()
+                        && speaker_name
+                            .eq_ignore_ascii_case(&mailbox.party.own_character_name) =>
+                {
+                    None
+                }
                 ChatLine::Private { speaker_name, .. } => {
                     let open = mailbox.chat.console.channels.iter().any(|tab| matches!(tab,
                         oteryn_client_ui::chat::ChannelTab::Conversation(name) if name.eq_ignore_ascii_case(speaker_name)));
@@ -222,6 +230,28 @@ impl PlayView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_own_private_message_that_comes_back_is_silent() {
+        let (link, _commands, _outbox) = crate::play::play_channel();
+        link.party_own_character("Alice");
+        let line = |speaker: &str| {
+            SessionEvent::ChatLine(oteryn_session::AppliedDelta {
+                server_sequence: 1,
+                base_revision: 0,
+                new_revision: 1,
+                value: ChatLine::Private {
+                    speaker_name: speaker.into(),
+                    text: "Hello".into(),
+                },
+            })
+        };
+        let mut mailbox = mailbox::lock(&link.mailbox);
+        observe(&mut mailbox, &[line("Alice")]);
+        assert!(mailbox.ui_sounds.is_empty());
+        observe(&mut mailbox, &[line("Bo")]);
+        assert_eq!(mailbox.ui_sounds.len(), 1);
+    }
 
     #[test]
     fn a_confirmed_move_sounds_by_its_place_and_a_refused_one_is_silent() {

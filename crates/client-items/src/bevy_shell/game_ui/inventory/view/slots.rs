@@ -15,10 +15,11 @@ fn free_capacity(free: u32) -> String {
         let text = format!("{}.{:0digits$}", parts / base, parts % base);
         text.trim_end_matches('0').trim_end_matches('.').to_owned()
     };
+    // The bounds of the reference are whole ounces, and the fraction counts: 999.5 is over 999.
     match free {
-        10_000_000.. => format!("{}k", (free / 100_000).min(9999)),
-        100_000.. => (free / 100).to_string(),
-        10_000.. => decimals(free / 10, 1),
+        9_999_901.. => format!("{}k", (free / 100_000).min(9999)),
+        99_901.. => (free / 100).to_string(),
+        9_901.. => decimals(free / 10, 1),
         _ => decimals(free, 2),
     }
 }

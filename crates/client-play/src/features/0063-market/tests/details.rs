@@ -508,3 +508,90 @@ fn legacy_code_six_refreshes_book(accept_reply_action: u8) -> Result<(), Error> 
     assert_eq!(panel.amount, 1);
     Ok(())
 }
+
+/// The key shows the book again from its first page, not only the page read last.
+#[test]
+fn a_reopened_book_is_read_from_its_first_page() -> Result<(), Error> {
+    use crate::combat_input::PlayCommand;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.market_initialize(true);
+    {
+        let mut mailbox = crate::play::mailbox::lock(&outbox.0);
+        mailbox.market.definition = 42;
+        mailbox.market.page = 1;
+        mailbox.market.details.statistics = Some(Statistics {
+            definition: 42,
+            ..Default::default()
+        });
+    }
+    link.open_market();
+    let PlayCommand::Feature(read) = commands.try_recv()? else {
+        return Err("book read".into());
+    };
+    assert_eq!(
+        wire::decode_query(&read.payload).map_err(|error| format!("{error:?}"))?,
+        Query::Book {
+            definition: 42,
+            page: 0
+        }
+    );
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+/// One refused description is not the end of it: the window opened again asks again.
+#[cfg(bevy_shell)]
+#[test]
+fn a_refused_item_description_is_asked_for_in_the_next_window() -> Result<(), Error> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_ui::inspection;
+    use oteryn_session::CommandStatus;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.market_initialize(true);
+    crate::play::mailbox::lock(&outbox.0)
+        .discovery
+        .inspection
+        .selected = true;
+    let description = inspection::encode_reply(&inspection::Reply {
+        status: 1,
+        requests: vec![],
+        catalogue: None,
+        items: vec![inspection::InspectedItem {
+            slot: 0,
+            definition_ref: 42,
+            count: 1,
+            tier: 0,
+            name: "Test blade".into(),
+            attributes: vec![("Attack".into(), "12".into())],
+        }],
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    for (status, payload) in [
+        (CommandStatus::Rejected, vec![]),
+        (CommandStatus::DuplicateReplay, description),
+    ] {
+        link.market_set_open(true);
+        link.market_describe(42);
+        let PlayCommand::Feature(read) = commands.try_recv()? else {
+            return Err("description read".into());
+        };
+        outbox.trade_inspection_result(
+            &read,
+            &oteryn_session::GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status,
+                payload,
+            },
+        );
+        // Within one window it is asked for once.
+        link.market_describe(42);
+        assert!(commands.try_recv().is_err());
+        link.market_set_open(false);
+    }
+    link.market_set_open(true);
+    let panel = link.market_panel();
+    let item = panel.described.get(&42).ok_or("description")?;
+    assert_eq!(item.name, "Test blade");
+    Ok(())
+}

@@ -21,6 +21,9 @@ pub fn caption(key: &str) -> &str {
             "Lista jest pełna. Wpisz więcej z nazwy, aby zobaczyć pozostałe przedmioty"
         }
         "No items found" => "Nie znaleziono przedmiotów",
+        "The list is full. Search for a name to find the other items." => {
+            "Lista jest pełna. Wyszukaj nazwę, aby znaleźć pozostałe przedmioty."
+        }
         "Waiting for the server" => "Oczekiwanie na serwer…",
         "The item catalogue is unavailable in this session" => {
             "Katalog przedmiotów jest niedostępny w tej sesji"

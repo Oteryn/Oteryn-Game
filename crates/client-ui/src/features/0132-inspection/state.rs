@@ -15,6 +15,8 @@ pub struct Panel {
     pub catalogue_item: Option<u32>,
     pub catalogue_loaded: bool,
     pub catalogue_next: Option<u32>,
+    /// The browse ended at the most items this client keeps; the server has more.
+    pub catalogue_cut: bool,
     pub catalogue_drop_next: Option<u16>,
     pub catalogue_query_categories: Vec<String>,
     pub catalogue_market: Option<u32>,
@@ -125,6 +127,7 @@ impl Panel {
         self.inspected_items.clear();
         self.catalogue_query_categories.clear();
         self.catalogue_next = None;
+        self.catalogue_cut = false;
         self.catalogue_drop_next = None;
         self.catalogue_market = None;
         self.catalogue_loaded = false;

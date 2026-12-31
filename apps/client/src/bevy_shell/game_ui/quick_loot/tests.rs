@@ -508,6 +508,16 @@ fn quick_loot_can_add_carried_item_and_remove_confirmed_filter_entry() -> TestRe
     response(&outbox, CommandStatus::Accepted, true)?;
     app.update();
     assert!(panel(&app)?.accepted.contains(&42));
+    let search = named(&mut app, "quick_loot.search")?;
+    assert_eq!(
+        app.world()
+            .get::<bevy::text::EditableText>(search)
+            .ok_or("search")?
+            .value()
+            .to_string(),
+        "#42",
+        "the answer of the server keeps what the player searches for"
+    );
     let remove = named(&mut app, "quick_loot.remove.accept.42")?;
     let filters = |app: &mut App| -> Result<Entity, Box<dyn std::error::Error>> {
         let title = app

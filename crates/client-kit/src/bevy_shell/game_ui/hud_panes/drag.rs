@@ -138,6 +138,7 @@ pub fn resize(
         return;
     };
     if pointer != event.pointer.id
+        || event.button != PointerButton::Primary
         || !event.distance.is_finite()
         || !scale.0.is_finite()
         || scale.0 <= 0.
@@ -161,7 +162,8 @@ pub fn resize(
 }
 
 pub(super) fn resize_end(event: On<PointerDragEnd>, mut handles: Query<&mut Resize>) {
-    if let Ok(mut handle) = handles.get_mut(event.entity)
+    if event.button == PointerButton::Primary
+        && let Ok(mut handle) = handles.get_mut(event.entity)
         && handle
             .gesture
             .is_some_and(|(pointer, _)| pointer == event.pointer.id)

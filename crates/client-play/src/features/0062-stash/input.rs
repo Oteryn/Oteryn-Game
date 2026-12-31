@@ -1,9 +1,9 @@
-use super::protocol::exchange::StashExchange;
+use super::protocol::{StashOrder, exchange::StashExchange};
 use crate::combat_input::PlayCommand;
 use crate::play::{
     PlayLink, ReferencePreferences,
-    mailbox::{Mailbox, lock},
     activity_scope::PanelRead,
+    mailbox::{Mailbox, lock},
 };
 use oteryn_client_ui::stash::{Intent, prepare_request};
 use oteryn_input_actions::NormalizedInputEvent;
@@ -11,18 +11,10 @@ use oteryn_input_actions::NormalizedInputEvent;
 impl PlayLink {
     pub fn stash_reverse(&self) {
         let mut mailbox = lock(&self.mailbox);
-        let previous = (mailbox.stash.reverse, mailbox.stash.last_server_page);
-        mailbox.stash.reverse = !previous.0;
+        let previous = StashOrder::of(&mailbox.stash);
+        mailbox.stash.reverse = !mailbox.stash.reverse;
         mailbox.stash.last_server_page = None;
-        let registered = prepare_request(&mut mailbox.stash, Intent::Filter)
-            .and_then(|command| StashExchange::begin(&mailbox, command, Some(previous)))
-            .and_then(|request| mailbox.register_fifo_exchange(&self.commands, request))
-            .is_some();
-        if registered {
-            mailbox.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
-        } else {
-            (mailbox.stash.reverse, mailbox.stash.last_server_page) = previous;
-        }
+        Self::stash_enqueue_order(&mut mailbox, &self.commands, previous);
     }
     /// Asks for one order of the list, both parts of it in a single request.
     #[cfg(bevy_shell)]
@@ -32,21 +24,26 @@ impl PlayLink {
         if !panel.selected || panel.pending || (panel.sort, panel.reverse) == (sort, reverse) {
             return;
         }
-        let previous = (panel.sort, panel.reverse, panel.last_server_page);
+        let previous = StashOrder::of(panel);
         panel.sort = sort;
         panel.reverse = reverse;
         panel.last_server_page = None;
-        let registered = prepare_request(panel, Intent::Filter)
-            .and_then(|command| {
-                StashExchange::begin(&mailbox, command, Some((previous.1, previous.2)))
-            })
-            .and_then(|request| mailbox.register_fifo_exchange(&self.commands, request))
+        Self::stash_enqueue_order(&mut mailbox, &self.commands, previous);
+    }
+    /// Asks for the changed list; `previous` comes back when that is refused.
+    fn stash_enqueue_order(
+        mailbox: &mut Mailbox,
+        commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+        previous: StashOrder,
+    ) {
+        let registered = prepare_request(&mut mailbox.stash, Intent::Filter)
+            .and_then(|command| StashExchange::begin(mailbox, command, Some(previous.clone())))
+            .and_then(|request| mailbox.register_fifo_exchange(commands, request))
             .is_some();
         if registered {
             mailbox.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
         } else {
-            let panel = &mut mailbox.stash;
-            (panel.sort, panel.reverse, panel.last_server_page) = previous;
+            previous.restore(&mut mailbox.stash);
         }
     }
     pub fn stash_sort(&self) {
@@ -61,16 +58,12 @@ impl PlayLink {
         if !mailbox.stash.selected || mailbox.stash.pending {
             return;
         }
-        let previous = mailbox.stash.sort;
-        mailbox.stash.sort = match previous {
+        let previous = StashOrder::of(&mailbox.stash);
+        mailbox.stash.sort = match mailbox.stash.sort {
             Sort::Name => Sort::Stock,
             Sort::Stock => Sort::Name,
         };
-        if Self::stash_enqueue_request(mailbox, commands, Intent::Filter) {
-            mailbox.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
-        } else {
-            mailbox.stash.sort = previous;
-        }
+        Self::stash_enqueue_order(mailbox, commands, previous);
     }
 
     pub(in crate::play) fn sync_stash_preferences(
@@ -155,32 +148,18 @@ impl PlayLink {
         if !mailbox.stash.selected || mailbox.stash.pending {
             return;
         }
-        let previous = (
-            std::mem::replace(&mut mailbox.stash.query, search.trim().into()),
-            std::mem::replace(&mut mailbox.stash.category, category.trim().into()),
-            std::mem::replace(&mut mailbox.stash.trader, trader.trim().into()),
-        );
-        let previous_page = mailbox.stash.last_server_page.take();
-        if Self::stash_enqueue_request(mailbox, commands, Intent::Filter) {
-            mailbox.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
-        } else {
-            (
-                mailbox.stash.query,
-                mailbox.stash.category,
-                mailbox.stash.trader,
-            ) = previous;
-            mailbox.stash.last_server_page = previous_page;
-        }
+        let previous = StashOrder::of(&mailbox.stash);
+        mailbox.stash.query = search.trim().into();
+        mailbox.stash.category = category.trim().into();
+        mailbox.stash.trader = trader.trim().into();
+        mailbox.stash.last_server_page = None;
+        Self::stash_enqueue_order(mailbox, commands, previous);
     }
     pub fn stash_request(&self, intent: Intent) {
         Self::stash_enqueue_request(&mut lock(&self.mailbox), &self.commands, intent);
     }
     #[cfg(bevy_shell)]
-    pub fn stash_page(
-        &self,
-        displayed: &oteryn_client_ui::stash::StashPanel,
-        intent: Intent,
-    ) {
+    pub fn stash_page(&self, displayed: &oteryn_client_ui::stash::StashPanel, intent: Intent) {
         let mut mailbox = lock(&self.mailbox);
         let live = &mailbox.stash;
         if mailbox.world_input_blocked()

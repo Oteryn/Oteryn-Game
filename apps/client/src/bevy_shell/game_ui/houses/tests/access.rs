@@ -175,6 +175,28 @@ fn a_line_that_is_no_character_id_is_not_sent() -> TestResult {
     })
 }
 
+/// The two texts of a list go out together or not at all.
+#[test]
+fn a_wrong_guild_line_holds_the_players_of_the_list_back_too() -> TestResult {
+    scenario(|| {
+        let mut live = guests(SIZES[0])?;
+        typed(&mut live, MEMBERS, FRIEND_ID)?;
+        typed(&mut live, RANKS, "Officer")?;
+        press(&mut live, Act::Submit)?;
+        noticed(
+            &mut live,
+            "Enter one @Guild or Rank@Guild selector per line",
+        )?;
+        assert!(live.client.link()?.house_panel().model.pending.is_none());
+        // Corrected, both halves are sent.
+        typed(&mut live, RANKS, "Officer@Explorers")?;
+        press(&mut live, Act::Submit)?;
+        members_saved(&mut live, 4, vec![FRIEND])?;
+        live.request(COMMAND_TYPE_HOUSE_GUILD_ACL)?;
+        Ok(())
+    })
+}
+
 /// The catalogue does not name the subowners; the server lets them edit the guest list
 /// (`acl_read.rs`, `house_management`).
 #[test]

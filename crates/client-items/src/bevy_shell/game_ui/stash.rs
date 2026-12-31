@@ -219,7 +219,10 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                 return;
             }
             if let Some(index) = visible_rows(panel).get(row)
-                && let Some(item) = panel.rows.get(*index).filter(|item| item.quantity > 0)
+                && let Some(item) = panel
+                    .rows
+                    .get(*index)
+                    .filter(|item| item.quantity > 0 && !item.migration_required)
             {
                 state.amount = Some(Amount {
                     target: AmountTarget::Withdraw(row),
@@ -433,11 +436,15 @@ pub fn keyboard(
         return;
     }
     // Read the typed value once, then accumulate every key event in this frame.
-    if let Ok(text) = fields.single()
-        && let Ok(value) = text.value().to_string().trim().parse::<u32>()
+    if let Ok(mut text) = fields.single_mut()
+        && let Some(value) = typed_amount(&text)
         && let Some(amount) = &mut state.amount
     {
         amount.value = value.clamp(1, amount.max);
+        // The field never shows more than there is.
+        if value > amount.max && text.pending_edits.is_empty() && text.pending_paste.is_none() {
+            text.editor_mut().set_text(&amount.value.to_string());
+        }
     }
     for event in events
         .read()
@@ -486,6 +493,11 @@ pub fn keyboard(
             }
         }
     }
+}
+/// The number in the amount field, however long.
+fn typed_amount(text: &EditableText) -> Option<u32> {
+    let value = text.value().to_string().trim().parse::<u64>().ok()?;
+    Some(u32::try_from(value).unwrap_or(u32::MAX))
 }
 fn amount_key(state: &mut State, key: KeyCode) {
     let Some(amount) = &mut state.amount else {
@@ -701,7 +713,7 @@ fn project(
 fn finish_confirm(
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
-    fields: Query<&EditableText, With<Quantity>>,
+    mut fields: Query<&mut EditableText, With<Quantity>>,
     guard: ModalGuard,
 ) {
     let Some(entity) = state.confirm else {
@@ -711,7 +723,7 @@ fn finish_confirm(
         state.confirm = None;
         return;
     }
-    let Ok(text) = fields.single() else {
+    let Ok(mut text) = fields.single_mut() else {
         state.confirm = None;
         return;
     };
@@ -723,7 +735,11 @@ fn finish_confirm(
     {
         return;
     }
-    let Ok(value) = text.value().to_string().trim().parse::<u32>() else {
+    let Some(value) = typed_amount(&text).filter(|value| *value > 0) else {
+        // Nothing is sent for no amount: the field shows the one that a second Enter takes.
+        if let Some(amount) = &state.amount {
+            text.editor_mut().set_text(&amount.value.to_string());
+        }
         state.confirm = None;
         return;
     };

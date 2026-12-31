@@ -26,12 +26,13 @@ pub(in crate::play) fn enqueue(
     commands: &UnboundedSender<PlayCommand>,
     force: bool,
 ) -> bool {
-    let scope = scope(mailbox);
-    mailbox.imbue.equipment.reconcile(scope);
     mailbox.imbue.equipment.available = mailbox.discovery.inspection.selected;
+    // A closed tracker is brought up to date when it opens.
     if !mailbox.imbue.tracker_open || mailbox.imbue_shutdown {
         return false;
     }
+    let scope = scope(mailbox);
+    mailbox.imbue.equipment.reconcile(scope);
     if mailbox.world_input_blocked() {
         mailbox.imbue.equipment.reconcile(vec![]);
         return false;

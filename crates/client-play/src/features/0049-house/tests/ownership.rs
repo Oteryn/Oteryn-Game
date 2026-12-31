@@ -111,7 +111,10 @@ fn reordered_auction_results_keep_each_house_identity_and_final_ownership()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L13-321
     let (link, mut queue, outbox) = play_channel();
-    crate::play::mailbox::lock(&link.mailbox).properties.house.initialize(true);
+    crate::play::mailbox::lock(&link.mailbox)
+        .properties
+        .house
+        .initialize(true);
     link.house_move_out_open();
     let Some(query) = outbox.fixture_feature_command(queue.try_recv()?) else {
         return Err("ownership query".into());
@@ -122,7 +125,11 @@ fn reordered_auction_results_keep_each_house_identity_and_final_ownership()
             house: format!("oteryn:content.house.audit_{house}"),
             name: house.into(),
             revision: u64::from(state),
-            owner: if house == "won" { "Alice".into() } else { String::new() },
+            owner: if house == "won" {
+                "Alice".into()
+            } else {
+                String::new()
+            },
             recipient: String::new(),
             transfer_state: 0,
             due_at_unix_ms: 0,
@@ -137,16 +144,30 @@ fn reordered_auction_results_keep_each_house_identity_and_final_ownership()
         has_more: false,
         rows: rows.clone(),
     };
-    outbox.properties_result(&query, &GatedCommandResult {
-        command_id: 3,
-        server_sequence: 3,
-        status: CommandStatus::Accepted,
-        payload: wire::encode_reply(&refresh).map_err(|e| format!("{e:?}"))?,
-    });
+    outbox.properties_result(
+        &query,
+        &GatedCommandResult {
+            command_id: 3,
+            server_sequence: 3,
+            status: CommandStatus::Accepted,
+            payload: wire::encode_reply(&refresh).map_err(|e| format!("{e:?}"))?,
+        },
+    );
     let panel = link.house_ownership_panel();
     let data = panel.model.data().ok_or("ownership refresh")?;
-    assert_eq!(data.rows.iter().map(|row| (&row.house, row.transfer_state)).collect::<Vec<_>>(), rows.iter().map(|row| (&row.house, row.transfer_state)).collect::<Vec<_>>());
-    assert_eq!(data.rows.iter().filter(|row| row.owner == "Alice").count(), 1);
+    assert_eq!(
+        data.rows
+            .iter()
+            .map(|row| (&row.house, row.transfer_state))
+            .collect::<Vec<_>>(),
+        rows.iter()
+            .map(|row| (&row.house, row.transfer_state))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        data.rows.iter().filter(|row| row.owner == "Alice").count(),
+        1
+    );
     Ok(())
 }
 
@@ -163,7 +184,11 @@ fn ownership_actions_ignore_the_loaded_access_list() -> Result<(), Box<dyn std::
     for (action, fields, expected) in [
         (1, [members, date.as_str(), amount], (due, "", 0)),
         (2, [members, door, amount], (0, "", 0)),
-        (3, ["Mira Vale", date.as_str(), "200"], (due, "Mira Vale", 200)),
+        (
+            3,
+            ["Mira Vale", date.as_str(), "200"],
+            (due, "Mira Vale", 200),
+        ),
         (4, [members, door, amount], (0, "", 0)),
         (5, [members, door, amount], (0, "", 0)),
         (6, [members, door, amount], (0, "", 0)),
@@ -186,7 +211,11 @@ fn ownership_actions_ignore_the_loaded_access_list() -> Result<(), Box<dyn std::
                 name: "Harbour Home".into(),
                 revision: 7,
                 owner: "Elara Vale".into(),
-                recipient: if transfer { "Mira Vale".into() } else { String::new() },
+                recipient: if transfer {
+                    "Mira Vale".into()
+                } else {
+                    String::new()
+                },
                 transfer_state: u8::from(transfer),
                 due_at_unix_ms: if transfer || action == 2 { due } else { 0 },
                 price: 0,
@@ -222,5 +251,50 @@ fn ownership_actions_ignore_the_loaded_access_list() -> Result<(), Box<dyn std::
             (action, house, 7, expected)
         );
     }
+    Ok(())
+}
+
+/// The offered hand-over date stays a date, whatever clock the server sends.
+#[test]
+fn the_latest_server_clock_still_offers_a_date() -> Result<(), Box<dyn std::error::Error>> {
+    let (link, mut queue, outbox) = play_channel();
+    crate::play::mailbox::lock(&link.mailbox)
+        .properties
+        .house
+        .initialize(true);
+    link.house_move_out_open();
+    let query = outbox
+        .fixture_feature_command(queue.try_recv()?)
+        .ok_or("ownership query")?;
+    let reply = wire::HouseSaleReply {
+        now_unix_ms: i64::MAX,
+        has_more: false,
+        rows: vec![wire::HouseSaleRow {
+            house: "oteryn:content.house.admiral_s_avenue_1".into(),
+            name: "Harbour Home".into(),
+            revision: 7,
+            owner: "Elara Vale".into(),
+            recipient: String::new(),
+            transfer_state: 0,
+            due_at_unix_ms: 0,
+            price: 0,
+            rent: 50,
+            allowed: 1 << 3,
+            move_out_state: 0,
+        }],
+    };
+    outbox.properties_result(
+        &query,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: wire::encode_reply(&reply).map_err(|e| format!("{e:?}"))?,
+        },
+    );
+    assert_eq!(
+        link.house_ownership_panel().fields[1],
+        oteryn_client_ui::house::format_ownership_date(i64::MAX)
+    );
     Ok(())
 }

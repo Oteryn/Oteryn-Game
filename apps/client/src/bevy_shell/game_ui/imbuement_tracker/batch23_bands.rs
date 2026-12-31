@@ -104,8 +104,7 @@ fn an_imbuement_that_falls_under_an_hour_changes_its_colour_band() -> TestResult
             live.client.click("the imbuement tracker button", |app| {
                 toolbar(app, "tibia.imbuement_tracker")
             })?;
-            // The reference prints 1h01 where the client prints 1:01.
-            let over = ["1:01", "1h01"];
+            let over = ["1h01"];
             live.until("the time over an hour", |app| colour(app, &over).is_some())?;
             live.client.scroll_sidebar_to("the imbuement time", |app| {
                 text_where(app, |text| over.contains(&text))

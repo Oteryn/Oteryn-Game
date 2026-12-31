@@ -11,9 +11,15 @@ pub use presentation::{
 impl PlayLink {
     #[cfg(bevy_shell)]
     pub fn trade_partner_name(&self, partner: oteryn_session::EntityRef) -> Option<String> {
-        lock(&self.mailbox).battle.rows.iter()
+        lock(&self.mailbox)
+            .battle
+            .rows
+            .iter()
             .find(|row| row.kind == oteryn_session::EntityKind::Player && row.entity == partner)?
-            .display_name?.as_str().ok().map(str::to_owned)
+            .display_name?
+            .as_str()
+            .ok()
+            .map(str::to_owned)
     }
     #[must_use]
     pub fn player_trade_panel(&self) -> PlayerTradePanel {
@@ -21,11 +27,14 @@ impl PlayLink {
     }
 }
 
-
 #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
 impl crate::play::Outbox {
     pub fn bevy_trade_initialize(&self, state: Option<oteryn_session::player_trade::State>) {
         self.player_trade_initialize(true, state);
+    }
+    /// As a session that may open containers.
+    pub fn bevy_trade_can_open(&self) {
+        lock(&self.0).player_trade.items.can_open = true;
     }
     pub fn bevy_trade_response(
         &self,

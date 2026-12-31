@@ -67,6 +67,25 @@ fn refresh_pressed_during_a_periodic_query_shows_its_failure() -> Result {
     Ok(())
 }
 
+/// The link refreshes the roster by itself too; the window waits a second from the last roster.
+#[test]
+fn a_roster_that_just_arrived_is_not_asked_for_again() -> Result {
+    let (mut app, mut commands, outbox) = polling()?;
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(600),
+    ));
+    app.update();
+    publish(&outbox, &state(), party::PartyDisposition::Ok)?;
+    app.update();
+    assert!(commands.try_recv().is_err());
+    app.update();
+    assert_eq!(
+        command(&outbox, &mut commands)?.kind,
+        party::COMMAND_TYPE_PARTY_QUERY
+    );
+    Ok(())
+}
+
 #[test]
 fn a_reused_button_that_is_disabled_is_not_left_pressed() -> Result {
     let (mut app, mut commands, outbox) = app()?;

@@ -29,6 +29,7 @@ struct State {
     rename: Option<rename::Widgets>,
     rename_pending: bool,
     refresh_elapsed: std::time::Duration,
+    received_at: Option<std::time::Instant>,
 }
 #[derive(Clone, Copy, Component)]
 pub struct Control {
@@ -83,6 +84,12 @@ fn project(
     if panel.is_none() || state.generation != owner.generation() {
         state.refresh_elapsed = std::time::Duration::ZERO;
     } else {
+        // The link reads the roster on its own too: the second starts at the last roster.
+        let received_at = panel.as_ref().and_then(|panel| panel.received_at);
+        if state.received_at != received_at {
+            state.received_at = received_at;
+            state.refresh_elapsed = std::time::Duration::ZERO;
+        }
         state.refresh_elapsed = state.refresh_elapsed.saturating_add(time.delta());
         if state.refresh_elapsed >= std::time::Duration::from_secs(1) {
             state.refresh_elapsed = std::time::Duration::ZERO;

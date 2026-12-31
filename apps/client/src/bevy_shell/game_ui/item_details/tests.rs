@@ -537,7 +537,7 @@ fn clipboard_payload_contains_only_accepted_item_information() -> TestResult {
     inspect(&link, &mut commands, Request::Item(7.try_into()?))?;
     response(&link, &reply("Server sword"))?;
     app.update();
-    let text = copy_text(&link.inspection_panel()).ok_or("copy text")?;
+    let text = copy_text(&link.inspection_panel(), 0).ok_or("copy text")?;
     assert!(text.contains("Server sword"));
     assert!(text.contains("Attack: 30"));
     assert!(!text.contains("definition_ref"));
@@ -917,6 +917,8 @@ fn deny_pending_consent(keypad: bool) -> TestResult {
 mod batch24_player;
 #[path = "tests/batch29_consent.rs"]
 mod batch29_consent;
+#[path = "tests/controls.rs"]
+mod controls;
 #[path = "tests/global_access.rs"]
 mod global_access;
 mod layout;

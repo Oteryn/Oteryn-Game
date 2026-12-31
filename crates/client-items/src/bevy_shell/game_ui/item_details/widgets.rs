@@ -220,7 +220,7 @@ pub(super) fn render(
     skin: &Skins,
     widgets: &mut Widgets,
     key: Key,
-    (model, view): (&Panel, &crate::play::PlayView),
+    (model, names): (&Panel, &BTreeMap<EntityRef, String>),
     selection: bool,
     (selected_index, outfit): (usize, bool),
 ) {
@@ -482,7 +482,7 @@ pub(super) fn render(
             );
         }
         for &target in requests {
-            let name = peer_name(view, target);
+            let name = peer_name(names, target);
             let row = commands
                 .spawn(Node {
                     align_items: AlignItems::Center,
@@ -540,7 +540,7 @@ pub(super) fn render(
     }
     if model.selected && !model.pending {
         for &target in &model.confirmed_grants {
-            let name = peer_name(view, target);
+            let name = peer_name(names, target);
             let row = commands
                 .spawn(Node {
                     align_items: AlignItems::Center,
@@ -559,29 +559,17 @@ pub(super) fn render(
                     caption("Inspection access for", "Może Cię oglądać:")
                 ),
             );
-            let revoke = button_shell(
+            button(
                 commands,
                 skin,
                 row,
+                Control {
+                    key,
+                    kind: Kind::Revoke(target),
+                },
                 caption("Revoke access", "Odbierz zgodę"),
                 true,
                 110.,
-            );
-            commands.entity(revoke).observe(
-                move |event: On<Activate>,
-                      guard: ModalGuard,
-                      owner: NonSend<HostOwner>,
-                      state: Res<State>| {
-                    if guard.allows(event.entity)
-                        && current(&owner, &state, key)
-                        && let Some(play) = &owner.play
-                    {
-                        play.link.inspect(Request::Permission {
-                            action: 3,
-                            target: Some(target),
-                        });
-                    }
-                },
             );
         }
     }
@@ -641,7 +629,7 @@ pub(super) fn render(
         footer,
         copy,
         caption("Copy", "Kopiuj"),
-        copy_text(model).is_some(),
+        copy_text(model, selected_index).is_some(),
         43.,
     );
     if player.is_some() {
@@ -760,10 +748,10 @@ pub(super) fn render(
     }
 }
 
-fn peer_name(view: &crate::play::PlayView, target: EntityRef) -> String {
-    view.inspection_requester_name(target).map_or_else(
+fn peer_name(names: &BTreeMap<EntityRef, String>, target: EntityRef) -> String {
+    names.get(&target).map_or_else(
         || format!("Player {:032x}", u128::from_be_bytes(target.identity)),
-        str::to_owned,
+        String::clone,
     )
 }
 
@@ -776,11 +764,20 @@ pub fn button(
     enabled: bool,
     width: f32,
 ) {
-    let button = button_shell(commands, skin, parent, label, enabled, width);
-    commands
-        .entity(button)
-        .try_insert(control)
-        .observe(activate);
+    let button = commands
+        .spawn((control, source::button(skin.buttons.clone(), width)))
+        .observe(activate)
+        .id();
+    if !enabled {
+        commands
+            .entity(button)
+            .try_insert(bevy::ui::InteractionDisabled);
+    }
+    let words = commands
+        .spawn(source::button_caption(label, skin.font.clone()))
+        .id();
+    commands.entity(button).add_child(words);
+    commands.entity(parent).add_child(button);
     if control.kind == Kind::Copy {
         commands
             .entity(button)
@@ -789,28 +786,4 @@ pub fn button(
             .entry::<Node>()
             .and_modify(|mut node| node.margin.right = Val::Auto);
     }
-}
-
-fn button_shell(
-    commands: &mut Commands,
-    skin: &Skins,
-    parent: Entity,
-    label: &str,
-    enabled: bool,
-    width: f32,
-) -> Entity {
-    let button = commands
-        .spawn(source::button(skin.buttons.clone(), width))
-        .id();
-    if !enabled {
-        commands
-            .entity(button)
-            .try_insert(bevy::ui::InteractionDisabled);
-    }
-    let label = commands
-        .spawn(source::button_caption(label, skin.font.clone()))
-        .id();
-    commands.entity(button).add_child(label);
-    commands.entity(parent).add_child(button);
-    button
 }

@@ -179,3 +179,31 @@ fn a_refused_progress_read_stays_visible_and_is_repeated() -> Result {
     assert!(line(&mut fixture.app, "Frog"));
     Ok(())
 }
+
+/// The page holds only the first part of the loot, so the part refused once is asked for again.
+#[test]
+fn a_refused_part_of_the_loot_is_asked_for_again() -> Result {
+    let mut book = Book::new(30)?;
+    book.parts = 1;
+    let mut fixture = Fixture::new()?;
+    fixture.settle(&book)?;
+    fixture.go(&Act::Category("Amphibic".into()), &book)?;
+    click(&mut fixture.app, &Act::Creature(9))?;
+    let mut sent = Vec::new();
+    for _ in 0..16 {
+        fixture.app.update();
+        while let Ok(PlayCommand::Feature(command)) = fixture.receiver.try_recv() {
+            let part = pages(std::slice::from_ref(&command));
+            if part == [(9, 1)] && !sent.contains(&(9, 1)) {
+                refuse(&fixture.outbox, &command);
+            } else if (command.capability, command.kind) == (67, 84) {
+                fixture.result(&command, book.answer(&command.payload)?);
+            }
+            sent.extend(part);
+        }
+    }
+    assert_eq!(sent, [(9, 0), (9, 1), (9, 1)]);
+    let hint = hints(&mut fixture.app);
+    assert_eq!(hint.matches("Gold coin (1-2)").count(), 2, "{hint}");
+    Ok(())
+}

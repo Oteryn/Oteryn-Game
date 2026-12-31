@@ -349,6 +349,13 @@ pub(super) fn update(
         state.fields.clone_from(fields);
     }
     let content = kind.content(&play.link);
+    // The session dropped the choice it kept: the row is free to be chosen again.
+    for (slot, list) in content.lists.iter().enumerate() {
+        let kept = state.content.lists.get(slot);
+        if list.chosen.is_none() && kept.is_some_and(|kept| kept.chosen.is_some()) {
+            state.picks.remove(&slot);
+        }
+    }
     if state.root == Some(root) && state.content == content {
         return;
     }
@@ -376,6 +383,30 @@ pub(super) fn update(
         }
     }
     state.content = content;
+}
+
+/// A field that no longer reads what its row put there frees the row: a click fills it again.
+pub(super) fn unpick(
+    mut state: ResMut<Native>,
+    fields: Query<(&Field, &EditableText), Changed<EditableText>>,
+    mut lists: Lists,
+) {
+    for (field, text) in &fields {
+        for (slot, mut list) in &mut lists {
+            let edited = state.content.lists.get(slot.0).is_some_and(|rows| {
+                rows.usage == Usage::Fills(field.0)
+                    && state.picks.get(&slot.0).is_some_and(|picked| {
+                        rows.rows
+                            .iter()
+                            .any(|row| row.id == *picked && text.value() != row.value.as_str())
+                    })
+            });
+            if edited {
+                state.picks.remove(&slot.0);
+                list.show(state.content.lists[slot.0].rows.len(), None);
+            }
+        }
+    }
 }
 
 /// The player chose a row of a list or of a selector.

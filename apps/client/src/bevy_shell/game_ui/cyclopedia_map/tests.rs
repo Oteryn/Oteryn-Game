@@ -735,6 +735,10 @@ fn cyclopedia_map_renders_shared_local_marker_shapes_and_palettes() -> TestResul
             }
             press(&mut client, Control::Mark(12))?;
             client.wait("two marks", |app| flags(app).len() == 2)?;
+            assert!(!is_checked(&mut client, Control::ShowAll), "one is hidden");
+            press(&mut client, Control::Mark(12))?;
+            client.wait("all marks again", |app| flags(app).len() == 3)?;
+            assert!(is_checked(&mut client, Control::ShowAll));
             press(&mut client, Control::ShowAll)?;
             client.wait("no marks", |app| flags(app).is_empty())?;
         }

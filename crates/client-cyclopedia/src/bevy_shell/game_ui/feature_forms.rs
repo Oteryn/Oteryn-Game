@@ -93,6 +93,7 @@ pub fn install(app: &mut App) {
                     .run_if(crate::bevy_shell::frame_pacing::InterfacePace::turn),
                 update_communication,
                 services::update,
+                services::unpick,
                 communication_buttons,
                 native::update,
                 podium::project,
@@ -380,6 +381,10 @@ pub fn finish(
         .iter()
         .any(|value| !oteryn_client_ui::modal_dialogs::TextEditor::accepts(value, limit))
     {
+        play.link.action_bar_notice(native::local(
+            "The text is too long.",
+            "Tekst jest za długi.",
+        ));
         return;
     }
     if let Some(form) = shown.layout.host.window_form() {

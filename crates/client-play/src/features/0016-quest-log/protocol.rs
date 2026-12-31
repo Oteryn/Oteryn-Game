@@ -395,7 +395,16 @@ pub(in crate::play) fn snapshot_replaced(
     pushed: &mut Pushed,
     snapshot: AppliedDelta<oteryn_session::GatedSnapshot>,
 ) {
-    if snapshot.value.domain_id == 16 {
-        pushed.quests.push(QuestUpdate::Snapshot(snapshot.value));
+    match snapshot.value.domain_id {
+        16 => pushed.quests.push(QuestUpdate::Snapshot(snapshot.value)),
+        18 => {
+            pushed.world_clock =
+                crate::play::feature_0019_world_light::protocol::decoded(&snapshot.value.payload);
+        }
+        22 => {
+            pushed.world_weather =
+                crate::play::feature_0026_world_weather::protocol::decoded(&snapshot.value.payload);
+        }
+        _ => {}
     }
 }

@@ -290,6 +290,17 @@ fn house_browser_clears_ownership_error_on_reopen() -> TestResult {
     })
 }
 
+/// A house that the boxes above the list leave out is still owned.
+#[test]
+fn a_filter_never_says_that_the_player_owns_no_house() -> TestResult {
+    scenario(|| {
+        let mut live = opened(SIZES[0], vec![own(7)])?;
+        lists(&mut live, &[OWN_NAME])?;
+        pick(&mut live, STATE, "Auctioned")?;
+        live.reads("No houses found.", window)
+    })
+}
+
 /// The server refuses the first list of the player's own houses.
 #[test]
 fn a_refused_list_of_own_houses_says_so() -> TestResult {

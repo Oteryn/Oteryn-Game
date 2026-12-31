@@ -111,8 +111,13 @@ fn the_premium_overview_shows_the_days_of_the_last_answer_and_no_failed_one_as_c
 
             set(&current, Some(active(9, 24)));
             press(&mut played.client, REFRESH)?;
-            reads(&mut played.client, "Remaining: 1 days, 0 hours")?;
+            reads(&mut played.client, "Remaining: 1 day, 0 hours")?;
             shows(&mut played.client, &["Premium channels | Available"])?;
+
+            // The last half an hour is not told as nothing.
+            set(&current, Some(active(10, 0)));
+            press(&mut played.client, REFRESH)?;
+            reads(&mut played.client, "Remaining: 0 hours, 29 min")?;
         }
         Ok(())
     })

@@ -59,6 +59,40 @@ fn a_handoff_and_a_recovery_keep_the_remembered_analyser_settings()
     Ok(())
 }
 
+/// Entering a boss instance is no edit: the shell saves what it reads here for the next login.
+#[cfg(bevy_shell)]
+#[test]
+fn a_handoff_keeps_the_trackers_of_the_player() -> Result<(), Box<dyn std::error::Error>> {
+    let (link, mut commands, outbox) = play_channel();
+    link.quest_restore_tracker(true, true, true);
+    link.imbue_tracker_toggle_group(2);
+    link.cyclopedia_tracker_widget_toggle(true);
+    while commands.try_recv().is_ok() {}
+    crate::play::mailbox::lock(&link.mailbox).reset_scope_state();
+    outbox.imbue_initialize(true);
+    assert_eq!(link.quest_tracker_settings(), (true, true, true));
+    assert_eq!(
+        link.imbue_panel().tracker_hidden,
+        [false, false, true, false]
+    );
+    let panel = link.cyclopedia_tracker_panel();
+    assert!(panel.bosstiary_widget_open && !panel.bestiary_widget_open);
+    link.cyclopedia_tracker_flush();
+    assert!(
+        commands.try_recv().is_err(),
+        "the destination is not ready yet"
+    );
+    outbox.cyclopedia_tracker_initialize(true);
+    link.cyclopedia_tracker_flush();
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::Feature(_)
+    ));
+    link.cyclopedia_tracker_flush();
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
 /// One number that is no item makes the server refuse the whole price list of the party.
 #[cfg(bevy_shell)]
 #[test]

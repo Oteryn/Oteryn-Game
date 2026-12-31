@@ -312,7 +312,7 @@ pub fn install(app: &mut App) {
                     containers::place,
                     project,
                     float::project,
-                    containers::locks,
+                    (containers::locks, containers::minimise_icons),
                     room::fit,
                 )
                     .chain(),

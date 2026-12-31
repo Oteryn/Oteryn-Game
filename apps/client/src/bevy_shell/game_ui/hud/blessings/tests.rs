@@ -257,6 +257,16 @@ fn ankh_opens_ownership_and_penalty_details() -> TestResult {
     })
 }
 #[test]
+fn the_window_of_one_character_does_not_open_for_the_next() -> TestResult {
+    run(|app| {
+        assert!(app.world().resource::<EquipmentWidget>().blessings);
+        app.world_mut().non_send_mut::<HostOwner>().play = None;
+        app.update();
+        assert!(!app.world().resource::<EquipmentWidget>().blessings);
+        Ok(())
+    })
+}
+#[test]
 fn blessing_icons_state() -> TestResult {
     run(|_| Ok(()))
 }

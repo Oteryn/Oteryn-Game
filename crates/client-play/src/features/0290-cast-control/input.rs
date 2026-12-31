@@ -53,6 +53,7 @@ pub(in crate::play) fn submit(
             panel.pending = commands
                 .send(crate::combat_input::PlayCommand::ServerMechanic(command))
                 .is_ok();
+            panel.sent_cap = (panel.pending && action == 0).then_some(panel.cap);
             if !panel.pending {
                 panel.feedback = tr!("The session has ended").into();
             }

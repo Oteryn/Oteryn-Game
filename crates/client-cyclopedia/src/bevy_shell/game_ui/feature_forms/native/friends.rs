@@ -172,7 +172,8 @@ fn model(link: &PlayLink, view: &FormView, held: &Held) -> Model {
         texts,
         marks,
         lists: vec![rows],
-        values: vec![(SHARES, joined(kept))],
+        // A row that is gone names nobody, whatever the last request named.
+        values: vec![(HANDLE, String::new()), (SHARES, joined(kept))],
         choices,
         ..default()
     }

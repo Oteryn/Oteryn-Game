@@ -24,7 +24,11 @@ pub fn own(owner: NonSend<HostOwner>, time: Res<Time>, mut refresh: ResMut<Refre
     };
     if !refresh.open {
         refresh.open = true;
-        refresh.due = true;
+        // A window opened with its key reads the shown list itself.
+        refresh.due = !panel
+            .pending
+            .as_ref()
+            .is_some_and(|command| matches!(command.0.action, 3 | 4));
     }
     if !matches!(panel.view, MarketView::Own | MarketView::History) {
         refresh.due = false;

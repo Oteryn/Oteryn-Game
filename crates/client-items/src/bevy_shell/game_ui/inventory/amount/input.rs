@@ -3,7 +3,7 @@ use crate::bevy_shell::game_ui::modal::ModalGuard;
 use bevy::{
     clipboard::Clipboard,
     input::keyboard::KeyboardInput,
-    input_focus::InputFocus,
+    input_focus::{FocusedInput, InputFocus},
     text::{FontCx, LayoutCx, TextEdit},
     ui_widgets::ValueChange,
 };
@@ -14,6 +14,26 @@ pub(super) type Typing<'w> = (
     Option<ResMut<'w, LayoutCx>>,
     Option<ResMut<'w, Clipboard>>,
 );
+
+/// Stands where Enter was pressed among the typed keys; the field itself does nothing with it.
+const ENTER: TextEdit = TextEdit::ScrollByLines(0.);
+
+/// Page Up, Page Down and Enter edit nothing in the field, so they leave a mark of their own.
+pub(super) fn mark(event: On<FocusedInput<KeyboardInput>>, mut fields: Query<&mut EditableText>) {
+    let input = &event.input;
+    if input.state != bevy::input::ButtonState::Pressed {
+        return;
+    }
+    let mark = match input.key_code {
+        KeyCode::PageUp => TextEdit::Up(false),
+        KeyCode::PageDown => TextEdit::Down(false),
+        KeyCode::Enter | KeyCode::NumpadEnter if !input.repeat => ENTER,
+        _ => return,
+    };
+    if let Ok(mut editor) = fields.get_mut(event.focused_entity) {
+        editor.queue_edit(mark);
+    }
+}
 
 /// Takes what was typed before the step key and returns what was typed after it. `None` while a
 /// paste typed before the key is not there yet.
@@ -26,8 +46,8 @@ fn typed_before(
     let place = editor.pending_edits.iter().position(|edit| {
         matches!(
             (key, edit),
-            (KeyCode::ArrowUp, TextEdit::Up(_))
-                | (KeyCode::ArrowDown, TextEdit::Down(_))
+            (KeyCode::ArrowUp | KeyCode::PageUp, TextEdit::Up(_))
+                | (KeyCode::ArrowDown | KeyCode::PageDown, TextEdit::Down(_))
                 | (
                     KeyCode::ArrowLeft,
                     TextEdit::Left(_) | TextEdit::WordLeft(_)
@@ -142,6 +162,10 @@ pub(super) fn keyboard(
         {
             continue;
         }
+        // Enter took the amount as it was then; only Escape still acts.
+        if ui.pending_amount_confirm == Some(field.0) && key.key_code != KeyCode::Escape {
+            continue;
+        }
         // `handleItemInteraction` in OTClient's `gameinterface.lua`; a held key repeats.
         let step = match key.key_code {
             KeyCode::ArrowUp | KeyCode::ArrowRight => 1,
@@ -172,7 +196,13 @@ pub(super) fn keyboard(
         match key.key_code {
             // The amount misses a step that came before the pasted text.
             KeyCode::Enter | KeyCode::NumpadEnter if unread => {}
-            KeyCode::Enter | KeyCode::NumpadEnter => ui.pending_amount_confirm = Some(field.0),
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                let edits = &mut editor.pending_edits;
+                if let Some(place) = edits.iter().position(|edit| *edit == ENTER) {
+                    edits.truncate(place);
+                }
+                ui.pending_amount_confirm = Some(field.0);
+            }
             KeyCode::Escape => {
                 ui.pending_amount_confirm = None;
                 super::super::actions::choose(

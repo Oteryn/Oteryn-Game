@@ -152,6 +152,7 @@ impl Outbox {
             success_selected,
             open: mailbox.panel_open_during_init(crate::play::activity_scope::PanelRead::Imbue),
             tracker_open: mailbox.panel_open_during_init(crate::play::activity_scope::PanelRead::ImbueTracker),
+            tracker_hidden: mailbox.imbue.tracker_hidden,
             ..Default::default()
         };
         mailbox.imbue_shutdown = false;

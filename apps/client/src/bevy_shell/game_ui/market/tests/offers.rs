@@ -624,6 +624,38 @@ fn market_own_offers_requery_after_the_interval_and_on_reopen() -> TestResult {
     Ok(())
 }
 
+/// The Market key reads the shown list itself, so the window does not read it a second time.
+#[test]
+fn market_own_offers_are_read_once_by_the_market_key() -> TestResult {
+    use super::r59_navigation::link;
+    let (mut app, mut commands, outbox, _) = setup()?;
+    app.init_resource::<Time>()
+        .init_resource::<super::super::refresh::Refresh>()
+        .add_systems(Update, super::super::refresh::own.before(project));
+    app.update();
+    click(&mut app, "market.tab.own")?;
+    assert_eq!(command(&mut commands)?.action, 3);
+    reply(&outbox, 3, vec![row()]);
+    app.update();
+    link(&app)?.market_set_open(false);
+    app.update();
+    while commands.try_recv().is_ok() {}
+    link(&app)?.open_market();
+    let mut reads = 0;
+    for _ in 0..4 {
+        app.update();
+        while let Ok(sent) = commands.try_recv() {
+            if let PlayCommand::Market(sent) = sent {
+                assert_eq!(sent.0.action, 3);
+                reads += 1;
+                reply(&outbox, 3, vec![row()]);
+            }
+        }
+    }
+    assert_eq!(reads, 1);
+    Ok(())
+}
+
 #[test]
 fn own_refresh_waits_for_catalogue_navigation() -> TestResult {
     let (mut app, mut commands, outbox, root) = setup()?;

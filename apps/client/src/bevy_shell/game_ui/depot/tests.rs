@@ -137,6 +137,15 @@ fn depot_shortcut_projects_seventeen_boxes_and_pages_confirmed_contents() -> Tes
     last.entries.clear();
     outbox.bevy_depot_result(Some(last));
     app.update();
+    let says = |app: &mut App, words: &str| {
+        let world = app.world_mut();
+        world
+            .query::<&Text>()
+            .iter(world)
+            .any(|text| text.0 == words)
+    };
+    assert!(says(&mut app, "This page is empty"));
+    assert!(!says(&mut app, "This depot box is empty"));
     let next = control(
         &mut app,
         Kind::Request(Intent::Browse {

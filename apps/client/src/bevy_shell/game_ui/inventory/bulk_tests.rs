@@ -93,6 +93,28 @@ fn menu_click(app: &mut App, view: u8, name: &str) -> Result {
     click(app, name)
 }
 #[test]
+fn the_only_open_bag_says_that_its_contents_have_nowhere_to_go() -> Result {
+    let (link, _commands, outbox) = play_channel();
+    let mut one = views()?;
+    one.views.truncate(1);
+    PlayLink::bevy_items_fixture(&outbox, Some(Default::default()), Some(one), true, true);
+    let mut app = tests::quiet(inventory_app(link)?);
+    menu_click(&mut app, 0, "inventory.bulk.open")?;
+    let notices = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .take_window_notices();
+    assert_eq!(
+        notices.back().map(|notice| notice.text.as_str()),
+        Some("Open another container first.")
+    );
+    Ok(())
+}
+#[test]
 fn container_header_and_destination_choice_dispatch_ordered_real_handles_once() -> Result {
     let (mut app, mut commands, outbox) = app()?;
     menu_click(&mut app, 0, "inventory.bulk.open")?;

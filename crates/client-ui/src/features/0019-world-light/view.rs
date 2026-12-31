@@ -9,6 +9,10 @@ pub fn clock_text(clock: WorldClock) -> String {
 }
 /// Tibia's indexed colour cube, scaled by the server's ambient light level.
 pub fn ambient_rgb(clock: WorldClock) -> [u8; 3] {
+    // The cube has 216 colours; another number gives no light.
+    if clock.light_color >= 216 {
+        return [0; 3];
+    }
     // The palette ends at 215; OTClient's `Color::from8bit` shows every later index as black.
     if clock.light_color >= 216 {
         return [0; 3];

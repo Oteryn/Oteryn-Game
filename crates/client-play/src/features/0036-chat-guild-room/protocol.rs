@@ -46,9 +46,7 @@ impl Outbox {
             ..
         } = &query
         {
-            let pending = mailbox.guild.pending;
-            oteryn_client_ui::guild::apply_result(&mut mailbox.guild, &query);
-            mailbox.guild.pending = pending;
+            show_own_guild(&mut mailbox.guild, &query, matches!(command, GuildCommand::ChatOwn));
             if own.is_none() {
                 let selected = mailbox.chat.guild_selected;
                 replace_state(&mut mailbox.chat, selected, GuildRoomState::Absent);
@@ -114,9 +112,50 @@ pub(in crate::play) fn refresh_membership(mailbox: &mut Mailbox) {
     oteryn_client_ui::chat_guild_guest::close_own_guild(&mut mailbox.chat);
 }
 
+/// Shows the guild that the chat has read. A request of the guild window that is still on its
+/// way keeps its state, and the read for the chat keeps the answer that the window shows.
+fn show_own_guild(
+    guild: &mut oteryn_client_ui::guild::GuildPanel,
+    query: &GuildReply,
+    for_chat: bool,
+) {
+    let (pending, revoking) = (guild.pending, guild.revoking);
+    let feedback = guild.feedback.clone().filter(|_| for_chat);
+    oteryn_client_ui::guild::apply_result(guild, query);
+    (guild.pending, guild.revoking) = (pending, revoking);
+    if feedback.is_some() {
+        guild.feedback = feedback;
+    }
+}
+
 #[cfg(any(test, feature = "test-support"))]
 mod membership_tests {
     use super::*;
+    #[test]
+    fn a_chat_read_leaves_the_revocation_of_the_guild_window_alone() {
+        let mut guild = oteryn_client_ui::guild::GuildPanel {
+            pending: true,
+            revoking: true,
+            feedback: Some("Shown".into()),
+            ..Default::default()
+        };
+        let own = GuildReply::Query {
+            status: oteryn_session::CommandStatus::Accepted,
+            result: Some(guild::GuildQueryResult::Own(None)),
+        };
+        show_own_guild(&mut guild, &own, true);
+        assert!(guild.pending);
+        assert_eq!(guild.feedback.as_deref(), Some("Shown"));
+        let refused = GuildReply::Intent {
+            status: oteryn_session::CommandStatus::Accepted,
+            result: Some(guild::GuildIntentResult { code: 5, guild: [1; 16], revision: None }),
+        };
+        oteryn_client_ui::guild::apply_result(&mut guild, &refused);
+        assert_eq!(
+            guild.feedback.as_deref(),
+            Some("That character has no open invitation to your guild")
+        );
+    }
     #[test]
     fn unknown_guild_own_preserves_login_membership() {
         let (link, _, _) = crate::play::play_channel();

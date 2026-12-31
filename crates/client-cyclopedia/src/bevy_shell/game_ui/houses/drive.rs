@@ -137,7 +137,20 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<HouseWindow>) {
     } else {
         Vec::new()
     };
+    let time = |panel: &Panel| panel.ownership.model.data().map(|data| data.now_unix_ms);
+    if let Some(now) = time(&panel)
+        && (time(&state.panel) != Some(now) || state.received.is_none())
+    {
+        state.received = Some((now, std::time::Instant::now()));
+    }
     state.panel = panel;
+    let minute = state.now() / 60_000;
+    if state.minute != minute {
+        state.minute = minute;
+        // The time an auction still has is part of its line.
+        state.repaint |= (state.lines.iter())
+            .any(|line| matches!(line, Line::House(house) if house.bid.is_some()));
+    }
 }
 
 impl HouseWindow {

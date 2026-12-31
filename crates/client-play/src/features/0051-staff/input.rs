@@ -18,6 +18,8 @@ pub(in crate::play) fn submit(
     if panel.pending {
         return;
     }
+    // The audit link below the answer belongs to the action before this one.
+    panel.summary.clear();
     match super::protocol::command(panel, receipt) {
         Ok(command) => {
             panel.pending = true;

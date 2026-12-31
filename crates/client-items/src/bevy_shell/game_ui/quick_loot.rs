@@ -10,6 +10,7 @@ use crate::play::feature_0098_quick_loot::view::QuickLootControl as Kind;
 use bevy::{
     input_focus::{FocusCause, InputFocus},
     prelude::*,
+    text::EditableText,
     ui_widgets::Activate,
 };
 use oteryn_client_ui::quick_loot::{
@@ -60,6 +61,7 @@ fn project(
     mut state: ResMut<State>,
     mut focus: ResMut<InputFocus>,
     parents: Query<&ChildOf>,
+    fields: Query<(Entity, &EditableText), With<widgets::Search>>,
 ) {
     let panel = owner.play.as_ref().map(|play| {
         play.link.quick_loot_refresh_destinations();
@@ -104,6 +106,15 @@ fn project(
     let widgets = state
         .widgets
         .get_or_insert_with(|| widgets::build(&mut commands, &skins));
+    // The new drawing goes on with the search of the old one.
+    let typed = widgets
+        .content
+        .and_then(|_| fields.iter().next())
+        .map(|(field, text)| widgets::Typed {
+            text: text.value().to_string(),
+            focused: focus.get() == Some(field),
+        })
+        .unwrap_or_default();
     if widgets
         .content
         .is_some_and(|content| inside(focus.get(), content, &parents))
@@ -115,7 +126,7 @@ fn project(
         .as_ref()
         .map(|play| item_facts::names(&play.link))
         .unwrap_or_default();
-    widgets::render(&mut commands, &skins, widgets, key, &panel, &names);
+    widgets::render(&mut commands, &skins, widgets, key, &panel, &names, &typed);
     state.snapshot = Some((key, panel));
 }
 fn perform(owner: &HostOwner, state: &State, control: &Control) {

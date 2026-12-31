@@ -751,6 +751,11 @@ fn t14_click_walk_retries_are_bounded_and_a_final_no_path_stops_them()
     assert_eq!(view.tick(&link), Ok(()));
     assert!(commands.try_recv().is_err(), "the retries are bounded");
     assert_eq!(link.target_walk_state().goal, None);
+    assert_eq!(
+        link.target_walk_state().feedback,
+        Some("There is no way."),
+        "the player stopped short of the destination"
+    );
 
     // A re-request the server answers with no path is final.
     view.click(TileCoord::new(104, 200))?;

@@ -203,7 +203,11 @@ impl Widgets<'_, '_, '_> {
             {
                 self.label(
                     list,
-                    caption("This depot box is empty", "Ta skrytka jest pusta"),
+                    if reply.total == 0 {
+                        caption("This depot box is empty", "Ta skrytka jest pusta")
+                    } else {
+                        caption("This page is empty", "Ta strona jest pusta")
+                    },
                 );
             }
             // Manual Sort Mode: with a deposit held, a row is the box slot it takes.

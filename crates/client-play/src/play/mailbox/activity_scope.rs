@@ -182,13 +182,10 @@ impl Mailbox {
         self.party_effects.pending = Default::default();
         self.loyalty_skills.pending = Default::default();
         if !owned.contains(&ExchangeSlot::Stash) {
-            if let Some((reverse, last_page)) = self.stash_previous_order.take()
-                && logout
-            {
-                self.stash.reverse = reverse;
-                self.stash.last_server_page = last_page;
-                self.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
+            if logout {
+                self.restore_stash_order();
             }
+            self.stash_previous_order = None;
             self.stash.pending = false;
         }
         self.stash.container_stow = Default::default();

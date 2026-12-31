@@ -235,8 +235,15 @@ fn manage_containers_distributes_from_a_carried_source_and_reports_result() -> T
         entity: pick_source,
     });
     app.update();
-    let source = button_with_caption(&mut app, "Container (11)")?;
     button_with_caption(&mut app, "Container #42 (13)")?;
+    // A bag whose name the session knows is listed by it.
+    outbox.bevy_item_named(42, "red bag");
+    app.world_mut().trigger(Activate {
+        entity: pick_source,
+    });
+    app.update();
+    button_with_caption(&mut app, "red bag (13)")?;
+    let source = button_with_caption(&mut app, "Container (11)")?;
     assert!(button_with_caption(&mut app, "Container (12)").is_err());
     app.world_mut().trigger(Activate { entity: source });
     app.world_mut().trigger(Activate { entity: source });

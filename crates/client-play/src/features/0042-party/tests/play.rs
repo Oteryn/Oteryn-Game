@@ -911,6 +911,53 @@ fn refresh_during_a_quiet_poll_clears_the_last_action_feedback() -> Result<(), E
     Ok(())
 }
 
+/// The roster query after an action is refused on its own: it neither replaces the answer to the
+/// action nor outlives the next roster.
+#[cfg(bevy_shell)]
+#[test]
+fn a_refused_roster_keeps_the_answer_and_its_line_goes_with_the_next_roster() -> Result<(), Error> {
+    use oteryn_client_runtime::party::party::PartyDisposition::{
+        LogoutBlocked, Ok as Confirmed, Unavailable,
+    };
+    use oteryn_client_runtime::party::{CommandStatus, PartyResponse, party};
+    use oteryn_client_ui::party::Intent;
+
+    let encode = |disposition| {
+        party::encode_party_result(&party::PartyResult::refused(disposition))
+            .map_err(|error| format!("{error:?}"))
+    };
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.party_initialize(true, false);
+    for (answer, line) in [
+        (
+            LogoutBlocked,
+            "The server refused: leaving is blocked during logout",
+        ),
+        (
+            Confirmed,
+            "The current party view is unavailable; refresh again",
+        ),
+    ] {
+        link.party_request(Intent::Leave);
+        commands.try_recv()?;
+        outbox.party_result(&PartyResponse {
+            status: CommandStatus::Accepted,
+            operation: encode(answer)?,
+            view: Some(encode(Unavailable)?),
+        });
+        assert_eq!(link.party_panel().feedback, Some(line));
+        while commands.try_recv().is_ok() {}
+        link.party_poll();
+        commands.try_recv()?;
+        outbox.party_result(&party_response(Confirmed)?);
+        assert_eq!(
+            link.party_panel().feedback,
+            (answer == LogoutBlocked).then_some(line)
+        );
+    }
+    Ok(())
+}
+
 /// Members get hurt and walk all the time; a click names one of them, not that moment.
 #[cfg(bevy_shell)]
 #[test]

@@ -379,6 +379,19 @@ fn o014_battle_list_filters_by_type_and_sorts_by_each_choice() {
     assert_eq!(tibia.max_health, 100);
     assert_eq!(tibia.rows(&[player, creature]), vec![player, creature]);
     assert_eq!(tibia.rows(&rows), vec![creature, player]);
+    let dead = row(3, EntityKind::Creature, 0);
+    assert_eq!(tibia.rows(&[dead, player]), vec![player]);
+}
+
+#[test]
+fn a_list_without_players_asks_nothing_about_them() {
+    let mut list = BattleListPreferences {
+        vocation: Some(1),
+        ..Default::default()
+    };
+    assert!(list.needs_metadata());
+    list.players = false;
+    assert!(!list.needs_metadata());
 }
 
 #[test]

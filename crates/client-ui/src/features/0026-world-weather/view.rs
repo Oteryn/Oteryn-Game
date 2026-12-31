@@ -1,5 +1,5 @@
 use oteryn_client_runtime::world_weather::WorldWeather;
-/// Visual-only weather tint. Native floors 0..=7 are outdoors; no roof data is sent.
+/// Visual-only weather tint. Native floors 0..=7 are outdoors.
 pub fn overlay(weather: Option<WorldWeather>, floor: i16) -> Option<([u8; 3], u8)> {
     if !(0..=7).contains(&floor) {
         return None;
