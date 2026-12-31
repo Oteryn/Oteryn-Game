@@ -1,5 +1,10 @@
-//! One rule for whether a text field still has typed text on its way.
-use bevy::text::{EditableText, TextEdit};
+//! One rule for whether a text field still has typed text on its way, and which paste failed.
+use crate::play::PlayLink;
+use bevy::{
+    clipboard::{Clipboard, ClipboardRead},
+    prelude::*,
+    text::{EditableText, EditableTextSystems, TextEdit},
+};
 
 /// Whether typed text is still queued. A field that loses the focus queues an IME clear; that
 /// is no typed text, so it must not refuse or disable the button that took the focus.
@@ -9,6 +14,71 @@ pub fn editing(text: &EditableText) -> bool {
             .pending_edits
             .iter()
             .any(|edit| edit.is_destructive() && *edit != TextEdit::clear_ime_compose())
+}
+
+/// The fields whose last paste the clipboard refused. Bevy drops such a paste like a finished
+/// edit and keeps the text it should have replaced, so a request that waited for it must not go.
+#[derive(Resource, Default)]
+pub struct FailedPastes(Vec<Entity>);
+impl FailedPastes {
+    pub fn contains(&self, field: Entity) -> bool {
+        self.0.contains(&field)
+    }
+}
+
+/// Tells the player why nothing was sent.
+pub fn paste_failed(link: &PlayLink) {
+    link.local_persistence_notice(
+        crate::bevy_shell::gameplay_dialogs::popup::context_caption(
+            "Could not paste from the clipboard, so nothing was sent",
+            "Nie udało się wkleić tekstu ze schowka, więc nic nie wysłano",
+        )
+        .into(),
+    );
+}
+
+pub fn install(app: &mut App) {
+    app.init_resource::<FailedPastes>()
+        .add_systems(PostUpdate, watch.before(EditableTextSystems));
+}
+
+/// Reads the paste ahead of Bevy and leaves the field as it was.
+fn watch(
+    mut failed: ResMut<FailedPastes>,
+    mut fields: Query<(Entity, &mut EditableText)>,
+    mut clipboard: Option<ResMut<Clipboard>>,
+) {
+    failed.0.clear();
+    for (field, mut text) in &mut fields {
+        if text.pending_paste.is_some() {
+            let Some(mut read) = text.pending_paste.take() else {
+                continue;
+            };
+            match read.poll_result() {
+                Some(result) => {
+                    if result.is_err() {
+                        failed.0.push(field);
+                    }
+                    text.pending_paste = Some(ClipboardRead::Ready(result));
+                }
+                None => {
+                    text.pending_paste = Some(read);
+                    continue;
+                }
+            }
+        }
+        // A copy or cut before the paste fills the clipboard first.
+        let paste = text
+            .pending_edits
+            .iter()
+            .find(|edit| matches!(edit, TextEdit::Copy | TextEdit::Cut | TextEdit::Paste));
+        if matches!(paste, Some(TextEdit::Paste))
+            && let Some(clipboard) = &mut clipboard
+            && matches!(clipboard.fetch_text().poll_result(), Some(Err(_)))
+        {
+            failed.0.push(field);
+        }
+    }
 }
 
 #[cfg(test)]

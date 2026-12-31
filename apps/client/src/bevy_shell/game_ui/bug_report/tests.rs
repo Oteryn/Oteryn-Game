@@ -43,6 +43,7 @@ fn fixture() -> std::result::Result<
     .insert_non_send(owner)
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
+    crate::bevy_shell::pending_text::install(&mut app);
     install(&mut app);
     app.update();
     Ok((app, commands, outbox))
@@ -390,5 +391,83 @@ fn a_field_that_lost_the_focus_leaves_review_usable() -> Result {
             "{queued:?}"
         );
     }
+    Ok(())
+}
+/// The window closes while the report is on its way and the server refuses it.
+#[test]
+fn a_report_refused_after_its_window_closed_is_told_and_keeps_its_text() -> Result {
+    let (mut app, mut commands, outbox) = fixture()?;
+    edit(&mut app, 1, "The depot window closes")?;
+    let send = action(&mut app, Kind::Send)?;
+    app.world_mut().trigger(Activate { entity: send });
+    app.update();
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("missing report".into());
+    };
+    let close = action(&mut app, Kind::Close)?;
+    app.world_mut().trigger(Activate { entity: close });
+    app.update();
+    outbox.bevy_bug_report_result(
+        &command,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: wire::encode_player_report_reply(&wire::PlayerReportReply {
+                code: wire::PlayerReportCode::RateLimited,
+                report: 0,
+                wait_seconds: 30,
+            })
+            .map_err(|e| format!("{e:?}"))?,
+        },
+    );
+    app.update();
+    app.update();
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    let notices = link.take_window_notices();
+    let told = notices.iter().filter(|n| n.text.contains("30 seconds"));
+    assert_eq!(told.count(), 1);
+    link.bug_report_open();
+    let bug = link.player_report_panel().bug;
+    assert_eq!(bug.fields[1], "The depot window closes");
+    // The one after it starts empty again.
+    link.bug_report_close();
+    link.bug_report_open();
+    assert_eq!(link.player_report_panel().bug.fields[1], "");
+    Ok(())
+}
+#[test]
+fn a_failed_paste_sends_no_report() -> Result {
+    let (mut app, mut commands, _) = fixture()?;
+    edit(&mut app, 1, "An older text")?;
+    let field = app
+        .world_mut()
+        .query::<(Entity, &Field)>()
+        .iter(app.world())
+        .find_map(|(e, f)| (f.0 == 1).then_some(e))
+        .ok_or("field")?;
+    let send = action(&mut app, Kind::Send)?;
+    app.world_mut().trigger(Activate { entity: send });
+    app.world_mut()
+        .get_mut::<EditableText>(field)
+        .ok_or("editor")?
+        .pending_paste = Some(bevy::clipboard::ClipboardRead::Ready(Err(
+        bevy::clipboard::ClipboardError::ContentNotAvailable,
+    )));
+    app.update();
+    app.world_mut()
+        .get_mut::<EditableText>(field)
+        .ok_or("editor")?
+        .pending_paste = None;
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(commands.try_recv().is_err(), "the older text was sent");
     Ok(())
 }

@@ -275,6 +275,7 @@ fn update(
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
     mut commands: Commands,
+    failed: Option<Res<pending_text::FailedPastes>>,
 ) {
     let mut enter = false;
     let mut esc = false;
@@ -311,6 +312,16 @@ fn update(
                 continue;
             };
             if field.pending_paste.is_some() || !field.pending_edits.is_empty() {
+                continue;
+            }
+            if failed
+                .as_ref()
+                .is_some_and(|failed| failed.contains(d.field))
+            {
+                d.submit = false;
+                if let Some(play) = &owner.play {
+                    pending_text::paste_failed(&play.link);
+                }
                 continue;
             }
             let raw = field.value().to_string();

@@ -82,6 +82,24 @@ fn quick_presses_are_all_sent_and_the_entry_names_the_picked_boss() -> TestResul
 }
 
 #[test]
+fn a_boss_picked_again_after_another_one_is_the_boss_entered() -> TestResult {
+    let (mut app, mut commands, outbox) = encounter()?;
+    click(&mut app, Kind::Request(Intent::HazardQuery))?;
+    next(&mut commands, 169)?;
+    for name in ["Second boss", "Confirmed boss", "Second boss"] {
+        pick(&mut app, SLOT_LISTS, name)?;
+    }
+    click(&mut app, Kind::Request(Intent::Enter))?;
+    outbox.bevy_bosstiary_result(&accepted(vec![5, 3]));
+    for _ in 0..3 {
+        app.update();
+    }
+    let expected = encode_boss_key(SECOND).map_err(|error| format!("{error:?}"))?;
+    assert_eq!(next(&mut commands, 178)?, expected);
+    Ok(())
+}
+
+#[test]
 fn a_boss_picked_after_the_entry_does_not_change_it() -> TestResult {
     let (mut app, mut commands, outbox) = encounter()?;
     click(&mut app, Kind::Request(Intent::HazardQuery))?;

@@ -1,5 +1,6 @@
 //! A submitted editor waits for Bevy's queued edits without changing its destination.
 use super::*;
+use crate::bevy_shell::pending_text::{self, FailedPastes};
 use oteryn_client_ui::chat::{ChannelDialog, ChannelTab};
 
 #[derive(Clone)]
@@ -133,6 +134,7 @@ pub fn finish(
     mut fields: Query<(Entity, &Field, &mut EditableText)>,
     mut focus: ResMut<InputFocus>,
     guard: ModalGuard,
+    failed: Option<Res<FailedPastes>>,
 ) {
     let Some(pending) = state.pending.take() else {
         return;
@@ -140,6 +142,10 @@ pub fn finish(
     let Some(play) = &owner.play else {
         return;
     };
+    if failed.is_some_and(|failed| failed.contains(pending.entity)) {
+        pending_text::paste_failed(&play.link);
+        return;
+    }
     let panel = play.link.chat_panel();
     if pending.generation != owner.generation()
         || state.generation != Some(pending.generation)

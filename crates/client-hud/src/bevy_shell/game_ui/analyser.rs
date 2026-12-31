@@ -11,7 +11,7 @@ use output::CopyReport;
 pub mod tracker;
 pub mod widgets;
 use super::{AnalyserSelector as Selector, dialog::ReportFrame, modal::ModalGuard};
-use crate::bevy_shell::{owner::HostOwner, ui::Skins};
+use crate::bevy_shell::{owner::HostOwner, pending_text, ui::Skins};
 use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::analyser::{
     Tool,
@@ -185,6 +185,10 @@ fn finish_configuration(
     mut pending: ResMut<ConfigPending>,
     guard: ModalGuard,
     mut fields: Query<(&ConfigField, &mut bevy::text::EditableText)>,
+    (inputs, failed): (
+        Query<(Entity, &ConfigField)>,
+        Option<Res<pending_text::FailedPastes>>,
+    ),
 ) {
     let Some(play) = &owner.play else {
         pending.0.clear();
@@ -212,6 +216,28 @@ fn finish_configuration(
         }) {
             pending.0.push_front((entity, generation, tool, kind));
             break;
+        }
+        let typed = matches!(
+            kind,
+            ConfigKind::Save(_)
+                | ConfigKind::Target(_)
+                | ConfigKind::Split
+                | ConfigKind::Cost
+                | ConfigKind::Include(_)
+                | ConfigKind::Goal
+                | ConfigKind::KillGoal(_)
+                | ConfigKind::Loot
+                | ConfigKind::Supply
+        );
+        if typed
+            && failed.as_ref().is_some_and(|failed| {
+                inputs
+                    .iter()
+                    .any(|(input, field)| field.1 == tool && failed.contains(input))
+            })
+        {
+            pending_text::paste_failed(&play.link);
+            continue;
         }
         let mut values: [String; 11] = default();
         for (field, text) in &fields {

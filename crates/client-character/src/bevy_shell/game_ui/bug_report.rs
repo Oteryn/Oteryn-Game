@@ -2,7 +2,10 @@
 //! the build details and a review of the exact report behind Details.
 use super::{GameModal, modal::ModalGuard};
 use crate::bevy_shell::{
-    gameplay_dialogs::popup::context_caption as caption, owner::HostOwner, ui::Skins,
+    gameplay_dialogs::popup::context_caption as caption,
+    owner::HostOwner,
+    pending_text::{self, FailedPastes},
+    ui::Skins,
     window_drag::DraggableDialog,
 };
 use bevy::{
@@ -134,6 +137,7 @@ fn keyboard(
         play.link.bug_report_close();
     }
 }
+#[allow(clippy::too_many_arguments)] // The form, its controls and its texts are separate sources.
 fn finish(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -142,6 +146,7 @@ fn finish(
     fields: Query<(&Field, &EditableText)>,
     actions: Query<&Action>,
     mut texts: Query<&mut Text>,
+    pastes: Option<Res<FailedPastes>>,
 ) {
     if state.sent {
         let panel = owner
@@ -152,11 +157,16 @@ fn finish(
         state.sent = panel.as_ref().is_some_and(|(_, panel)| panel.pending);
         if let Some((link, panel)) = panel
             && !panel.pending
-            && panel.feedback == tr!("Report accepted")
         {
-            link.bug_report_sent();
-            state.pending = None;
-            return;
+            if panel.feedback == tr!("Report accepted") {
+                link.bug_report_sent();
+                state.pending = None;
+                return;
+            }
+            // Nobody sees the feedback of a closed window.
+            if !panel.bug.open {
+                link.bug_report_refused();
+            }
         }
     }
     let Some(widgets) = &state.widgets else {
@@ -169,7 +179,12 @@ fn finish(
         state.pending = None;
         return;
     }
-    let action = state.pending.and_then(|entity| {
+    let failed = state.pending.is_some()
+        && pastes.is_some_and(|pastes| widgets.fields.iter().any(|field| pastes.contains(*field)));
+    if failed {
+        pending_text::paste_failed(&play.link);
+    }
+    let action = state.pending.filter(|_| !failed).and_then(|entity| {
         actions
             .get(entity)
             .ok()
@@ -247,7 +262,7 @@ fn finish(
         };
     }
     state.sent |= sent;
-    if committed {
+    if committed || failed {
         state.pending = None;
     }
 }
