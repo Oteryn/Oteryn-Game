@@ -33,14 +33,31 @@ pub(crate) fn publish_durable_at(
     Ok(())
 }
 
-pub(crate) fn durable_rename(source: &Path, destination: &Path) -> io::Result<()> {
+/// Publishes a file that must not exist yet: it appears complete or not at all.
+pub(crate) fn publish_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let temporary = staged_file(path, bytes, true)?;
     #[cfg(any(test, feature = "test-support"))]
+    refuse_for_test(path)?;
+    temporary
+        .persist_noclobber(path)
+        .map_err(|error| error.error)?;
+    Ok(())
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn refuse_for_test(destination: &Path) -> io::Result<()> {
     if let Some(path) = FAIL_DURABLE_RENAME.take() {
         if path == destination {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         FAIL_DURABLE_RENAME.set(Some(path));
     }
+    Ok(())
+}
+
+pub(crate) fn durable_rename(source: &Path, destination: &Path) -> io::Result<()> {
+    #[cfg(any(test, feature = "test-support"))]
+    refuse_for_test(destination)?;
     #[cfg(windows)]
     return crate::win_mutex::rename_write_through(source, destination);
     #[cfg(not(windows))]

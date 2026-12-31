@@ -120,6 +120,16 @@ impl ControlInput {
                         } else {
                             *code
                         };
+                        // An arrow that the player gave to an action no longer walks, so the
+                        // letter stays itself and must not run that action.
+                        let mapped = if *modifiers == Modifiers::NONE
+                            && mapped != *code
+                            && chosen(mapped, *modifiers)
+                        {
+                            *code
+                        } else {
+                            mapped
+                        };
                         let arrow = [
                             KeyCode::ARROW_UP,
                             KeyCode::ARROW_RIGHT,

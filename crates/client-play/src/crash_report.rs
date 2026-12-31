@@ -97,16 +97,8 @@ pub fn save(preview: &str, path: &Path, consent: bool) -> io::Result<bool> {
     if !consent {
         return Ok(false);
     }
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path)?;
-    file.write_all(preview.as_bytes())?;
-    file.sync_all()?;
+    // A report cut short by a full disk must not block the next attempt or be delivered.
+    crate::atomic_file::publish_new(path, preview.as_bytes())?;
     Ok(true)
 }
 fn pending_path() -> Option<PathBuf> {
@@ -214,7 +206,26 @@ pub fn consent_dialog(message: &str) -> bool {
 
 #[cfg(any(test, feature = "test-support"))]
 mod tests {
-    use super::append_startup_at;
+    use super::{append_startup_at, review_pending_at, save};
+
+    #[test]
+    fn a_report_that_could_not_be_saved_leaves_no_file_and_is_saved_next_time()
+    -> std::io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let pending = fixture.path().join("pending-crash.txt");
+        let approved = fixture.path().join("approved-crash.txt");
+        save("Oteryn crash report\nBuild: 1\n", &pending, true)?;
+        crate::atomic_file::fail_durable_rename_to(&approved);
+        assert!(review_pending_at(&pending, &approved, |_| true).is_err());
+        assert!(!approved.exists());
+        assert_eq!(std::fs::read_dir(fixture.path())?.count(), 1);
+        assert!(review_pending_at(&pending, &approved, |_| true)?);
+        let saved = std::fs::read_to_string(&approved)?;
+        assert!(saved.contains("Build: 1"));
+        assert!(save("a second report", &approved, true).is_err());
+        assert_eq!(std::fs::read_to_string(&approved)?, saved);
+        Ok(())
+    }
 
     #[test]
     fn startup_failures_are_appended_for_later_diagnosis() -> std::io::Result<()> {

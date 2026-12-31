@@ -146,3 +146,57 @@ fn a_later_slot_warns_about_a_key_of_another_preset_before_taking_it() -> Result
     );
     Ok(())
 }
+
+/// The game action that a key runs after both translations, chat off.
+fn played(settings: &mut SettingsState, code: u16) -> Result<(u16, Modifiers)> {
+    let (code, modifiers) = pressed(settings, code, Modifiers::NONE)?;
+    let press = NormalizedInputEvent::Key {
+        code: KeyCode::new(code)?,
+        state: ButtonState::Pressed,
+        modifiers,
+        repeat: false,
+    };
+    settings
+        .input_in_context(&[NormalizedInputEvent::DeviceLost, press], false)
+        .0
+        .iter()
+        .find_map(|event| match event {
+            NormalizedInputEvent::Key {
+                code, modifiers, ..
+            } => Some((code.get(), *modifiers)),
+            _ => None,
+        })
+        .ok_or_else(|| "the key was lost".into())
+}
+
+#[test]
+fn an_arrow_given_to_an_action_runs_it_while_the_letters_still_walk() -> Result {
+    let guild = (10, Modifiers::one(Modifier::Control));
+    for movement in [MovementKeys::Arrows, MovementKeys::ArrowsAndWasd] {
+        for secondary in [false, true] {
+            let mut settings = SettingsState::new(None);
+            settings.preferences.controls.movement = movement;
+            settings.apply_chat_preset(false)?;
+            assert_eq!(played(&mut settings, 82)?, (82, Modifiers::NONE));
+            if secondary {
+                settings
+                    .preferences
+                    .rebind_secondary("0040-guild-open", "ARROWUP")?;
+            } else {
+                settings.preferences.rebind("0040-guild-open", "ARROWUP")?;
+            }
+            assert_eq!(
+                played(&mut settings, 82)?,
+                guild,
+                "the arrow opens the guild"
+            );
+            assert_eq!(
+                played(&mut settings, 26)?,
+                (82, Modifiers::NONE),
+                "W still walks north"
+            );
+            assert_eq!(played(&mut settings, 81)?, (81, Modifiers::NONE));
+        }
+    }
+    Ok(())
+}

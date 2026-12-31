@@ -226,6 +226,8 @@ impl ReferencePreferences {
             let chord = Chord(*code, *modifiers);
             let mut target = None;
             let mut suppressed = false;
+            // The arrow of a direction that a letter walks: another action with that key wins.
+            let mut spare_arrow = None;
             for &(id, default) in REGISTERED_BINDINGS {
                 if default.starts_with("MOUSE") {
                     continue;
@@ -245,12 +247,13 @@ impl ReferencePreferences {
                 let preserve_arrow = effective.is_some_and(|Chord(code, modifiers)| {
                     movement_key == Some(code.get()) && modifiers == Modifiers::NONE
                 });
-                if effective == Some(chord)
-                    || alternate == Some(chord)
-                    || (preserve_arrow && original == chord)
-                {
+                if effective == Some(chord) || alternate == Some(chord) {
                     target = Some(original);
                     break;
+                }
+                if preserve_arrow && original == chord {
+                    spare_arrow = Some(original);
+                    continue;
                 }
                 // Some legacy handlers accept additional modifiers (logout, movement,
                 // store, forge, equip and browse-field). Retire those variants as well;
@@ -261,7 +264,7 @@ impl ReferencePreferences {
                     && alternate != Some(original)
                     && !preserve_arrow;
             }
-            if let Some(Chord(code, modifiers)) = target {
+            if let Some(Chord(code, modifiers)) = target.or(spare_arrow) {
                 routed.push(NormalizedInputEvent::Key {
                     code,
                     modifiers,
