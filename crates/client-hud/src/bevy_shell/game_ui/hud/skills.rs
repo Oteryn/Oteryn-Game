@@ -705,15 +705,15 @@ fn resources(
         )
     };
     #[cfg(feature = "live-ui")]
-    let (values, offline) = if preview.is_some() {
+    let (known, offline) = if preview.is_some() {
         (preview_resources(), Some(OFFLINE_FULL))
     } else {
         live()
     };
     #[cfg(not(feature = "live-ui"))]
-    let (values, offline) = live();
+    let (known, offline) = live();
     let next: [Option<i64>; 10] =
-        std::array::from_fn(|index| values.get(index).copied().unwrap_or(offline));
+        std::array::from_fn(|index| known.get(index).copied().unwrap_or(offline));
     let alerts = play.link.skill_resource_alerts();
     let premium = play.link.own_stamina_rate() == Some(150);
     if *last == Some((next, alerts, premium)) {
