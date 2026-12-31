@@ -12,7 +12,10 @@ use bevy::{
         pointer::{PointerButton, PointerId},
     },
     prelude::*,
-    window::{PrimaryWindow, WindowFocused, WindowMode, WindowPosition, WindowRef},
+    window::{
+        Monitor, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode, WindowPosition,
+        WindowRef,
+    },
 };
 use std::path::PathBuf;
 
@@ -85,6 +88,22 @@ impl LayoutStore {
             .bounds_with_extent(WINDOW, WINDOW_EXTENT)
             .or_else(|| self.layout.bounds_with_extent("window", "window.extent"))
     }
+    /// Keeps where the window is, and whether it is maximised. A minimised window keeps its
+    /// earlier values: the system parks it far outside the desktop.
+    fn remember_window(&mut self, window: &Window, native: Option<Shown>) {
+        if native == Some(Shown::Minimised) {
+            return;
+        }
+        if let Some(shown) = native {
+            let maximised = i32::from(shown == Shown::Maximised);
+            self.remember_bounds("window.maximized", [maximised, 0, 1, 1]);
+        }
+        if native != Some(Shown::Maximised)
+            && let WindowPosition::At(position) = window.position
+        {
+            self.remember_bounds(WINDOW, window_bounds(position, window));
+        }
+    }
     pub fn remember_bounds(&mut self, id: &'static str, bounds: [i32; 4]) {
         if self.rejected.get(id) == Some(&bounds) {
             return;
@@ -156,7 +175,7 @@ pub fn install(app: &mut App) {
         .init_resource::<Time<Real>>()
         .add_observer(cancel)
         .add_systems(Startup, restore.after(super::setup))
-        .add_systems(Update, (maintain, remember).chain())
+        .add_systems(Update, (maintain, bring_on_screen, remember).chain())
         .add_systems(Update, project_upper_pane);
 }
 fn project_upper_pane(
@@ -207,6 +226,64 @@ pub fn window_bounds(position: IVec2, window: &Window) -> [i32; 4] {
         .as_ivec2();
     [position.x, position.y, size.x, size.y]
 }
+/// How the desktop shows a window.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    Normal,
+    Maximised,
+    Minimised,
+}
+/// `None` without a native window; call it on the main thread.
+fn shown(entity: Entity) -> Option<Shown> {
+    bevy::winit::WINIT_WINDOWS.with(|windows| {
+        let windows = windows.borrow();
+        let native = windows.get_window(entity)?;
+        Some(if native.is_minimized() == Some(true) {
+            Shown::Minimised
+        } else if native.is_maximized() {
+            Shown::Maximised
+        } else {
+            Shown::Normal
+        })
+    })
+}
+/// Whether enough of the window to take hold of is on the monitor, in physical pixels. The
+/// invisible frame of a window that lies beside the monitor does not count.
+fn reaches(monitor: &Monitor, position: IVec2, size: UVec2) -> bool {
+    let start = position.max(monitor.physical_position);
+    let end = (position + size.as_ivec2())
+        .min(monitor.physical_position + monitor.physical_size().as_ivec2());
+    (end - start).cmpge(IVec2::new(64, 32)).all()
+}
+/// The place of the last session can lie on a monitor that is gone; the window then opens in
+/// the middle of the main one.
+fn bring_on_screen(
+    monitors: Query<&Monitor>,
+    mut windows: Query<(Entity, &mut Window), With<PrimaryWindow>>,
+    mut done: Local<bool>,
+    _main_thread: bevy::ecs::system::NonSendMarker,
+) {
+    if *done || monitors.is_empty() {
+        return;
+    }
+    let Ok((entity, mut window)) = windows.single_mut() else {
+        return;
+    };
+    // A move would end these states, so the check waits for the plain window.
+    if window.mode != WindowMode::Windowed
+        || matches!(shown(entity), Some(Shown::Maximised | Shown::Minimised))
+    {
+        return;
+    }
+    *done = true;
+    if let WindowPosition::At(position) = window.position
+        && !monitors
+            .iter()
+            .any(|monitor| reaches(monitor, position, window.physical_size()))
+    {
+        window.position = WindowPosition::Centered(MonitorSelection::Primary);
+    }
+}
 /// Writes the region sizes and the windowed main window geometry when they change; a drag
 /// in progress is written once it ends.
 pub fn remember(
@@ -235,20 +312,7 @@ pub fn remember(
         && window.is_changed()
         && window.mode == WindowMode::Windowed
     {
-        let maximized = bevy::winit::WINIT_WINDOWS.with(|windows| {
-            windows
-                .borrow()
-                .get_window(entity)
-                .map(|native| native.is_maximized())
-        });
-        if let Some(value) = maximized {
-            store.remember_bounds("window.maximized", [i32::from(value), 0, 1, 1]);
-        }
-        if maximized != Some(true)
-            && let WindowPosition::At(position) = window.position
-        {
-            store.remember_bounds(WINDOW, window_bounds(position, &window));
-        }
+        store.remember_window(&window, shown(entity));
     }
     if let Some(result) = store
         .writing
@@ -440,5 +504,61 @@ fn cancel(event: On<PointerCancel>, mut splitters: Query<&mut Splitter>) {
         {
             splitter.gesture = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn window_at(x: i32, y: i32) -> Window {
+        Window {
+            position: WindowPosition::At(IVec2::new(x, y)),
+            resolution: (1024, 720).into(),
+            ..default()
+        }
+    }
+
+    /// Where a window of the last session stands on one 1920x1080 monitor.
+    fn opened_at(x: i32, y: i32) -> Option<WindowPosition> {
+        let mut app = App::new();
+        app.add_systems(Update, bring_on_screen);
+        let window = app.world_mut().spawn((window_at(x, y), PrimaryWindow)).id();
+        // The monitors are known only some time after the window.
+        app.update();
+        app.world_mut().spawn(Monitor {
+            name: None,
+            physical_height: 1080,
+            physical_width: 1920,
+            physical_position: IVec2::ZERO,
+            refresh_rate_millihertz: None,
+            scale_factor: 1.,
+            video_modes: Vec::new(),
+        });
+        app.update();
+        app.world()
+            .get::<Window>(window)
+            .map(|window| window.position)
+    }
+
+    #[test]
+    fn a_window_of_a_monitor_that_is_gone_opens_on_the_main_one() {
+        let centred = Some(WindowPosition::Centered(MonitorSelection::Primary));
+        assert_eq!(opened_at(2500, 100), centred);
+        assert_eq!(opened_at(1912, 0), centred, "only its frame is visible");
+        for (x, y) in [(300, 200), (-500, 100)] {
+            let kept = Some(WindowPosition::At(IVec2::new(x, y)));
+            assert_eq!(opened_at(x, y), kept);
+        }
+    }
+
+    #[test]
+    fn a_minimised_window_keeps_its_place_and_its_maximised_state() {
+        let mut store = LayoutStore::default();
+        store.remember_window(&window_at(300, 200), Some(Shown::Normal));
+        store.remember_window(&window_at(0, 0), Some(Shown::Maximised));
+        store.remember_window(&window_at(-32000, -32000), Some(Shown::Minimised));
+        assert_eq!(store.window(), Some([300, 200, 1024, 720]));
+        assert_eq!(store.layout.bounds("window.maximized"), Some([1, 0, 1, 1]));
     }
 }
