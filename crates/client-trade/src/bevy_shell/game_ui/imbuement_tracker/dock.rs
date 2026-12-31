@@ -59,8 +59,8 @@ fn duration(minutes: u32) -> (String, Color) {
     let text = match minutes {
         0 => "<1m".to_owned(),
         1..60 => format!("{minutes}m"),
-        60..6000 => format!("{}:{:02}", minutes / 60, minutes % 60),
-        _ => format!("{}h", minutes / 60),
+        60..180 => format!("{}h{:02}", minutes / 60, minutes % 60),
+        _ => format!("{:02}h", minutes / 60),
     };
     let color = match minutes {
         0..60 => Color::srgb_u8(255, 111, 91),
@@ -284,7 +284,9 @@ mod tests {
     fn timer_uses_whole_minutes_and_duration_bands() {
         assert_eq!(duration(0).0, "<1m");
         assert_eq!(duration(59).0, "59m");
-        assert_eq!(duration(60).0, "1:00");
+        assert_eq!(duration(60).0, "1h00");
+        assert_eq!(duration(179).0, "2h59");
+        assert_eq!(duration(225).0, "03h");
         assert_ne!(duration(59).1, duration(60).1);
         assert_ne!(duration(179).1, duration(180).1);
         assert_eq!(initials("Powerful Strike"), "PS");

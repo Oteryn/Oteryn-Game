@@ -348,6 +348,17 @@ fn inventory_panel_shows_server_capacity_as_tibia_cap() -> TestResult {
     let shown = texts(&mut app);
     assert!(shown.contains(&"Cap: 412.9".to_owned()));
     assert!(!shown.contains(&"Cap: 587.5".to_owned()));
+    // The next precision starts just over 99, 999 and 99999 ounces.
+    for (free, caption) in [
+        (9_900, "Cap: 99"),
+        (9_955, "Cap: 99.5"),
+        (99_950, "Cap: 999"),
+        (9_999_950, "Cap: 99k"),
+    ] {
+        outbox.push(capacity(free));
+        app.update();
+        assert!(texts(&mut app).contains(&caption.to_owned()), "{free}");
+    }
     Ok(())
 }
 #[test]

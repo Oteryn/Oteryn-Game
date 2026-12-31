@@ -146,8 +146,10 @@ fn container_source_requires_live_handle_capability_and_one_pending_request() {
     p.items.containers_selected = true;
     assert_eq!(request_container(&mut p, item.handle), Some(item.handle));
     assert!(request_container(&mut p, item.handle).is_none());
+    p.held = Some(item.handle);
     apply_container(&mut p, Some(ContainerViewOutcome::Opened));
     assert!(!p.pending);
+    assert_eq!(p.held, None, "the item was held for a window that is gone");
     p.items.views.push(item);
     assert_eq!(deposit_items(&p), vec![item]);
     p.reply = Some(reply(DepotOutcome::Opened));

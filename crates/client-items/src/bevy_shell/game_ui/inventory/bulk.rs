@@ -1,5 +1,6 @@
 //! Transient destination selection over the retained, ordered container-transfer owner.
 use super::*;
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption;
 use crate::play::feature_0602_managed_container_move::protocol::Status;
 use bevy::{input_focus::tab_navigation::TabGroup, ui_widgets::ScrollArea};
 use oteryn_client_ui_bevy as source;
@@ -172,6 +173,10 @@ fn begin(
         .collect::<Vec<_>>();
     let managed_available = play.link.managed_move_available();
     if destinations.is_empty() && !managed_available {
+        play.link.action_bar_notice(context_caption(
+            "Open another container first.",
+            "Najpierw otwórz drugi pojemnik.",
+        ));
         return;
     }
     let Some(id) = picker.next.checked_add(1) else {

@@ -722,6 +722,14 @@ fn project(
     let Ok((mut tooltip, mut text)) = tooltips.single_mut() else {
         return;
     };
+    // The window belongs to the character that it was opened for.
+    if state
+        .generation
+        .is_some_and(|shown| owner.play.is_none() || shown != owner.generation())
+        && let Some(widget) = widget.as_mut()
+    {
+        widget.blessings = false;
+    }
     // The Blessings key opens the panel of the session; the button closes both.
     if let Some(widget) = widget.as_mut().filter(|widget| !widget.blessings)
         && owner

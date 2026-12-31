@@ -164,7 +164,8 @@ pub(super) fn project_live_feedback(
         let pause = Duration::from_secs(if shown { 3 } else { 12 });
         if refreshed.is_none_or(|(generation, last)| {
             generation != owner.generation() || now.saturating_sub(last) >= pause
-        }) && play.link.quiet_read()
+        }) && live.selected
+            && play.link.quiet_read()
             && play.link.refresh_actor_live_state()
         {
             *refreshed = Some((owner.generation(), now));
