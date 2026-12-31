@@ -1,5 +1,6 @@
 //! The Boss Slots page: the bonus, the boosted boss and the two slots.
 use super::{
+    super::bestiary::bars::RUNNING,
     controls::{found_bosses, picked_boss},
     frame::{button, progress, type_icon},
     model::{Slot, Slots},
@@ -102,20 +103,18 @@ fn top(commands: &mut Commands, skins: &Skins, main: Entity, slots: &Slots) {
     );
     let text = caption("Boss Points", "Punkty bossów");
     label(commands, skins, line, text, GREY);
-    let bar = framed(
+    let place = node(
         commands,
-        skins,
         line,
         Node {
             width: px(331.),
-            height: px(20.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
             flex_shrink: 0.,
             ..default()
         },
     );
-    label(commands, skins, bar, slots.points.to_string(), GREY);
+    let points = format!("{}/{}", slots.points, slots.target);
+    let part = (slots.points.into(), slots.target.into());
+    parts::progress(commands, skins, place, part, &points, RUNNING);
     node(
         commands,
         line,
@@ -129,9 +128,11 @@ fn top(commands: &mut Commands, skins: &Skins, main: Entity, slots: &Slots) {
         skins,
         line,
         format!(
-            "{}: {}%",
+            "{}: {}% {}: {}%",
             caption("Equipment Loot Bonus", "Premia do wyposażenia"),
-            slots.bonus
+            slots.bonus,
+            caption("Next", "Następna"),
+            slots.bonus.saturating_add(1)
         ),
         GREY,
     );
@@ -225,6 +226,9 @@ fn boosted(
         },
     );
     body(commands, skins, place, boss.as_ref());
+    // The server counts a kill of the boosted boss three times (`kill_credit`).
+    let text = caption("Kill bonus: 3x", "Premia do zabójstw: 3x");
+    label(commands, skins, place, text, GREY);
 }
 
 /// Draws one slot and returns its search field, if it is free.
