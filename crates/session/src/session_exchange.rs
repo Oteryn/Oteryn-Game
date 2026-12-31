@@ -254,7 +254,9 @@ impl<S: SessionStream> Session<S> {
     }
 
     pub(super) fn ensure_usable(&self) -> Result<(), SessionError> {
-        if self.unusable || self.command_result_pending {
+        if let Some(kind) = self.transport_loss {
+            Err(SessionError::Io(kind.into()))
+        } else if self.unusable || self.command_result_pending {
             Err(SessionError::SessionUnusable)
         } else {
             Ok(())
@@ -280,6 +282,13 @@ impl<S: SessionStream> Session<S> {
                 | SessionError::MapResynchronized { .. }
                 | SessionError::LogoutInterrupted { .. }
         ) {
+            if !self.unusable {
+                self.transport_loss = match error {
+                    SessionError::Io(error) => Some(error.kind()),
+                    SessionError::Timeout(_) => Some(std::io::ErrorKind::TimedOut),
+                    _ => None,
+                };
+            }
             self.unusable = true;
         }
     }

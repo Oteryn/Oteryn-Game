@@ -40,7 +40,7 @@ impl Mailbox {
     }
 
     pub(super) fn claim_fault(&mut self, class: PublicClass, error: Option<&SessionError>) -> bool {
-        let mut report = TerminalReport::new(if self.logout_pending() {
+        let mut report = TerminalReport::new(if self.logout_owed() {
             PlayEnd::LogoutUnconfirmed
         } else {
             PlayEnd::Ended(class)

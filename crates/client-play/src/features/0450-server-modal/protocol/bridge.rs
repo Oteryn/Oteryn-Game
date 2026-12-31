@@ -24,13 +24,25 @@ pub(in crate::play) struct SharedModal {
     queued: bool,
     /// An answer was just refused: the driver asks again at once instead of at the next poll.
     query_now: bool,
+    /// Polls in a row that the server left unanswered, and when the next one may go out. Each
+    /// holds the line until its deadline, so they become rare.
+    unanswered_polls: u8,
+    poll_after: Option<tokio::time::Instant>,
 }
 impl SharedModal {
+    fn poll_unanswered(&mut self, now: tokio::time::Instant) {
+        let doublings = self.unanswered_polls.min(4);
+        self.unanswered_polls = self.unanswered_polls.saturating_add(1);
+        self.poll_after = Some(now + std::time::Duration::from_secs(30_u64 << doublings));
+    }
+
     pub(in crate::play) fn clear(&mut self) {
         self.revision = self.revision.saturating_add(1);
         self.panel = Panel::default();
         self.queued = false;
         self.query_now = false;
+        self.unanswered_polls = 0;
+        self.poll_after = None;
     }
 
     pub(in crate::play) fn is_active(&self) -> bool {
@@ -71,11 +83,14 @@ impl Driver {
     pub(in crate::play) fn drive_registered(&mut self) {
         let Some(shared) = &self.shared else { return };
         let mut mailbox = lock(shared);
-        if (mailbox.server_modal.query_now || self.next_query <= tokio::time::Instant::now())
+        let now = tokio::time::Instant::now();
+        let poll_due =
+            self.next_query <= now && mailbox.server_modal.poll_after.is_none_or(|at| at <= now);
+        if (mailbox.server_modal.query_now || poll_due)
             && !mailbox.logout_pending()
         {
             mailbox.server_modal.query_now = false;
-            self.next_query = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+            self.next_query = now + std::time::Duration::from_secs(5);
             exchange::query(&mut mailbox);
         }
         let modal = &mailbox.server_modal;
@@ -447,7 +462,12 @@ impl Outbox {
                     kind: wire::COMMAND_TYPE_SERVER_MODAL_QUERY,
                     payload: wire::encode_bed_receipt_query(key).to_vec(),
                 }, None, &progress)
-                .await?;
+                .await;
+            // The advice stands; the other receipts are still asked for.
+            if reply.as_ref().err().is_some_and(|error| self.receipt_unanswered(error)) {
+                continue;
+            }
+            let reply = reply?;
             if reply.status != CommandStatus::Accepted {
                 continue;
             }

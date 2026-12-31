@@ -5,6 +5,7 @@ use crate::play::mailbox::{
     logout::{
         ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection, ExchangeReduction,
         ExchangeReply, ExchangeRequest, Release, TerminalDisposition,
+        unsent::Fate,
     },
 };
 use oteryn_client_ui::server_modal::{self as ui, Pending};
@@ -94,6 +95,33 @@ impl ExchangeProjection for ModalAttempt {
         }
     }
 
+    fn unanswered(&mut self, mailbox: &mut Mailbox) {
+        let text = Fate::Unknown.text();
+        let state = &mut mailbox.server_modal;
+        if matches!(self, Self::Answer { .. }) {
+            // The dialog may be gone on the server: ask now, before the player answers it again.
+            state.panel.recheck = true;
+            state.panel.feedback = Some(text);
+            state.query_now = true;
+            return;
+        }
+        state.poll_unanswered(tokio::time::Instant::now());
+        if !std::mem::take(&mut state.panel.recheck) || state.panel.active.is_none() {
+            return;
+        }
+        // Neither the answer nor the check came back. The dialog must not hold the character;
+        // a later poll shows it again if the server still waits for it.
+        state.panel.active = None;
+        state.panel.active_input = None;
+        state.revision = state.revision.saturating_add(1);
+        mailbox.chat.feedback = Some(text.into());
+        #[cfg(bevy_shell)]
+        mailbox.window_notice(
+            crate::play::feature_local_text_messages::view::NoticeKind::System,
+            text.into(),
+        );
+    }
+
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
 
     fn ends_before_drain(&self, mailbox: &Mailbox, reply: &ExchangeReply) -> bool {
@@ -107,6 +135,10 @@ impl ExchangeProjection for ModalAttempt {
     fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, _: bool) -> ExchangeReduction {
         let ExchangeReply::Feature(reply) = reply else { return ExchangeReduction::Applied };
         let state = &mut mailbox.server_modal;
+        if matches!(self, Self::Query) {
+            state.unanswered_polls = 0;
+            state.poll_after = None;
+        }
         let previous = state.panel.active.clone();
         let accepted = ui::apply_result(&mut state.panel, &reply);
         if previous != state.panel.active {

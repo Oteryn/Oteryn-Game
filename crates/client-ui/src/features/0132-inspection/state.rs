@@ -8,6 +8,8 @@ pub struct Panel {
     /// Outbound grants acknowledged during this session.
     pub confirmed_grants: std::collections::BTreeSet<oteryn_client_runtime::combat::EntityRef>,
     pub permission_retry_at: Option<(bool, std::time::Instant)>,
+    /// How often in a row the server left this change unanswered.
+    pub permission_tries: u8,
     pub equipment_details: std::collections::BTreeMap<u32, Option<InspectedItem>>,
     pub equipment_pending: Option<u32>,
     pub catalogue_open: bool,
@@ -42,6 +44,27 @@ pub struct Panel {
     pub wished_trade_look: Option<Request>,
     pub reply: Option<Reply>,
     pub feedback: String,
+}
+impl Panel {
+    /// A permission change got no answer. It is tried again only a few times, but the player's
+    /// opposite choice goes out at once.
+    pub fn permission_unanswered(&mut self, allow: bool, now: std::time::Instant) {
+        const TRIES: u8 = 3;
+        let again = self
+            .permission_retry_at
+            .is_some_and(|(previous, _)| previous == allow);
+        self.permission_tries = if again {
+            self.permission_tries.saturating_add(1)
+        } else {
+            1
+        };
+        let wait = if self.permission_tries < TRIES {
+            std::time::Duration::from_secs(5)
+        } else {
+            std::time::Duration::from_secs(24 * 60 * 60)
+        };
+        self.permission_retry_at = Some((allow, now + wait));
+    }
 }
 
 pub(super) fn item_categories(item: &InspectedItem) -> impl Iterator<Item = &str> {

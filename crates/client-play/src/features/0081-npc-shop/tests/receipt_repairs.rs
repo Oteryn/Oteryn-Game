@@ -219,3 +219,59 @@ fn legacy_sell_all_ack_survives_logout_requested_after_write() -> Result<(), Err
         Ok(())
     })
 }
+
+/// Leaves every receipt lookup without an answer.
+struct SilentReceipts {
+    asked: Vec<u32>,
+}
+
+impl Stepper for SilentReceipts {
+    fn feature_selected(&self, _: u32) -> bool {
+        true
+    }
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        _: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        self.asked.push(command.kind);
+        Err(SessionError::LogoutInterrupted { sent: true })
+    }
+    async fn serve(&mut self, _: Duration) -> Result<(), SessionError> {
+        Ok(())
+    }
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        Vec::new()
+    }
+    async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+    async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+    async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+        Ok(None)
+    }
+}
+
+#[test]
+fn an_unanswered_sale_receipt_does_not_stop_the_other_receipts() -> Result<(), Error> {
+    scenario(async {
+        let owner = "sale-silent-receipt";
+        let (_link, peer, task, _) = issued_sale(owner, &[3, 6, 21, 81, 745]).await?;
+        drop(peer);
+        task.await?;
+        let (link, _incoming, outbox) = PlayLink::admitted_play_channel(WORLD, owner);
+        let mut session = SilentReceipts { asked: Vec::new() };
+        outbox.recover_npc_sale(&mut session).await?;
+        outbox.recover_bed_sleep(&mut session).await?;
+        assert_eq!(session.asked, [npc_shop::COMMAND_TYPE_NPC_SHOP], "asked once");
+        let told = crate::play::mailbox::lock(&link.mailbox).chat.feedback.clone();
+        assert!(told.is_some_and(|text| text.contains("The sale may have completed.")));
+        // A logout still stops the lookups.
+        link.request_logout();
+        assert!(outbox.recover_npc_sale(&mut session).await.is_err());
+        Ok(())
+    })
+}

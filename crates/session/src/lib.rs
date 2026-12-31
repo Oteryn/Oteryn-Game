@@ -461,6 +461,9 @@ pub struct Session<S> {
     world_object_overlay: Vec<WorldObjectOverlayEntry>,
     join_snapshot: JoinSnapshot,
     unusable: bool,
+    /// The cut that made the session unusable. A caller that keeps an earlier result may drop
+    /// the error, so every later call reports it again.
+    transport_loss: Option<std::io::ErrorKind>,
     command_result_pending: bool,
     /// `Some` while a sent command waits for its answer.
     answer_wait: Option<AnswerWait>,

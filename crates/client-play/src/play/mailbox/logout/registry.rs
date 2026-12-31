@@ -694,6 +694,7 @@ impl ExchangeRegistry {
         } else {
             Release::Retired
         };
+        entry.request.projection.unanswered(mailbox);
         Self::release(mailbox, id, entry, reason);
     }
 

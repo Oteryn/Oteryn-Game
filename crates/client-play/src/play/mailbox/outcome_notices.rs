@@ -203,6 +203,16 @@ impl Drop for Attempt {
     }
 }
 
+impl super::Outbox {
+    /// The server left a receipt lookup without an answer and play goes on.
+    pub(in crate::play) fn receipt_unanswered(&self, error: &oteryn_session::SessionError) -> bool {
+        matches!(
+            error,
+            oteryn_session::SessionError::LogoutInterrupted { .. }
+        ) && !self.logout_pending()
+    }
+}
+
 impl Mailbox {
     pub(super) fn finish_receipt_attempt(&mut self) {
         let Some(active) = self.connection.notices.active_receipt.take() else {

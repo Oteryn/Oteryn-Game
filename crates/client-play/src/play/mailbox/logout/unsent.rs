@@ -139,8 +139,7 @@ impl Mailbox {
                 self.quest.tracker.command_dropped();
             }
             PlayCommand::Exiva(_) => {
-                self.exiva.adding.clear();
-                settle(&mut self.exiva.pending, &mut self.exiva.error, text);
+                self.exiva.dropped(text);
             }
             PlayCommand::Prey(_) => {
                 settle(&mut self.prey.pending, &mut self.prey.feedback, text);
@@ -154,6 +153,8 @@ impl Mailbox {
             }
             PlayCommand::TargetWalk(_) => {
                 let walk = &mut self.target_walk;
+                // Without its answer the walk is over: no retry may start it again later.
+                oteryn_client_ui::target_move::cancel(walk);
                 settle(&mut walk.pending, &mut walk.feedback, text);
             }
             PlayCommand::ContainerView(intent) => self.containers.dropped(intent, text),

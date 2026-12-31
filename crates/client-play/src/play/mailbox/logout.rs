@@ -304,6 +304,10 @@ pub(in crate::play) trait ExchangeProjection: std::fmt::Debug + Send {
 
     fn settling_retired_reply(&mut self, _: bool) {}
 
+    /// The server left the request without an answer and play goes on: tell the player, and keep
+    /// the window from repeating it by itself.
+    fn unanswered(&mut self, _: &mut Mailbox) {}
+
     fn revoke_action(&mut self, mailbox: &mut Mailbox, id: ExchangeId);
     fn apply(
         &mut self,
@@ -703,6 +707,12 @@ impl PlayLink {
 impl Mailbox {
     pub(in crate::play) fn logout_pending(&self) -> bool {
         self.exchanges.gate.fence().is_closed()
+    }
+
+    /// The player asked to leave and the server has not confirmed it, also while the logout waits
+    /// for the destination of a scope handoff.
+    pub(super) fn logout_owed(&self) -> bool {
+        self.logout_pending() || self.exchanges.logout_carried
     }
 
     pub(in crate::play) fn exchange_queued(&self) -> std::sync::Arc<tokio::sync::Notify> {

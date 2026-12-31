@@ -462,3 +462,58 @@ fn a_refused_answer_asks_the_server_for_the_dialog_again()
         .join()
         .map_err(|_| "refused answer test panicked")?
 }
+
+/// The answer and the check after it both stay without a reply: the player is told, can move
+/// again, and the next checks become rare.
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_dialog_frees_the_player_and_polls_rarely() -> Result {
+    use crate::play::mailbox::{
+        lock,
+        logout::{ExchangeSlot, unsent::Fate},
+    };
+    let given_up = || Err(SessionError::LogoutInterrupted { sent: true });
+    let (link, _commands, outbox) = play_channel();
+    link.use_shared_frontend();
+    let mut driver = Driver::new(true).with_outbox(&outbox);
+    lock(&link.mailbox).server_modal.panel.active = Some(ui::Dialog {
+        id: 1,
+        title: "Test server dialog".into(),
+        message: "Leave?".into(),
+        choices: Vec::new(),
+        buttons: vec![(1, "Close".into())],
+        default_button: None,
+        cancel_button: Some(1),
+        image: None,
+    });
+    let shown = link.server_modal_panel().ok_or("dialog")?;
+    let answer = Answer {
+        dialog_id: 1,
+        button_id: 1,
+        choice_id: None,
+    };
+    assert!(link.server_modal_submit(shown.revision, answer, Entry::default()));
+    let attempt = outbox
+        .fixture_take_ordered_slot(ExchangeSlot::Modal)
+        .ok_or("answer")?;
+    assert!(outbox.hold_exchange_reply(attempt.id, given_up()).is_err());
+    let kept = link.server_modal_panel().ok_or("kept dialog")?;
+    assert!(!kept.queued);
+    assert_eq!(kept.panel.feedback, Some(Fate::Unknown.text()));
+
+    driver.drive_registered();
+    let query = outbox.next_registered_exchange().ok_or("check")?;
+    assert!(outbox.hold_exchange_reply(query.id, given_up()).is_err());
+    assert!(!link.server_modal_active(), "the player cannot move");
+    assert_eq!(
+        link.chat_panel().feedback.as_deref(),
+        Some(Fate::Unknown.text())
+    );
+
+    tokio::time::advance(Duration::from_secs(6)).await;
+    driver.drive_registered();
+    assert!(outbox.next_registered_exchange().is_none());
+    tokio::time::advance(Duration::from_secs(25)).await;
+    driver.drive_registered();
+    assert!(outbox.next_registered_exchange().is_some());
+    Ok(())
+}
