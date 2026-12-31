@@ -395,6 +395,7 @@ impl SettingsState {
         self.control_input
             .route(&controls, events, chat_open, now, |code, modifiers| {
                 preferences.chosen_chord(code, modifiers, chat_open)
+                    && !preferences.untouched_default(code, modifiers)
             })
     }
 

@@ -31,7 +31,7 @@ pub(super) fn body(body: &mut Body) {
 
 pub(super) fn content(link: &PlayLink) -> Content {
     let mut panel = link.arena_panel();
-    let clicked = panel.queued.is_some() || (panel.pending.is_some() && !panel.polling);
+    let clicked = !panel.queued.is_empty() || (panel.pending.is_some() && !panel.polling);
     let feedback = panel.feedback.take();
     panel.pending = None;
     let text = arena::panel_text(&panel);

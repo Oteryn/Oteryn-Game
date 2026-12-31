@@ -247,10 +247,11 @@ fn pc06_timed_item_scenario() -> Result<(), Error> {
                     link.timed_item_edit(0, "0".into());
                     link.timed_item_request(intent);
                     assert!(!link.timed_item_panel().pending);
+                    // The answer was about item 7, so it goes with the number.
+                    assert!(link.timed_item_panel().summary.is_empty());
                     link.timed_item_edit(0, "7".into());
                     let reconnect_reply = reply.clone();
                     let summary = link.timed_item_panel().summary;
-                    assert!(!summary.is_empty());
                     send(
                         &link,
                         &exchanges,
@@ -288,7 +289,7 @@ fn pc06_timed_item_scenario() -> Result<(), Error> {
                     )
                     .await
                     .checked()?;
-                    assert_eq!(link.timed_item_panel().summary, summary);
+                    assert_eq!(link.timed_item_panel().summary, confirmed);
                     // An unexpected transport end while a request is in flight resets every session field.
                     link.timed_item_request(intent);
                     assert!(link.timed_item_panel().pending);

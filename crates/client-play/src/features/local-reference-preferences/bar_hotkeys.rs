@@ -180,6 +180,19 @@ impl ReferencePreferences {
                 })
     }
 
+    /// Whether this key still runs the action it came with, which the player never chose.
+    pub(super) fn untouched_default(
+        &self,
+        code: oteryn_input_actions::KeyCode,
+        modifiers: oteryn_input_actions::Modifiers,
+    ) -> bool {
+        let wanted = Some((code, modifiers));
+        super::default_custom_hotkeys()
+            .iter()
+            .find(|(chord, _)| super::bindings::parse_action_chord(chord) == wanted)
+            .is_some_and(|(chord, action)| self.custom_hotkeys.get(chord) == Some(action))
+    }
+
     /// The same for a written key as `ALT+HOME`.
     pub fn chosen_key(&self, chord: &str, chat_on: bool) -> bool {
         super::bindings::parse_action_chord(chord)

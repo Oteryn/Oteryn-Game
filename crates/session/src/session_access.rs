@@ -509,12 +509,13 @@ impl<S: SessionStream> Session<S> {
                     until.min(silence_until),
                     self.stream.read(&mut first),
                 ));
-                // The wake is polled first: a byte already taken is never dropped for it.
+                // The read is polled first: a frame that is here already may retire the request
+                // behind the wake, and a pending read has taken no byte.
                 std::future::poll_fn(|cx| {
-                    if wake.as_mut().poll(cx).is_ready() {
-                        return Poll::Ready(None);
+                    if let Poll::Ready(read) = read.as_mut().poll(cx) {
+                        return Poll::Ready(Some(read));
                     }
-                    read.as_mut().poll(cx).map(Some)
+                    wake.as_mut().poll(cx).map(|()| None)
                 })
                 .await
             };

@@ -110,7 +110,7 @@ impl PlayLink {
             self.enqueue_background_quest_query(&mut mailbox, &query, now);
             return;
         }
-        if self.send_quest_wishes(&mut mailbox) {
+        if self.send_quest_wishes(&mut mailbox, now) {
             return;
         }
         let panel = &mailbox.quest;
@@ -125,7 +125,7 @@ impl PlayLink {
                     .mission_cap()
                     .is_none_or(|cap| remaining.len() <= cap)
             {
-                self.enqueue_mission_tracking(&mut mailbox, remaining);
+                self.enqueue_mission_tracking(&mut mailbox, remaining, now);
             }
             return;
         }
@@ -160,7 +160,7 @@ impl PlayLink {
                 (sent, true)
             }
             oteryn_client_ui::quest_log::TrackerRequest::Missions(pairs) => {
-                (self.enqueue_mission_tracking(&mut mailbox, pairs), false)
+                (self.enqueue_mission_tracking(&mut mailbox, pairs, now), false)
             }
         };
         if sent {
@@ -176,14 +176,14 @@ impl PlayLink {
 
     /// Sends what the player clicked during an earlier request; returns whether it sent.
     #[cfg(any(bevy_shell, test, feature = "test-support"))]
-    fn send_quest_wishes(&self, mailbox: &mut crate::play::mailbox::Mailbox) -> bool {
+    fn send_quest_wishes(&self, mailbox: &mut crate::play::mailbox::Mailbox, now: Instant) -> bool {
         if mailbox.quest.wishes.is_empty()
             && mailbox.quest.wished_quest.is_none()
             && mailbox.quest.wished_list.is_none()
         {
             return false;
         }
-        if !request_available(mailbox, Instant::now()) {
+        if !request_available(mailbox, now) {
             mailbox.quest.request_busy = false;
             return false;
         }
@@ -202,13 +202,13 @@ impl PlayLink {
                 .map(|(pair, _)| *pair),
         );
         if pairs.len() > kept {
-            return self.enqueue_mission_tracking(mailbox, pairs);
+            return self.enqueue_mission_tracking(mailbox, pairs, now);
         }
         if kept < confirmed.len() {
-            return self.remove_tracked_missions(mailbox, pairs);
+            return self.remove_tracked_missions(mailbox, pairs, now);
         }
         if let Some(query) = mailbox.quest.wished_list.take() {
-            return Self::enqueue_quest_request(&self.commands, mailbox, &query, Instant::now());
+            return Self::enqueue_quest_request(&self.commands, mailbox, &query, now);
         }
         let Some(quest_index) = mailbox.quest.wished_quest.take() else {
             return false;
@@ -217,7 +217,7 @@ impl PlayLink {
             &self.commands,
             mailbox,
             &QuestLogQuery::Quest { quest_index },
-            Instant::now(),
+            now,
         )
     }
 
@@ -295,21 +295,22 @@ impl PlayLink {
         }
         if let Some(index) = pairs.iter().position(|tracked| *tracked == pair) {
             pairs.remove(index);
-            return self.remove_tracked_missions(&mut mailbox, pairs);
+            return self.remove_tracked_missions(&mut mailbox, pairs, Instant::now());
         }
         if !panel.mission_removals.is_empty() {
             return false;
         }
         pairs.push(pair);
-        self.enqueue_mission_tracking(&mut mailbox, pairs)
+        self.enqueue_mission_tracking(&mut mailbox, pairs, Instant::now())
     }
 
     fn remove_tracked_missions(
         &self,
         mailbox: &mut crate::play::mailbox::Mailbox,
         mut remaining: Vec<TrackedMission>,
+        now: Instant,
     ) -> bool {
-        if !request_available(mailbox, Instant::now()) {
+        if !request_available(mailbox, now) {
             return false;
         }
         let panel = &mut mailbox.quest;
@@ -328,7 +329,7 @@ impl PlayLink {
             panel.state.refusal = None;
             return true;
         }
-        self.enqueue_mission_tracking(mailbox, remaining)
+        self.enqueue_mission_tracking(mailbox, remaining, now)
     }
 
     /// Takes one mission, or its whole quest without mission tracking, out of the tracker.
@@ -389,7 +390,7 @@ impl PlayLink {
                 .extend(gone.into_iter().map(|pair| (pair, false)));
             return true;
         }
-        self.remove_tracked_missions(mailbox, remaining)
+        self.remove_tracked_missions(mailbox, remaining, Instant::now())
     }
 
     pub fn quest_clean_tracker(&self, completed_only: bool) -> bool {
@@ -444,8 +445,8 @@ impl PlayLink {
         &self,
         mailbox: &mut crate::play::mailbox::Mailbox,
         pairs: Vec<TrackedMission>,
+        now: Instant,
     ) -> bool {
-        let now = Instant::now();
         if !request_available(mailbox, now) || !mailbox.quest.state.selected {
             return false;
         }

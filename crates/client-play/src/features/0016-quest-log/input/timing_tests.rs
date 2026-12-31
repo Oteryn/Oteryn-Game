@@ -86,7 +86,7 @@ fn delayed_poll_reply_reserves_only_one_foreground_quest_slot() {
     let mut mailbox = lock(&link.mailbox);
     mailbox.quest.state.mission_tracking = true;
     assert!(
-        !link.enqueue_mission_tracking(&mut mailbox, vec![]),
+        !link.enqueue_mission_tracking(&mut mailbox, vec![], std::time::Instant::now()),
         "a delayed poll must leave room for just one foreground action"
     );
     assert!(commands.try_recv().is_err());

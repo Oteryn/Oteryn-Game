@@ -56,6 +56,11 @@ fn nested_navigation_uses_live_handles_and_server_view_ids()
     assert!(panel.selected_item().is_none());
     assert_eq!(panel.up(), Some(ContainerViewIntent::Up { view_id: 3 }));
     panel.answered(true, None);
+    // The window still shows the inner bag, so its buttons wait for the outer one.
+    assert!(panel.close().is_none());
+    panel.apply(Some(ContainerViews {
+        views: vec![view(3, 10, None, 11)?],
+    }));
     assert_eq!(
         panel.close(),
         Some(ContainerViewIntent::Close { view_id: 3 })

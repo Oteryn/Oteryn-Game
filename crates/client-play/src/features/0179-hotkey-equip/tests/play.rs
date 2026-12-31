@@ -222,11 +222,23 @@ async fn nested_equip() -> Result<(), Box<dyn std::error::Error + Send + Sync>> 
     let (session, mut peer) = wire_admission(1, &[4, 6, 12, 14, 179, 180], None).await?;
     let (link, commands, outbox) = play_channel();
     let task = tokio::spawn(crate::play::run_session(session?, commands, outbox));
-    // The helmet lies in an opened bag, neither in the main backpack nor worn.
+    // The helmet lies in the opened backpack, which the character carries.
+    let backpack = Some(item(1, 2854)?);
+    let carried = item_view::CharacterInventory {
+        main_backpack: backpack,
+        ..Default::default()
+    };
+    let carried = item_view::encode_character_inventory_with_equip_drop(&carried, true)
+        .map_err(|error| format!("{error:?}"))?;
+    let frame = wire::encode_state_delta(
+        1, 41, item_view::STATE_DOMAIN_CHARACTER_INVENTORY, 1, 2,
+        item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1, &carried,
+    )?;
+    oteryn_session::write_frame(&mut peer, &frame).await?;
     let nested = container_tree::encode_container_views(&views(vec![item(2, HELMET)?]))
         .map_err(|error| format!("{error:?}"))?;
     let frame = wire::encode_state_delta(
-        1, 41, container_tree::STATE_DOMAIN_CONTAINER_VIEWS, 1, 2,
+        1, 42, container_tree::STATE_DOMAIN_CONTAINER_VIEWS, 1, 2,
         container_tree::DELTA_TYPE_CONTAINER_VIEWS_V1, &nested,
     )?;
     oteryn_session::write_frame(&mut peer, &frame).await?;
@@ -250,6 +262,7 @@ async fn nested_equip() -> Result<(), Box<dyn std::error::Error + Send + Sync>> 
     assert_eq!((sent.command_type, sent.payload), (348, &HELMET.to_be_bytes()[..]));
     // The server takes the nested helmet and puts it on.
     let worn = item_view::CharacterInventory {
+        main_backpack: backpack,
         equipment: vec![EquippedItem { slot: EquipmentSlot::Head, item: item(2, HELMET)? }],
         ..Default::default()
     };
@@ -261,15 +274,15 @@ async fn nested_equip() -> Result<(), Box<dyn std::error::Error + Send + Sync>> 
         .map_err(|error| format!("{error:?}"))?;
     for frame in [
         wire::encode_state_delta(
-            1, 42, item_view::STATE_DOMAIN_CHARACTER_INVENTORY, 1, 2,
+            1, 43, item_view::STATE_DOMAIN_CHARACTER_INVENTORY, 2, 3,
             item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1, &worn,
         )?,
         wire::encode_state_delta(
-            1, 43, container_tree::STATE_DOMAIN_CONTAINER_VIEWS, 2, 3,
+            1, 44, container_tree::STATE_DOMAIN_CONTAINER_VIEWS, 2, 3,
             container_tree::DELTA_TYPE_CONTAINER_VIEWS_V1, &emptied,
         )?,
         wire::encode_command_result(
-            1, 44, sent.command_id, oteryn_session::CommandStatus::Accepted, &moved,
+            1, 45, sent.command_id, oteryn_session::CommandStatus::Accepted, &moved,
         )?,
     ] {
         oteryn_session::write_frame(&mut peer, &frame).await?;

@@ -127,6 +127,8 @@ fn tracker_read_only_reply_preserves_the_current_quest_and_revision() -> Result<
         oteryn_client_ui::quest_log::tracker_query(&mut mailbox::lock(&outbox.0).quest, retry_at)
             .ok_or("Expected refresh")?;
     assert_eq!(poll, QuestLogQuery::ListOnly);
+    // The poll goes two seconds later.
+    mailbox::lock(&outbox.0).quest_reply_before = None;
     link.quest_request(&poll);
     assert!(matches!(commands.try_recv(), Ok(PlayCommand::QuestLog(_))));
     outbox.quest_result(&oteryn_session::GatedCommandResult {

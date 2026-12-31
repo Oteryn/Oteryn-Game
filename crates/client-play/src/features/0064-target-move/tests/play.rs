@@ -954,7 +954,7 @@ fn t14_an_action_that_walks_to_its_object_ends_the_click_walk()
 fn the_follow_key_finds_a_selected_actor_that_moved() -> Result<(), Box<dyn std::error::Error>> {
     let mut other = own_stepping(101, 0);
     other.entity.identity = [3; 16];
-    let mut view = view()?.with_entities(vec![other.clone()])?;
+    let mut view = view()?.with_entities(vec![other])?;
     view.click(TileCoord::new(101, 200))?;
     view.inputs.clear();
     other.position.x = 102;

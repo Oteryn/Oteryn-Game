@@ -711,10 +711,12 @@ pub fn project(
     }
 }
 
+/// The crosshair's layer stands for the hidden window.
+type EditorLayer = Or<(With<EditorRoot>, With<picker::Overlay>)>;
+
 pub fn keyboard(
     guard: ModalGuard,
-    // The crosshair's layer stands for the hidden window.
-    roots: Query<Entity, Or<(With<EditorRoot>, With<picker::Overlay>)>>,
+    roots: Query<Entity, EditorLayer>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<EditorState>,
     mut focus: ResMut<InputFocus>,

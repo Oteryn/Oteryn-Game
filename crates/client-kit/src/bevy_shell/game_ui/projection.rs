@@ -399,7 +399,7 @@ mod tests {
         crate::play::PlayLink::bevy_items_fixture(
             &outbox,
             Some(oteryn_session::CharacterInventory {
-                entries: vec![item.clone()],
+                entries: vec![item],
                 ..default()
             }),
             None,

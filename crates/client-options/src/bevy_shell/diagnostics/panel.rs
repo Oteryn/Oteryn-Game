@@ -60,10 +60,12 @@ pub fn install(app: &mut App) {
         .add_systems(Update, (mount, refresh).chain());
 }
 
+type TakesKeys = Or<(With<CapturesKeys>, With<LocksInput>)>;
+
 fn shortcut(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mut view: ResMut<View>,
-    waiting_for_key: Query<(), Or<(With<CapturesKeys>, With<LocksInput>)>>,
+    waiting_for_key: Query<(), TakesKeys>,
     owner: Option<NonSend<HostOwner>>,
 ) {
     let Some(keys) = keys else { return };

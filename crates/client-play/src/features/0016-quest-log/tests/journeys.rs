@@ -72,6 +72,8 @@ fn paradox_tower_journal(capabilities: &[u32]) -> Result<(), String> {
         });
     };
     let mut request = |query| {
+        // The player takes longer than the server's second between two requests.
+        mailbox::lock(&outbox.0).quest_reply_before = None;
         link.quest_request(&query);
         let Ok(PlayCommand::QuestLog(payload)) = commands.try_recv() else {
             return Err("expected a quest command".to_owned());
