@@ -1,7 +1,11 @@
 //! The docked imbuement tracker over a real session: the hour mark changes its colour band.
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::batch23_answers::{join, text_where, toolbar},
+    game_ui::{
+        live_client_tests::batch23_answers::{join, text_where, toolbar},
+        parts::probe,
+    },
+    local_art::{Art, LocalArt, tests::write},
 };
 use bevy::prelude::*;
 use oteryn_session::{
@@ -17,6 +21,7 @@ use std::sync::{
 };
 
 const HELMET: u32 = 42;
+const IMBUEMENTS: Art = Art::new("images/imbuing/imbuement-icons.png", 5248, 64);
 
 /// What `gameplay_transport/inspection.rs` of dispatch-items writes for a worn item with one
 /// imbuement of this many minutes.
@@ -54,6 +59,8 @@ fn colour(app: &mut App, readings: &[&str]) -> Option<Srgba> {
 fn an_imbuement_that_falls_under_an_hour_changes_its_colour_band() -> TestResult {
     scenario(|| {
         assert!(inspected(61).is_some(), "the inspection does not encode");
+        let pictures = tempfile::tempdir()?;
+        write(pictures.path(), IMBUEMENTS)?;
         for size in SIZES {
             let helmet = ItemEntry {
                 appearance_id: 266,
@@ -101,6 +108,9 @@ fn an_imbuement_that_falls_under_an_hour_changes_its_colour_band() -> TestResult
                     .then(|| inspected(served.load(Ordering::Relaxed)))
                     .flatten()
             });
+            live.client
+                .app
+                .insert_resource(LocalArt::at(pictures.path()));
             live.client.click("the imbuement tracker button", |app| {
                 toolbar(app, "tibia.imbuement_tracker")
             })?;
@@ -114,6 +124,10 @@ fn an_imbuement_that_falls_under_an_hour_changes_its_colour_band() -> TestResult
                 yellow.red > 0.9 && yellow.green > 0.8 && yellow.blue < 0.5,
                 "61 minutes are yellow, not {yellow:?}"
             );
+
+            live.until("the picture of Basic Void", |app| {
+                probe::cells(app, IMBUEMENTS).contains(&probe::cell(49, 64))
+            })?;
 
             left.store(59, Ordering::Relaxed);
             live.until("the time under an hour", |app| {

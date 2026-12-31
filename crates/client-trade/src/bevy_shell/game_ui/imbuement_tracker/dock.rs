@@ -1,3 +1,7 @@
+use super::super::{
+    imbuing::pictures,
+    parts::{self, HoverText},
+};
 use super::*;
 use oteryn_client_ui::imbue::equipment_tracker::Timer;
 use oteryn_session::ItemEntry;
@@ -150,13 +154,21 @@ pub(super) fn populate(commands: &mut Commands, skins: &Skins, parent: Entity, r
                     ))
                     .try_insert(TextColor(Color::srgb_u8(183, 194, 209)))
                     .id();
-                commands.entity(cell).add_children(&[timer, mark]);
+                commands
+                    .entity(cell)
+                    .try_insert(HoverText(effect.description.clone()))
+                    .add_children(&[timer, mark]);
+                // The initials stay while the player's folder has no picture.
+                if let Some(picture) = pictures::effect(&effect.description) {
+                    parts::over(commands, cell, picture, mark, 18.);
+                }
             } else {
                 let empty = commands
                     .spawn(source::text("—", source::font(skins.font.clone(), false)))
                     .try_insert(TextColor(source::DISABLED_TEXT_COLOR))
                     .id();
                 commands.entity(cell).add_child(empty);
+                parts::over(commands, cell, pictures::EMPTY, empty, 30.);
             }
         }
     }

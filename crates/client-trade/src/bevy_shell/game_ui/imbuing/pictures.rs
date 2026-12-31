@@ -46,6 +46,20 @@ pub fn imbuement(family: u8, tier: u8) -> Option<LocalPicture> {
     })
 }
 
+/// The picture of an effect as the inspection writes it: "Basic Void (mana leech)".
+pub fn effect(description: &str) -> Option<LocalPicture> {
+    let (tier, rest) = description.split_once(' ')?;
+    let tier = match tier {
+        "Basic" => 1,
+        "Intricate" => 2,
+        "Powerful" => 3,
+        _ => return None,
+    };
+    let name = rest.split_once(" (").map_or(rest, |(name, _)| name);
+    let family = (1..=26).find(|family| oteryn_client_ui::imbue::family_name(*family) == name)?;
+    imbuement(family, tier)
+}
+
 fn level(tier: u8) -> Option<LocalPicture> {
     Some(match tier {
         1 => LocalPicture::whole("images/imbuing/icon-imbuementlevel-basic.png", 8, 9),

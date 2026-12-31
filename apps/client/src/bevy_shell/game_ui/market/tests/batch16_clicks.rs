@@ -250,6 +250,55 @@ fn locker_class_and_category_filters_reach_the_server_at_once() -> TestResult {
     })
 }
 
+#[test]
+fn a_category_without_classes_switches_the_class_box_off() -> TestResult {
+    scenario(|| {
+        let mut live = Live::opened_by(SIZES[0], "shell.market", &[CAPABILITY_MARKET_V1], &[])?;
+        let page = |ware| Reply::Catalogue {
+            items: vec![ware],
+            categories: vec!["Axes".into(), "Rings".into()],
+            page: 0,
+            has_next: false,
+        };
+        let axe = || page(ware(AXE, "Battle Axe", "Axes", 0));
+        answers(
+            &mut live,
+            "the catalogue",
+            &catalogue(Filter::default()),
+            &axe(),
+        )?;
+        live.shows("Battle Axe")?;
+        let off = |app: &mut App| {
+            named(app, "market.filter.class").is_some_and(|entity| {
+                app.world()
+                    .get::<bevy::ui::InteractionDisabled>(entity)
+                    .is_some()
+            })
+        };
+        assert!(!off(&mut live.client.app), "every category");
+        for (row, category, reply, plain) in [
+            (
+                2,
+                "Rings",
+                page(ware(FIRE_SWORD, "Life Ring", "Rings", 0)),
+                true,
+            ),
+            (1, "Axes", axe(), false),
+        ] {
+            live.client
+                .click_scrolled(category, |app| list_row(app, "market.categories", row))?;
+            let filter = Filter {
+                category: Some(category.into()),
+                ..Filter::default()
+            };
+            answers(&mut live, category, &catalogue(filter), &reply)?;
+            live.client
+                .wait("the class box of the category", |app| off(app) == plain)?;
+        }
+        Ok(())
+    })
+}
+
 /// The next command is this action on this page or offer; returns its number.
 pub(super) fn asks(live: &mut Live, action: u8, page: u32, offer: [u8; 16]) -> TestResult<u64> {
     let request = MarketRequest {

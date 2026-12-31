@@ -507,6 +507,8 @@ fn filters(
         entity
     });
     pick(commands, entity, class);
+    let classified = actions::classified(filter.category.as_deref());
+    enable(commands, entity, classified);
     if panel.details.presentation_selected {
         let tier = filter.forge_tier.map_or(0, |tier| usize::from(tier) + 1);
         let tiers = std::iter::once(term("All").to_owned())
@@ -521,6 +523,7 @@ fn filters(
             entity
         });
         pick(commands, entity, tier);
+        enable(commands, entity, classified);
     }
     let entity = drafts.keep(commands, left, DraftRole::Depot, |commands| {
         let entity = parts::check_box(
