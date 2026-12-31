@@ -22,11 +22,9 @@ pub(super) fn project(
     let generation = owner.play.as_ref().map(|_| owner.generation());
     if *restored != generation {
         *restored = generation;
-        if let Some(play) = &owner.play
-            && owner.recall("prey_tracker") == Some(true)
-        {
+        // The task tracker reads the prey for this one as soon as it is shown.
+        if generation.is_some() && owner.recall("prey_tracker") == Some(true) {
             tracker.visible = generation;
-            play.link.prey_request(Intent::Refresh);
         }
     } else if generation.is_some() && tracker.is_changed() {
         owner.remember("prey_tracker", &(tracker.visible == generation));

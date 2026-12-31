@@ -68,6 +68,13 @@ impl PlayLink {
     pub fn quiet_read(&self) -> bool {
         lock(&self.mailbox).take_quiet_read()
     }
+    /// A step was answered and the next one is not due yet.
+    #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
+    pub fn bevy_gap_between_steps(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.quiet_reads.hold(false, false, Instant::now());
+        mailbox.quiet_reads.hold(true, false, Instant::now());
+    }
 }
 
 impl PlayView {

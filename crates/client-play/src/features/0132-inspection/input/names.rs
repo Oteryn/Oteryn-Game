@@ -14,6 +14,14 @@ pub(in crate::play) struct ItemNames {
 impl crate::play::PlayLink {
     /// The names known now. The first unknown one is asked for in the background.
     pub fn item_names(&self, items: &[u32]) -> BTreeMap<u32, String> {
+        self.names_of(items, false)
+    }
+    /// The same for a list that is always on screen: nobody waits for its next name, so it is
+    /// not asked for ahead of a step.
+    pub fn item_names_in_a_gap(&self, items: &[u32]) -> BTreeMap<u32, String> {
+        self.names_of(items, true)
+    }
+    fn names_of(&self, items: &[u32], in_a_gap: bool) -> BTreeMap<u32, String> {
         use oteryn_client_runtime::raw_feature::FeatureCommand;
         let mut mailbox = lock(&self.mailbox);
         let mut names = BTreeMap::new();
@@ -45,6 +53,9 @@ impl crate::play::PlayLink {
         let Ok(payload) = inspection::encode_request(inspection::Request::Catalogue(item)) else {
             return names;
         };
+        if in_a_gap && !mailbox.take_quiet_read() {
+            return names;
+        }
         let query = FeatureCommand {
             capability: 132,
             kind: 153,

@@ -473,8 +473,22 @@ fn the_own_character_offers_the_prey_window_and_sharing_before_leaving() -> Test
         assert!(at("Enable Shared Experience").is_some(), "{rows:?}");
         assert!(at("Enable Shared Experience") < at("Leave Party"));
         assert!(at("Copy Name").is_some(), "{rows:?}");
+        // The background read of the trackers is over, so only the window asks now.
+        client
+            .outbox
+            .bevy_prey_result(&oteryn_client_ui::prey::PreyResponse {
+                request: oteryn_client_ui::prey::prey::Request::Query,
+                status: oteryn_client_ui::prey::CommandStatus::Rejected,
+                payload: Vec::new(),
+                current: None,
+            });
+        client.drain();
         client.choose("Prey Dialog")?;
         assert!(client.link()?.prey_panel().open);
+        client.command("the read of the prey", |command| {
+            use oteryn_client_ui::prey::prey::Request;
+            matches!(command, PlayCommand::Prey(Request::Query)).then_some(())
+        })?;
         Ok(())
     })
 }

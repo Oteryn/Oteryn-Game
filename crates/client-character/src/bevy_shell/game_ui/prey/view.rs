@@ -777,12 +777,15 @@ pub(super) fn project(
                 }
             }
         } else {
-            label(
-                &mut commands,
-                &skin,
-                root,
-                local("Loading Prey…", "Wczytywanie zdobyczy…"),
-            );
+            let text = if panel.pending.is_some() || panel.feedback.is_none() {
+                local("Loading Prey…", "Wczytywanie zdobyczy…")
+            } else {
+                local(
+                    "Prey could not be read. Refresh asks again.",
+                    "Nie udało się wczytać zdobyczy. Odśwież, aby zapytać ponownie.",
+                )
+            };
+            label(&mut commands, &skin, root, text);
         }
     } else {
         label(
