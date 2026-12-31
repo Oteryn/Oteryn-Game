@@ -603,15 +603,25 @@ pub(in crate::play) fn receive_command(
                 | PlayCommand::Battle(_)
                 | PlayCommand::WorldContext(_)
                 | PlayCommand::MovementSpeech(_)
+                | PlayCommand::ContainerView(
+                    oteryn_session::container_tree::ContainerViewIntent::Open { .. }
+                )
         );
-        use oteryn_session::{container_batch, item_rotate, quick_loot};
+        use oteryn_session::{
+            actor_spell_v2, container_batch, creature_push, hotkey_equip, item_rotate, quick_loot,
+            target_move,
+        };
         let feature_input = matches!(&command, PlayCommand::Feature(request) if matches!((request.capability, request.kind),
-            (item_rotate::CAPABILITY_ITEM_ROTATE_V1, item_rotate::COMMAND_TYPE_ITEM_ROTATE)
+            (actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2, actor_spell_v2::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2)
+            | (item_rotate::CAPABILITY_ITEM_ROTATE_V1, item_rotate::COMMAND_TYPE_ITEM_ROTATE)
             | (container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1, container_batch::COMMAND_TYPE_MANAGED_CONTAINER_MOVE)
             | (container_batch::CAPABILITY_STASH_CONTAINER_V1, container_batch::COMMAND_TYPE_STASH_CONTAINER)
             | (quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1, quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE)));
-        let movement_control = matches!(&command, PlayCommand::ServerMechanic(request) if matches!(request.capability, 64 | 82));
-        if !blocked || !(world_input || movement_control || feature_input) {
+        let control = matches!(&command, PlayCommand::ServerMechanic(request) if matches!(request.capability,
+            target_move::CAPABILITY_TARGET_MOVE_V1
+            | creature_push::CAPABILITY_CREATURE_PUSH_V1
+            | hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1));
+        if !blocked || !(world_input || control || feature_input) {
             return Ok(command);
         }
         mailbox.settle_unsent(command, crate::play::mailbox::logout::unsent::Fate::NotSent);

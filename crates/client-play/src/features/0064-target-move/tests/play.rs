@@ -976,3 +976,39 @@ fn the_follow_key_finds_a_selected_actor_that_moved() -> Result<(), Box<dyn std:
     ));
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn a_refused_follow_tells_the_player_why() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::server_mechanic::{ServerMechanicCommand, ServerMechanicResponse};
+    use oteryn_session::target_move::{TargetMoveIntent, encode_target_move_intent};
+    let (link, _commands, outbox) = play_channel();
+    let follow = TargetMoveIntent::Follow(EntityRef {
+        identity: [3; 16],
+        generation: 7,
+    });
+    for (intent, payload, expected) in [
+        (follow, &[8, 1][..], None),
+        (follow, &[8, 2], Some("There is no way.")),
+        (follow, &[8, 3], Some("Movement refused")),
+        // The reference client says nothing about these.
+        (TargetMoveIntent::Stop, &[8, 3], None),
+    ] {
+        outbox.target_move_result(
+            &ServerMechanicCommand {
+                capability: 64,
+                command_type: 81,
+                payload: encode_target_move_intent(intent).map_err(|error| format!("{error:?}"))?,
+            },
+            &ServerMechanicResponse {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload: payload.to_vec(),
+            },
+        );
+        let shown = link.take_window_notices().pop_back();
+        assert_eq!(shown.as_ref().map(|notice| notice.text.as_str()), expected);
+    }
+    Ok(())
+}

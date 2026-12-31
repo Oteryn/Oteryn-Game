@@ -235,4 +235,72 @@ mod tests {
         assert!(commands.try_recv().is_err());
         assert_eq!(link.queued_actions(), 2);
     }
+
+    /// The move before it can still bring the item to its place.
+    #[test]
+    fn an_item_used_by_key_waits_for_the_moves_before_it() -> Result<(), Box<dyn std::error::Error>>
+    {
+        use crate::play::{BarAction, CustomAction, ItemUseMode, ObjectTarget};
+        use oteryn_input_actions::{
+            ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
+        };
+        let (link, mut commands, outbox) = play_channel();
+        let play = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 200), 7, &[])?;
+        let definition = std::num::NonZeroU32::new(256).ok_or("definition")?;
+        outbox.inventory_initialize(
+            Some(oteryn_session::CharacterInventory {
+                entries: vec![oteryn_session::ItemEntry {
+                    appearance_id: 0,
+                    handle: ItemHandle::MIN,
+                    item_definition_ref: definition,
+                    count: std::num::NonZeroU32::MIN,
+                    sub_type: 0,
+                }],
+                ..Default::default()
+            }),
+            true,
+        );
+        outbox.targeting_initialize(true);
+        assert!(link.bind_action_key(0, "SUPER+ALT+F11"));
+        assert!(link.assign_bar_action(
+            0,
+            BarAction::Use {
+                definition,
+                sub_type: None,
+                mode: ItemUseMode::Use,
+            }
+        ));
+        for _ in 0..2 {
+            lock(&link.mailbox).send_move_in_order(
+                &link.commands,
+                MoveRequest {
+                    source: ItemHandle::MIN,
+                    destination: ItemMoveDestination::MainBackpack,
+                    count: None,
+                },
+            );
+        }
+        assert!(commands.try_recv().is_ok(), "the first move");
+        assert_eq!(link.queued_actions(), 1);
+        assert!(link.custom_hotkeys_input(&[NormalizedInputEvent::Key {
+            code: KeyCode::new(68)?,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::one(Modifier::Super).with(Modifier::Alt),
+            repeat: false,
+        }]));
+        assert!(commands.try_recv().is_err(), "the bar went first");
+        assert_eq!(link.queued_actions(), 2);
+        lock(&link.mailbox).world_context.pending = false;
+        assert!(link.custom_hotkey_action(
+            &play,
+            &CustomAction::Object {
+                definition: definition.get(),
+                sub_type: 0,
+                target: ObjectTarget::Use,
+            }
+        ));
+        assert!(commands.try_recv().is_err(), "the hotkey went first");
+        assert_eq!(link.queued_actions(), 3);
+        Ok(())
+    }
 }

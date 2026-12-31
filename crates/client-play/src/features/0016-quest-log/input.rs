@@ -119,7 +119,7 @@ impl PlayLink {
                 .confirmed_missions()
                 .filter(|pair| !panel.mission_removals.contains(pair))
                 .collect::<Vec<_>>();
-            if panel.open
+            if (panel.open || panel.tracker_open)
                 && panel
                     .tracker
                     .mission_cap()
@@ -542,7 +542,9 @@ impl PlayLink {
             PanelRead::Quest,
             &self.commands,
             if list_only {
-                |mailbox, commands| Self::read_quest_list(mailbox, commands, QuestLogQuery::ListOnly)
+                |mailbox, commands| {
+                    Self::read_quest_list(mailbox, commands, QuestLogQuery::ListOnly)
+                }
             } else {
                 |mailbox, commands| Self::read_quest_list(mailbox, commands, QuestLogQuery::List)
             },

@@ -267,6 +267,39 @@ fn staged_manual_cleanup_retries_the_removal_that_made_it_fit() -> Result<(), St
     Ok(())
 }
 
+/// Only the tracker beside the game window is open, and the server refused the first request.
+#[test]
+fn a_mission_removed_in_the_tracker_is_asked_for_again() -> Result<(), String> {
+    let (link, mut commands, outbox) = play_channel();
+    {
+        let mut mailbox = mailbox::lock(&outbox.0);
+        mailbox.quest.state.selected = true;
+        mailbox.quest.state.mission_tracking = true;
+        mailbox.quest.state.revision = Some(1);
+        mailbox.quest.state.log = QuestLog {
+            tracked: (1..=2).map(line).collect(),
+            ..QuestLog::default()
+        };
+        mailbox.quest.tracker_open = true;
+        mailbox.quest.mission_removals.insert(TrackedMission {
+            quest_index: 1,
+            mission_index: 1,
+        });
+    }
+    link.quest_tracker_tick(Instant::now());
+    let Ok(PlayCommand::QuestLog(payload)) = commands.try_recv() else {
+        return Err("the removal was not sent".into());
+    };
+    assert_eq!(
+        decode_quest_mission_track(&payload),
+        Ok(vec![TrackedMission {
+            quest_index: 2,
+            mission_index: 1,
+        }])
+    );
+    Ok(())
+}
+
 #[test]
 fn older_premium_lease_cannot_override_a_newer_cap_refusal() -> Result<(), String> {
     let (_, _, outbox) = play_channel();

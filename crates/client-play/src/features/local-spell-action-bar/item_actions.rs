@@ -90,10 +90,10 @@ pub(super) fn use_item(
             }),
         }
     };
-    if commands
-        .send(crate::combat_input::PlayCommand::WorldContext(command))
-        .is_ok()
-    {
+    if mailbox.send_in_order(
+        commands,
+        crate::combat_input::PlayCommand::WorldContext(command),
+    ) {
         mailbox.world_context.pending = true;
     } else {
         mailbox.spell_bar.feedback = tr!("Session unavailable").into();

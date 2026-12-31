@@ -339,3 +339,24 @@ fn a_key_released_during_a_transfer_walks_no_further() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn a_step_that_waits_does_not_go_after_the_window_lost_its_keyboard() -> TestResult {
+    use oteryn_input_actions::NormalizedInputEvent as Event;
+    // The route gives the view the last one while the window has no focus.
+    for (events, expected) in [
+        (vec![], Some(StepDir::North)),
+        (vec![Event::FocusChanged { focused: false }], None),
+        (vec![Event::DeviceLost], None),
+    ] {
+        let mut view = standing([300; 8], &[])?;
+        view.arrow(StepDir::East);
+        assert_eq!(view.send_step()?, Some(StepDir::East));
+        view.arrow(StepDir::North);
+        view.observe_arrow_releases(&events);
+        view.apply(&moved_to(101, 200, 7))?;
+        std::thread::sleep(std::time::Duration::from_millis(650));
+        assert_eq!(view.send_step()?, expected);
+    }
+    Ok(())
+}
