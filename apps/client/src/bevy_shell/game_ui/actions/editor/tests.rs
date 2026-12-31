@@ -615,7 +615,12 @@ fn empty_slot_multiaction_takes_objects_from_the_visible_object_picker() -> Test
     let multi = control(&mut app, |edit| matches!(edit, Edit::Multi))?;
     app.world_mut().trigger(Activate { entity: multi });
     let equip = control(&mut app, |edit| matches!(edit, Edit::Equip))?;
-    let cursor = control(&mut app, |edit| matches!(edit, Edit::Cursor))?;
+    // This choice asks for a click with the crosshair; the other one uses the place at once.
+    let cursor = captioned(&mut app, "Use with crosshair")?;
+    assert_eq!(
+        control(&mut app, |edit| matches!(edit, Edit::Cursor))?,
+        cursor
+    );
     // Without a chosen object the object actions refuse, as before.
     app.world_mut().trigger(Activate { entity: equip });
     assert_eq!(app.world().resource::<EditorState>().message, REFUSED);

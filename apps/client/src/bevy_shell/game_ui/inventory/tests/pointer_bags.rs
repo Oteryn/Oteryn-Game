@@ -160,6 +160,40 @@ fn second_item_of_one_bag_dragged_onto_another_bag_moves_there() -> TestResult {
     })
 }
 
+/// The window of a browsed tile is no container: what the player drops there lies on the tile.
+#[test]
+fn an_item_dropped_in_a_browse_field_window_goes_onto_that_tile() -> TestResult {
+    scenario(|| {
+        let item = entry(7, 1)?;
+        let position = oteryn_session::item_movement::WorldTilePosition {
+            x: 101,
+            y: 100,
+            floor: 7,
+        };
+        let mut field = bag(1, BAG_B, None, vec![entry(10, 1)?])?;
+        field.browse = Some(oteryn_session::browse_field::BrowseFieldPage {
+            position,
+            index: 0,
+            total: 1,
+        });
+        let views = vec![bag(0, BAG_A, None, vec![item])?, field];
+        let mut client = client([1920, 1080], views, false)?;
+        client.drag(
+            ("the item of the bag", |app| cell(app, 0, 0)),
+            ("the free cell of the field", |app| cell(app, 1, 1)),
+        )?;
+        assert_eq!(
+            moved(&mut client)?,
+            MoveRequest {
+                source: item.handle,
+                destination: ItemMoveDestination::Ground(position),
+                count: None,
+            }
+        );
+        Ok(())
+    })
+}
+
 #[test]
 fn an_item_dropped_on_a_container_title_goes_into_that_container() -> TestResult {
     scenario(|| {

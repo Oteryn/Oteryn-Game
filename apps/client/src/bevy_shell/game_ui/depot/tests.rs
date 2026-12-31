@@ -551,3 +551,40 @@ fn a_rebuild_keeps_the_typed_town_and_the_scroll_offsets() -> TestResult {
     assert_eq!(offsets, vec![12.; areas]);
     Ok(())
 }
+
+#[test]
+fn closing_the_depot_drops_a_deposit_that_waits_for_its_slot() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    while commands.try_recv().is_ok() {}
+    crate::play::PlayLink::bevy_manual_sort_fixture(&outbox, true);
+    let handle = std::num::NonZeroU64::MIN;
+    let mut items = oteryn_client_runtime::depot::Items::default();
+    items.inventory.main_backpack = Some(oteryn_client_runtime::depot::ItemEntry {
+        appearance_id: 0,
+        handle,
+        item_definition_ref: std::num::NonZeroU32::MIN,
+        count: std::num::NonZeroU32::MIN,
+        sub_type: 0,
+    });
+    outbox.bevy_depot_items(items);
+    outbox.bevy_depot_result(Some(reply()));
+    fn link(app: &App) -> Result<&crate::play::PlayLink, &'static str> {
+        let play = app.world().non_send::<HostOwner>().play.as_ref();
+        Ok(&play.ok_or("play")?.link)
+    }
+    assert!(link(&app)?.toggle_container_manual_sort());
+    app.update();
+    click(&mut app, Kind::Request(Intent::Deposit(handle)))?;
+    assert!(commands.try_recv().is_err());
+    click(&mut app, Kind::Close)?;
+    link(&app)?.open_depot();
+    outbox.bevy_depot_result(Some(reply()));
+    while commands.try_recv().is_ok() {}
+    app.update();
+    click(&mut app, Kind::Request(Intent::Withdraw(0)))?;
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::Depot(intent, None) if matches!(intent.action, DepotAction::Withdraw(_))),
+        "the row takes its stack out again"
+    );
+    Ok(())
+}

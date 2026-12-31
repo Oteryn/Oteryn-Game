@@ -54,4 +54,20 @@ impl crate::play::Outbox {
             .container_sort
             .selected = true;
     }
+    /// The server's answer to the sort that waits for one.
+    pub fn bevy_sort_answer(&self, payload: Vec<u8>) {
+        let command = FeatureCommand {
+            capability: wire::CAPABILITY_CONTAINER_SORT_V1,
+            kind: wire::COMMAND_TYPE_CONTAINER_SORT,
+            payload: Vec::new(),
+        };
+        let result = GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload,
+        };
+        let mut mailbox = crate::play::mailbox::lock(&self.0);
+        apply(&mut mailbox.properties.container_sort, &command, &result);
+    }
 }

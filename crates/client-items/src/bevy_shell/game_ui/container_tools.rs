@@ -248,8 +248,8 @@ fn tool_activate(
                 descending,
                 confirmed,
             },
-            ToolSnapshot::Sort(panel, containers, _),
-        ) => {
+            ToolSnapshot::Sort(panel, containers, mode),
+        ) if !mode.active() => {
             if !containers.views.as_ref().is_some_and(|views| {
                 views.views.iter().any(|entry| {
                     entry.view_id == view

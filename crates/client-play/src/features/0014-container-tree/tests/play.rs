@@ -380,3 +380,75 @@ impl crate::play::PlayView {
         Ok(play)
     }
 }
+
+/// "Move up" out of a bag that was opened from a browsed tile puts the item onto that tile.
+#[cfg(bevy_shell)]
+#[test]
+fn an_item_moved_up_from_a_bag_on_a_browsed_tile_goes_onto_the_tile()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::{
+        ItemMoveDestination, browse_field::BrowseFieldPage, container_tree::ContainerView,
+        item_view::WorldTilePosition,
+    };
+    let position = WorldTilePosition {
+        x: 101,
+        y: 100,
+        floor: 7,
+    };
+    let item = oteryn_session::ItemEntry {
+        appearance_id: 2854,
+        handle: 7.try_into()?,
+        item_definition_ref: 42.try_into()?,
+        count: 1.try_into()?,
+        sub_type: 0,
+    };
+    let up: oteryn_session::ItemHandle = 50.try_into()?;
+    let bag = ContainerView {
+        view_id: 1,
+        container_handle: 20.try_into()?,
+        parent_handle: Some(up),
+        capacity: 8,
+        entries: vec![item],
+        browse: None,
+    };
+    let parent = |browse| ContainerView {
+        view_id: 2,
+        container_handle: up,
+        parent_handle: None,
+        capacity: 30,
+        entries: Vec::new(),
+        browse,
+    };
+    let field = BrowseFieldPage {
+        position,
+        index: 0,
+        total: 1,
+    };
+    for (browse, destination) in [
+        (Some(field), ItemMoveDestination::Ground(position)),
+        (
+            None,
+            ItemMoveDestination::Container(up, None),
+        ),
+    ] {
+        let (link, mut commands, outbox) = play_channel();
+        PlayLink::bevy_items_fixture(
+            &outbox,
+            Some(Default::default()),
+            Some(oteryn_session::container_tree::ContainerViews {
+                views: vec![bag.clone(), parent(browse)],
+            }),
+            false,
+            true,
+        );
+        link.container_move_to_parent(1, bag.container_handle, item.handle, up);
+        let request = outbox
+            .fixture_item_move(&commands.try_recv()?)
+            .ok_or("item move")?;
+        assert_eq!(
+            (request.source, request.destination),
+            (item.handle, destination)
+        );
+    }
+    Ok(())
+}

@@ -98,9 +98,15 @@ pub fn open(
         handle: launch.handle,
         kind,
     };
-    let selected = play.link.container_sort_panel().selected;
+    let panel = play.link.container_sort_panel();
     let sorting = |kind| {
-        (!mode.active() && (selected || !matches!(kind, Kind::Sort(..)))).then(|| entry(kind))
+        let ready = match kind {
+            Kind::Sort(..) => panel.selected && !panel.pending,
+            // An answer that is still awaited keeps the nested choice as it was sent.
+            Kind::Nested => !panel.pending,
+            _ => true,
+        };
+        (!mode.active() && ready).then(|| entry(kind))
     };
     let mut rows = Vec::new();
     for (key, [up, down]) in [

@@ -34,7 +34,11 @@ impl PlayLink {
             return;
         }
         match action {
-            DepotUiAction::Close => mailbox.depot.open = false,
+            DepotUiAction::Close => {
+                mailbox.depot.open = false;
+                // A deposit that waits for its slot ends with the window.
+                mailbox.depot.held = None;
+            }
             DepotUiAction::OpenInbox => super::input::enqueue_inbox(&mut mailbox, &self.commands),
             DepotUiAction::OpenTown => {
                 super::input::enqueue(&mut mailbox, &self.commands, Intent::BrowseTown(town))
