@@ -3,7 +3,10 @@ use super::{fits, pick, press, reads, window};
 use crate::{
     bevy_shell::{
         click_harness::{Client, SIZES, TestResult, scenario},
-        game_ui::live_client_tests::{Live, Server, batch17_script::fault},
+        game_ui::{
+            item_facts,
+            live_client_tests::{Live, Server, batch17_script::fault},
+        },
         owner::HostOwner,
     },
     play::SettingsState,
@@ -22,6 +25,11 @@ use std::{num::NonZeroU32, path::Path};
 const COMMAND: u32 = 348;
 const FIRST: u32 = 3351;
 const SECOND: u32 = 3366;
+
+/// The second item as the form calls it while the server has not named it.
+fn second() -> String {
+    item_facts::label(&item_facts::Names::default(), SECOND)
+}
 
 fn item(handle: u64, definition: u32) -> TestResult<ItemEntry> {
     Ok(ItemEntry {
@@ -86,7 +94,7 @@ fn started(size: [u32; 2], settings: &Path) -> TestResult<Live> {
 
 fn open(live: &mut Live) -> TestResult {
     live.client.press_chord("CTRL+SHIFT+E")?;
-    reads(&mut live.client, "Item 3366")
+    reads(&mut live.client, &second())
 }
 
 fn close(live: &mut Live) -> TestResult {
@@ -118,9 +126,10 @@ fn the_second_item_on_a_key_is_equipped_by_it_also_after_a_restart() -> TestResu
             reads(&mut live.client, "Enter a key number from 1 to 12")?;
             fits(&mut live.client, 450.)?;
             pick(&mut live.client, "F6:")?;
-            pick(&mut live.client, "Item 3366")?;
+            pick(&mut live.client, &second())?;
             press(&mut live.client, "Assign item")?;
-            for key in ["F5: Unassigned", "F6: Item 3366", "F7: Unassigned"] {
+            let assigned = format!("F6: {}", second());
+            for key in ["F5: Unassigned", assigned.as_str(), "F7: Unassigned"] {
                 reads(&mut live.client, key)?;
             }
             close(&mut live)?;
@@ -136,7 +145,7 @@ fn the_second_item_on_a_key_is_equipped_by_it_also_after_a_restart() -> TestResu
 
             let mut live = started(size, &settings)?;
             open(&mut live)?;
-            reads(&mut live.client, "F6: Item 3366")?;
+            reads(&mut live.client, &assigned)?;
             close(&mut live)?;
             equips(&mut live, 1, 1, "Equipment updated")?;
 

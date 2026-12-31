@@ -68,7 +68,9 @@ fn clicking_box_page_and_row_withdraws_that_stack() -> TestResult {
                 .outbox
                 .bevy_depot_result(Some(page(3, 1, &[(75, 401, 4), (77, 402, 5)])));
 
-            let row = "Item 401 ×4 — withdraw stack";
+            let name = item_facts::label(&item_facts::Names::default(), 401);
+            let row = format!("{name} ×4 — withdraw stack");
+            let row = row.as_str();
             client.click(row, |app| button_captioned(app, row))?;
             assert_eq!(
                 depot(&mut client)?,

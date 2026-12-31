@@ -1,5 +1,6 @@
 //! Which carried item each function key equips.
 use super::*;
+use crate::bevy_shell::game_ui::item_facts;
 use oteryn_client_ui::hotkey_equip::panel_text;
 
 pub(super) static WINDOW: Window = Window {
@@ -16,7 +17,15 @@ const DEFINITION: usize = 2;
 
 fn model(link: &PlayLink, _: &FormView, _: &Held) -> Model {
     let panel = link.hotkey_equip_panel();
-    let named = |definition: u32| lfmt!("Item {definition}", definition = definition);
+    let shown: Vec<u32> = panel
+        .bindings
+        .iter()
+        .flatten()
+        .map(|item| item.get())
+        .chain(panel.items.iter().copied())
+        .collect();
+    let names = link.item_names(&shown);
+    let named = |definition: u32| item_facts::label(&names, definition);
     let keys = panel.bindings.iter().enumerate().map(|(slot, binding)| {
         let number = (slot + 1).to_string();
         let item = binding.map_or_else(|| tr!("Unassigned").into(), |item| named(item.get()));
