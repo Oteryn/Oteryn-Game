@@ -147,16 +147,15 @@ fn glow(milliseconds: u128) -> f32 {
     0.1 + (milliseconds % 1000).abs_diff(500) as f32 / 1000.
 }
 
+type Crosshair = (With<TileCrosshair>, Without<TargetHighlight>);
+
 pub fn present(
     owner: NonSend<HostOwner>,
     state: Res<HintState>,
     (time, scale): (Res<Time<Real>>, Res<UiScale>),
     windows: Query<&Window, With<PrimaryWindow>>,
     (mut images, mut shape): (ResMut<Assets<Image>>, Local<Shape>),
-    mut crosshairs: Query<
-        (&mut Node, &mut Middle),
-        (With<TileCrosshair>, Without<TargetHighlight>),
-    >,
+    mut crosshairs: Query<(&mut Node, &mut Middle), Crosshair>,
     mut highlights: Query<(&mut Node, &mut Middle, &mut ImageNode), With<TargetHighlight>>,
 ) {
     let Ok(window) = windows.single() else {

@@ -699,7 +699,7 @@ fn drop_tracker_tracked_kill_loot_shows_one_highlighted_alert() -> TestResult {
     let mut app = drop_tracker_screen_fixture(true)?;
     let alerts: Vec<_> = app
         .world_mut()
-        .query::<(&Text, &TextColor)>()
+        .query_filtered::<(&Text, &TextColor), Without<crate::bevy_shell::text_outline::Outline>>()
         .iter(app.world())
         .filter(|(text, _)| !text.0.is_empty())
         .collect();

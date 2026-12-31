@@ -50,10 +50,14 @@ fn a_new_cell_is_sent_alone_and_only_growth_replaces_the_image() -> TestResult {
     let mut scene = scene()?;
     frame(&mut app, &scene);
     scene.write_letters("a")?;
-    assert!(
-        frame(&mut app, &scene),
-        "the first letter makes the atlas grow"
-    );
+    // The atlas has room for letters from the start, so the image is made too small here.
+    app.world_mut()
+        .resource_mut::<SceneCache>()
+        .upload
+        .cells
+        .size
+        .y /= 2;
+    assert!(frame(&mut app, &scene), "a new size replaces the image");
     assert!(waiting(&app).is_empty());
 
     scene.write_letters("b")?;

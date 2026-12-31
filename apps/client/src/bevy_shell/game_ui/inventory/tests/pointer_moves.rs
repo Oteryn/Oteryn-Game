@@ -271,7 +271,7 @@ fn a_refused_action_speaks_in_the_status_line_and_leaves_the_slots_in_place() ->
             let world = client.app.world_mut();
             assert_eq!(
                 world
-                    .query::<&Text>()
+                    .query_filtered::<&Text, Without<crate::bevy_shell::text_outline::Outline>>()
                     .iter(world)
                     .filter(|text| text.0 == REFUSED)
                     .count(),

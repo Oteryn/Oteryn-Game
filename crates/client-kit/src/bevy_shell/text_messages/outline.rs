@@ -47,11 +47,14 @@ pub(super) fn copies(commands: &mut Commands, skins: &Skins, lines: &[Entity]) -
         .collect()
 }
 
+/// A line that is not one of its copies.
+type Original = (Line, Without<Edge>);
+
 /// Puts the copies behind their lines, as the last layout placed them.
 pub fn follow(
     mut copies: Query<(&Edge, &mut Text, &mut Node, &ChildOf)>,
     places: Query<(&ComputedNode, &UiGlobalTransform)>,
-    lines: Query<(&Text, Option<&Children>), (Line, Without<Edge>)>,
+    lines: Query<(&Text, Option<&Children>), Original>,
     spans: Query<&TextSpan>,
 ) {
     for (copy, mut text, mut node, parent) in &mut copies {
