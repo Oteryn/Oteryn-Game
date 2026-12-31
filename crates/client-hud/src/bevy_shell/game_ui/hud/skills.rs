@@ -679,19 +679,17 @@ fn stamina_colour(minutes: i64, premium: bool) -> Color {
 /// The values shown last, their alerts and whether the stamina gives the Premium bonus.
 type ShownResources = ([Option<i64>; 10], [bool; 9], bool);
 
+type IsFill = (
+    Or<(With<StaminaFill>, With<OfflineFill>)>,
+    Without<ResourceRow>,
+);
 fn resources(
     owner: NonSend<HostOwner>,
     #[cfg(feature = "live-ui")] preview: Option<Res<Preview>>,
     mut last: Local<Option<ShownResources>>,
     mut rows: Query<(&ResourceRow, &mut Node)>,
     mut values: Query<(&ResourceValue, &mut Text, &mut TextColor)>,
-    mut fills: Query<
-        (&mut Node, Has<StaminaFill>),
-        (
-            Or<(With<StaminaFill>, With<OfflineFill>)>,
-            Without<ResourceRow>,
-        ),
-    >,
+    mut fills: Query<(&mut Node, Has<StaminaFill>), IsFill>,
     mut stamina_tint: Query<&mut BackgroundColor, With<StaminaFill>>,
 ) {
     let Some(play) = &owner.play else {

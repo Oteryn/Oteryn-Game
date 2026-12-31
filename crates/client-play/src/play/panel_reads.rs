@@ -45,6 +45,7 @@ pub(in crate::play) enum PanelRead {
     #[cfg(bevy_shell)]
     StoreHistory,
     TaskBoard,
+    #[cfg_attr(not(bevy_shell), allow(dead_code))]
     TradeLook,
     Vip,
     #[cfg(bevy_shell)]
