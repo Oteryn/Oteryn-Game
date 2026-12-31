@@ -129,9 +129,10 @@ async fn join(
             sub_type: 0,
         })
     };
-    let mut entries = vec![item(boots()?, 6530)?];
+    let worn = crate::play::PreferenceStore::item_definition_ref(6530).ok_or("worn soft boots")?;
+    let mut entries = vec![item(boots()?, worn)?];
     if two_pairs {
-        entries.insert(0, item(newest_boots()?, 6530)?);
+        entries.insert(0, item(newest_boots()?, worn)?);
     }
     let inventory = item_view::encode_character_inventory(&item_view::CharacterInventory {
         main_backpack: Some(item(ItemHandle::new(1).ok_or("backpack handle")?, 1)?),

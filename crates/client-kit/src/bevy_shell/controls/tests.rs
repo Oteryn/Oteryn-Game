@@ -362,6 +362,40 @@ fn an_action_on_alt_arrow_runs_beside_the_visible_minimap() -> Result<(), Box<dy
     Ok(())
 }
 
+/// The same key while the player writes: the message field has no use for it.
+#[test]
+fn an_action_on_alt_arrow_runs_while_the_player_writes() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{CustomAction, UtilityAction};
+    use oteryn_input_actions::{KeyCode, Modifier};
+    let mut host = HostOwner::new(None)?;
+    let view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    let (link, _commands, _outbox) = play_channel();
+    install(&mut host, view, link);
+    let action = UtilityAction::ToggleFpsLagIndicator;
+    host.settings
+        .preferences
+        .assign_custom_hotkey("ALT+ARROWLEFT", CustomAction::Utility { action })?;
+    let before = host.settings.preferences.performance.show_fps;
+    let press = |host: &mut HostOwner, code| {
+        crate::bevy_shell::input::route_keyboard(
+            host,
+            NormalizedInputEvent::Key {
+                code,
+                state: ButtonState::Pressed,
+                modifiers: Modifiers::one(Modifier::Alt),
+                repeat: false,
+            },
+            false,
+            Some(true),
+        );
+    };
+    press(&mut host, KeyCode::ARROW_RIGHT);
+    assert_eq!(host.settings.preferences.performance.show_fps, before);
+    press(&mut host, KeyCode::ARROW_LEFT);
+    assert_ne!(host.settings.preferences.performance.show_fps, before);
+    Ok(())
+}
+
 #[test]
 fn corpse_looting_schemes_route_the_selected_mouse_gesture()
 -> Result<(), Box<dyn std::error::Error>> {

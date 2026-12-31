@@ -90,6 +90,31 @@ fn press_store_keys(client: &mut Client) -> TestResult {
     Ok(())
 }
 
+/// While a key is captured, Enter is only the answer: the options stay open and
+/// tell that the chat keeps this key.
+#[test]
+fn enter_can_be_captured_for_a_custom_hotkey() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        client.open_options(&["options.advanced", "options.page.CustomHotkeys"])?;
+        for (key, chord) in [
+            (PlayerKey::ENTER, "ENTER: invalid or conflicting"),
+            (
+                PlayerKey::KEYPAD_ENTER,
+                "NUMPADENTER: invalid or conflicting",
+            ),
+        ] {
+            client.option_press("Capture key", |app| button_captioned(app, "Capture key"))?;
+            client.option_reads("Press a key with optional modifiers")?;
+            client.player_key(key)?;
+            let owner = client.app.world().non_send::<HostOwner>();
+            assert!(owner.preferences_draft().is_some(), "{chord} closed them");
+            client.option_reads(chord)?;
+        }
+        Ok(())
+    })
+}
+
 /// OTClient's key window shows "used" and keeps OK off for a key of another action
 /// (`client_options/keybins.lua`, `editKeybindKeyDown`).
 #[test]

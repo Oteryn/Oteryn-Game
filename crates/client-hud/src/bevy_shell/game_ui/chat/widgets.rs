@@ -740,7 +740,15 @@ pub fn activate(
     let Ok(control) = controls.get(event.entity) else {
         return;
     };
-    if owner.modal_active() || state.generation != Some(owner.generation()) {
+    // The channel dialog works above the open options, too.
+    let picking = matches!(
+        control.action,
+        Action::Entry(_) | Action::Conversation | Action::ChannelCancel
+    );
+    if owner.input_locked()
+        || owner.modal_active() && !picking
+        || state.generation != Some(owner.generation())
+    {
         return;
     }
     let Some(play) = &owner.play else {

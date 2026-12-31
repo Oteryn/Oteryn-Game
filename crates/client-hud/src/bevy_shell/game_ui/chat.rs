@@ -242,14 +242,19 @@ pub fn keyboard(
         keys.clear();
         return;
     }
-    if owner.modal_active() || state.generation != Some(owner.generation()) {
-        keys.clear();
-        return;
-    }
     let Some(play) = &owner.play else {
         keys.clear();
         return;
     };
+    // The channel dialog works above the open options, too.
+    let picking = play.link.chat_panel().console.dialog.open;
+    if owner.input_locked()
+        || owner.modal_active() && !picking
+        || state.generation != Some(owner.generation())
+    {
+        keys.clear();
+        return;
+    }
     for key in keys.read() {
         // The sent lines scroll while Shift and the arrow are held.
         if key.state != bevy::input::ButtonState::Pressed
@@ -748,9 +753,11 @@ pub fn project(
         }
     }
     for (entity, field, text) in &mut fields {
-        let disabled = owner.modal_active()
-            || (*field == Field::Message && !panel.console.accepts_input())
-            || (*field == Field::Recipient && !panel.console.dialog.open);
+        let disabled = match field {
+            Field::Message => owner.modal_active() || !panel.console.accepts_input(),
+            // The channel dialog works above the open options, too.
+            Field::Recipient => owner.input_locked() || !panel.console.dialog.open,
+        };
         if disabled {
             if !locked.contains(entity) {
                 commands.entity(entity).try_insert(InteractionDisabled);

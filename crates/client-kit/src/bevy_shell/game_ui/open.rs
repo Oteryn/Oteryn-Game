@@ -31,7 +31,7 @@ pub fn open_market(owner: &mut HostOwner) {
 }
 
 pub(in crate::bevy_shell) fn open_party(owner: &mut HostOwner) {
-    if !owner.modal_active()
+    if !owner.input_locked()
         && let Some(play) = &owner.play
     {
         play.link.open_party();

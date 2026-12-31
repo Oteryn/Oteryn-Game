@@ -612,6 +612,55 @@ fn a_multiaction_says_its_text_while_its_spell_cools_down() -> Result<(), Box<dy
     })
 }
 
+/// Words written to a player cast nothing, so the cooldown of their spell holds nothing back; a
+/// text that must wait for the last chat line leaves the press to the next action.
+#[test]
+fn a_multiaction_says_its_text_only_when_the_open_chat_can_take_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    on_rune_scenario_stack(|| {
+        use crate::play::BarAction;
+        let (link, mut commands, outbox, _) = rune_fixture(false)?;
+        outbox.chat_initialize(true);
+        while commands.try_recv().is_ok() {}
+        let say = |text: &str| BarAction::Text {
+            text: text.into(),
+            send_automatically: true,
+        };
+        let actions = vec![say("spell"), say("Hello travellers")];
+        assert!(link.assign_bar_action(0, BarAction::Multi { actions }));
+        group_cooldowns(&outbox, &[(1, 60_100)]);
+        let pending = |pending| crate::play::mailbox::lock(&link.mailbox).chat.pending = pending;
+        for (conversation, said) in [(false, "Hello travellers"), (true, "spell")] {
+            if conversation {
+                assert!(link.chat_open_conversation("Alice"));
+            }
+            pending(false);
+            link.cast_spell_slot(std::num::NonZeroU32::MIN);
+            let sent = format!("{:?}", commands.try_recv()?);
+            assert!(sent.contains(&format!("{said:?}")), "{sent}");
+            assert!(commands.try_recv().is_err());
+        }
+
+        let actions = vec![
+            say("Hello travellers"),
+            BarAction::Spell {
+                name: "Spell".into(),
+                words: "spell".into(),
+                aim: crate::play::SpellAim::Target,
+            },
+        ];
+        assert!(link.assign_bar_action(0, BarAction::Multi { actions }));
+        group_cooldowns(&outbox, &[]);
+        pending(true);
+        link.cast_spell_slot(std::num::NonZeroU32::MIN);
+        assert!(matches!(
+            commands.try_recv()?,
+            PlayCommand::Combat(CombatCommand::Cast(index)) if index.get() == 72
+        ));
+        Ok(())
+    })
+}
+
 #[test]
 fn a_fully_cooling_multiaction_tries_the_action_that_is_ready_first()
 -> Result<(), Box<dyn std::error::Error>> {

@@ -81,7 +81,8 @@ fn offered_repair(mailbox: &Mailbox) -> Option<EntityRef> {
     })
 }
 
-/// The boots Aldo repairs (content item 6530, `content/npcs/aldo-repair.json`).
+/// The boots Aldo repairs (Tibia item 6530, `content/npcs/aldo-repair.json`). The inventory names
+/// items by their place in the catalogue instead.
 const WORN_SOFT_BOOTS: u32 = 6530;
 
 /// The worn boots of the selected item's kind; no other item can be repaired.
@@ -92,7 +93,10 @@ pub(super) fn preferred_repair_target(mailbox: &Mailbox, selected: &str) -> Opti
     let definition = entries
         .iter()
         .find(|item| item.handle == handle)
-        .filter(|item| item.item_definition_ref.get() == WORN_SOFT_BOOTS)?
+        .filter(|item| {
+            crate::play::PreferenceStore::item_source_id(item.item_definition_ref)
+                == Some(WORN_SOFT_BOOTS)
+        })?
         .item_definition_ref;
     entries
         .iter()

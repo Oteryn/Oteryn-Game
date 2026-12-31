@@ -2,7 +2,7 @@
 use super::super::item_actions::{ItemUseMode, shortcut_cursor};
 use super::{
     ArchiveBindings, BarAction, Mailbox, NonZeroU32, SpellAim, aim_supported, item_source,
-    rune_entry,
+    local_speech, rune_entry, waits_for_chat,
 };
 use crate::play::feature_local_spell_action_bar::view::spoken_spell;
 
@@ -25,6 +25,29 @@ fn blocked_aim(mailbox: &Mailbox, action: &BarAction) -> bool {
 
 pub(super) fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool) -> bool {
     remaining_ms(mailbox, action, preview) == Some(0)
+}
+
+/// Whether a press would only be refused because the server still answers an earlier one.
+pub(in crate::play) fn waits_for_answer(
+    mailbox: &Mailbox,
+    action: &BarAction,
+) -> bool {
+    match action {
+        BarAction::Equip { .. } => mailbox.hotkey_equip.pending,
+        BarAction::Use { .. } => mailbox.world_context.pending,
+        BarAction::Text { .. } | BarAction::ParameterSpell { .. } => {
+            waits_for_chat(mailbox, action)
+        }
+        BarAction::Multi { actions } => {
+            !actions
+                .iter()
+                .any(|action| super::action_ready(mailbox, action, false))
+                && actions
+                    .iter()
+                    .any(|action| waits_for_answer(mailbox, action))
+        }
+        _ => false,
+    }
 }
 
 /// The known cooldown of an action, or `None` when it cannot be used even after it.
@@ -56,8 +79,14 @@ pub(super) fn remaining_ms(mailbox: &Mailbox, action: &BarAction, preview: bool)
                 .then_some(0);
         }
         BarAction::Text { .. } | BarAction::ParameterSpell { .. } => {
+            if waits_for_chat(mailbox, action) {
+                return None;
+            }
+            // Only words said aloud cast; a room or a conversation takes them as a text.
+            let aloud = matches!(action, BarAction::ParameterSpell { .. }) || local_speech(mailbox);
             let spoken = action
                 .sent_text()
+                .filter(|_| aloud)
                 .and_then(|text| spoken_spell(text, mailbox.spell_catalog.catalog.entries()));
             // Words that cast nothing can always be said.
             let Some((entry, _)) = spoken else {

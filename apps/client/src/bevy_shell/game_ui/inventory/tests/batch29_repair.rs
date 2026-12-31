@@ -46,8 +46,13 @@ const CAPABILITIES: [u32; 8] = [
 const BACKPACK: u64 = 100;
 const RING: u64 = 11;
 const BOOTS: u64 = 12;
-/// Worn soft boots.
-const WORN_BOOTS: u32 = 6530;
+/// The worn soft boots as the server names them: by their place in the catalogue.
+fn worn_boots() -> TestResult<u32> {
+    Ok(
+        crate::play::PlayLink::key_definition("oteryn:item.tibia.i6530")
+            .ok_or("worn soft boots")?,
+    )
+}
 const ALDO: EntityRef = EntityRef {
     identity: [9, 9, 9, 9, 9, 9, 0x70, 9, 0x80, 9, 9, 9, 9, 9, 9, 9],
     generation: 17,
@@ -65,7 +70,7 @@ fn item(handle: u64, definition: u32) -> TestResult<ItemEntry> {
 
 /// The game with an open backpack that holds a ring and the worn boots after it.
 fn join(size: [u32; 2]) -> TestResult<Live> {
-    let entries = vec![item(RING, 42)?, item(BOOTS, WORN_BOOTS)?];
+    let entries = vec![item(RING, 42)?, item(BOOTS, worn_boots()?)?];
     let views = container_tree::encode_container_views(&ContainerViews {
         views: vec![window(4, BACKPACK, entries.clone())?],
     })
@@ -262,14 +267,15 @@ fn the_worn_boots_are_repaired_for_the_shown_price_and_an_old_revision_is_sent_o
 /// that the use of the picked one names.
 #[test]
 fn an_item_picked_from_the_list_is_inspected_and_then_used() -> TestResult {
-    let row = |app: &mut App| {
+    let worn = worn_boots()?;
+    let row = move |app: &mut App| {
         let world = app.world_mut();
         let cells: Vec<Entity> = world
             .query::<(Entity, &Cell)>()
             .iter(world)
             .map(|(entity, _)| entity)
             .collect();
-        let name = format!("Item {WORN_BOOTS}");
+        let name = format!("Item {worn}");
         cells
             .into_iter()
             .find(|cell| texts(world, *cell).contains(&name))

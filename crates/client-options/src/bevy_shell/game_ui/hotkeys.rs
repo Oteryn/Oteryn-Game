@@ -71,8 +71,11 @@ pub(super) fn restore_defaults(prefs: &mut ReferencePreferences) {
         let _ = prefs.assign_custom_hotkey(&chord, action);
     }
 }
+/// Takes the pressed key as the answer to "Capture key".
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct CaptureKey;
 #[derive(Component)]
-struct Editor {
+pub struct Editor {
     generation: u64,
     selected: Option<String>,
     mode: usize,
@@ -81,6 +84,12 @@ struct Editor {
     capturing: bool,
     picking: bool,
     map_pick: bool,
+}
+impl Editor {
+    /// Whether the next key is the answer to "Capture key".
+    pub fn capturing(&self) -> bool {
+        self.capturing
+    }
 }
 #[derive(Component)]
 struct Field(usize);
@@ -112,7 +121,7 @@ pub fn install(app: &mut App) {
         .add_systems(
             Update,
             (
-                capture,
+                capture.in_set(CaptureKey),
                 lock_input,
                 project,
                 rows::marks,

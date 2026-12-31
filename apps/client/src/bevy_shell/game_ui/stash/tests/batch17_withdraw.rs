@@ -204,3 +204,46 @@ fn a_searched_row_gives_the_typed_amount_and_a_full_backpack_keeps_it() -> TestR
         Ok(())
     })
 }
+
+/// The field takes digits only, so it refuses a paste with a space and keeps the whole stack.
+#[test]
+fn a_refused_paste_withdraws_nothing() -> TestResult {
+    use crate::bevy_shell::click_harness::player_keys::PlayerKey;
+    use bevy::{clipboard::ClipboardRead, text::TextEdit};
+    scenario(|| {
+        let (mut maces, mut refused) = (30, false);
+        let mut played = Played::new(
+            SIZES[0],
+            &[6, CAPABILITY_STASH_V1],
+            &[],
+            move |kind, payload| stash_server(kind, payload, &mut maces, &mut refused),
+        )?;
+        played.client.press_chord("Ctrl+S")?;
+        played.sent(COMMAND_TYPE_STASH_INTENT)?;
+        shows(&mut played, MACE, 30)?;
+        let mace = label(MACE, 30);
+        played
+            .client
+            .option_press(&mace, |app| listed(app, &mace))?;
+        played.reads("Withdraw Item 3286")?;
+        let app = &mut played.client.app;
+        let amount = field(app).ok_or("the amount")?;
+        let edit = |app: &mut App, change: fn(&mut EditableText)| -> TestResult {
+            let mut text = app.world_mut().get_mut::<EditableText>(amount);
+            change(text.as_mut().ok_or("the amount field")?);
+            Ok(())
+        };
+        edit(app, |text| text.queue_edit(TextEdit::SelectAll))?;
+        app.update();
+        edit(app, |text| {
+            text.pending_paste = Some(ClipboardRead::Ready(Ok("2 ".into())));
+        })?;
+        played.client.player_key(PlayerKey::ENTER)?;
+        for _ in 0..3 {
+            played.client.app.update();
+        }
+        assert!(played.unread(COMMAND_TYPE_STASH_INTENT).is_empty());
+        assert_eq!(field(&mut played.client.app), Some(amount), "it stays open");
+        Ok(())
+    })
+}

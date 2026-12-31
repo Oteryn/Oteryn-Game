@@ -559,3 +559,39 @@ fn a_whisper_from_the_server_log_is_whispered_once() -> TestResult {
     assert_eq!(app.world().resource::<ChatState>().mode, Mode::Say);
     Ok(())
 }
+
+/// The field refuses a text that is too long for it and keeps the line it should have replaced.
+#[test]
+fn a_paste_that_is_too_long_does_not_send_the_old_draft() -> TestResult {
+    let (mut app, editor, mut commands) = app()?;
+    {
+        let mut text = app
+            .world_mut()
+            .get_mut::<EditableText>(editor)
+            .ok_or("editor")?;
+        text.max_characters = Some(255);
+        text.queue_edit(bevy::text::TextEdit::SelectAll);
+    }
+    app.update();
+    app.world_mut()
+        .get_mut::<EditableText>(editor)
+        .ok_or("editor")?
+        .pending_paste = Some(bevy::clipboard::ClipboardRead::Ready(Ok("x".repeat(256))));
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(sent(&mut commands).is_none(), "the old draft was sent");
+    let text = app.world().get::<EditableText>(editor).ok_or("editor")?;
+    assert_eq!(text.value().to_string(), "hell");
+    let owner = app.world().non_send::<HostOwner>();
+    let feedback = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .chat_panel()
+        .feedback;
+    assert!(feedback.is_some_and(|text| text.contains("Could not paste")));
+    Ok(())
+}

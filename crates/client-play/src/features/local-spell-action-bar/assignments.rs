@@ -1,5 +1,7 @@
 //! Persisted heterogeneous slot assignments; every active action uses an existing command path.
-use super::super::protocol::{parameterless_cast_selected, send_parameter_cast, send_text_cast};
+use super::super::protocol::{
+    local_speech, parameterless_cast_selected, send_parameter_cast, send_text_cast, waits_for_chat,
+};
 use super::item_actions::{item_source, rune_entry};
 use crate::combat_input::{BarFallback, PlayCommand};
 #[path = "multiaction.rs"]
@@ -12,6 +14,7 @@ use crate::play::{
     mailbox::{Mailbox, lock},
 };
 use multiaction::activate_multi;
+pub(super) use readiness::waits_for_answer;
 pub(in crate::play) use multiaction::{bar_cast_current, open_for_paste};
 use oteryn_session::spell_catalog::SpellCatalogEntry;
 use serde::{Deserialize, Serialize};
@@ -233,6 +236,8 @@ pub(crate) struct ItemCooldownRead {
     pub cursor_place: CursorPlace,
     /// The learned spell of the slot at the press, when `action` is `None`.
     pub spell: Option<NonZeroU32>,
+    /// The clicked tile of an armed spell, whose index `slot` then holds.
+    pub cast_at: Option<oteryn_session::SpellTargetPosition>,
 }
 /// What the pointer is on, for the items used at the cursor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -168,7 +168,9 @@ pub fn finish(
     let panel = play.link.chat_panel();
     if pending.generation != owner.generation()
         || state.generation != Some(pending.generation)
-        || owner.modal_active()
+        || owner.input_locked()
+        // The channel dialog works above the open options, too.
+        || owner.modal_active() && pending.field == Field::Message
         || !guard.allows(pending.entity)
         || state.mode != pending.mode
         || panel.console.tab != pending.tab

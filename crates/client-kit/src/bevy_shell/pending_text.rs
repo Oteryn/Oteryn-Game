@@ -3,7 +3,7 @@ use crate::play::PlayLink;
 use bevy::{
     clipboard::{Clipboard, ClipboardRead},
     prelude::*,
-    text::{EditableText, EditableTextSystems, TextEdit},
+    text::{EditableText, EditableTextSystems, TextEdit, apply_text_edits},
 };
 
 /// Whether typed text is still queued. A field that loses the focus queues an IME clear; that
@@ -16,13 +16,58 @@ pub fn editing(text: &EditableText) -> bool {
             .any(|edit| edit.is_destructive() && *edit != TextEdit::clear_ime_compose())
 }
 
-/// The fields whose last paste the clipboard refused. Bevy drops such a paste like a finished
-/// edit and keeps the text it should have replaced, so a request that waited for it must not go.
+/// The fields whose last paste the clipboard or the field itself refused: a field takes no paste
+/// that is too long for it or has a character it does not allow. Bevy drops such a paste like a
+/// finished edit and keeps the text it should have replaced, so a request that waited for it must
+/// not go.
 #[derive(Resource, Default)]
 pub struct FailedPastes(Vec<Entity>);
 impl FailedPastes {
     pub fn contains(&self, field: Entity) -> bool {
         self.0.contains(&field)
+    }
+}
+
+/// The pastes that Bevy applies in this frame, with the field as it was before.
+#[derive(Resource, Default)]
+struct Pastes(Vec<Pasted>);
+struct Pasted {
+    field: Entity,
+    text: String,
+    before: String,
+    selected: Option<String>,
+    /// Nothing else changes the text in this frame.
+    alone: bool,
+}
+impl Pasted {
+    fn new(field: Entity, text: String, editor: &EditableText) -> Self {
+        let edited = editor.pending_edits.iter().any(|edit| {
+            edit.is_destructive()
+                && *edit != TextEdit::clear_ime_compose()
+                && *edit != TextEdit::Paste
+        });
+        Self {
+            field,
+            text,
+            before: editor.value().to_string(),
+            selected: editor.editor().selected_text().map(str::to_owned),
+            alone: !edited,
+        }
+    }
+
+    /// Whether the field dropped the paste. The filter of a field can not be asked, so its text
+    /// tells: a paste that was taken stands in it.
+    fn refused(&self, after: &str) -> bool {
+        if self.text.is_empty() {
+            return false;
+        }
+        if self.alone {
+            // The same text pasted over itself changes nothing either.
+            return after == self.before
+                && self.text != self.before
+                && self.selected.as_ref() != Some(&self.text);
+        }
+        !after.contains(&self.text)
     }
 }
 
@@ -39,16 +84,25 @@ pub fn paste_failed(link: &PlayLink) {
 
 pub fn install(app: &mut App) {
     app.init_resource::<FailedPastes>()
-        .add_systems(PostUpdate, watch.before(EditableTextSystems));
+        .init_resource::<Pastes>()
+        .add_systems(
+            PostUpdate,
+            (
+                watch.before(EditableTextSystems),
+                refused.in_set(EditableTextSystems).after(apply_text_edits),
+            ),
+        );
 }
 
 /// Reads the paste ahead of Bevy and leaves the field as it was.
 fn watch(
     mut failed: ResMut<FailedPastes>,
+    mut pastes: ResMut<Pastes>,
     mut fields: Query<(Entity, &mut EditableText)>,
     mut clipboard: Option<ResMut<Clipboard>>,
 ) {
     failed.0.clear();
+    pastes.0.clear();
     for (field, mut text) in &mut fields {
         if text.pending_paste.is_some() {
             let Some(mut read) = text.pending_paste.take() else {
@@ -56,8 +110,9 @@ fn watch(
             };
             match read.poll_result() {
                 Some(result) => {
-                    if result.is_err() {
-                        failed.0.push(field);
+                    match &result {
+                        Ok(pasted) => pastes.0.push(Pasted::new(field, pasted.clone(), &text)),
+                        Err(_) => failed.0.push(field),
                     }
                     text.pending_paste = Some(ClipboardRead::Ready(result));
                 }
@@ -74,9 +129,29 @@ fn watch(
             .find(|edit| matches!(edit, TextEdit::Copy | TextEdit::Cut | TextEdit::Paste));
         if matches!(paste, Some(TextEdit::Paste))
             && let Some(clipboard) = &mut clipboard
-            && matches!(clipboard.fetch_text().poll_result(), Some(Err(_)))
         {
-            failed.0.push(field);
+            match clipboard.fetch_text().poll_result() {
+                Some(Ok(pasted)) => pastes.0.push(Pasted::new(field, pasted, &text)),
+                Some(Err(_)) => failed.0.push(field),
+                None => {}
+            }
+        }
+    }
+}
+
+/// Finds the pastes that the fields did not take, before anything reads the edited text.
+fn refused(
+    mut failed: ResMut<FailedPastes>,
+    mut pastes: ResMut<Pastes>,
+    fields: Query<&EditableText>,
+) {
+    for pasted in pastes.0.drain(..) {
+        if let Ok(text) = fields.get(pasted.field)
+            && text.pending_paste.is_none()
+            && !text.pending_edits.contains(&TextEdit::Paste)
+            && pasted.refused(&text.value().to_string())
+        {
+            failed.0.push(pasted.field);
         }
     }
 }

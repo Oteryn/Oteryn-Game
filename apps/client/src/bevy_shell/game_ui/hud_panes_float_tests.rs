@@ -447,3 +447,26 @@ fn a_closed_floating_module_leaves_window_layouts_unchanged_on_idle_frames() -> 
     );
     Ok(())
 }
+
+/// "Lock position" holds the whole window: its caption is no handle for either mouse button.
+#[test]
+fn a_locked_floating_module_has_no_drag_target() -> TestResult {
+    use crate::bevy_shell::window_drag::DraggableDialog;
+    let mut app = floating_app("float-lock")?;
+    let float = entity_with::<TitleButton>(&mut app, |button| {
+        *button == TitleButton::Float(Widget::Skills)
+    })?;
+    activate(&mut app, float);
+    settle(&mut app);
+    let root = float_root(&mut app, Widget::Skills.window_id())?;
+    for locked in [true, false] {
+        app.world_mut()
+            .resource_mut::<SidebarWidgets>()
+            .entry_mut(Widget::Skills)
+            .ok_or("skills")?
+            .locked = locked;
+        settle(&mut app);
+        assert_eq!(app.world().get::<DraggableDialog>(root).is_none(), locked);
+    }
+    Ok(())
+}

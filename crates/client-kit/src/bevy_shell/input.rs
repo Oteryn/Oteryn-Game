@@ -132,6 +132,7 @@ pub fn route_keyboard(
 /// (`console.otui`, `shift-navigation`; `uitextedit.cpp`) takes no arrow without Shift and no
 /// Escape: the character walks, turns and stops while the player writes.
 fn chat_takes(owner: &HostOwner, event: &NormalizedInputEvent) -> bool {
+    use crate::play::UtilityAction;
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers};
     let NormalizedInputEvent::Key {
         code,
@@ -142,7 +143,9 @@ fn chat_takes(owner: &HostOwner, event: &NormalizedInputEvent) -> bool {
     else {
         return false;
     };
+    let preferences = &owner.settings.preferences;
     let plain = *modifiers == Modifiers::NONE;
+    let shift = *modifiers == Modifiers::one(Modifier::Shift);
     let control = *modifiers == Modifiers::one(Modifier::Control);
     if *code == KeyCode::ESCAPE {
         // Escape closes an open channel dialog and stops nothing.
@@ -153,11 +156,23 @@ fn chat_takes(owner: &HostOwner, event: &NormalizedInputEvent) -> bool {
                 .is_some_and(|play| play.link.chat_panel().console.dialog.open);
     }
     match code.get() {
-        // Shift with Up and Down is the chat's own history; Alt is free for turning.
+        // Shift with Up and Down is the chat's own history; Alt is free for turning and for the
+        // action that the player gave the key to.
         79..=82 => {
             let turning = *modifiers == Modifiers::one(Modifier::Alt)
-                && owner.settings.preferences.rotation_modifier == "ALT";
-            !(plain || control || turning)
+                && preferences.rotation_modifier == "ALT";
+            let chosen = !shift && preferences.chosen_chord(*code, *modifiers, true);
+            !(plain || control || turning || chosen)
+        }
+        // The field changes the channel with Tab itself, unless the player gave the key to
+        // something else.
+        43 if plain || shift => {
+            let chord = if shift { "SHIFT+TAB" } else { "TAB" };
+            !preferences.chosen_chord(*code, *modifiers, true)
+                || matches!(
+                    preferences.utility_of_key(chord, true),
+                    Some(UtilityAction::NextChannel | UtilityAction::PreviousChannel)
+                )
         }
         // Ctrl+A clears the field, Ctrl+C, X and V use the clipboard.
         4 | 6 | 25 | 27 if control => true,

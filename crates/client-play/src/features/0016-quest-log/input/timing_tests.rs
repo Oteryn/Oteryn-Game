@@ -178,3 +178,37 @@ fn removing_all_quests_takes_the_mission_on_its_way_with_it() {
         Some(false)
     );
 }
+
+/// The list asked for by reopening the journal refreshes the rows under the quest chosen since.
+#[test]
+fn a_waiting_journal_list_does_not_close_the_quest_chosen_after_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, mut commands, outbox) = opened();
+    assert!(link.quest_request(&QuestLogQuery::Quest { quest_index: 1 }));
+    assert!(matches!(commands.try_recv(), Ok(PlayCommand::QuestLog(_))));
+    PlayLink::read_quest_list(
+        &mut lock(&link.mailbox),
+        &link.commands,
+        QuestLogQuery::List,
+    );
+    assert!(commands.try_recv().is_err(), "the list waits");
+    acknowledge(&outbox);
+    assert!(link.quest_request(&QuestLogQuery::Quest { quest_index: 2 }));
+    assert!(matches!(commands.try_recv(), Ok(PlayCommand::QuestLog(_))));
+    acknowledge(&outbox);
+    let earlier = Instant::now().checked_sub(QUERY_WINDOW);
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.quest_last_reply = earlier;
+        mailbox.quest_reply_before = earlier;
+    }
+    link.quest_tracker_tick(Instant::now());
+    let PlayCommand::QuestLog(sent) = commands.try_recv()? else {
+        return Err("quest request".into());
+    };
+    assert_eq!(
+        oteryn_client_runtime::quest_log::decode_quest_log_query(&sent),
+        Ok(QuestLogQuery::ListOnly)
+    );
+    Ok(())
+}

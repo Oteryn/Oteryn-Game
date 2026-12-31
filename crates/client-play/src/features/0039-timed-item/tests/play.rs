@@ -360,7 +360,7 @@ mod repair_wire;
 /// Aldo takes worn soft boots only; the server refuses every other item of the backpack.
 #[test]
 fn only_worn_soft_boots_are_offered_for_repair() -> Result<(), Error> {
-    use crate::play::{FeatureForm, mailbox::lock};
+    use crate::play::{FeatureForm, PreferenceStore, mailbox::lock};
     let (link, mut commands, _outbox) = play_channel();
     let form = FeatureForm::all()
         .iter()
@@ -368,7 +368,11 @@ fn only_worn_soft_boots_are_offered_for_repair() -> Result<(), Error> {
         .find(|form| form.title(&link) == "Timed items")
         .ok_or("timed item form")?;
     let boots = repair_wire::boots()?;
-    for (definition, sent) in [(3264, false), (6530, true)] {
+    // The wire names an item by its place in the catalogue, not by its Tibia number.
+    let worn = PreferenceStore::item_definition_ref(6530).ok_or("worn soft boots")?;
+    let sword = PreferenceStore::item_definition_ref(3264).ok_or("sword")?;
+    assert_ne!(worn, 6530);
+    for (definition, sent) in [(sword, false), (6530, false), (worn, true)] {
         {
             let mut mailbox = lock(&link.mailbox);
             mailbox.properties.timed_item.selected = true;

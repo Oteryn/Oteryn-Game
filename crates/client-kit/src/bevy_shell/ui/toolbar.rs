@@ -92,7 +92,10 @@ pub(super) const TOOLBAR: &[(&str, Control)] = &[
     ("World Events", Control::Shortcut("world_events")),
 ];
 pub fn open_toolbar(owner: &mut HostOwner, control: Control) -> bool {
-    if owner.modal_active() {
+    // The windows of the game open beside the options; only another owner dialog waits for them.
+    if owner.input_locked()
+        || owner.modal_active() && matches!(control, Control::Options | Control::ChangeChannel)
+    {
         return false;
     }
     match control {

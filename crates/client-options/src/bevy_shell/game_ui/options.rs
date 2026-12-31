@@ -99,7 +99,7 @@ pub fn install(app: &mut App) {
             Update,
             (
                 leave_clicked,
-                keyboard,
+                keyboard.before(super::hotkeys::CaptureKey),
                 projection::project,
                 keys::filter,
                 keys::capture,
@@ -170,6 +170,7 @@ pub fn keyboard(
     guard: ModalGuard,
     focus: Res<InputFocus>,
     keeps_enter: Query<(), Or<(TakesEnter, With<bevy::text::EditableText>)>>,
+    capturing: Query<&super::hotkeys::Editor>,
 ) {
     if !dialogs.iter().any(|entity| guard.allows(entity))
         || owner.preferences_draft().is_none()
@@ -189,6 +190,8 @@ pub fn keyboard(
             break;
         }
         if matches!(key.key_code, KeyCode::Enter | KeyCode::NumpadEnter)
+            // The key window of a custom hotkey takes the key as its answer.
+            && !capturing.iter().any(super::hotkeys::Editor::capturing)
             && state.choice.is_none()
             && state.removing.is_none()
             && !focus

@@ -15,6 +15,10 @@ const MAX_BYTES: u64 = 256 * 1024;
 type Values = BTreeMap<String, Value>;
 const RETRY: Duration = Duration::from_secs(5);
 
+/// How a write gets the file. A frame of the game takes it only when no other client writes it,
+/// and tries again later; the end of the game waits for it.
+type Lock = fn(&Path) -> io::Result<std::fs::File>;
+
 /// The values of one character.
 #[derive(Default)]
 struct Kept {
@@ -47,11 +51,11 @@ impl Kept {
     }
     /// Writes the unsaved values into the file as it is now, so the values of another
     /// client stay. They wait for the next try when that fails.
-    fn save(&mut self) -> io::Result<()> {
+    fn save(&mut self, lock: Lock) -> io::Result<()> {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        let _lock = crate::atomic_file::lock(path)?;
+        let _lock = lock(path)?;
         let mut latest = match load(path) {
             Ok(latest) => latest,
             // A damaged file gets the values known here.
@@ -82,13 +86,16 @@ pub(super) struct Remembered {
 impl Remembered {
     /// Tries the writes that failed again. Returns whether some still wait.
     pub(super) fn retry(&self) -> bool {
+        self.write(crate::atomic_file::lock)
+    }
+    fn write(&self, lock: Lock) -> bool {
         let Ok(mut characters) = self.characters.try_borrow_mut() else {
             return false;
         };
         let mut waits = false;
         for kept in characters.values_mut() {
             if kept.path.is_some() && !kept.unsaved.is_empty() {
-                waits |= kept.save().is_err();
+                waits |= kept.save(lock).is_err();
             }
         }
         self.retry_at.set(waits.then(|| Instant::now() + RETRY));
@@ -96,7 +103,7 @@ impl Remembered {
     }
     pub(super) fn poll(&self) {
         if self.retry_at.get().is_some_and(|at| Instant::now() >= at) {
-            self.retry();
+            self.write(crate::atomic_file::try_lock);
         }
     }
 }
@@ -148,11 +155,14 @@ impl HostOwner {
                 return Ok(());
             }
             kept.unsaved.insert(name.to_owned(), value);
-            kept.save()
+            kept.save(crate::atomic_file::try_lock)
         });
         if let Some(Err(error)) = saved {
             self.remembered.retry_at.set(Some(Instant::now() + RETRY));
-            eprintln!("Could not save the character's window settings: {error}");
+            // Another client writes the file now; the next try comes soon.
+            if error.kind() != io::ErrorKind::WouldBlock {
+                eprintln!("Could not save the character's window settings: {error}");
+            }
         }
     }
 }
@@ -247,5 +257,41 @@ fn an_unreadable_file_keeps_its_values_and_gets_the_change_later()
     let next = open()?;
     assert_eq!(next.recall::<u8>("sort"), Some(3));
     assert_eq!(next.recall::<bool>("tracker"), Some(true));
+    Ok(())
+}
+
+/// Another client that writes the file holds no frame of this one back; the change stays and
+/// goes out later.
+#[cfg(test)]
+#[test]
+fn a_file_that_another_client_writes_does_not_stop_the_game()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("preferences.json");
+    let open = || -> Result<HostOwner, Box<dyn std::error::Error>> {
+        let mut owner = HostOwner::new(Some(path.clone()))?;
+        owner.enter_character(Some([1; 16]));
+        Ok(owner)
+    };
+    let owner = open()?;
+    let file = owner.remembered_path().ok_or("no file")?;
+    let other = crate::atomic_file::lock(&file)?;
+    let started = Instant::now();
+    owner.remember("tracker", &true);
+    owner.remembered.retry_at.set(Some(started));
+    owner.remembered.poll();
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "the game waited for the file"
+    );
+    assert_eq!(owner.recall::<bool>("tracker"), Some(true));
+    assert!(
+        owner.remembered.retry_at.get().is_some(),
+        "it is tried again"
+    );
+    drop(other);
+    owner.remembered.retry_at.set(Some(started));
+    owner.remembered.poll();
+    assert_eq!(open()?.recall::<bool>("tracker"), Some(true));
     Ok(())
 }

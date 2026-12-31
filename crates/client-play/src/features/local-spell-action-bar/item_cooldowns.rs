@@ -71,6 +71,7 @@ pub(super) fn begin(
         cursor: mailbox.bar_actions.cursor.clone(),
         cursor_place: mailbox.bar_actions.cursor_place,
         spell: None,
+        cast_at: None,
     };
     if activate && activation_pending(mailbox) {
         defer(mailbox, request);
@@ -108,7 +109,7 @@ fn defer(mailbox: &mut Mailbox, request: ItemCooldownRead) {
         .iter()
         .filter(|read| read.activate)
         .chain(&state.deferred_presses)
-        .any(|press| press.slot == request.slot);
+        .any(|press| press.cast_at.is_none() && press.slot == request.slot);
     if !waits {
         state.deferred_presses.push_back(request);
     }
@@ -134,20 +135,57 @@ pub(in crate::play) fn spell_waits(link: &PlayLink, slot: NonZeroU32) -> bool {
             cursor,
             cursor_place,
             spell,
+            cast_at: None,
         },
     );
     true
 }
+/// An armed spell clicked onto a tile keeps its place too, so that no later press overtakes it.
+pub(in crate::play) fn cast_at_waits(
+    link: &PlayLink,
+    spell: NonZeroU32,
+    position: oteryn_session::SpellTargetPosition,
+) -> bool {
+    let mut mailbox = lock(&link.mailbox);
+    if !activation_pending(&mailbox) {
+        return false;
+    }
+    let state = &mut mailbox.bar_actions;
+    state.deferred_presses.push_back(ItemCooldownRead {
+        slot: spell,
+        action: None,
+        definitions: Vec::new(),
+        activate: true,
+        ready: false,
+        cursor: None,
+        cursor_place: state.cursor_place,
+        spell: None,
+        cast_at: Some(position),
+    });
+    true
+}
 /// Whether the slot still holds what was pressed; an edit elsewhere on the bar does not matter.
 fn current(mailbox: &Mailbox, request: &ItemCooldownRead) -> bool {
-    !mailbox.world_input_blocked()
-        && mailbox
-            .bar_actions
-            .saved
-            .0
-            .get(&(request.slot.get() as usize - 1))
-            == request.action.as_ref()
+    if mailbox.world_input_blocked() {
+        return false;
+    }
+    if request.cast_at.is_some() {
+        return true;
+    }
+    mailbox
+        .bar_actions
+        .saved
+        .0
+        .get(&(request.slot.get() as usize - 1))
+        == request.action.as_ref()
         && (request.action.is_some() || mailbox.spell_bar.bar.spell(request.slot) == request.spell)
+}
+/// The answer to an earlier press comes first: until then this one would only be refused.
+fn held(mailbox: &Mailbox, request: &ItemCooldownRead) -> bool {
+    request
+        .action
+        .as_ref()
+        .is_some_and(|action| super::assignments::waits_for_answer(mailbox, action))
 }
 fn run(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, request: ItemCooldownRead) {
     let cursor = std::mem::replace(&mut mailbox.bar_actions.cursor, request.cursor);
@@ -180,6 +218,10 @@ impl PlayLink {
             && request.activate
             && current(&mailbox, &request)
         {
+            if held(&mailbox, &request) {
+                mailbox.bar_actions.item_cooldown_read = Some(request);
+                return;
+            }
             run(&mut mailbox, &self.commands, request);
         }
         while let Some(request) = mailbox.bar_actions.deferred_presses.pop_front() {
@@ -190,11 +232,23 @@ impl PlayLink {
                 send(&mut mailbox, &self.commands, request);
                 return;
             }
+            if held(&mailbox, &request) {
+                mailbox.bar_actions.deferred_presses.push_front(request);
+                return;
+            }
             if request.action.is_some() {
                 run(&mut mailbox, &self.commands, request);
             } else {
                 drop(mailbox);
-                super::super::input::cast_bound(self, request.slot);
+                if let Some(position) = request.cast_at {
+                    crate::play::feature_local_cursor_spells::input::send_cast_at(
+                        self,
+                        request.slot,
+                        position,
+                    );
+                } else {
+                    super::super::input::cast_bound(self, request.slot);
+                }
                 mailbox = lock(&self.mailbox);
             }
         }

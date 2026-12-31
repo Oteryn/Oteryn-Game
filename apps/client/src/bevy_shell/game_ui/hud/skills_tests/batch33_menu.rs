@@ -414,3 +414,45 @@ fn the_title_bar_opens_the_menu_and_the_character_page() -> TestResult {
         })
     })
 }
+
+/// The sidebar works beside the open options: its button opens the page and its cross closes.
+#[test]
+fn the_character_button_and_the_vip_cross_work_beside_the_options() -> TestResult {
+    use crate::bevy_shell::ui::Control as Toolbar;
+    use crate::bevy_shell::{
+        game_ui::hud_panes::{SkillsHeader, TitleButton, Widget},
+        ui::toolbar::open_toolbar,
+    };
+    scenario(|| {
+        let folder = tempfile::tempdir()?;
+        let mut client = started(&folder.path().join("preferences.json"))?;
+        let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+        if !owner.settings.preferences.panel_visible("vip") {
+            assert!(open_toolbar(&mut owner, Toolbar::Panel("vip")));
+        }
+        owner.open_graphics();
+        assert!(owner.preferences_draft().is_some());
+        client.app.update();
+        let world = client.app.world_mut();
+        let cross = world
+            .query::<(Entity, &TitleButton)>()
+            .iter(world)
+            .find_map(|(entity, button)| {
+                (*button == TitleButton::Close(Widget::Vip)).then_some(entity)
+            })
+            .ok_or("the cross of the VIP list")?;
+        let character = world
+            .query::<(Entity, &SkillsHeader)>()
+            .iter(world)
+            .find_map(|(entity, button)| (*button == SkillsHeader::Character).then_some(entity))
+            .ok_or("the character button")?;
+        for entity in [cross, character] {
+            client.app.world_mut().trigger(Activate { entity });
+        }
+        let owner = client.app.world().non_send::<HostOwner>();
+        assert!(!owner.settings.preferences.panel_visible("vip"));
+        let play = owner.play.as_ref().ok_or("play")?;
+        assert!(play.link.cyclopedia_character_panel().open);
+        Ok(())
+    })
+}

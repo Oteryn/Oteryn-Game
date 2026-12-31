@@ -8,7 +8,7 @@ pub mod widgets;
 pub mod prices;
 
 use super::{
-    super::{owner::HostOwner, ui::Skins},
+    super::{owner::HostOwner, pending_text, ui::Skins},
     GameModal, item_facts,
     modal::ModalGuard,
 };
@@ -713,8 +713,9 @@ fn project(
 fn finish_confirm(
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
-    mut fields: Query<&mut EditableText, With<Quantity>>,
+    mut fields: Query<(Entity, &mut EditableText), With<Quantity>>,
     guard: ModalGuard,
+    failed: Option<Res<pending_text::FailedPastes>>,
 ) {
     let Some(entity) = state.confirm else {
         return;
@@ -723,10 +724,18 @@ fn finish_confirm(
         state.confirm = None;
         return;
     }
-    let Ok(mut text) = fields.single_mut() else {
+    let Ok((field, mut text)) = fields.single_mut() else {
         state.confirm = None;
         return;
     };
+    // The amount that a refused paste should have replaced is not the one the player meant.
+    if failed.is_some_and(|failed| failed.contains(field)) {
+        state.confirm = None;
+        if let Some(play) = &owner.play {
+            pending_text::paste_failed(&play.link);
+        }
+        return;
+    }
     if text.pending_paste.is_some()
         || text
             .pending_edits

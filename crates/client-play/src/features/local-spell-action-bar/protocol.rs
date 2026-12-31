@@ -182,25 +182,46 @@ pub(super) fn parameterless_cast_selected(mailbox: &Mailbox, words: &str) -> boo
             .any(|incantation| incantation.eq_ignore_ascii_case(words))
 }
 
+/// Whether the open chat tab says a text aloud. Chat sends the text of a selected room, private
+/// channel or conversation there, where the server casts nothing (it casts spoken Say only).
+pub(super) fn local_speech(mailbox: &Mailbox) -> bool {
+    use oteryn_client_ui::chat::ChannelTab;
+    matches!(
+        mailbox.chat.console.current,
+        None | Some(ChannelTab::Loot | ChannelTab::ServerLog | ChannelTab::Npc)
+    )
+}
+
+/// The cast that a text said aloud becomes: command 6380 with the parameter after the words.
+fn spoken_parameter(mailbox: &Mailbox, text: &str) -> Option<(std::num::NonZeroU32, String)> {
+    if !mailbox.bar_actions.parameters_selected {
+        return None;
+    }
+    let (spell, parameter) =
+        super::view::spoken_spell(text, mailbox.spell_catalog.catalog.entries())?;
+    let spell = std::num::NonZeroU32::new(spell.cast_index)?;
+    Some((spell, parameter?.to_owned()))
+}
+
+/// Whether an action sends a chat line, which waits while the server answers the last one.
+pub(super) fn waits_for_chat(mailbox: &Mailbox, action: &super::view::BarAction) -> bool {
+    let Some(text) = action.sent_text() else {
+        return false;
+    };
+    let aloud =
+        matches!(action, super::view::BarAction::ParameterSpell { .. }) || local_speech(mailbox);
+    mailbox.chat.pending && !(aloud && spoken_parameter(mailbox, text).is_some())
+}
+
 pub(super) fn send_text_cast(
     mailbox: &mut Mailbox,
     commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
     text: String,
 ) {
-    use oteryn_client_ui::chat::ChannelTab;
-    // Chat sends the text to a selected room, private channel or conversation, where the
-    // server casts nothing (it casts spoken Say only); only local speech becomes command 6380.
-    let local_speech = matches!(
-        mailbox.chat.console.current,
-        None | Some(ChannelTab::Loot | ChannelTab::ServerLog | ChannelTab::Npc)
-    );
-    if mailbox.bar_actions.parameters_selected
-        && local_speech
-        && let Some((spell, Some(parameter))) =
-            super::view::spoken_spell(&text, mailbox.spell_catalog.catalog.entries())
-        && let Some(spell) = std::num::NonZeroU32::new(spell.cast_index)
+    if local_speech(mailbox)
+        && let Some((spell, parameter)) = spoken_parameter(mailbox, &text)
     {
-        send_parameter_cast(mailbox, commands, spell, Some(parameter.to_owned()));
+        send_parameter_cast(mailbox, commands, spell, Some(parameter));
     } else {
         crate::play::feature_0007_chat::input::enqueue_hotkey_text(mailbox, commands, text);
     }

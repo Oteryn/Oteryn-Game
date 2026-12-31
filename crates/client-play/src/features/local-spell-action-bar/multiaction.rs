@@ -69,13 +69,21 @@ impl crate::play::Outbox {
             &mut mailbox.bar_actions.cursor_place,
             fallback.cursor_place,
         );
+        // The session takes one command here, so the notice that the composer stopped typing is
+        // not sent: the composer tells the server again what the player's own draft needs.
+        let typing = mailbox.player_typing.clone();
         with_notice(&mut mailbox, |mailbox| {
             activate_multi(mailbox, &commands, fallback.slot, fallback.next, actions);
         });
         mailbox.bar_actions.cursor = cursor;
         open_for_paste(&mut mailbox);
         mailbox.bar_actions.cursor_place = place;
-        queued.try_recv().ok()
+        let mut command = queued.try_recv().ok();
+        if matches!(command, Some(PlayCommand::PlayerTyping(_))) {
+            mailbox.player_typing = typing;
+            command = queued.try_recv().ok();
+        }
+        command
     }
 }
 

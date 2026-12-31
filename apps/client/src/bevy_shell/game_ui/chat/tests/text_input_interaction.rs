@@ -530,7 +530,21 @@ fn focused_tab_cycles_once_across_bevy_and_native_input() -> TestResult {
     );
     key(&mut app, KeyCode::Tab, Key::Tab, None);
     app.update();
-    assert_eq!(tab_index(app.world().non_send::<HostOwner>())?, before + 1);
+    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+    crate::bevy_shell::input::route_keyboard(
+        &mut owner,
+        NormalizedInputEvent::Key {
+            code: NativeKey::new(43)?,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::NONE,
+            repeat: false,
+        },
+        false,
+        Some(true),
+    );
+    assert_eq!(tab_index(&owner)?, before + 1);
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    assert_eq!(link.take_chat_insert().as_deref(), Some("hi"));
     Ok(())
 }
 

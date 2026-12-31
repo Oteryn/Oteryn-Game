@@ -57,6 +57,76 @@ fn a_waiting_spell_is_not_replaced_by_the_one_dragged_onto_its_slot() -> TestRes
     Ok(())
 }
 
+/// A key read by the frame waits in the same line as the presses after it.
+#[test]
+fn a_registered_spell_key_keeps_its_place_and_its_spell() -> TestResult {
+    for dragged in [false, true] {
+        let (link, mut commands, outbox, mut view, _) = fixture()?;
+        let mut fields = vec![String::new(); 12];
+        fields[1] = "72".into();
+        fields[2] = "73".into();
+        assert!(link.spell_bar_bind(&fields));
+        link.cast_spell_slot(slot(1)?);
+        view.cast_now(&link, slot(2)?);
+        link.cast_spell_slot(slot(3)?);
+        if dragged {
+            fields.swap(1, 2);
+            assert!(link.spell_bar_bind(&fields));
+        }
+        assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+        assert!(commands.try_recv().is_err(), "a press overtook the first");
+        outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(500)?);
+        view.tick(&link).map_err(|_| "tick")?;
+        let mut cast = Vec::new();
+        while let Ok(command) = commands.try_recv() {
+            if let PlayCommand::Combat(CombatCommand::Cast(spell)) = command {
+                cast.push(spell.get());
+            }
+        }
+        let expected = if dragged { vec![71] } else { vec![71, 72, 73] };
+        assert_eq!(cast, expected);
+    }
+    Ok(())
+}
+
+/// The server takes one equip at a time: the second key waits for the answer to the first.
+#[test]
+fn two_waiting_equip_keys_both_equip() -> TestResult {
+    let (link, mut commands, outbox, mut view, _) = fixture()?;
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.hotkey_equip.selected = true;
+        mailbox.hotkey_equip.items = vec![3031, 3035];
+    }
+    for (index, definition) in [(1, 3031), (2, 3035)] {
+        assert!(link.assign_bar_action(
+            index,
+            BarAction::Equip {
+                definition: NonZeroU32::new(definition).ok_or("definition")?,
+                upgrade_tier: 0,
+            },
+        ));
+    }
+    for index in 1..=3 {
+        link.cast_spell_slot(slot(index)?);
+    }
+    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+    outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(500)?);
+    let equips = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>| {
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter(|command| matches!(command, PlayCommand::ServerMechanic(_)))
+            .count()
+    };
+    view.tick(&link).map_err(|_| "tick")?;
+    assert_eq!(equips(&mut commands), 1);
+    view.tick(&link).map_err(|_| "tick")?;
+    assert_eq!(equips(&mut commands), 0, "the first has no answer yet");
+    lock(&link.mailbox).hotkey_equip.pending = false;
+    view.tick(&link).map_err(|_| "tick")?;
+    assert_eq!(equips(&mut commands), 1, "the second key was lost");
+    Ok(())
+}
+
 #[test]
 fn an_unanswered_cooldown_read_keeps_the_presses_behind_it() -> TestResult {
     use crate::play::mailbox::logout::unsent::Fate;
@@ -94,5 +164,44 @@ fn a_spell_key_goes_out_before_the_hotkey_pressed_after_it() -> TestResult {
         commands.try_recv()?,
         PlayCommand::Combat(CombatCommand::Stop)
     );
+    Ok(())
+}
+
+fn say(text: &str) -> BarAction {
+    BarAction::Text {
+        text: text.into(),
+        send_automatically: true,
+    }
+}
+
+/// A text that follows a refused action is still said while the player writes a message.
+#[test]
+fn a_text_after_a_refused_action_goes_out_while_the_player_writes() -> TestResult {
+    let (link, mut commands, outbox, _, _) = fixture()?;
+    outbox.chat_initialize(true);
+    outbox.player_typing_initialize(true);
+    let spell = BarAction::Spell {
+        name: "Fallback".into(),
+        words: "fallback".into(),
+        aim: SpellAim::Target,
+    };
+    assert!(link.assign_bar_action(
+        1,
+        BarAction::Multi {
+            actions: vec![spell, say("Hello travellers")],
+        },
+    ));
+    link.chat_text("my own".into());
+    while commands.try_recv().is_ok() {}
+    link.cast_spell_slot(slot(2)?);
+    let PlayCommand::BarCast(_, fallback) = commands.try_recv()? else {
+        return Err("the spell comes first".into());
+    };
+    assert!(matches!(
+        outbox.resume_bar_cast(*fallback),
+        Some(PlayCommand::ChatPublic(oteryn_client_runtime::chat::ChatIntent::Say { text, .. }))
+            if text == "Hello travellers"
+    ));
+    assert_eq!(link.chat_panel().text, "my own");
     Ok(())
 }

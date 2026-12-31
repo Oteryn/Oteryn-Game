@@ -545,3 +545,37 @@ fn a_line_for_an_npc_that_left_is_neither_said_aloud_nor_told_to_another() -> Te
     }
     Ok(())
 }
+
+/// Ctrl+O works beside the options, and its window with it: the name, Enter and Cancel.
+#[test]
+fn the_channel_picker_works_above_the_open_options() -> TestResult {
+    let (mut app, _commands, _outbox) = fixture()?;
+    app.world_mut().non_send_mut::<HostOwner>().open_graphics();
+    assert!(app.world().non_send::<HostOwner>().modal_active());
+    link(&app)?.chat_channel_dialog_open();
+    app.update();
+    app.update();
+    let name = field(&mut app, Field::Recipient)?;
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(name)
+            .is_none()
+    );
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(name));
+    set_value(&mut app, name, "Alice")?;
+    press_enter(&mut app);
+    app.update();
+    let console = link(&app)?.chat_panel().console;
+    assert!(!console.dialog.open);
+    assert_eq!(
+        console.current,
+        Some(ChannelTab::Conversation("Alice".into()))
+    );
+
+    link(&app)?.chat_channel_dialog_open();
+    app.update();
+    let cancel = control(&mut app, |action| matches!(action, Action::ChannelCancel))?;
+    app.world_mut().trigger(Activate { entity: cancel });
+    assert!(!link(&app)?.chat_panel().console.dialog.open);
+    Ok(())
+}

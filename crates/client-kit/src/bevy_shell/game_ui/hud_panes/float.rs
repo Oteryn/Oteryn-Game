@@ -182,13 +182,18 @@ pub(super) fn project(
             }
             _ => continue,
         };
-        if id == CHAT {
-            let locked = owner.settings.preferences.chat_drag_locked;
-            if locked && draggable.contains(root) {
-                commands.entity(root).remove::<DraggableDialog>();
-            } else if !locked && !draggable.contains(root) {
-                commands.entity(root).try_insert(DraggableDialog);
-            }
+        let locked = if id == CHAT {
+            owner.settings.preferences.chat_drag_locked
+        } else {
+            state
+                .entries
+                .iter()
+                .any(|entry| entry.locked && entry.widget.window_id() == id)
+        };
+        if locked && draggable.contains(root) {
+            commands.entity(root).try_remove::<DraggableDialog>();
+        } else if !locked && !draggable.contains(root) {
+            commands.entity(root).try_insert(DraggableDialog);
         }
         let parent = parents.get(content).ok().map(ChildOf::parent);
         // Content that left its window since the last frame moved once.

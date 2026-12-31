@@ -49,6 +49,10 @@ impl PlayLink {
     pub fn quest_request(&self, query: &QuestLogQuery) -> bool {
         let mut mailbox = lock(&self.mailbox);
         if let QuestLogQuery::Quest { quest_index } = query {
+            // The list that still waits must not close the quest chosen after it.
+            if mailbox.quest.wished_list.is_some() {
+                mailbox.quest.wished_list = Some(QuestLogQuery::ListOnly);
+            }
             // A quest clicked while the server still answers opens right after that answer.
             if mailbox.quest.state.selected && !request_available(&mut mailbox, Instant::now()) {
                 mailbox.quest.request_busy = false;

@@ -238,14 +238,18 @@ impl PlayView {
         // A walk target waits for the answer to the last one without holding the rest.
         let mut waiting_walk = None;
         while let Some(&input) = self.inputs.front() {
-            if link.bar_activation_pending() {
-                break;
-            }
+            // Behind a press that waits for its item cooldown the casts keep their order, and what
+            // was pressed, among the waiting presses of the action bar.
             match input {
                 Input::CastAt(spell, position) => {
-                    feature_local_cursor_spells::input::send_cast_at(link, spell, position);
+                    if !feature_local_spell_action_bar::view::cast_at_waits(link, spell, position) {
+                        feature_local_cursor_spells::input::send_cast_at(link, spell, position);
+                    }
                 }
                 Input::Cast(spell) => feature_local_spell_action_bar::input::send_cast(link, spell),
+                Input::TargetWalk(_) if link.bar_activation_pending() => {
+                    waiting_walk = Some(input);
+                }
                 Input::TargetWalk(position) => {
                     self.cancel_chase_for_walk(link);
                     if link.request_target_walk(position) {
