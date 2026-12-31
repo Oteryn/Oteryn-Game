@@ -12,7 +12,10 @@ pub(super) fn attach(commands: &mut Commands, skins: &Skins, parent: Entity, ite
     commands
         .spawn((
             Tooltip(parent),
-            source::text(summary(item, None), source::font(skins.font.clone(), false)),
+            source::text(
+                summary(item, None, None),
+                source::font(skins.font.clone(), false),
+            ),
             Node {
                 display: Display::None,
                 position_type: PositionType::Absolute,
@@ -28,8 +31,15 @@ pub(super) fn attach(commands: &mut Commands, skins: &Skins, parent: Entity, ite
 fn summary(
     item: ItemEntry,
     template: Option<&oteryn_client_ui::inspection::InspectedItem>,
+    name: Option<&str>,
 ) -> String {
     let mut text = String::new();
+    if template.is_none()
+        && let Some(name) = name
+    {
+        text.push_str(name);
+        text.push('\n');
+    }
     if let Some(template) = template {
         text.push_str(&template.name);
         text.push('\n');
@@ -42,6 +52,20 @@ fn summary(
     }
     text.push_str(&format!("Count: {}", item.count));
     text
+}
+
+/// As wide as the longest line; only very long lines wrap.
+fn width_for(text: &str) -> f32 {
+    let longest = text.lines().map(|line| line.chars().count()).max();
+    (longest.unwrap_or(0) as f32 * 7. + 14.).clamp(60., 340.)
+}
+
+#[cfg(test)]
+#[test]
+fn a_tooltip_is_wide_enough_for_its_longest_line() {
+    assert_eq!(width_for("Count: 3"), 70.);
+    assert!(width_for("Attack: 25\nImbuements: Powerful Vampirism, Strike") > 170.);
+    assert_eq!(width_for(&"x".repeat(200)), 340.);
 }
 
 #[derive(Default)]
@@ -111,12 +135,18 @@ pub fn project(
         let Some((_, item)) = current else {
             continue;
         };
-        let next = summary(
-            item,
-            catalogue
-                .as_ref()
-                .and_then(|panel| panel.catalogue.get(&item.item_definition_ref.get())),
-        );
+        let definition = item.item_definition_ref.get();
+        let template = catalogue
+            .as_ref()
+            .and_then(|panel| panel.catalogue.get(&definition));
+        // An item that nobody inspected yet has at least its name.
+        let names = owner
+            .play
+            .as_ref()
+            .filter(|_| ready && template.is_none())
+            .map(|play| play.link.item_names_in_a_gap(&[definition]));
+        let name = names.as_ref().and_then(|names| names.get(&definition));
+        let next = summary(item, template, name.map(String::as_str));
         let fresh = text.0 != next;
         if fresh {
             text.0 = next;
@@ -126,7 +156,7 @@ pub fn project(
         }
         if let Some(window) = window {
             let viewport = Vec2::new(window.width(), window.height()) / scale.0;
-            let width = (viewport.x - 8.).clamp(1., 170.);
+            let width = width_for(&text.0).min(viewport.x - 8.).max(1.);
             let factor = window.scale_factor() * scale.0;
             let height = if !fresh && computed.size().y > 0. {
                 computed.size().y / factor

@@ -16,6 +16,8 @@ pub struct CreatureHealthBar {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct OwnBars {
     pub health: bool,
+    /// What is left of the mana shield, while there is one.
+    pub mana_shield: Option<f32>,
     pub mana: bool,
     /// Only a monk has them.
     pub harmony: bool,
@@ -25,7 +27,8 @@ pub struct OwnBars {
 impl OwnBars {
     /// How many bars hang below the first one.
     fn below(self) -> u8 {
-        let bars = [self.health, self.mana, self.harmony, self.serene];
+        let shield = self.mana_shield.is_some();
+        let bars = [self.health, shield, self.mana, self.harmony, self.serene];
         (bars.into_iter().filter(|shown| *shown).count() as u8).saturating_sub(1)
     }
 }
@@ -37,9 +40,12 @@ impl PlayView {
             && vitals.is_some_and(|vitals| {
                 self.resource_hud.monk || vitals.harmony > 0 || vitals.serene
             });
+        let mana = own && prefs.hud_mana && vitals.is_some_and(|vitals| vitals.max_mana > 0);
+        let [left, size] = self.resource_hud.mana_shield;
         OwnBars {
             health: own && prefs.creature_bars && prefs.hud_health,
-            mana: own && prefs.hud_mana && vitals.is_some_and(|vitals| vitals.max_mana > 0),
+            mana_shield: (mana && left > 0).then(|| left as f32 / size.max(1) as f32),
+            mana,
             harmony: monk && prefs.show_harmony,
             serene: monk && prefs.show_serene,
         }

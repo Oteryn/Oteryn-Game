@@ -149,6 +149,9 @@ pub(super) struct ViewState {
     taints: Option<oteryn_client_runtime::boss_encounter::Taints>,
     #[cfg(bevy_shell)]
     pub(super) monk: bool,
+    /// What is left of the mana shield and its size, the highest amount seen.
+    #[cfg(bevy_shell)]
+    pub(super) mana_shield: [u32; 2],
 }
 
 pub(super) fn stamina_command() -> oteryn_client_runtime::raw_feature::FeatureCommand {
@@ -392,6 +395,9 @@ impl PlayView {
                 .0
                 .and_then(oteryn_client_ui::cyclopedia_character::vocation_title);
             self.resource_hud.monk = matches!(title, Some("Monk" | "Exalted Monk"));
+            let left = link.actor_live_state().shield_capacity().unwrap_or(0);
+            let [_, size] = self.resource_hud.mana_shield;
+            self.resource_hud.mana_shield = [left, if left == 0 { 0 } else { size.max(left) }];
         }
         if !self.resource_hud.active {
             return;
