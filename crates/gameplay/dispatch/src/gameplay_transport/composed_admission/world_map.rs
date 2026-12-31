@@ -263,10 +263,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => None,
             };
             let health_percent = health
-                .filter(|(_, maximum)| *maximum > 0)
                 .and_then(|(current, maximum)| {
-                    let percent = i128::from(current) * 100 / i128::from(maximum);
-                    u8::try_from(percent.clamp(i128::from(current > 0), 100)).ok()
+                    oteryn_gameplay_dispatch_core::gameplay_transport::world_spatial::shown_health_percent(
+                        current, maximum,
+                    )
                 })
                 .unwrap_or(100);
             // Crystal protocolgame.cpp AddCreature: a creature with hidden health shows neither

@@ -125,6 +125,8 @@ struct SummonMemo {
 pub struct NativeSummonOwner {
     /// By parent and summon entry (Codex 4243039220).
     memos: ActorMemoTable<usize, SummonMemo>,
+    /// The children the last consumed report brought, for their owner's effects.
+    born: Vec<SummonReceipt>,
 }
 
 #[cfg(any(test, feature = "test-support"))]

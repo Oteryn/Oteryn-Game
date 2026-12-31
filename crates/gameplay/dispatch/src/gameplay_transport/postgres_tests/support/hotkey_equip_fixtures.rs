@@ -302,6 +302,11 @@ pub(super) fn scenario_options_impl(
                 }
                 sqlx::query("INSERT INTO game_item_character_inbox_locations(item_instance_id,character_id,world_id,ordinal) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1)")
                     .bind(id(71).as_slice()).bind(id(if foreign {90} else {41}).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
+                // The wanted sword lies under 500 newer coins: the search bound counts copies only.
+                sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) SELECT coin,encode($1,'hex')::uuid,'Item','oteryn:item.tibia.i3031','definition-r1',1,1,coin FROM (SELECT ('01900000-0000-7000-8000-'||lpad(to_hex(n),12,'0'))::uuid AS coin FROM generate_series(1,500) n) coins")
+                    .bind(id(42).as_slice()).execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) SELECT coin,encode($1,'hex')::uuid,encode($2,'hex')::uuid,n+1,coin FROM (SELECT n,('01900000-0000-7000-8000-'||lpad(to_hex(n),12,'0'))::uuid AS coin FROM generate_series(1,500) n) coins")
+                    .bind(id(42).as_slice()).bind(id(71).as_slice()).execute(&mut *tx).await?;
             } else {
                 sqlx::query("INSERT INTO game_character_quick_loot_settings(character_id,unassigned_container_id,committed_character_revision) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1)")
                     .bind(id(41).as_slice()).bind(id(71).as_slice()).execute(&mut *tx).await?;

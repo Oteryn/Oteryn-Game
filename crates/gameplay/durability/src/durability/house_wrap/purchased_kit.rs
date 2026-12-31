@@ -27,6 +27,29 @@ pub(crate) async fn record_purchased_kit(
     Ok(())
 }
 
+/// The furniture inside the kits that one ordinary shop purchase minted. The proof of
+/// migration 5349 checks each row against that trade when it commits.
+pub(crate) async fn record_shop_kits(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    transaction: [u8; 16],
+    kits: impl Iterator<Item = [u8; 16]>,
+    target: &TypedDefinitionRef,
+) -> Result<(), DurabilityError> {
+    let kits: Vec<String> = kits
+        .map(|kit| sqlx::types::Uuid::from_bytes(kit).to_string())
+        .collect();
+    sqlx::query(
+        "INSERT INTO game_house_shop_kits(item_instance_id,mint_transaction_id,target_key) \
+         SELECT kit,encode($2,'hex')::uuid,$3 FROM unnest($1::text[]::uuid[]) AS kit",
+    )
+    .bind(kits)
+    .bind(transaction.as_slice())
+    .bind(&target.production_key)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 impl DurabilityRoot {
     /// Read current unwrap metadata for content-pin validation. The existing wrap writer
     /// still rechecks current custody, House authority, ACL and this target under its locks.
