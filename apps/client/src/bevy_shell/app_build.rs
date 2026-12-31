@@ -109,9 +109,12 @@ pub(super) fn build_app(
     account_services::install(&mut app);
     audio::install(&mut app);
     creature_bars::install(&mut app);
-    #[cfg(feature = "live-ui")]
     if !options.no_gui && !options.smoke {
+        ui::toolbar::widget_styles::install_defaults(&mut app);
+        #[cfg(feature = "live-ui")]
         ui::toolbar::editor::install(&mut app);
+        #[cfg(feature = "dev-tools")]
+        dev_tools::install(&mut app);
     }
     app.add_plugins(diagnostics::DiagnosticsPlugin);
     if !options.no_gui && !options.smoke {

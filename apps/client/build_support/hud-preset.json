@@ -62,45 +62,56 @@
     },
     {
       "names": [
-        "imbuement_tracker.window",
-        "hud.action_bars",
-        "hud.console",
-        "hud.chat_mirror"
+        "Skills"
       ],
       "style": {
+        "height": 348
+      }
+    },
+    {
+      "names": [
+        "VIP"
+      ],
+      "style": {
+        "height": 172
+      }
+    },
+    {
+      "names": [
+        "Containers"
+      ],
+      "style": {
+        "height": 153
+      }
+    },
+    {
+      "names": [
+        "quest.tracker.0"
+      ],
+      "style": {
+        "height": 128
+      }
+    },
+    {
+      "names": [
+        "prey.tracker"
+      ],
+      "style": {
+        "height": 113,
         "background": [
-          73,
-          73,
-          73,
+          71,
+          71,
+          71,
           255
         ]
       }
     },
     {
       "names": [
-        "Control buttons"
+        "imbuement_tracker.window"
       ],
       "style": {
-        "padding": [
-          0,
-          4,
-          0,
-          8
-        ]
-      }
-    },
-    {
-      "names": [
-        "Minimap"
-      ],
-      "style": {
-        "padding": [
-          0,
-          0,
-          0,
-          8
-        ],
-        "column_gap": 2
+        "height": 204
       }
     }
   ]

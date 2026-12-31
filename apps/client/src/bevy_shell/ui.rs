@@ -12,7 +12,10 @@ use std::path::Path;
 /// Optional packs deliberately omit some icons. Index once, never ask AssetServer to
 /// load a path that we already know is absent. Required skin validation stays strict.
 #[derive(Resource, Default)]
-pub(super) struct OptionalArt(std::collections::BTreeSet<String>);
+pub(super) struct OptionalArt {
+    paths: std::collections::BTreeSet<String>,
+    pub(super) sidebar_frame: Option<Handle<Image>>,
+}
 impl OptionalArt {
     pub(super) fn scan(root: &Path) -> Self {
         let mut index = Self::default();
@@ -39,14 +42,14 @@ impl OptionalArt {
                 }
                 let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
                 if name.ends_with(".png") {
-                    index.0.insert(format!("{folder}/{name}"));
+                    index.paths.insert(format!("{folder}/{name}"));
                 }
             }
         }
         index
     }
     pub(super) fn contains(&self, path: &str) -> bool {
-        self.0.contains(path)
+        self.paths.contains(path)
     }
 }
 #[cfg(test)]
@@ -259,7 +262,7 @@ pub(super) struct Indicator(Entity);
 #[derive(Resource)]
 pub(crate) struct BuiltInFont;
 
-const BUNDLED_FONT: &[u8] = include_bytes!("login/art/barlow-condensed-semibold.ttf");
+const BUNDLED_FONT: &[u8] = include_bytes!("../launcher/assets/manrope.ttf");
 pub(super) const EXTERNAL_FONT: &str = "fonts/verdanab.ttf";
 
 pub(crate) fn install_font_fallback(app: &mut App, assets: &std::path::Path) {

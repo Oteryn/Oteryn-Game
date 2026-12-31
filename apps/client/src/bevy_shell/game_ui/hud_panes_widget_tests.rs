@@ -124,7 +124,6 @@ fn one_fixed_right_sidebar_holds_the_panel_then_the_default_widgets() -> TestRes
     Ok(())
 }
 
-#[cfg(feature = "live-ui")]
 #[test]
 fn docked_style_tracks_changes_and_restores_saved_size() -> TestResult {
     use crate::bevy_shell::ui::toolbar::widget_styles::Current;

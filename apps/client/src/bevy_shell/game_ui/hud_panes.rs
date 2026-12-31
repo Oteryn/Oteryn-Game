@@ -289,6 +289,7 @@ pub(super) fn install(app: &mut App) {
                 .run_if(resource_exists::<Preview>),
         );
     }
+    app.add_systems(PreStartup, super::viewport::install_sidebar_skin);
     art::install(app);
     app.add_message::<bevy::input::keyboard::KeyboardInput>()
         .init_resource::<SidebarWidgets>()
@@ -333,7 +334,6 @@ pub(super) fn frame(
     let outer = commands
         .spawn((
             WidgetFrame(widget),
-            #[cfg(feature = "live-ui")]
             crate::bevy_shell::ui::toolbar::widget_styles::DockHeight,
             Name::new(widget.title()),
             WindowId(widget.window_id()),
@@ -765,9 +765,7 @@ fn project(
     sidebar: Option<Res<super::Sidebar>>,
     #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
     #[cfg(feature = "live-ui")] names: Query<&Name>,
-    #[cfg(feature = "live-ui")] styles: Option<
-        Res<crate::bevy_shell::ui::toolbar::widget_styles::Current>,
-    >,
+    styles: Option<Res<crate::bevy_shell::ui::toolbar::widget_styles::Current>>,
     frames: Query<(Entity, &WidgetFrame)>,
     mut nodes: ParamSet<(
         Query<(&WidgetFrame, &mut Node)>,
@@ -859,9 +857,11 @@ fn project(
                 0.,
             )
         };
-        #[cfg(feature = "live-ui")]
+        // Preserve manual resizing and the compact battle-list fallback.
         let height = if !entry.floating
             && !entry.minimised
+            && entry.height == body.0.content_height()
+            && (body.0 != Widget::BattleList || (!compact && available >= 720.))
             && let Some(outer) = styles
                 .as_deref()
                 .and_then(|sheet| sheet.height(body.0.title()))
