@@ -135,7 +135,7 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
                 if let Some(tile) = play.view.click_tile(point.x.into(), point.y.into()) {
                     let preferences = &sources.owner.settings.preferences;
                     let scene = play.view.scene();
-                    let camera = play.view.camera_offset(Instant::now()).unwrap_or_default();
+                    let camera = play.view.drawn_camera().unwrap_or_default();
                     let map = pointer - point;
                     if preferences.cursor_crosshair {
                         let corner = scene.view().tile_to_screen(tile);

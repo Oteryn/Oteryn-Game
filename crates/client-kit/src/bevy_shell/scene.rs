@@ -83,10 +83,7 @@ pub fn project(
     let offset = ((size - Vec2::new(scene_size.0 as f32, scene_size.1 as f32)) * 0.5).floor();
     let minimap_range = scene.minimap_quad_range();
     let tile_count = scene.tiles().instances().len();
-    let camera = play
-        .view
-        .camera_offset(std::time::Instant::now())
-        .map_or(Vec2::ZERO, Vec2::from);
+    let camera = play.view.drawn_camera().map_or(Vec2::ZERO, Vec2::from);
     let player_quads = scene.player_quads();
     cache.update_fade_center(play.view.map_center());
     cache.floor_alpha.retain(|floor, _| {

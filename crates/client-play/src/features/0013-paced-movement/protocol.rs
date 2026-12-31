@@ -41,6 +41,9 @@ impl StepReceipt {
     }
 }
 
+/// A picture older than this is no longer being made.
+const STALE_PICTURE: Duration = Duration::from_millis(100);
+
 /// How long the client sends no step after a refused one, as OTClient.
 const REFUSED_STEP_LOCK: Duration = Duration::from_millis(250);
 /// How long it sends none after stairs or a teleport.
@@ -95,6 +98,19 @@ impl PlayView {
         let elapsed = now.saturating_duration_since(started);
         (!glide.finished(elapsed))
             .then(|| glide.camera_offset(elapsed, self.scene.view().tile_px() as f32))
+    }
+
+    /// The camera of the picture now being made. Every part of a frame takes the walk from the
+    /// same moment; each at its own time, the player, the map and the names tremble against each
+    /// other.
+    #[must_use]
+    pub fn drawn_camera(&self) -> Option<[f32; 2]> {
+        let now = Instant::now();
+        let at = self
+            .steps
+            .drawn_at
+            .filter(|at| now.saturating_duration_since(*at) < STALE_PICTURE);
+        self.camera_offset(at.unwrap_or(now))
     }
 
     pub(in crate::play) fn face_confirmed_step(&mut self, from: oteryn_renderer::TileCoord) {
@@ -283,7 +299,7 @@ impl PlayView {
             return None;
         }
         let [dx, dy] = if self.shared_frontend {
-            self.camera_offset(Instant::now()).unwrap_or([0.; 2])
+            self.drawn_camera().unwrap_or([0.; 2])
         } else {
             [0.; 2]
         };

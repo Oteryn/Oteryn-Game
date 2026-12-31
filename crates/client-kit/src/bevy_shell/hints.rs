@@ -107,6 +107,12 @@ pub fn install(app: &mut App) {
         )
         .add_systems(
             PostUpdate,
+            marks::follow
+                .after(bevy::ui::UiSystems::Layout)
+                .before(bevy::ui::UiSystems::PostLayout),
+        )
+        .add_systems(
+            PostUpdate,
             projection::clamp
                 .after(bevy::ui::UiSystems::PostLayout)
                 .before(bevy::ui::UiSystems::Stack),

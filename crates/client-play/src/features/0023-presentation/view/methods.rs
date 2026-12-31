@@ -39,6 +39,7 @@ impl PlayView {
     /// Structural map changes rebuild the scene. A moving actor only needs a new
     /// pose and camera offset. The tick composes sprites once, after HUD updates.
     pub(in crate::play) fn sample_presentation(&mut self, now: Instant) -> Result<(), BatchError> {
+        self.steps.drawn_at = Some(now);
         self.scene.actor_animation(now, self.walk);
         self.advance_world_animation(now)?;
         if self.appearances.iter().any(|entry| entry.entity.motion.is_some() || entry.entity.kind == oteryn_session::EntityKind::Npc) {
@@ -58,6 +59,7 @@ impl PlayView {
     }
 
     pub(in crate::play) fn project_presentation(&mut self, now: Instant) -> Result<(), BatchError> {
+        self.steps.drawn_at = Some(now);
         self.scene.actor_animation(now, self.walk);
         self.advance_world_animation(now)?;
         if self.appearances.iter().any(|entry| entry.entity.motion.is_some() || entry.entity.kind == oteryn_session::EntityKind::Npc) {

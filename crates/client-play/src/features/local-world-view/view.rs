@@ -244,9 +244,7 @@ impl PlayView {
 
     fn configure_recentered_scene(&mut self, target: Option<Targetable>) -> Result<(), BatchError> {
         self.apply_preference_scale()?;
-        self.scene.scroll = self
-            .camera_offset(std::time::Instant::now())
-            .unwrap_or([0.; 2]);
+        self.scene.scroll = self.drawn_camera().unwrap_or([0.; 2]);
         self.scene.target_frame = self.preferences().game_window.target_frame;
         let prefs = self.preferences();
         let [own, players, creatures] = prefs.hud_names;

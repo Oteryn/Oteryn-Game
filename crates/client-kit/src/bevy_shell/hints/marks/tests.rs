@@ -31,3 +31,21 @@ fn the_crosshair_marks_the_four_corners_of_the_tile() {
         assert_eq!(at(x, y)[3], 0, "({x}, {y})");
     }
 }
+
+#[test]
+fn a_mark_that_moves_with_the_map_leaves_the_layout_alone() -> Result<(), &'static str> {
+    let mut world = World::new();
+    let mark = world.spawn((Node::default(), Middle::default())).id();
+    let mut show = |corner: Vec2| -> Result<bool, &'static str> {
+        world.clear_trackers();
+        let mut query = world.query::<(&mut Node, &mut Middle)>();
+        let (mut node, mut middle) = query.get_mut(&mut world, mark).map_err(|_| "mark")?;
+        place(&mut node, &mut middle, Some((corner, Vec2::splat(64.))), 2.);
+        assert_eq!(middle.0, corner + 32.);
+        assert_eq!((node.width, node.height), (px(32), px(32)));
+        Ok(node.is_changed())
+    };
+    assert!(show(Vec2::new(100., 40.))?, "it appears");
+    assert!(!show(Vec2::new(101.5, 40.))?, "it only moves");
+    Ok(())
+}

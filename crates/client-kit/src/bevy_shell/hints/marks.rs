@@ -7,8 +7,10 @@ use crate::{
     scene::hover::{Silhouette, silhouette},
 };
 use bevy::{
+    math::Affine2,
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+    ui::UiGlobalTransform,
     window::PrimaryWindow,
 };
 
@@ -26,6 +28,11 @@ pub(super) struct Highlight {
     pub(super) zoom: f32,
     pub(super) draws: Vec<Draw>,
 }
+
+/// The middle of the mark in physical pixels of the window. While the player walks it moves with
+/// every frame, which must not lay the whole interface out again, so it is not in the `Node`.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Middle(Vec2);
 
 #[derive(Component)]
 pub struct TargetHighlight;
@@ -88,11 +95,14 @@ fn crosshair_rgba() -> Vec<u8> {
 pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let hidden = || Node {
         position_type: PositionType::Absolute,
+        left: px(0),
+        top: px(0),
         display: Display::None,
         ..default()
     };
     commands.spawn((
         TargetHighlight,
+        Middle::default(),
         ImageNode::default(),
         hidden(),
         GlobalZIndex(-2),
@@ -100,6 +110,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     ));
     commands.spawn((
         TileCrosshair,
+        Middle::default(),
         ImageNode::new(images.add(picture([SIDE; 2], crosshair_rgba()))),
         hidden(),
         GlobalZIndex(-1),
@@ -108,12 +119,11 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 }
 
 /// Shows the node over a rectangle in physical pixels, or hides it.
-fn place(node: &mut Mut<Node>, rect: Option<(Vec2, Vec2)>, factor: f32) {
+fn place(node: &mut Mut<Node>, middle: &mut Middle, rect: Option<(Vec2, Vec2)>, factor: f32) {
     let mut next = (**node).clone();
     if let Some((corner, size)) = rect {
         next.display = Display::Flex;
-        next.left = px(corner.x / factor);
-        next.top = px(corner.y / factor);
+        *middle = Middle(corner + size / 2.);
         next.width = px(size.x / factor);
         next.height = px(size.y / factor);
     } else {
@@ -121,6 +131,14 @@ fn place(node: &mut Mut<Node>, rect: Option<(Vec2, Vec2)>, factor: f32) {
     }
     if **node != next {
         **node = next;
+    }
+}
+
+/// Puts the marks where they belong after the layout, which leaves them in the corner.
+pub fn follow(mut marks: Query<(&Middle, &mut UiGlobalTransform)>) {
+    for (middle, mut at) in &mut marks {
+        // Nothing hangs from a mark, so nobody has to hear that it moved.
+        *at.bypass_change_detection() = Affine2::from_translation(middle.0).into();
     }
 }
 
@@ -135,25 +153,28 @@ pub fn present(
     (time, scale): (Res<Time<Real>>, Res<UiScale>),
     windows: Query<&Window, With<PrimaryWindow>>,
     (mut images, mut shape): (ResMut<Assets<Image>>, Local<Shape>),
-    mut crosshairs: Query<&mut Node, (With<TileCrosshair>, Without<TargetHighlight>)>,
-    mut highlights: Query<(&mut Node, &mut ImageNode), With<TargetHighlight>>,
+    mut crosshairs: Query<
+        (&mut Node, &mut Middle),
+        (With<TileCrosshair>, Without<TargetHighlight>),
+    >,
+    mut highlights: Query<(&mut Node, &mut Middle, &mut ImageNode), With<TargetHighlight>>,
 ) {
     let Ok(window) = windows.single() else {
         return;
     };
     let factor = window.scale_factor() * scale.0;
-    if let Ok(mut node) = crosshairs.single_mut() {
+    if let Ok((mut node, mut middle)) = crosshairs.single_mut() {
         let rect = state
             .crosshair
             .map(|mark| (mark.corner, Vec2::splat(mark.side)));
-        place(&mut node, rect, factor);
+        place(&mut node, &mut middle, rect, factor);
     }
-    let Ok((mut node, mut image)) = highlights.single_mut() else {
+    let Ok((mut node, mut middle, mut image)) = highlights.single_mut() else {
         return;
     };
     let lit = state.highlight.as_ref().zip(owner.play.as_ref());
     let Some((highlight, play)) = lit else {
-        place(&mut node, None, factor);
+        place(&mut node, &mut middle, None, factor);
         return;
     };
     let scene = play.view.scene();
@@ -174,7 +195,8 @@ pub fn present(
     }
     let size = UVec2::from(shape.size).as_vec2() * highlight.zoom;
     let corner = highlight.corner + IVec2::from(shape.corner).as_vec2() * highlight.zoom;
-    place(&mut node, (size.x > 0.).then_some((corner, size)), factor);
+    let rect = (size.x > 0.).then_some((corner, size));
+    place(&mut node, &mut middle, rect, factor);
     let color = Color::srgba(1., 1., 0., glow(time.elapsed().as_millis()));
     if image.color != color {
         image.color = color;

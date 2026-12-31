@@ -55,9 +55,7 @@ impl PlayView {
         let mut bars = Vec::new();
         let view = self.scene.view();
         let scale = f32::from(self.preferences().interface_scale) / 100.;
-        let camera = self
-            .camera_offset(std::time::Instant::now())
-            .unwrap_or([0.; 2]);
+        let camera = self.drawn_camera().unwrap_or([0.; 2]);
         let mut push = |tile: TileCoord, health: u8, entity: Option<EntityRef>| {
             if view.contains(tile) {
                 let place = self.scene.information(entity, tile, scale, 0.);

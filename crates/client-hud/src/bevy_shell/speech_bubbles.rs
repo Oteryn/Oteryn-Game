@@ -166,10 +166,7 @@ pub fn project(
     for (index, text) in visible.iter().enumerate() {
         let (x, y) = text.tile(play.view.floor());
         let [dx, dy] = view.tile_to_screen(TileCoord::new(x, y));
-        let [cx, cy] = play
-            .view
-            .camera_offset(std::time::Instant::now())
-            .unwrap_or([0.; 2]);
+        let [cx, cy] = play.view.drawn_camera().unwrap_or([0.; 2]);
         let rgb = logic::colour(text.mode());
         let colour = Color::srgb_u8(rgb[0], rgb[1], rgb[2]);
         let Some(entity) = state.entities.get(index).copied() else {

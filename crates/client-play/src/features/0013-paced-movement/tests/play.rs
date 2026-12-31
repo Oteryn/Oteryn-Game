@@ -150,6 +150,21 @@ fn a_moved_step_scrolls_the_camera_from_the_old_tile_to_rest()
 }
 
 #[test]
+fn everything_in_one_picture_takes_the_walk_from_the_same_moment()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut view = view()?;
+    view.arrow(StepDir::West);
+    assert_eq!(view.next_step(), Some(StepDir::West));
+    view.apply(&moved_to(99, 200, 0))?;
+    let sampled = std::time::Instant::now();
+    view.sample_presentation(sampled)?;
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    assert!(view.drawn_camera().is_some());
+    assert_eq!(view.drawn_camera(), view.camera_offset(sampled));
+    Ok(())
+}
+
+#[test]
 fn a_diagonal_step_scrolls_the_camera_diagonally() -> Result<(), Box<dyn std::error::Error>> {
     let mut view = view()?;
     view.arrow(StepDir::NorthWest);

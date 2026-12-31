@@ -124,9 +124,7 @@ fn project(
         let scene = play.view.scene();
         lighting_changed = light.sync(&scene.sprites().lighting);
         let camera = if light.scene.ambient != [255; 3] && !light.scene.sources.is_empty() {
-            play.view
-                .camera_offset(std::time::Instant::now())
-                .map_or(Vec2::ZERO, Vec2::from)
+            play.view.drawn_camera().map_or(Vec2::ZERO, Vec2::from)
         } else {
             Vec2::ZERO
         };
