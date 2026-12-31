@@ -115,6 +115,8 @@ struct Seen {
     level: Option<u32>,
     /// The gold the charm prices are compared with.
     gold: Option<u64>,
+    /// How many Animus Masteries the character has, once their window told it.
+    masteries: Option<u16>,
 }
 #[derive(Resource, Default)]
 pub struct State {
@@ -288,6 +290,9 @@ fn project(
         refused: state.loads.refused.clone(),
         level: level(play).filter(|_| charms),
         gold: charms.then(|| known_gold(play)).flatten(),
+        masteries: Some(play.link.animus_panel())
+            .filter(|animus| animus.loaded)
+            .map(|animus| animus.total),
         view: state.view.clone(),
         panel,
     };
@@ -306,9 +311,14 @@ fn project(
             (seen.level, seen.gold),
         )))
     } else if let Stage::Creature(race) = seen.view.stage {
-        model::Model::Detail(Box::new(model::detail(&seen.panel, race, seen.tracking)))
+        model::Model::Detail(Box::new(model::detail(
+            &seen.panel,
+            race,
+            seen.tracking,
+            seen.masteries,
+        )))
     } else {
-        model::Model::Grid(model::grid(&seen.panel, &seen.view))
+        model::Model::Grid(model::grid(&seen.panel, &seen.view, seen.masteries))
     };
     let chosen = match &model {
         model::Model::Charms(charms) => charms.chosen.as_ref().map(|chosen| chosen.id),

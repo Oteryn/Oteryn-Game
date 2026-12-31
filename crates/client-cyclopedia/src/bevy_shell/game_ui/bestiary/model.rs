@@ -38,6 +38,8 @@ pub enum GridCell {
         picture: Picture,
         /// `None` before the first kill.
         stage: Option<u8>,
+        /// What the Animus Mastery of the creature yields, once it is unlocked.
+        mastery: Option<String>,
     },
 }
 
@@ -59,7 +61,8 @@ pub struct Detail {
     pub values: [Option<String>; 5],
     /// The damage a creature takes, in percent, by `RESISTANCES`; `None` while undiscovered.
     pub resistances: Option<[i64; 7]>,
-    pub traits: Vec<String>,
+    /// Each line with the text that explains it on hover.
+    pub traits: Vec<(String, Option<String>)>,
     /// Common to very rare; `None` while undiscovered.
     pub loot: Option<[Vec<LootItem>; 5]>,
     pub tracking: Option<Tracking>,
@@ -169,7 +172,27 @@ pub(super) fn found<'a>(
     })
 }
 
-pub fn grid(panel: &Panel, view: &View) -> Grid {
+/// OTClient's explanation of an unlocked Animus Mastery; the number of masteries is known only
+/// after their window was opened. `animus_mastery_bonus_basis_points` of the server has the rule.
+fn mastery(bonus: u16, masteries: Option<u16>) -> String {
+    let rule = localized(
+        "The Animus Mastery for this creature is unlocked.\nIt yields 2% bonus experience points, plus an additional 0.1% for every 10 Animus Masteries unlocked, up to a maximum of 4%.",
+        "Mistrzostwo Animus tego stworzenia jest odblokowane.\nDaje 2% dodatkowych punktów doświadczenia i jeszcze 0.1% za każde 10 odblokowanych Mistrzostw Animus, najwyżej 4%.",
+    );
+    let now = localized("You currently benefit from", "Obecnie zyskujesz");
+    let gain = localized("bonus experience points", "punktów doświadczenia");
+    let known = masteries.map_or_else(String::new, |known| {
+        let count = localized(
+            "Animus Masteries unlocked",
+            "Odblokowane Mistrzostwa Animus",
+        );
+        format!("\n{count}: {known}")
+    });
+    let (whole, tenth) = (bonus / 100, bonus % 100 / 10);
+    format!("{rule}\n{now} {whole}.{tenth}% {gain}.{known}")
+}
+
+pub fn grid(panel: &Panel, view: &View, masteries: Option<u16>) -> Grid {
     let catalogue = &panel.catalogue;
     if view.stage == Stage::Categories {
         let (page, pages, shown) = page(&catalogue.categories, view.page);
@@ -219,6 +242,9 @@ pub fn grid(panel: &Panel, view: &View) -> Grid {
                     shadow(card)
                 },
                 stage,
+                mastery: stage
+                    .and_then(|_| catalogue.animus_list.marks.get(&card.race))
+                    .map(|bonus| mastery(*bonus, masteries)),
             }
         })
         .collect();
@@ -238,7 +264,12 @@ fn page<T>(all: &[T], wanted: usize) -> (usize, usize, &[T]) {
     (page, pages, shown)
 }
 
-pub fn detail(panel: &Panel, race: u16, tracking: Option<Tracking>) -> Detail {
+pub fn detail(
+    panel: &Panel,
+    race: u16,
+    tracking: Option<Tracking>,
+    masteries: Option<u16>,
+) -> Detail {
     let catalogue = &panel.catalogue;
     let card = (catalogue.detail_card.as_ref()).filter(|card| card.race == race);
     let listed = catalogue.card(race);
@@ -252,26 +283,34 @@ pub fn detail(panel: &Panel, race: u16, tracking: Option<Tracking>) -> Detail {
             .map(str::to_owned)
     };
     let field = |name| value(name).filter(|_| stage >= 1);
-    let mut traits: Vec<String> = text
+    let mut traits: Vec<_> = text
         .lines()
         .filter(|line| {
             ["Healed by ", "Condition immunity:", "Immune to "]
                 .iter()
                 .any(|prefix| line.starts_with(prefix))
         })
-        .map(str::to_owned)
+        .map(|line| (line.to_owned(), None))
         .collect();
     let key = race.to_string();
-    traits.extend(card.and_then(|_| catalogue.animus_bonus(&key)));
+    if card.is_some()
+        && let Some(line) = catalogue.animus_bonus(&key)
+    {
+        let unlocked = catalogue
+            .animus_bonus_basis_points
+            .filter(|bonus| *bonus > 0);
+        traits.push((line, unlocked.map(|bonus| mastery(bonus, masteries))));
+    }
     if let Some((done, _)) = catalogue.echo_warden_progress(&key) {
-        traits.push(
+        traits.push((
             if done == 0 {
                 localized("Echo Warden: not defeated", "Strażnik ech: niepokonany")
             } else {
                 localized("Echo Warden: defeated", "Strażnik ech: pokonany")
             }
             .into(),
-        );
+            None,
+        ));
     }
     Detail {
         race,

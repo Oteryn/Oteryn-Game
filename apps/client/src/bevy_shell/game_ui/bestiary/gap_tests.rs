@@ -378,6 +378,13 @@ fn gap_0613_animus_mastery_xp() -> Result<(), Error> {
     exchanges.extend(bestiary_opening()?);
     let detail = catalogue("Health: 20");
     exchanges.extend([
+        // The masteries of the opened category.
+        (
+            6389,
+            vec![255, 1, 0, 0, 0, 0, 1],
+            catalogue::encode_animus_xp_page(&catalogue(""), &[230])
+                .map_err(|e| format!("{e:?}"))?,
+        ),
         (
             84,
             vec![255, 1, 0, 0, 9, 0, 0, 1],
@@ -396,8 +403,23 @@ fn gap_0613_animus_mastery_xp() -> Result<(), Error> {
             text.contains("animus mastery") && text.contains("toad") && text.contains("+2.30% xp")
         })?;
         close_animus(app)?;
-        open_bestiary(app)?;
+        link(app)?.charm_progression_open();
+        let category = Act::Category("Amphibic".into());
+        ready(app, |app| enabled(app, &category))?;
+        click(app, &category).map_err(|e| e.to_string())?;
+        // The grid marks the creature, and the mark says what it yields and how many there are.
+        let explained = |app: &mut App| {
+            let hints = hints(app);
+            hints.contains("You currently benefit from 2.3% bonus experience points.")
+                && hints.contains("Animus Masteries unlocked: 1")
+        };
+        let mark = |app: &mut App| {
+            crate::bevy_shell::click_harness::options_page::named(app, "bestiary.mastery")
+        };
+        ready(app, |app| mark(app).is_some() && explained(app))?;
+        click(app, &Act::Creature(9)).map_err(|e| e.to_string())?;
         ready(app, |app| labels(app).contains("Animus Mastery: +2.30% XP"))?;
+        assert!(mark(app).is_none() && explained(app));
         Ok(())
     })
 }

@@ -164,6 +164,7 @@ pub(super) fn settle_feature(mailbox: &mut Mailbox, command: &FeatureCommand, te
         FeatureRoute::BestiaryAnimusExperience => {
             let catalogue = &mut mailbox.properties.charm_progression.catalogue;
             catalogue.animus_pending = None;
+            catalogue.animus_list.pending = None;
         }
         FeatureRoute::RaidWarnings => {
             let warnings = &mut mailbox.properties.cyclopedia_map.raid_warnings;

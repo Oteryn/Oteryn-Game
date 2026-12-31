@@ -1,5 +1,15 @@
 pub use super::quick_loot::{DropRow, LOOT_HEADER, Loot, drop_rows, text_rows};
 use oteryn_client_runtime::charm_progression::catalogue::{Card, Request, decode_animus_xp_page};
+/// The Animus Masteries of the creature list, read one category at a time.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AnimusList {
+    /// The mastered creatures and their experience bonus in hundredths of a percent.
+    pub marks: std::sync::Arc<std::collections::BTreeMap<u16, u16>>,
+    /// The number of the category read last, from one, and where its next page starts.
+    category: u8,
+    next: Option<u16>,
+    pub pending: Option<Request>,
+}
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Catalogue {
     pub detail_card: Option<Card>,
@@ -20,6 +30,7 @@ pub struct Catalogue {
     pub animus_xp_selected: bool,
     pub animus_pending: Option<Request>,
     pub animus_bonus_basis_points: Option<u16>,
+    pub animus_list: AnimusList,
     pub next_loot: Option<u16>,
     pub pending: Option<Request>,
     /// The name of the creature another window asked to show.
@@ -121,6 +132,49 @@ impl Catalogue {
         }
         self.animus_bonus_basis_points = Some(*bonus);
         true
+    }
+
+    /// The next page of the masteries of this category; `None` while one is on its way and after
+    /// the last. A category opened after another one is read again.
+    pub fn animus_list_request(&mut self, category: &str) -> Option<Request> {
+        if !self.animus_xp_selected || self.animus_list.pending.is_some() {
+            return None;
+        }
+        let index = self.categories.iter().position(|name| name == category)?;
+        let category = u8::try_from(index + 1).ok()?;
+        let list = &mut self.animus_list;
+        if list.category != category {
+            list.category = category;
+            list.next = Some(0);
+        }
+        list.pending = Some(Request {
+            after: list.next.take()?,
+            race: 0,
+            category,
+        });
+        list.pending
+    }
+
+    /// Takes the answer to `animus_list_request`. A refused page ends the reading of its category.
+    pub fn apply_animus_list(&mut self, request: Request, accepted: Option<&[u8]>) {
+        let list = &mut self.animus_list;
+        if list.pending != Some(request) {
+            return;
+        }
+        list.pending = None;
+        let Some((page, bonuses)) = accepted.and_then(|body| decode_animus_xp_page(body).ok())
+        else {
+            return;
+        };
+        let marks = std::sync::Arc::make_mut(&mut list.marks);
+        for (card, bonus) in page.cards.iter().zip(bonuses) {
+            if bonus == 0 {
+                marks.remove(&card.race);
+            } else {
+                marks.insert(card.race, bonus);
+            }
+        }
+        list.next = page.next.filter(|next| *next > request.after);
     }
 
     pub fn animus_bonus(&self, race: &str) -> Option<String> {

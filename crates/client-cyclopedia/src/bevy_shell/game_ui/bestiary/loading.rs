@@ -118,6 +118,13 @@ pub(super) fn run(play: &ActivePlay, state: &mut State) {
             loads.charms = true;
         }
     }
+    // The masteries come last, so that they delay no other page.
+    if loads.charms
+        && panel.catalogue.animus_xp_selected
+        && let Stage::Category(name) = &state.view.stage
+    {
+        play.link.bestiary_animus_list_request(name);
+    }
 }
 
 /// `loadBestiaryOverview` opens the only creature a search finds.
