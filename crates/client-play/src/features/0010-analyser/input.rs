@@ -180,7 +180,29 @@ impl PlayLink {
         // number that is no item.
         if let Ok(id) = item.trim().parse::<u32>() {
             let panel = &mailbox.analyser;
-            let seen = panel.item_info.contains_key(&id)
+            // What the character carries is priced for the marks of the loot style too.
+            let carried = mailbox
+                .inventory
+                .inventory
+                .iter()
+                .flat_map(|inventory| {
+                    inventory
+                        .main_backpack
+                        .iter()
+                        .chain(&inventory.entries)
+                        .chain(inventory.equipment.iter().map(|worn| &worn.item))
+                })
+                .chain(
+                    mailbox
+                        .containers
+                        .views
+                        .iter()
+                        .flat_map(|views| &views.views)
+                        .flat_map(|view| &view.entries),
+                )
+                .any(|item| item.item_definition_ref.get() == id);
+            let seen = carried
+                || panel.item_info.contains_key(&id)
                 || panel.loot.contains_key(&id)
                 || panel.supply.contains_key(&id);
             if !seen && !mailbox.discovery.inspection.catalogue.contains_key(&id) {

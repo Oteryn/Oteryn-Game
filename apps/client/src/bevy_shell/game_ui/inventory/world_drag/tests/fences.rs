@@ -158,6 +158,8 @@ fn blocked_gameplay_cannot_confirm_ground_source_or_ground_destination_stack() -
                     .item_movement()
                     .prompt
                     .is_some()
+                    == lens,
+                "the question ends with the life it was asked in, not with the lens"
             );
         }
     }
@@ -365,11 +367,9 @@ fn blocked_carried_world_release_keeps_ordinary_inventory_moves_available() -> T
                 &button(ButtonState::Released),
                 true,
             );
-            if world {
-                assert!(
-                    rx.try_recv().is_err(),
-                    "world destination blocked lens={lens}"
-                );
+            // Death lets go of the item; the lens blocks the game window only.
+            if world || !lens {
+                assert!(rx.try_recv().is_err(), "no move, world={world} lens={lens}");
             } else {
                 let Some(request) = outbox.fixture_item_move(&rx.try_recv()?) else {
                     return Err("ordinary inventory unavailable".into());

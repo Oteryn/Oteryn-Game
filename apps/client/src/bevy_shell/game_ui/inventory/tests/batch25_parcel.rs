@@ -268,9 +268,11 @@ fn a_picked_item_keeps_the_answer_to_its_posting_on_the_window() -> TestResult {
             Live::play(app).is_some_and(|play| play.link.mail_panel().selected)
         })?;
         live.client.press_chord("Ctrl+Alt+M")?;
-        for handle in [SECOND_PARCEL, MAILBOX] {
-            pick(&mut live, handle)?;
-        }
+        pick(&mut live, SECOND_PARCEL)?;
+        // The window reads the text of the picked item; a parcel has none.
+        let (id, _) = live.request(COMMAND_TYPE_ITEM_INSCRIPTION_READ)?;
+        live.reply(id, CommandStatus::Rejected, &[])?;
+        pick(&mut live, MAILBOX)?;
         let post = MailIntent::Post {
             item_handle: SECOND_PARCEL,
             mailbox_handle: MAILBOX,

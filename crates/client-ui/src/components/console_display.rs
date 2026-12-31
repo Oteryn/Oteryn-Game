@@ -66,6 +66,8 @@ pub struct Metadata {
     refused: Vec<bool>,
     /// The last lines of `previous` that the ignore list has not judged yet.
     unjudged: usize,
+    /// The last lines of `previous` that came as events since the log was last observed.
+    announced: usize,
 }
 impl Metadata {
     pub(super) fn begin_query(&mut self, names: Vec<String>) -> Option<Vec<u8>> {
@@ -129,6 +131,7 @@ impl Metadata {
         self.arrived += 1;
         self.order.push(self.arrived);
         self.unjudged = (self.unjudged + 1).min(self.previous.len());
+        self.announced = (self.announced + 1).min(self.previous.len());
     }
     /// Decides once for every line that arrived since the last call whether it stays hidden.
     pub(super) fn judge(&mut self, refuses: impl Fn(&ChatLine) -> bool) {
@@ -182,14 +185,33 @@ impl Metadata {
         self.order.clear();
         self.refused.clear();
         self.unjudged = 0;
+        self.announced = 0;
         self.levels.clear();
     }
     pub fn observe(&mut self, lines: &[ChatLine], received_seconds: u64) {
         self.speakers_changed |= self.previous != lines;
-        let overlap = (0..=self.previous.len().min(lines.len()))
-            .rev()
-            .find(|&n| self.previous[self.previous.len() - n..] == lines[..n])
-            .unwrap_or(0);
+        // The log is often observed before the events of its last lines come, so those lines
+        // are here twice: the end that only repeats them is left out of the comparison.
+        let overlap = |repeated: usize| {
+            let kept = &self.previous[..self.previous.len() - repeated];
+            (0..=kept.len().min(lines.len()))
+                .rev()
+                .find(|&n| kept[kept.len() - n..] == lines[..n])
+                .unwrap_or(0)
+        };
+        let (overlap, repeated) = (0..=std::mem::take(&mut self.announced))
+            .map(|repeated| (overlap(repeated), repeated))
+            .max()
+            .unwrap_or_default();
+        let kept = self.previous.len() - repeated;
+        let events: Vec<_> = self
+            .previous
+            .drain(kept..)
+            .zip(self.order.drain(kept..))
+            .collect();
+        self.receipts.truncate(kept);
+        self.refused.truncate(kept);
+        self.unjudged = self.unjudged.saturating_sub(repeated);
         let old = self.receipts.len().saturating_sub(overlap);
         self.receipts = self.receipts[old..].to_vec();
         self.receipts.resize(lines.len(), received_seconds);
@@ -199,6 +221,19 @@ impl Metadata {
         while self.order.len() < lines.len() {
             self.arrived += 1;
             self.order.push(self.arrived);
+        }
+        // The events tell where a line stands between the notices.
+        let mut end = lines.len();
+        for (line, order) in events.into_iter().rev() {
+            if let Some(index) = lines[..end].iter().rposition(|kept| *kept == line) {
+                self.order[index] = order;
+                end = index;
+            }
+        }
+        let mut last = 0;
+        for order in &mut self.order {
+            last = last.max(*order);
+            *order = last;
         }
         self.unjudged = self.unjudged.min(overlap) + lines.len() - overlap;
         self.previous = lines.to_vec();
