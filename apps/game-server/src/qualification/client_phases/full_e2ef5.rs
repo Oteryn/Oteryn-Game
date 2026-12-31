@@ -6040,6 +6040,7 @@ async fn animate_corpse(
     // Global's initial death appearance cannot be used to summon a Skeleton.
     let index = provisioning::item_index()?;
     let movable = provisioning::item_reference(&index, 3994)?;
+    let shown = tokio::time::Instant::now();
     let until = tokio::time::Instant::now() + Duration::from_secs(20);
     let corpse = loop {
         let current = creature(client, corpse.entity)?;
@@ -6057,6 +6058,19 @@ async fn animate_corpse(
         .copied()
         .ok_or("animate vitals absent")?;
     client.take_events();
+    let pile: Vec<_> = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| entities.iter())
+        .filter(|entity| entity.position == corpse.position)
+        .map(|entity| (entity.entity.generation, entity.kind, entity.detail))
+        .collect();
+    evidence(&format!(
+        "E2EF5_OBSERVATION C16c animate at={:?} waited={:?} corpse={:?} pile={pile:?}",
+        corpse.position,
+        shown.elapsed(),
+        corpse.detail,
+    ));
     let (_, remaining) = cast_rune(client, spell, reference, None, Some(corpse.position)).await?;
     // A zero-mana rune need not emit an unchanged vitals delta. The charge
     // delta and exact corpse removal/creature spawn are still mandatory.
