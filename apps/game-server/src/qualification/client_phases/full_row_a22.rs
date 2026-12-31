@@ -118,9 +118,28 @@ async fn visit(c: &SeamClients<'_>, world: &BundleWorld, s: Site) -> TestResult<
     arrive(c, 1, at).await
 }
 
+#[path = "full_row_a22_more.rs"]
+mod more;
+
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut steps = Steps::new("A22");
-    Box::pin(journey(&mut steps, clients)).await;
+    let part = steps
+        .check("row-part", 2, async {
+            match std::env::var("OTERYN_E2E_ROW_PART") {
+                Err(std::env::VarError::NotPresent) => Ok(false),
+                Ok(value) if value == "0" => Ok(false),
+                Ok(value) if value == "1" => Ok(true),
+                other => {
+                    Err(format!("A22 expected OTERYN_E2E_ROW_PART=0 or 1, saw {other:?}").into())
+                }
+            }
+        })
+        .await;
+    match part {
+        Some(false) => Box::pin(journey(&mut steps, clients)).await,
+        Some(true) => Box::pin(more::run(&mut steps, clients)).await,
+        None => {}
+    }
     steps.finish("a22");
 }
 

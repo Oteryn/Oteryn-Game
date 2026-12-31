@@ -1,10 +1,26 @@
-//! A23: every item USE shows the words, effects and refusals of Crystal. Select with rows=329:1.
+//! A23 item USE, rows=329:1. Run OTERYN_E2E_ROW_PART=0 and 1 on fresh fixtures.
+//! A23_BATCH rotates the table entries. The default is zero.
 use super::*;
 use full_row_a17::Steps;
+#[path = "full_row_a23_more.rs"]
+mod more;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut steps = Steps::new("A23");
-    Box::pin(journey(&mut steps, clients)).await;
+    match std::env::var("OTERYN_E2E_ROW_PART") {
+        Err(std::env::VarError::NotPresent) => Box::pin(journey(&mut steps, clients)).await,
+        Ok(part) if part == "0" => Box::pin(journey(&mut steps, clients)).await,
+        Ok(part) if part == "1" => Box::pin(more::journey(&mut steps, clients)).await,
+        other => {
+            steps
+                .check("row-part", 1, async {
+                    Err::<(), _>(
+                        format!("OTERYN_E2E_ROW_PART expected 0 or 1, saw {other:?}").into(),
+                    )
+                })
+                .await;
+        }
+    }
     steps.finish("a23");
 }
 
@@ -107,8 +123,21 @@ async fn group(
             if grants.contains_key(&3577) {
                 grants.insert(3577, 7);
             }
+            if grants.contains_key(&12551) && !cases.iter().any(|c| c.0 == "free-afflicted") {
+                for id in 12552..=12556 {
+                    grants.insert(id, 1);
+                }
+            }
+            if grants.len() > 8 || grants.values().sum::<u32>() > 100 {
+                return Err(format!("expected one legal grant, saw {grants:?}").into());
+            }
+            if grants.contains_key(&2953) && cases.iter().any(|c| c.0 == "lake-panpipes") {
+                more::lake(clients).await?;
+            }
             let mut seed = connect_character(clients, 0xa3, 0).await?;
-            if grants.contains_key(&16252) {
+            if cases.iter().any(|c| c.0.starts_with("premium-"))
+                || (grants.contains_key(&16252) && !cases.iter().any(|c| c.0 == "free-outfit"))
+            {
                 character_prep::grant_premium(&seed).await?;
             }
             let result =
@@ -124,7 +153,7 @@ async fn group(
         steps
             .check(
                 case.0,
-                if matches!(case.1, 3577 | 9016 | 6578) {
+                if case.0.starts_with("ground-") || matches!(case.1, 3577 | 9016 | 6578) {
                     35
                 } else {
                     10
@@ -147,6 +176,12 @@ async fn group(
 }
 
 async fn check_use(client: &mut DevClientSession, case: &Case) -> TestResult {
+    if case.0 == "empty-tile" {
+        return more::empty_tile(client).await;
+    }
+    if case.0.starts_with("ground-") {
+        return more::ground(client, case).await;
+    }
     if case.1 == 3577 {
         // Six portions of meat at 180 seconds each leave less than one portion free.
         for portion in 1..=6 {
@@ -181,12 +216,25 @@ async fn check_use(client: &mut DevClientSession, case: &Case) -> TestResult {
         full_row_w19b::handle(client, case.1)?
     };
     client.service_liveness(Duration::from_millis(1100)).await?;
-    let before = if matches!(case.1, 9016 | 34109 | 39704) {
+    let before = if matches!(case.1, 9016 | 34109 | 39546 | 43895 | 39704 | 2953) {
         full_row_w19b::carried(client)?
     } else {
         std::collections::BTreeMap::new()
     };
     let mut seen = Seen::start(client);
+    if case.0.starts_with("free-") {
+        // PremiumRequired is rendered by the client, not delivered in a chat event.
+        use oteryn_dev_client::client_runtime::world_interaction as ui;
+        let command = ui::Command {
+            target: Target::Item(handle),
+            action: ui::Action::Use,
+            selection: None,
+        };
+        seen.answered(ui::send(client.session_mut(), &command).await?);
+        return seen
+            .require(client, Duration::from_secs(2), &[Cue::Text(case.2.into())])
+            .await;
+    }
     if case.1 == 9016 {
         let target = full_row_w19b::handle(client, rust().0)?;
         let payload = item_use::use_with_payload(handle, &Target::Item(target))?;
@@ -239,10 +287,15 @@ async fn check_use(client: &mut DevClientSession, case: &Case) -> TestResult {
     {
         seen.answered(detail.reference_message());
     }
-    if case.1 == 34109 {
+    if matches!(case.1, 34109 | 39546 | 43895) {
         seen.watch(client, Duration::from_secs(2)).await?;
         let after = full_row_w19b::carried(client)?;
-        let drawn: Vec<_> = SOUL
+        let pool = match case.1 {
+            39546 => more::PRIMAL,
+            43895 => more::COVET,
+            _ => SOUL,
+        };
+        let drawn: Vec<_> = pool
             .iter()
             .filter(|(id, _)| {
                 after.get(id).copied().unwrap_or_default()
@@ -250,7 +303,9 @@ async fn check_use(client: &mut DevClientSession, case: &Case) -> TestResult {
             })
             .collect();
         let [(_, name)] = drawn.as_slice() else {
-            return Err(format!("expected one soul reward, saw {drawn:?} {seen:?}").into());
+            return Err(
+                format!("expected one reward from {pool:?}, saw {drawn:?} {seen:?}").into(),
+            );
         };
         return seen
             .require(
@@ -287,11 +342,27 @@ async fn check_use(client: &mut DevClientSession, case: &Case) -> TestResult {
             ("expected eight sparks and contents", expected, after, seen),
         );
     }
+    if case.0 == "lake-panpipes" {
+        seen.watch(client, Duration::from_secs(1)).await?;
+        let after = full_row_w19b::carried(client)?;
+        let expected = full_row_w19b::changed(&before, &[(25782, 1)])?;
+        full_row_a17::require(
+            after == expected,
+            ("expected colourful notes", expected, after, &seen),
+        )?;
+    }
     let mut cues: Vec<_> = case
         .3
         .iter()
         .map(|&id| {
-            if matches!(case.1, 6558 | 6572 | 21203 | 2948..=2958 | 14253 | 3219) {
+            if case.0 == "lake-panpipes"
+                || case.0.starts_with("music-")
+                || matches!(
+                    case.1,
+                    6570 | 6571 | 8853 | 14751 | 14759 | 6558 | 6572 | 21203 | 2948
+                        ..=2958 | 14253 | 3219
+                )
+            {
                 Cue::Effect(id)
             } else {
                 Cue::EffectAt(client.world_spatial().actor_position, id)
@@ -301,7 +372,10 @@ async fn check_use(client: &mut DevClientSession, case: &Case) -> TestResult {
     if case.0.starts_with("drink-") {
         cues.push(Cue::Sound(2787));
     }
-    if case.0.starts_with("dish-") && case.0 != "dish-cooldown" || matches!(case.1, 6572 | 6576) {
+    if case.0.starts_with("premium-say-")
+        || case.0.starts_with("dish-") && case.0 != "dish-cooldown"
+        || matches!(case.1, 6572 | 6576)
+    {
         cues.push(Cue::TextAs("local:MonsterSay".into(), case.2.into()));
     } else if !case.2.is_empty() {
         cues.push(Cue::Text(case.2.to_owned()));
@@ -317,7 +391,7 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
         "vocations,levels,premium,carried-items,source-and-dummy-positions",
         "isolate item use from acquisition and levelling",
     );
-    stations(steps, clients).await;
+    stations(steps, clients, STATIONS).await;
     group(
         steps,
         clients,
@@ -705,7 +779,20 @@ struct Site {
     start: TilePos,
 }
 
-fn sites(clients: &SeamClients<'_>) -> TestResult<(&'static BundleWorld, Vec<Option<Site>>)> {
+impl Site {
+    fn position(&self) -> oteryn_protocol_oteryn::world_spatial::ActorPosition {
+        oteryn_protocol_oteryn::world_spatial::ActorPosition {
+            x: i32::from(self.at.x),
+            y: i32::from(self.at.y),
+            floor: -i16::from(self.at.floor),
+        }
+    }
+}
+
+fn sites(
+    clients: &SeamClients<'_>,
+    stations: &[Station],
+) -> TestResult<(&'static BundleWorld, Vec<Option<Site>>)> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -714,9 +801,9 @@ fn sites(clients: &SeamClients<'_>) -> TestResult<(&'static BundleWorld, Vec<Opt
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut found: Vec<Option<Site>> = STATIONS.iter().map(|_| None).collect();
+    let mut found: Vec<Option<Site>> = stations.iter().map(|_| None).collect();
     let mut keys = std::collections::BTreeMap::new();
-    for (i, s) in STATIONS.iter().enumerate() {
+    for (i, s) in stations.iter().enumerate() {
         for id in s.2 {
             keys.entry(format!("oteryn:item.tibia.i{id}"))
                 .or_insert_with(Vec::new)
@@ -741,9 +828,23 @@ fn sites(clients: &SeamClients<'_>) -> TestResult<(&'static BundleWorld, Vec<Opt
                     if found[i].is_some() {
                         continue;
                     }
-                    let s = &STATIONS[i];
+                    let s = &stations[i];
+                    if s.0 == "tombstone" && (at.x, at.y, at.floor) != (32791, 32333, -9) {
+                        continue;
+                    }
                     if let Some(start) = character_prep::nearby_start(world, at, |p| {
                         let distance = p.x.abs_diff(at.x).max(p.y.abs_diff(at.y));
+                        if s.0 == "tombstone" {
+                            return (p.x, p.y) == (32791, 32334);
+                        }
+                        if s.0 == "outside-protection" {
+                            return world
+                                .base()
+                                .tile(p.x, p.y, p.floor)
+                                .is_some_and(|t| !t.protection_zone())
+                                && world.facts().house_id(p).is_none();
+                        }
+
                         distance == if s.1 == 28552 { 2 } else { 1 }
                             && (s.3 != 0
                                 || world
@@ -761,7 +862,7 @@ fn sites(clients: &SeamClients<'_>) -> TestResult<(&'static BundleWorld, Vec<Opt
     Ok((world, found))
 }
 
-async fn stations(steps: &mut Steps, scope: &SeamClients<'_>) {
+async fn stations(steps: &mut Steps, scope: &SeamClients<'_>, stations: &[Station]) {
     let Some(own) = steps
         .check(
             "source-player",
@@ -774,7 +875,7 @@ async fn stations(steps: &mut Steps, scope: &SeamClients<'_>) {
     };
     let clients = &own.clients(scope);
     let Some((world, found)) = steps
-        .check("find-sources", 90, async { sites(clients) })
+        .check("find-sources", 90, async { sites(clients, stations) })
         .await
     else {
         return;
@@ -782,8 +883,17 @@ async fn stations(steps: &mut Steps, scope: &SeamClients<'_>) {
     if steps
         .check("vessels-and-weapons", 60, async {
             character_prep::prepare_build(clients, 0, 1000, "sweep-paladin").await?;
+            if stations.iter().any(|s| s.0 == "tub-empty") {
+                let mut seed = connect_character(clients, 0xa3, 0).await?;
+                let grant = character_prep::grant_item(&seed, 26076, 1).await;
+                harness_support::seed_logout(&mut seed).await?;
+                drop(seed);
+                grant?;
+            }
             let mut seed = connect_character(clients, 0xa3, 0).await?;
-            let items = STATIONS.iter().map(|s| (s.1, 1)).collect::<Vec<_>>();
+            let mut items = stations.iter().map(|s| (s.1, 1)).collect::<Vec<_>>();
+            items.sort_unstable();
+            items.dedup();
             let result = character_prep::grant_items(&seed, &items).await;
             harness_support::seed_logout(&mut seed).await?;
             result
@@ -793,7 +903,32 @@ async fn stations(steps: &mut Steps, scope: &SeamClients<'_>) {
     {
         return;
     }
-    for (s, site) in STATIONS.iter().zip(found) {
+    for (s, site) in stations.iter().zip(found) {
+        if matches!(s.0, "exercise-interrupt" | "exercise-stop") {
+            if let Some((mut client, site)) = steps
+                .check(s.0, 40, async {
+                    let site = site.ok_or("expected accessible dummy, none found")?;
+                    character_prep::place_released_character(
+                        clients, 0, "A23.full", site.start, s.0,
+                    )
+                    .await?;
+                    let mut client = connect_character(clients, 0xa3, 0).await?;
+                    client.service_liveness(Duration::from_secs(10)).await?;
+                    Ok((client, site))
+                })
+                .await
+            {
+                more::interrupt(steps, &mut client, &site, s.0 == "exercise-stop").await;
+                steps
+                    .check(
+                        "exercise-logout",
+                        15,
+                        harness_support::seed_logout(&mut client),
+                    )
+                    .await;
+            }
+            continue;
+        }
         steps
             .check(s.0, 40, async {
                 let site = site.ok_or_else(|| {
@@ -802,6 +937,9 @@ async fn stations(steps: &mut Steps, scope: &SeamClients<'_>) {
                 character_prep::place_released_character(clients, 0, "A23.full", site.start, s.0)
                     .await?;
                 let mut client = connect_character(clients, 0xa3, 0).await?;
+                if s.3 == 0 {
+                    client.service_liveness(Duration::from_secs(10)).await?;
+                }
                 let result = at_station(&mut client, world, s, &site).await;
                 let logout = harness_support::seed_logout(&mut client).await;
                 result.map_err(|error| format!("{} expected {:?}, saw {error}", s.0, s.4))?;
@@ -821,6 +959,9 @@ async fn at_station(
         MapUseTarget, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
     };
     let source = full_row_w19b::handle(client, s.1)?;
+    if s.0 == "tub-empty" {
+        return more::tub(client, source, s).await;
+    }
     if s.3 == 0 {
         use oteryn_protocol_oteryn::loop_training as wire;
         let (dummy, _) = visible_dummy(client, |at| at == site.at)?;
@@ -836,12 +977,17 @@ async fn at_station(
             &payload,
         )
         .await?;
+        let origin = client.world_spatial().actor_position;
         let mut cues = vec![Cue::Text(s.4.into())];
-        if s.1 == 28555 {
-            cues.extend([Cue::Effect(10), Cue::Missile(54)]);
+        if s.0 != "outside-protection"
+            && let Some(missile) = more::missile(s.1)
+        {
+            cues.extend([Cue::EffectAt(site.position(), 10), Cue::Missile(missile)]);
         }
         let result = seen.require(client, Duration::from_secs(5), &cues).await;
-        if s.1 == 28555 {
+        if s.0 != "outside-protection"
+            && let Some(missile) = more::missile(s.1)
+        {
             client.service_liveness(Duration::from_millis(200)).await?;
             character_prep::command_unless_busy(
                 client,
@@ -850,6 +996,14 @@ async fn at_station(
                 &[8, 3],
             )
             .await?;
+            let flight = (origin, site.position(), missile);
+            if !seen.missiles.contains(&flight) {
+                return Err(format!(
+                    "{} expected {cues:?} and flight {flight:?}, saw {seen:?}",
+                    s.0
+                )
+                .into());
+            }
         }
         return result.map_err(|error| format!("{:?} {seen:?} {error}", reply.status).into());
     }
@@ -867,6 +1021,9 @@ async fn at_station(
         use_with_position: None,
     })
     .map_err(|e| format!("fill encoding {e:?}"))?;
+    if s.0 == "tombstone" {
+        return more::tombstone(client, &payload).await;
+    }
     let mut fill = Seen::start(client);
     let reply = character_prep::use_payload_unless_busy(client, &payload).await?;
     let key = provisioning::item_reference(&provisioning::item_index()?, s.1)?;
@@ -885,7 +1042,13 @@ async fn at_station(
             s.3, reply.status
         )
     })?;
+    if s.0 == "prepare-blood" {
+        return Ok(());
+    }
     client.service_liveness(Duration::from_millis(250)).await?;
+    if s.0.starts_with("tub-") {
+        return more::tub(client, handle, s).await;
+    }
     let mut seen = Seen::start(client);
     let (reply, _, _) =
         character_prep::use_item_unless_busy(client, handle, Duration::from_secs(4)).await?;

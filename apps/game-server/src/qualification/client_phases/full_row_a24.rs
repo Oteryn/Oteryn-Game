@@ -1,11 +1,29 @@
 //! A24: doors, keys, tools and travel show the words and effects of Crystal. Select with rows=330:1.
 //! OTERYN_A24_BATCH selects 0 (default), 1 or 2 for portals and terrain variants.
+//! Part 1 selects the additional client cases in batches 0 through 6. See a24_steps.tsv for the audit index.
 use super::*;
 use full_row_a17::Steps;
 
+#[path = "full_row_a24_more.rs"]
+mod more;
+
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut steps = Steps::new("A24");
-    Box::pin(journey(&mut steps, clients)).await;
+    match std::env::var("OTERYN_E2E_ROW_PART").as_deref() {
+        Ok("0") | Err(std::env::VarError::NotPresent) => {
+            Box::pin(journey(&mut steps, clients)).await
+        }
+        Ok("1") => Box::pin(more::journey(&mut steps, clients)).await,
+        value => {
+            steps
+                .check("part", 1, async {
+                    Err::<(), _>(
+                        format!("A24 expected OTERYN_E2E_ROW_PART=0 or 1, saw {value:?}").into(),
+                    )
+                })
+                .await;
+        }
+    }
     steps.finish("a24");
 }
 

@@ -18,6 +18,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
+#[path = "full_row_quest_sweep_more.rs"]
+mod more;
+
 const BATCH_VARIABLE: &str = "OTERYN_E2E_QUEST_SWEEP_BATCH";
 const BATCH_DEFAULT: (usize, usize) = (0, 3);
 const CHARACTER: usize = 1;
@@ -196,6 +199,7 @@ struct Quest {
 type Orphans = BTreeMap<String, String>;
 
 enum Entry {
+    Probe(Box<more::Probe>),
     Quest(Quest),
     ClassicReply {
         npc: String,
@@ -2009,18 +2013,25 @@ fn callback_target(world: &BundleWorld, selector: &Value) -> TestResult<TilePos>
     {
         return authored_tile(position);
     }
-    let action = u16::try_from(
-        selector["action"]
-            .as_u64()
-            .ok_or("missing-target-selector")?,
-    )?;
+    let unique = selector["unique"].as_u64().map(u16::try_from).transpose()?;
+    let action = selector["action"].as_u64().map(u16::try_from).transpose()?;
+    if unique.is_none() && action.is_none() {
+        return Err("missing-target-selector".into());
+    }
     // map/facts.rs:1013 resolves the action of each placement in the served bundle.
     let mut targets = world.base().tiles().filter_map(|(floor, x, y, tile)| {
         let at = TilePos { x, y, floor };
         let top_level = tile.depths().iter().filter(|&&depth| depth == 0).count();
         (0..top_level)
-            .filter_map(|ordinal| crate::map::view::placement_key(at, u8::try_from(ordinal).ok()?))
-            .any(|key| world.facts().action_at(key) == Some(action))
+            .filter_map(|ordinal| u8::try_from(ordinal).ok())
+            .any(|ordinal| {
+                unique.is_none_or(|id| tile.unique(ordinal).is_some_and(|entry| entry.unique == id))
+                    && action.is_none_or(|id| {
+                        crate::map::view::placement_key(at, ordinal)
+                            .and_then(|key| world.facts().action_at(key))
+                            == Some(id)
+                    })
+            })
             .then_some(at)
     });
     let target = targets
@@ -3104,7 +3115,12 @@ pub(super) async fn run(
         "prepare each quest transition",
     );
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
-    let (entries, orphans) = census(&root)?;
+    let (entries, orphans) = match std::env::var("OTERYN_E2E_ROW_PART") {
+        Err(std::env::VarError::NotPresent) => census(&root)?,
+        Ok(part) if part == "0" => census(&root)?,
+        Ok(part) if part == "1" => (more::entries(&root)?, Orphans::default()),
+        _ => return Err("invalid OTERYN_E2E_ROW_PART: expected 0 or 1".into()),
+    };
     for (callback, quest) in &orphans {
         evidence(&format!(
             "quest_sweep census-gap callback={} quest={} cause=harness-gap.missing-wire-quest-definition",
@@ -3118,7 +3134,7 @@ pub(super) async fn run(
     let total = entries.len();
     let quests = entries
         .values()
-        .filter(|entry| matches!(entry, Entry::Quest(_)))
+        .filter(|entry| matches!(entry, Entry::Quest(_) | Entry::Probe(_)))
         .count();
     evidence(&format!(
         "quest_sweep census total={total} quests={quests} classic_replies={}",
@@ -3393,6 +3409,25 @@ async fn run_entry(
     // What an earlier entry could not put back is retried on this entry's fresh admission.
     restore_row(journey, short, "restore", tally).await;
     match entry {
+        Entry::Probe(probe) => {
+            let result = bounded(probe.run(journey)).await;
+            journey.reconnect |= result.as_ref().is_err_and(|failure| failure.reconnect);
+            tally.row(
+                short,
+                "callback",
+                result
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(|failure| failure.reason.as_str()),
+                entered.elapsed().as_secs_f64(),
+            );
+            if restore_row(journey, short, "restore", tally)
+                .await
+                .is_some()
+            {
+                journey.reconnect = true;
+            }
+        }
         Entry::ClassicReply { npc, branch, reply } => {
             let result = bounded(journey.classic(npc, branch, reply)).await;
             tally.row(
