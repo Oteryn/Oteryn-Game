@@ -3,6 +3,8 @@ use oteryn_client_runtime::world_interaction::{Action, Target};
 
 #[path = "activity_scope.rs"]
 mod activity_scope;
+#[path = "cursor_key.rs"]
+mod cursor_key;
 #[path = "q01_native_item_use.rs"]
 mod q01_native_item_use;
 
@@ -177,13 +179,10 @@ fn field_rune_placement_refusal_replacement_and_expiry_follow_authoritative_map_
     let (link, mut commands, outbox) = play_channel();
     outbox.targeting_initialize(true);
     let rune = carried(9)?;
-    outbox.inventory_initialize(
-        Some(oteryn_session::CharacterInventory {
-            main_backpack: Some(rune),
-            ..Default::default()
-        }),
-        false,
-    );
+    outbox.inventory_initialize(Some(oteryn_session::CharacterInventory {
+        main_backpack: Some(rune),
+        ..Default::default()
+    }), false);
     assert!(link.inventory_select(rune.handle));
     assert!(link.inventory_use_rune());
     let mut view = item_map_view()?;
@@ -191,63 +190,25 @@ fn field_rune_placement_refusal_replacement_and_expiry_follow_authoritative_map_
     let crate::combat_input::PlayCommand::WorldContext(request) = commands.try_recv()? else {
         return Err("field rune request missing".into());
     };
-    assert_eq!(
-        request.target,
-        Target::Position(ActorPosition {
-            x: 101,
-            y: 200,
-            floor: 0
-        })
-    );
+    assert_eq!(request.target, Target::Position(ActorPosition { x: 101, y: 200, floor: 0 }));
     let frame = |appearance_id: Option<u16>| WorldMapViewSnapshot {
         header: MapViewHeader {
-            content_generation: [1; 32],
-            bundle_digest: [2; 32],
-            reset_epoch: 0,
-            origin: ActorPosition {
-                x: 101,
-                y: 200,
-                floor: 0,
-            },
-            first_visible_floor: 0,
+            content_generation: [1; 32], bundle_digest: [2; 32], reset_epoch: 0,
+            origin: ActorPosition { x: 101, y: 200, floor: 0 }, first_visible_floor: 0,
         },
         tiles: vec![MapTile {
-            position: ActorPosition {
-                x: 101,
-                y: 200,
-                floor: 0,
-            },
+            position: ActorPosition { x: 101, y: 200, floor: 0 },
             items: std::iter::once(MapItem {
-                definition: MapDefinition::Item(NonZeroU32::MIN),
-                count: 1,
-                sub_type: 0,
-                origin: MapOrigin::BaseOrdinal {
-                    ordinal: 0,
-                    object_revision: 0,
-                },
-                appearance_id: 0,
-            })
-            .chain(appearance_id.into_iter().map(|appearance_id| {
-                MapItem {
-                    definition: MapDefinition::Item(
-                        NonZeroU32::new(2)
-                            .ok_or("definition")
-                            .unwrap_or(NonZeroU32::MIN),
-                    ),
-                    count: 1,
-                    sub_type: 0,
-                    origin: MapOrigin::Handle(std::num::NonZeroU64::MIN),
-                    appearance_id,
-                }
-            }))
-            .collect(),
-            more: false,
-            ground_speed: 0,
+                definition: MapDefinition::Item(NonZeroU32::MIN), count: 1, sub_type: 0,
+                origin: MapOrigin::BaseOrdinal { ordinal: 0, object_revision: 0 }, appearance_id: 0,
+            }).chain(appearance_id.into_iter().map(|appearance_id| MapItem {
+                definition: MapDefinition::Item(NonZeroU32::new(2).ok_or("definition").unwrap_or(NonZeroU32::MIN)), count: 1, sub_type: 0,
+                origin: MapOrigin::Handle(std::num::NonZeroU64::MIN), appearance_id,
+            })).collect(),
+            more: false, ground_speed: 0,
         }],
     };
-    let apply = |view: &mut PlayView,
-                 map: WorldMapViewSnapshot|
-     -> Result<(), Box<dyn std::error::Error>> {
+    let apply = |view: &mut PlayView, map: WorldMapViewSnapshot| -> Result<(), Box<dyn std::error::Error>> {
         let bytes = oteryn_protocol_oteryn::world_map::encode_world_map_snapshot(&map)
             .map_err(|e| format!("{e:?}"))?;
         let decoded = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&bytes)
@@ -261,25 +222,13 @@ fn field_rune_placement_refusal_replacement_and_expiry_follow_authoritative_map_
     let placed = view.scene().sprites().instances().to_vec();
     outbox.action_feedback(Some("There is not enough room."));
     view.tick(&link).map_err(|_| "native tick failed")?;
-    assert_eq!(
-        view.scene().sprites().instances(),
-        placed.as_slice(),
-        "refusal changed map pixels"
-    );
+    assert_eq!(view.scene().sprites().instances(), placed.as_slice(), "refusal changed map pixels");
     apply(&mut view, frame(Some(101)))?;
     // Unknown authored appearances currently collapse to the same fallback sprite, so replacement
     // is not visible. Record the observed defect without leaving the gate red.
-    assert_eq!(
-        view.scene().sprites().instances(),
-        placed.as_slice(),
-        "observed replacement fallback changed"
-    );
+    assert_eq!(view.scene().sprites().instances(), placed.as_slice(), "observed replacement fallback changed");
     apply(&mut view, frame(None))?;
-    assert_eq!(
-        view.scene().sprites().instances(),
-        expired.as_slice(),
-        "expired field pixels remained"
-    );
+    assert_eq!(view.scene().sprites().instances(), expired.as_slice(), "expired field pixels remained");
     Ok(())
 }
 #[test]
@@ -387,13 +336,9 @@ mod additional;
 fn use_with_sets_crosshair_cursor() {
     let (link, _, _) = play_channel();
     assert!(!link.use_with_armed());
-    super::super::mailbox::lock(&link.mailbox)
-        .world_context
-        .begin_targeting(std::num::NonZeroU64::MIN);
+    super::super::mailbox::lock(&link.mailbox).world_context.begin_targeting(std::num::NonZeroU64::MIN);
     assert!(link.use_with_armed());
-    super::super::mailbox::lock(&link.mailbox)
-        .world_context
-        .cancel_targeting();
+    super::super::mailbox::lock(&link.mailbox).world_context.cancel_targeting();
     assert!(!link.use_with_armed());
 }
 
@@ -447,15 +392,13 @@ fn pending_look_does_not_consume_primary_click() -> Result<(), BatchError> {
 
 #[test]
 fn cgap_0022_rune_use() -> Result<(), Box<dyn std::error::Error>> {
-    rune_uses_position_on_item_tiles_including_own_tile_and_tools_keep_items()
-        .map_err(|error| format!("{error:?}"))?;
+    rune_uses_position_on_item_tiles_including_own_tile_and_tools_keep_items().map_err(|error| format!("{error:?}"))?;
     crate::registration_tests::assert_handler("0022-rune-use", "supported", &[])
 }
 
 #[test]
 fn cgap_0091_field_runes() -> Result<(), Box<dyn std::error::Error>> {
-    rune_uses_position_on_item_tiles_including_own_tile_and_tools_keep_items()
-        .map_err(|error| format!("{error:?}"))?;
+    rune_uses_position_on_item_tiles_including_own_tile_and_tools_keep_items().map_err(|error| format!("{error:?}"))?;
     crate::registration_tests::assert_handler("0091-field-runes", "supported", &[])
 }
 
@@ -467,11 +410,7 @@ fn timira_water_bucket_uses_the_live_sparkle_handle() -> Result<(), Box<dyn std:
     };
     use std::num::{NonZeroU32, NonZeroU64};
 
-    let position = ActorPosition {
-        x: 33796,
-        y: 32682,
-        floor: 10,
-    };
+    let position = ActorPosition { x: 33796, y: 32682, floor: 10 };
     let tile = TileCoord::new(position.x, position.y);
     let start = TileCoord::new(position.x - 1, position.y);
     let mut view = PlayView::new(start, position.floor, &[])?;
@@ -490,11 +429,7 @@ fn timira_water_bucket_uses_the_live_sparkle_handle() -> Result<(), Box<dyn std:
     );
 
     let mut snapshot = super::feature_local_world_view::live_snapshot(position.x);
-    snapshot.header.origin = ActorPosition {
-        x: start.x,
-        y: start.y,
-        floor: position.floor,
-    };
+    snapshot.header.origin = ActorPosition { x: start.x, y: start.y, floor: position.floor };
     snapshot.header.first_visible_floor = first_visible_floor_start(position.floor);
     snapshot.tiles[0].position = position;
     let mut sparkle = snapshot.tiles[0].items[0];
@@ -522,8 +457,7 @@ fn timira_water_bucket_uses_the_live_sparkle_handle() -> Result<(), Box<dyn std:
 }
 
 #[test]
-fn magnolia_uses_the_carried_rope_on_the_projected_shaft() -> Result<(), Box<dyn std::error::Error>>
-{
+fn magnolia_uses_the_carried_rope_on_the_projected_shaft() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_protocol_oteryn::item_view::{
         decode_character_inventory_with_appearances, encode_character_inventory_with_appearances,
     };
@@ -532,15 +466,8 @@ fn magnolia_uses_the_carried_rope_on_the_projected_shaft() -> Result<(), Box<dyn
     };
     use std::num::NonZeroU64;
 
-    let shaft = ActorPosition {
-        x: 33929,
-        y: 32745,
-        floor: 9,
-    };
-    let approach = ActorPosition {
-        y: shaft.y + 1,
-        ..shaft
-    };
+    let shaft = ActorPosition { x: 33929, y: 32745, floor: 9 };
+    let approach = ActorPosition { y: shaft.y + 1, ..shaft };
     let mut view = PlayView::new(TileCoord::new(approach.x, approach.y), approach.floor, &[])?;
     let mut snapshot = super::feature_local_world_view::live_snapshot(shaft.x);
     snapshot.header.origin = approach;
@@ -559,9 +486,7 @@ fn magnolia_uses_the_carried_rope_on_the_projected_shaft() -> Result<(), Box<dyn
     let mut rope = carried(6)?;
     rope.appearance_id = 3003;
     let inventory = oteryn_session::CharacterInventory {
-        main_backpack: Some(carried(5)?),
-        entries: vec![rope],
-        equipment: Vec::new(),
+        main_backpack: Some(carried(5)?), entries: vec![rope], equipment: Vec::new(),
     };
     let wire = encode_character_inventory_with_appearances(&inventory, false, true)
         .map_err(|error| format!("{error:?}"))?;
@@ -571,11 +496,9 @@ fn magnolia_uses_the_carried_rope_on_the_projected_shaft() -> Result<(), Box<dyn
     assert!(link.inventory_select(rope.handle));
     assert!(link.inventory_use_with());
     view.primary_click(TileCoord::new(shaft.x, shaft.y), &link)?;
-    assert!(
-        matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
+    assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
         if command.action == Action::UseOn(rope.handle) && command.target == Target::Item(shaft_handle)
-            && command.selection.as_ref().is_some_and(|selection| selection.position == shaft))
-    );
+            && command.selection.as_ref().is_some_and(|selection| selection.position == shaft)));
     assert!(view.inputs.is_empty());
     assert!(commands.try_recv().is_err());
     Ok(())
@@ -592,27 +515,19 @@ fn fanfare_uses_the_carlin_key_on_the_crypt_door_and_displays_the_chest_reward()
     };
 
     let map_at = |position: ActorPosition, appearance: u16| {
-        let approach = ActorPosition {
-            x: position.x + 1,
-            ..position
-        };
+        let approach = ActorPosition { x: position.x + 1, ..position };
         let mut snapshot = super::feature_local_world_view::live_snapshot(position.x);
         snapshot.header.origin = approach;
         snapshot.header.first_visible_floor = first_visible_floor_start(approach.floor);
         snapshot.tiles[0].position = position;
         snapshot.tiles[0].items[0].appearance_id = appearance;
-        snapshot.tiles[0].items[0].origin = MapOrigin::BaseOrdinal {
-            ordinal: 1,
-            object_revision: 0,
-        };
+        snapshot.tiles[0].items[0].origin = MapOrigin::BaseOrdinal { ordinal: 1, object_revision: 0 };
         let bytes = encode_world_map_snapshot(&snapshot).map_err(|error| format!("{error:?}"))?;
         decode_world_map_snapshot(&bytes).map_err(|error| format!("{error:?}"))
     };
     let decode_inventory = |entries| -> Result<_, Box<dyn std::error::Error>> {
         let inventory = oteryn_session::CharacterInventory {
-            main_backpack: Some(carried(5)?),
-            entries,
-            equipment: Vec::new(),
+            main_backpack: Some(carried(5)?), entries, equipment: Vec::new(),
         };
         let wire = encode_character_inventory_with_appearances(&inventory, false, true)
             .map_err(|error| format!("{error:?}"))?;
@@ -626,41 +541,27 @@ fn fanfare_uses_the_carlin_key_on_the_crypt_door_and_displays_the_chest_reward()
     key.item_definition_ref = 6.try_into()?;
     key.appearance_id = 2973;
     outbox.inventory_initialize(Some(decode_inventory(vec![key])?), false);
-    let door = ActorPosition {
-        x: 32400,
-        y: 31788,
-        floor: 8,
-    };
+    let door = ActorPosition { x: 32400, y: 31788, floor: 8 };
     let mut view = PlayView::new(TileCoord::new(door.x + 1, door.y), door.floor, &[])?;
     view.set_live_map(&map_at(door, 6248)?)?;
     assert!(link.inventory_select(key.handle));
     assert!(link.inventory_use_with());
     view.primary_click(TileCoord::new(door.x, door.y), &link)?;
-    assert!(
-        matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
+    assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
         if command.action == Action::UseOn(key.handle)
             && matches!(command.target, Target::Object(_))
-            && command.selection.as_ref().is_some_and(|selection| selection.position == door))
-    );
+            && command.selection.as_ref().is_some_and(|selection| selection.position == door)));
 
-    let chest = ActorPosition {
-        x: 32390,
-        y: 31769,
-        floor: 9,
-    };
+    let chest = ActorPosition { x: 32390, y: 31769, floor: 9 };
     let (link, mut commands, outbox) = play_channel();
     outbox.world_context_initialize(true, true);
     let mut view = PlayView::new(TileCoord::new(chest.x + 1, chest.y), chest.floor, &[])?;
     view.set_live_map(&map_at(chest, 2472)?)?;
-    let menu = view
-        .world_context(TileCoord::new(chest.x, chest.y), &link)
-        .ok_or("crypt chest menu")?;
+    let menu = view.world_context(TileCoord::new(chest.x, chest.y), &link).ok_or("crypt chest menu")?;
     assert!(view.world_context_choose(&link, &menu, Action::Use));
-    assert!(
-        matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
+    assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
         if command.action == Action::Use && matches!(command.target, Target::Object(_))
-            && command.selection.as_ref().is_some_and(|selection| selection.position == chest))
-    );
+            && command.selection.as_ref().is_some_and(|selection| selection.position == chest)));
     let mut fanfare = carried(7)?;
     fanfare.item_definition_ref = 7.try_into()?;
     fanfare.appearance_id = 2955;
@@ -674,17 +575,10 @@ fn fanfare_uses_the_carlin_key_on_the_crypt_door_and_displays_the_chest_reward()
 fn panpipe_uses_the_shovel_and_hollow_stone_key_on_their_native_tiles_and_opens_the_reward_bag()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_protocol_oteryn::{
-        container_tree::{
-            decode_container_views_with_appearances, encode_container_views_with_appearances,
-        },
-        item_view::{
-            decode_character_inventory_with_appearances,
-            encode_character_inventory_with_appearances,
-        },
+        container_tree::{decode_container_views_with_appearances, encode_container_views_with_appearances},
+        item_view::{decode_character_inventory_with_appearances, encode_character_inventory_with_appearances},
     };
-    use oteryn_session::container_tree::{
-        ContainerView, ContainerViewIntent, ContainerViewOutcome, ContainerViews,
-    };
+    use oteryn_session::container_tree::{ContainerView, ContainerViewIntent, ContainerViewOutcome, ContainerViews};
     use oteryn_session::world_map::{
         MapOrigin, decode_world_map_snapshot, encode_world_map_snapshot, first_visible_floor_start,
     };
@@ -696,61 +590,30 @@ fn panpipe_uses_the_shovel_and_hollow_stone_key_on_their_native_tiles_and_opens_
     let backpack = carried(5)?;
     let decode_inventory = |entries| -> Result<_, String> {
         let inventory = oteryn_session::CharacterInventory {
-            main_backpack: Some(backpack),
-            entries,
-            equipment: Vec::new(),
+            main_backpack: Some(backpack), entries, equipment: Vec::new(),
         };
         let wire = encode_character_inventory_with_appearances(&inventory, false, true)
             .map_err(|error| format!("{error:?}"))?;
         decode_character_inventory_with_appearances(&wire, false, true)
             .map_err(|error| format!("{error:?}"))
     };
-    let view_at =
-        |position: ActorPosition, appearance, ordinal| -> Result<_, Box<dyn std::error::Error>> {
-            let approach = ActorPosition {
-                y: position.y - 1,
-                ..position
-            };
-            let mut snapshot = super::feature_local_world_view::live_snapshot(position.x);
-            snapshot.header.origin = approach;
-            snapshot.header.first_visible_floor = first_visible_floor_start(approach.floor);
-            snapshot.tiles[0].position = position;
-            snapshot.tiles[0].items[0].appearance_id = appearance;
-            snapshot.tiles[0].items[0].origin = MapOrigin::BaseOrdinal {
-                ordinal,
-                object_revision: 0,
-            };
-            let map_wire =
-                encode_world_map_snapshot(&snapshot).map_err(|error| format!("{error:?}"))?;
-            let mut view =
-                PlayView::new(TileCoord::new(approach.x, approach.y), approach.floor, &[])?;
-            view.set_live_map(
-                &decode_world_map_snapshot(&map_wire).map_err(|error| format!("{error:?}"))?,
-            )?;
-            Ok(view)
-        };
+    let view_at = |position: ActorPosition, appearance, ordinal| -> Result<_, Box<dyn std::error::Error>> {
+        let approach = ActorPosition { y: position.y - 1, ..position };
+        let mut snapshot = super::feature_local_world_view::live_snapshot(position.x);
+        snapshot.header.origin = approach;
+        snapshot.header.first_visible_floor = first_visible_floor_start(approach.floor);
+        snapshot.tiles[0].position = position;
+        snapshot.tiles[0].items[0].appearance_id = appearance;
+        snapshot.tiles[0].items[0].origin = MapOrigin::BaseOrdinal { ordinal, object_revision: 0 };
+        let map_wire = encode_world_map_snapshot(&snapshot).map_err(|error| format!("{error:?}"))?;
+        let mut view = PlayView::new(TileCoord::new(approach.x, approach.y), approach.floor, &[])?;
+        view.set_live_map(&decode_world_map_snapshot(&map_wire).map_err(|error| format!("{error:?}"))?)?;
+        Ok(view)
+    };
 
     for (item, position, appearance, ordinal) in [
-        (
-            shovel,
-            ActorPosition {
-                x: 32649,
-                y: 32093,
-                floor: 7,
-            },
-            606,
-            0,
-        ),
-        (
-            key,
-            ActorPosition {
-                x: 32643,
-                y: 32128,
-                floor: 8,
-            },
-            1631,
-            1,
-        ),
+        (shovel, ActorPosition { x: 32649, y: 32093, floor: 7 }, 606, 0),
+        (key, ActorPosition { x: 32643, y: 32128, floor: 8 }, 1631, 1),
     ] {
         let mut view = view_at(position, appearance, ordinal)?;
         let (link, mut commands, outbox) = play_channel();
@@ -760,34 +623,24 @@ fn panpipe_uses_the_shovel_and_hollow_stone_key_on_their_native_tiles_and_opens_
         assert!(link.inventory_select(item.handle));
         assert!(link.inventory_use_with());
         view.primary_click(TileCoord::new(position.x, position.y), &link)?;
-        assert!(
-            matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
+        assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
             if command.action == Action::UseOn(item.handle)
                 && matches!(command.target, Target::Object(_))
-                && command.selection.as_ref().is_some_and(|selection| selection.position == position))
-        );
+                && command.selection.as_ref().is_some_and(|selection| selection.position == position)));
         assert!(view.inputs.is_empty());
         assert!(commands.try_recv().is_err());
     }
 
-    let chest = ActorPosition {
-        x: 32644,
-        y: 32131,
-        floor: 8,
-    };
+    let chest = ActorPosition { x: 32644, y: 32131, floor: 8 };
     let view = view_at(chest, 2472, 1)?;
     let (link, mut commands, outbox) = play_channel();
     outbox.world_context_initialize(true, true);
-    let chest_menu = view
-        .world_context(TileCoord::new(chest.x, chest.y), &link)
-        .ok_or("Panpipe chest")?;
+    let chest_menu = view.world_context(TileCoord::new(chest.x, chest.y), &link).ok_or("Panpipe chest")?;
     assert!(view.world_context_choose(&link, &chest_menu, Action::Use));
-    assert!(
-        matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
+    assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
         if command.action == Action::Use
             && matches!(command.target, Target::Object(_))
-            && command.selection.as_ref().is_some_and(|selection| selection.position == chest))
-    );
+            && command.selection.as_ref().is_some_and(|selection| selection.position == chest)));
 
     let mut bag = carried(8)?;
     bag.appearance_id = 2853;
@@ -795,34 +648,20 @@ fn panpipe_uses_the_shovel_and_hollow_stone_key_on_their_native_tiles_and_opens_
     outbox.container_initialize(Some(ContainerViews::default()));
     assert!(link.inventory_select(bag.handle));
     assert!(link.inventory_open_container());
-    assert_eq!(
-        commands.try_recv()?,
-        crate::combat_input::PlayCommand::ContainerView(ContainerViewIntent::Open {
-            handle: bag.handle,
-            replace_view: None
-        })
-    );
+    assert_eq!(commands.try_recv()?, crate::combat_input::PlayCommand::ContainerView(
+        ContainerViewIntent::Open { handle: bag.handle, replace_view: None }
+    ));
 
     let entries = [(9, 3033, 2_u32), (10, 3050, 1), (11, 2953, 1)]
         .into_iter()
         .map(|(handle, appearance_id, count)| {
-            Ok(oteryn_session::ItemEntry {
-                appearance_id,
-                count: count.try_into()?,
-                ..carried(handle)?
-            })
+            Ok(oteryn_session::ItemEntry { appearance_id, count: count.try_into()?, ..carried(handle)? })
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
-    let reward = ContainerViews {
-        views: vec![ContainerView {
-            view_id: 1,
-            container_handle: bag.handle,
-            parent_handle: Some(backpack.handle),
-            capacity: 8,
-            entries,
-            browse: None,
-        }],
-    };
+    let reward = ContainerViews { views: vec![ContainerView {
+        view_id: 1, container_handle: bag.handle, parent_handle: Some(backpack.handle),
+        capacity: 8, entries, browse: None,
+    }] };
     let wire = encode_container_views_with_appearances(&reward, false, false, true)
         .map_err(|error| format!("{error:?}"))?;
     let decoded = decode_container_views_with_appearances(&wire, false, false, true)
@@ -844,16 +683,13 @@ fn stony_face_offerings_target_the_native_face_from_the_walkable_approach()
     };
     use std::num::NonZeroU64;
 
-    let face = ActorPosition {
-        x: 33776,
-        y: 32733,
-        floor: 2,
-    };
-    let approach = ActorPosition {
-        x: face.x + 2,
-        ..face
-    };
-    let mut view = PlayView::new(TileCoord::new(approach.x, approach.y), approach.floor, &[])?;
+    let face = ActorPosition { x: 33776, y: 32733, floor: 2 };
+    let approach = ActorPosition { x: face.x + 2, ..face };
+    let mut view = PlayView::new(
+        TileCoord::new(approach.x, approach.y),
+        approach.floor,
+        &[],
+    )?;
     let mut snapshot = super::feature_local_world_view::live_snapshot(face.x);
     snapshot.header.origin = approach;
     snapshot.header.first_visible_floor = first_visible_floor_start(approach.floor);
@@ -892,10 +728,7 @@ fn stony_face_offerings_target_the_native_face_from_the_walkable_approach()
         let Target::Object(object) = command.target else {
             return Err("the Stony Face must use its map placement".into());
         };
-        assert_eq!(
-            command.selection.ok_or("Stony Face selection")?.position,
-            face
-        );
+        assert_eq!(command.selection.ok_or("Stony Face selection")?.position, face);
         assert_eq!(object.expected_revision, 6);
         assert_eq!(object.placement.last(), Some(&2));
         assert!(view.inputs.is_empty());
@@ -1047,79 +880,6 @@ fn a_potion_aimed_at_the_own_character_is_drunk() -> Result<(), Box<dyn std::err
         let sent = drink(&super::super::mailbox::lock(&link.mailbox), command);
         assert_eq!(sent.action == Action::Use, drunk, "{sent:?}");
         assert_eq!(sent.target == Target::Item(item.handle), drunk, "{sent:?}");
-    }
-    Ok(())
-}
-
-/// A potion key set to "Use at cursor position", with the pointer on the player and on nothing.
-#[test]
-fn a_potion_key_at_the_cursor_drinks_on_oneself_and_asks_off_the_map()
--> Result<(), Box<dyn std::error::Error>> {
-    use super::super::feature_local_spell_action_bar::view::drink;
-    use crate::play::{BarAction, ItemUseMode};
-    let potion = crate::play::PreferenceStore::item_definition_ref(266).ok_or("no potion")?;
-    for (away, drunk) in [(0, true), (3, false)] {
-        let mut view = item_map_view()?;
-        let (link, mut commands, outbox) = play_channel();
-        outbox.targeting_initialize(true);
-        let mut item = carried(2)?;
-        item.item_definition_ref = potion.try_into()?;
-        outbox.inventory_initialize(
-            Some(oteryn_session::CharacterInventory {
-                main_backpack: Some(item),
-                ..Default::default()
-            }),
-            false,
-        );
-        outbox.hotkey_own_actor(Some(oteryn_session::WorldSpatialEntity {
-            motion: None,
-            display_name: None,
-            kind: oteryn_session::EntityKind::Player,
-            entity: oteryn_session::EntityRef {
-                identity: [3; 16],
-                generation: 1,
-            },
-            position: ActorPosition {
-                x: view.own.x,
-                y: view.own.y,
-                floor: view.floor,
-            },
-            detail: oteryn_session::EntityDetail::Actor {
-                direction: oteryn_session::StepDirection::South,
-                appearance_ref: 1,
-                health_percent: 100,
-            },
-        }));
-        assert!(link.assign_bar_action(
-            0,
-            BarAction::Use {
-                definition: item.item_definition_ref,
-                sub_type: None,
-                mode: ItemUseMode::CursorPosition,
-            }
-        ));
-        let tile = TileCoord::new(view.own.x, view.own.y + away);
-        let [x, y] = view.scene.view().tile_to_screen(tile);
-        view.creature_drag.pointer = Some((f64::from(x) + 1., f64::from(y) + 1.));
-        view.observe_bar_pointer(&link);
-        link.cast_spell_slot(NonZeroU32::MIN);
-        if drunk {
-            let crate::combat_input::PlayCommand::WorldContext(command) = commands.try_recv()?
-            else {
-                return Err("unexpected command".into());
-            };
-            let sent = drink(&super::super::mailbox::lock(&link.mailbox), command);
-            assert_eq!(sent.action, Action::Use);
-            assert_eq!(sent.target, Target::Item(item.handle));
-        } else {
-            assert!(commands.try_recv().is_err(), "used where there is no tile");
-            assert!(
-                super::super::mailbox::lock(&link.mailbox)
-                    .world_context
-                    .cancel_targeting(),
-                "the player picks the target"
-            );
-        }
     }
     Ok(())
 }
