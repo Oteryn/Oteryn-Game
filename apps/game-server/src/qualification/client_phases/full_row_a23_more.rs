@@ -116,7 +116,7 @@ pub(super) async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
     group(
         steps,
         clients,
-        "NODE_BOOT_P01_ACCOUNT",
+        "NODE_BOOT_C08_ACCOUNT",
         1000,
         "sweep-knight",
         &[
@@ -211,7 +211,7 @@ async fn cosmetics(steps: &mut Steps, clients: &SeamClients<'_>) {
     group(
         steps,
         clients,
-        "NODE_BOOT_P02_ACCOUNT",
+        "NODE_BOOT_S16A_ACCOUNT",
         1000,
         "sweep-knight",
         &[
@@ -256,7 +256,7 @@ async fn cosmetics(steps: &mut Steps, clients: &SeamClients<'_>) {
         group(
             steps,
             clients,
-            "NODE_BOOT_P02_ACCOUNT",
+            "NODE_BOOT_S16A_ACCOUNT",
             1000,
             "sweep-knight",
             &scrolls,
@@ -294,7 +294,7 @@ async fn cosmetics(steps: &mut Steps, clients: &SeamClients<'_>) {
     group(
         steps,
         clients,
-        "NODE_BOOT_P07_ACCOUNT",
+        "NODE_BOOT_C03_KNIGHT_ACCOUNT",
         1000,
         "sweep-knight",
         &[

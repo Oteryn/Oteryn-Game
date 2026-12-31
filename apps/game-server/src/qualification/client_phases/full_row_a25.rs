@@ -244,10 +244,7 @@ async fn mode(
         chase,
         secure: true,
     };
-    let expected = FightModes {
-        fight_mode: FightMode::Offensive,
-        ..sent
-    };
+    let expected = sent;
     let mut seen = Seen::start(client);
     let reply = client.session_mut().set_fight_modes(&sent).await?;
     seen.watch(client, SETTLE).await?;
@@ -266,7 +263,12 @@ async fn refusal(client: &mut DevClientSession, words: &str, text: &str, puff: b
         .copied()
         .ok_or("missing pre-cast vitals")?;
     let mut seen = Seen::start(client);
-    let reply = client.cast_spell(index, SpellTarget::None, false).await?;
+    use oteryn_dev_client::client_runtime::spell;
+    let mut feedback = spell::SpellFeedback::default();
+    let reply = spell::cast_selected(client.session_mut(), &mut feedback, index, false).await?;
+    if let Some(answer) = feedback.text() {
+        seen.answered(answer);
+    }
     seen.watch(client, SETTLE).await?;
     let after = client.actor_vitals().copied();
     let expected = match text {
@@ -470,7 +472,6 @@ async fn elements(steps: &mut Steps, clients: &SeamClients<'_>) {
             );
             character_prep::prepare_build(scoped, 1, 100, "rune-druid").await?;
             let mut seed = connect_world(scoped, 0xa7).await?;
-            character_prep::grant_premium(&seed).await?;
             character_prep::grant_items(&seed, &RUNES.map(|(_, id, ..)| (id, 2))).await?;
             harness_support::seed_logout(&mut seed).await?;
             drop(seed);

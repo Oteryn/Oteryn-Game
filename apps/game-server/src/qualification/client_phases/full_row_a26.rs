@@ -178,7 +178,7 @@ fn cases() -> TestResult<(usize, Vec<Case>)> {
         !rows.is_empty(),
         format!("expected populated page, saw {page}"),
     )?;
-    rows.sort_by_key(|r| match r.profile {
+    rows.sort_by_key(|r| (match r.profile {
         "low" => 0,
         "free" => 1,
         "knight" => 2,
@@ -187,7 +187,7 @@ fn cases() -> TestResult<(usize, Vec<Case>)> {
         "sweep-sorcerer" => 5,
         "sweep-druid" => 6,
         _ => 7,
-    });
+    }, r.profile));
     Ok((page, rows))
 }
 
@@ -206,7 +206,7 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
         .check("spell-fixtures", 120, async {
             let (world, items) = setup(clients)?;
             let selected = cases()?;
-            let mut slots = vec![(1, "NODE_BOOT_P02_ACCOUNT")];
+            let mut slots = Vec::new();
             if selected
                 .1
                 .iter()
@@ -228,6 +228,31 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
     };
     for group in rows.chunk_by(|a, b| a.profile == b.profile) {
         let Some(first) = group.first() else { continue };
+        let account = match first.profile {
+            "low" => "NODE_BOOT_S16A_ACCOUNT",
+            "free" => "NODE_BOOT_C20B_ACCOUNT",
+            "knight" => "NODE_BOOT_C08_ACCOUNT",
+            "caster" => "NODE_BOOT_C10_ACCOUNT",
+            "rune-druid" => "NODE_BOOT_C02_DRUID_ACCOUNT",
+            "rune-sorcerer" => "NODE_BOOT_C02_SORCERER_ACCOUNT",
+            "sweep-sorcerer" => "NODE_BOOT_C17B_ACCOUNT",
+            "sweep-druid" => "NODE_BOOT_C19B_DRUID_ACCOUNT",
+            "sweep-knight" => "NODE_BOOT_P02_ACCOUNT",
+            "sweep-monk" => "NODE_BOOT_C12_MONK_ACCOUNT",
+            "sweep-paladin" => "NODE_BOOT_C19B_PALADIN_ACCOUNT",
+            _ => "NODE_BOOT_P01_ACCOUNT",
+        };
+        let Some((accounts, characters)) = steps
+            .check(first.profile, 20, character_prep::dedicated_slots(&scope, &[(1, account)]))
+            .await
+        else {
+            continue;
+        };
+        let scope = SeamClients {
+            accounts: &accounts,
+            characters: &characters,
+            ..scope
+        };
         let Some(mut c) = steps
             .check(first.profile, 75, async {
                 let profile = first.profile;
@@ -238,12 +263,6 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
                     "knight" => (100, "knight"),
                     _ => (1000, profile),
                 };
-                if first.name == "wild-growth-vocation" {
-                    character_prep::prepare_build(&scope, 1, 100, "rune-druid").await?;
-                }
-                if profile == "sweep-paladin" && group.iter().any(|r| r.rune == 3182) {
-                    character_prep::prepare_build(&scope, 1, 100, "rune-sorcerer").await?;
-                }
                 if profile != "sweep-none" {
                     character_prep::prepare_build(&scope, 1, level, build).await?;
                 }
@@ -274,7 +293,7 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
                     }
                 }
                 let result: TestResult = async {
-                    if !matches!(profile, "free" | "low") {
+                    if matches!(profile, "sweep-druid" | "sweep-paladin") {
                         character_prep::grant_premium(&seed).await?;
                     }
                     require(

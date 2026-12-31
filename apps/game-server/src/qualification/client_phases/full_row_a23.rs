@@ -112,7 +112,10 @@ async fn group(
     let clients = &own.clients(scope);
     let ready = steps
         .check(account, 60, async {
-            character_prep::prepare_build(clients, 0, level, profile).await?;
+            // Monthly scroll batches continue on the already prepared account.
+            if !cases.first().is_some_and(|case| case.0.starts_with("day-")) {
+                character_prep::prepare_build(clients, 0, level, profile).await?;
+            }
             let mut grants = std::collections::BTreeMap::new();
             for case in cases {
                 *grants.entry(case.1).or_insert(0u32) += 1;
@@ -135,22 +138,27 @@ async fn group(
                 more::lake(clients).await?;
             }
             let mut seed = connect_character(clients, 0xa3, 0).await?;
-            if cases.iter().any(|c| c.0.starts_with("premium-"))
-                || (grants.contains_key(&16252) && !cases.iter().any(|c| c.0 == "free-outfit"))
-            {
-                character_prep::grant_premium(&seed).await?;
-            }
             let result =
                 character_prep::grant_items(&seed, &grants.into_iter().collect::<Vec<_>>()).await;
             harness_support::seed_logout(&mut seed).await?;
             drop(seed);
-            result?;
-            connect_character(clients, 0xa3, 0).await
+            Ok(result)
         })
         .await;
-    let Some(mut client) = ready else { return };
+    let Some(grant) = ready else { return };
+    steps.check(account, 10, async { grant }).await;
+    let mut session = None;
     for case in cases {
-        steps
+        let Some(mut client) = (match session.take() {
+            Some(client) => Some(client),
+            None => steps
+                .check(account, 20, connect_character(clients, 0xa3, 0))
+                .await,
+        }) else {
+            steps.blocked(&[case.0], "character connection");
+            continue;
+        };
+        let passed = steps
             .check(
                 case.0,
                 if case.0.starts_with("ground-") || matches!(case.1, 3577 | 9016 | 6578) {
@@ -169,10 +177,19 @@ async fn group(
                 },
             )
             .await;
+        if passed.is_some() {
+            session = Some(client);
+        } else {
+            steps
+                .check("logout", 15, harness_support::seed_logout(&mut client))
+                .await;
+        }
     }
-    steps
-        .check("logout", 15, harness_support::seed_logout(&mut client))
-        .await;
+    if let Some(mut client) = session {
+        steps
+            .check("logout", 15, harness_support::seed_logout(&mut client))
+            .await;
+    }
 }
 
 async fn check_use(client: &mut DevClientSession, case: &Case) -> TestResult {
@@ -883,13 +900,6 @@ async fn stations(steps: &mut Steps, scope: &SeamClients<'_>, stations: &[Statio
     if steps
         .check("vessels-and-weapons", 60, async {
             character_prep::prepare_build(clients, 0, 1000, "sweep-paladin").await?;
-            if stations.iter().any(|s| s.0 == "tub-empty") {
-                let mut seed = connect_character(clients, 0xa3, 0).await?;
-                let grant = character_prep::grant_item(&seed, 26076, 1).await;
-                harness_support::seed_logout(&mut seed).await?;
-                drop(seed);
-                grant?;
-            }
             let mut seed = connect_character(clients, 0xa3, 0).await?;
             let mut items = stations.iter().map(|s| (s.1, 1)).collect::<Vec<_>>();
             items.sort_unstable();
@@ -902,6 +912,16 @@ async fn stations(steps: &mut Steps, scope: &SeamClients<'_>, stations: &[Statio
         .is_none()
     {
         return;
+    }
+    if stations.iter().any(|s| s.0 == "tub-empty") {
+        steps
+            .check("tub-vessel", 20, async {
+                let mut seed = connect_character(clients, 0xa3, 0).await?;
+                let grant = character_prep::grant_item(&seed, 26076, 1).await;
+                harness_support::seed_logout(&mut seed).await?;
+                grant
+            })
+            .await;
     }
     for (s, site) in stations.iter().zip(found) {
         if matches!(s.0, "exercise-interrupt" | "exercise-stop") {

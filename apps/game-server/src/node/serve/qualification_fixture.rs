@@ -1110,9 +1110,12 @@ async fn prepare_build(
             .map_err(qualification_build::debug)?;
             if !matches!(
                 uuid_text(record.account_id.as_bytes()).as_str(),
-                "01934f10-7c00-7000-8000-000000000004" | "01934f10-7c00-7000-8000-000000000023"
+                "01934f10-7c00-7000-8000-000000000004"
+                    | "01934f10-7c00-7000-8000-000000000023"
+                    | "01934f10-7c00-7000-8000-000000000094"
+                    | "01934f10-7c00-7000-8000-000000000095"
             ) {
-                return Err("qualification Premium requires the I07 or G23 fixture account".into());
+                return Err("qualification Premium requires an approved fixture account".into());
             }
             return grant_premium(root, premium, *record.account_id.as_bytes(), deadline).await;
         }
@@ -1597,6 +1600,7 @@ async fn prepare_items(
     let index = native
         .item_index()
         .ok_or("qualification Item index missing")?;
+    let mut unknown = Vec::new();
     for (ordinal, &(id, quantity)) in item_ids.iter().enumerate() {
         let key = format!("oteryn:item.tibia.i{id}");
         let definition = TypedDefinitionRef {
@@ -1624,6 +1628,10 @@ async fn prepare_items(
         }
         let item = generation_item_facts(native, &definition)
             .map_err(|error| format!("qualification Item {key}: {error:?}"))?;
+        if exact && item.stack == crate::durability::item_transfer::ItemStackClass::Unknown {
+            unknown.push(id);
+            continue;
+        }
         let pieces = if exact {
             let stackable =
                 item.stack != crate::durability::item_transfer::ItemStackClass::NonStackable;
@@ -1668,8 +1676,13 @@ async fn prepare_items(
                 quest_transition: None,
                 key_number: None,
             };
-            mint_fixture_item(root, authority, proof, fence, native, deadline, request).await?;
+            mint_fixture_item(root, authority, proof, fence, native, deadline, request)
+                .await
+                .map_err(|error| format!("qualification Item {id}: {error}"))?;
         }
+    }
+    if !unknown.is_empty() {
+        return Err(format!("qualification Item {unknown:?}: UnknownStackClass").into());
     }
     Ok(())
 }
