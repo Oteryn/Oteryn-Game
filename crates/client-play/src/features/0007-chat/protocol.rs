@@ -43,7 +43,7 @@ impl crate::play::PlayLink {
     ) {
         let outbox = Outbox(self.mailbox.clone());
         if let Some(completion) = completion {
-            outbox.chat_composer_result(intent, completion, outcome);
+            outbox.chat_composer_result(completion, outcome);
         } else {
             outbox.chat_result(intent, outcome);
         }

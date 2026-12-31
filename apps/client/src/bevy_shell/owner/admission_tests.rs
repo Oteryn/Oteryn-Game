@@ -201,23 +201,28 @@ fn authorize_enters_with_the_typed_character_name() -> TestResult {
     test_thread(|| {
         let stack = Stack::start_training()?;
         let mut owner = sign_in_with_character(&stack, " bo ")?;
+        assert_eq!(
+            owner.scope.character,
+            oteryn_platform_client::native_login::parse_uuid_v7(EXPLICIT_CHARACTER)
+        );
         owner.finish_play(PlayEnd::LoggedOut);
         poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
         let picker = owner.selection.pending().ok_or("post-logout picker")?;
-        assert_eq!(picker.preselect, EXPLICIT_CHARACTER);
+        assert_eq!(picker.preselect, "");
         owner.close();
         stack.finish();
         Ok(())
     })
 }
 
+/// The preselection belongs to the login: the list after a logout is for any character.
 #[test]
-fn authorize_post_logout_rejects_different_pick_before_ticket() -> TestResult {
+fn authorize_post_logout_enters_with_a_different_character() -> TestResult {
     authorize_post_logout(false)
 }
 
 #[test]
-fn authorize_refreshed_roster_refuses_missing_explicit_id_before_ticket() -> TestResult {
+fn authorize_post_logout_enters_when_the_login_character_is_gone() -> TestResult {
     authorize_post_logout(true)
 }
 
@@ -233,7 +238,7 @@ fn authorize_post_logout(remove_explicit: bool) -> TestResult {
         owner.finish_play(PlayEnd::LoggedOut);
         poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
         let picker = owner.selection.pending().ok_or("post-logout picker")?;
-        assert_eq!(picker.preselect, EXPLICIT_CHARACTER);
+        assert_eq!(picker.preselect, "");
         let characters: Vec<_> = picker
             .rows
             .iter()
@@ -268,19 +273,11 @@ fn authorize_post_logout(remove_explicit: bool) -> TestResult {
         assert!(owner.selection.respond(picker.id, different));
         poll_authorize_until(&mut owner, |owner| owner.phase != Phase::Entering)?;
 
-        assert_eq!(ticket_requests(&stack), 1, "ticket issued after logout");
-        assert_eq!(owner.phase, Phase::Offline);
-        let error = if remove_explicit {
-            crate::GameplayEntryError::PreselectedCharacterUnavailable
-        } else {
-            crate::GameplayEntryError::Rejected(
-                oteryn_platform_client::native_login::PublicClass::RetryLogin,
-            )
-        };
-        assert!(
-            owner.status.ends_with(&error_text(error)),
-            "{}",
-            owner.status
+        assert_eq!(owner.phase, Phase::Playing, "{}", owner.status);
+        assert_eq!(ticket_requests(&stack), 2);
+        assert_eq!(
+            owner.scope.character,
+            oteryn_platform_client::native_login::parse_uuid_v7(ARI)
         );
         owner.close();
         stack.finish();

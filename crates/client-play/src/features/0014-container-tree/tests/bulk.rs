@@ -342,9 +342,9 @@ fn move_contents_during_a_step_goes_out_after_its_answer() -> Result<(), Box<dyn
         views: vec![view(0, 10, vec![item])?, view(1, 20, vec![])?],
     }));
     assert!(link.container_activate(0));
-    assert!(link.try_ordered_step(StepDir::East));
+    assert!(link.try_ordered_step(crate::input::StepDir::East));
     let step = commands.try_recv()?;
-    assert_eq!(link.fixture_step_command(step), Some(StepDir::East));
+    assert_eq!(link.fixture_step_command(step), Some(crate::input::StepDir::East));
     assert!(link.container_move_all_to(1));
     let _ = link.poll();
     assert!(commands.try_recv().is_err(), "the step is unanswered");

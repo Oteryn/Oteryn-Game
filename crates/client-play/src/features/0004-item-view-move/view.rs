@@ -5,7 +5,7 @@ impl crate::play::PlayLink {
     #[cfg(bevy_shell)]
     pub fn item_notices(&self) -> [Option<String>; 5] {
         use oteryn_client_ui::localization::tr;
-        const SILENT: [&str; 6] = [
+        const SILENT: [&str; 7] = [
             "Item moved",
             "Moving container contents; stops at the first refusal",
             "Sort accepted",

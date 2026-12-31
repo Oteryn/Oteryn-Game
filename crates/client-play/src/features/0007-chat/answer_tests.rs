@@ -14,49 +14,37 @@ fn chat_answer(disposition: oteryn_session::ChatDisposition) -> oteryn_session::
 
 #[test]
 fn each_of_two_quick_channel_lines_shows_its_refusal() {
-    use oteryn_client_runtime::chat_private_channel::PrivateChannelIntent;
-    use oteryn_session::{ChatDisposition, ChatIntent, ChatRoom};
-    let room = ChatIntent::Room {
-        room: ChatRoom::Help,
-        text: "hello".into(),
-    };
-    let private = ChatIntent::PrivateChannel(PrivateChannelIntent::Say {
-        channel_id: 100,
-        text: "hello".into(),
-    });
-    for intent in [room, private] {
-        for order in [
-            [ChatDisposition::Ok, ChatDisposition::Exhausted],
-            [ChatDisposition::Exhausted, ChatDisposition::Ok],
-        ] {
-            let (link, _commands, outbox) = play_channel();
-            {
-                // Another window waits for its own answer and holds a refused draft.
-                let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
-                mailbox.chat.pending = true;
-                mailbox.chat_public.text = "hello".into();
-                mailbox.chat_public.pending = true;
-                mailbox.chat_private.pending = true;
-                mailbox.chat_private.pending_intent =
-                    Some(oteryn_client_ui::chat_private_channel::Intent::Invite);
-            }
-            for disposition in order {
-                outbox.chat_composer_result(
-                    &intent,
-                    &crate::combat_input::ChatCompletion::default(),
-                    &chat_answer(disposition),
-                );
-            }
-            let mailbox = crate::play::mailbox::lock(&link.mailbox);
-            assert_eq!(
-                mailbox.chat.feedback.as_deref(),
-                Some("Wait 9 seconds before speaking")
-            );
-            assert!(!mailbox.chat.pending);
-            assert_eq!(mailbox.chat_public.text, "hello");
-            assert!(mailbox.chat_public.pending && mailbox.chat_private.pending);
-            assert!(mailbox.chat_private.pending_intent.is_some());
+    use oteryn_session::ChatDisposition;
+    for order in [
+        [ChatDisposition::Ok, ChatDisposition::Exhausted],
+        [ChatDisposition::Exhausted, ChatDisposition::Ok],
+    ] {
+        let (link, _commands, outbox) = play_channel();
+        {
+            // Another window waits for its own answer and holds a refused draft.
+            let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+            mailbox.chat.pending = true;
+            mailbox.chat_public.text = "hello".into();
+            mailbox.chat_public.pending = true;
+            mailbox.chat_private.pending = true;
+            mailbox.chat_private.pending_intent =
+                Some(oteryn_client_ui::chat_private_channel::Intent::Invite);
         }
+        for disposition in order {
+            outbox.chat_composer_result(
+                &crate::combat_input::ChatCompletion::default(),
+                &chat_answer(disposition),
+            );
+        }
+        let mailbox = crate::play::mailbox::lock(&link.mailbox);
+        assert_eq!(
+            mailbox.chat.feedback.as_deref(),
+            Some("Wait 9 seconds before speaking")
+        );
+        assert!(!mailbox.chat.pending);
+        assert_eq!(mailbox.chat_public.text, "hello");
+        assert!(mailbox.chat_public.pending && mailbox.chat_private.pending);
+        assert!(mailbox.chat_private.pending_intent.is_some());
     }
 }
 

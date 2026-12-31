@@ -35,6 +35,7 @@ fn analyser_dedicated_activity_views_chart_confirmed_wire_facts()
     Ok(())
 }
 
+#[cfg(bevy_shell)]
 #[test]
 fn a_handoff_and_a_recovery_keep_the_remembered_analyser_settings()
 -> Result<(), Box<dyn std::error::Error>> {

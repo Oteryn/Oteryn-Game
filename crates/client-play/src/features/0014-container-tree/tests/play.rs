@@ -231,10 +231,6 @@ include!("bulk.rs");
 #[path = "bulk_session.rs"]
 mod bulk_session;
 
-mod bulk {
-    include!("bulk.rs");
-}
-
 #[test]
 fn container_action_slot_opens_and_closes_the_assigned_handle()
 -> Result<(), Box<dyn std::error::Error>> {

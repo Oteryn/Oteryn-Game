@@ -17,7 +17,6 @@ impl Outbox {
     }
     pub(in crate::play) fn chat_composer_result(
         &self,
-        intent: &oteryn_session::ChatIntent,
         completion: &crate::combat_input::ChatCompletion,
         outcome: &oteryn_session::ChatOutcome,
     ) {

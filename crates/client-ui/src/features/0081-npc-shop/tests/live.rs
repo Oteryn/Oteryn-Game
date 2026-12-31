@@ -157,7 +157,7 @@ fn gold_projection_distinguishes_negotiation_and_live_balances() {
     );
     shop.resources_selected = true;
     assert!(!shop.text().contains("unavailable"));
-    shop.balances = Some(ResourceBalances {
+    shop.balances = Some(resources::ResourceBalances {
         carried_gold: 75,
         bank_gold: 100,
         ..Default::default()

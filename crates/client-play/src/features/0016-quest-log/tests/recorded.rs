@@ -38,6 +38,20 @@ async fn revision(link: &PlayLink, wanted: u64) -> Result<(), Error> {
     .await?;
     Ok(())
 }
+/// Asks as soon as the server's budget of two requests a second allows it.
+async fn ask(link: &PlayLink, query: &QuestLogQuery) -> Result<(), Error> {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            link.quest_request(query);
+            if !link.quest_panel().request_busy {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await?;
+    Ok(())
+}
 #[test]
 fn quest_log_recorded_domain_16_frames_reach_the_play_panel() -> Result<(), Error> {
     let runtime = oteryn_client_runtime::ClientRuntime::new()?;
@@ -73,18 +87,26 @@ fn quest_log_recorded_domain_16_frames_reach_the_play_panel() -> Result<(), Erro
         assert!(link.quest_input(&[open]));
         revision(&link, 1).await?;
         assert!(panel_text(&link.quest_panel()).contains("Quest 1"));
-        link.quest_request(&QuestLogQuery::Quest { quest_index: 1 });
+        ask(&link, &QuestLogQuery::Quest { quest_index: 1 }).await?;
         revision(&link, 2).await?;
         let text = panel_text(&link.quest_panel());
         assert!(text.contains("The tower"));
         assert!(text.contains("Find the key."));
-        link.quest_request(&tracking_query(&link.quest_panel()).ok_or("tracking control")?);
+        ask(
+            &link,
+            &tracking_query(&link.quest_panel()).ok_or("tracking control")?,
+        )
+        .await?;
         revision(&link, 3).await?;
         assert!(panel_text(&link.quest_panel()).contains("Tracked quests (1/10)"));
-        link.quest_request(&tracking_query(&link.quest_panel()).ok_or("untrack control")?);
+        ask(
+            &link,
+            &tracking_query(&link.quest_panel()).ok_or("untrack control")?,
+        )
+        .await?;
         revision(&link, 4).await?;
         assert!(link.quest_panel().state.log.tracked.is_empty());
-        link.quest_request(&QuestLogQuery::Quest { quest_index: 99 });
+        ask(&link, &QuestLogQuery::Quest { quest_index: 99 }).await?;
         assert_eq!(
             link.quest_panel().state.refusal,
             Some(QuestRefusal::UnknownQuest)

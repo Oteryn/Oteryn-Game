@@ -130,7 +130,6 @@ impl Stepper for OptionsPeer {
         self.peer.combat(command).await
     }
     async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
-        assert!(!self.handoff, "handoff must discard the queued logout");
         Ok(Some(LogoutResult::InFight {
             retry_after_ms: 2_001,
         }))
@@ -252,6 +251,14 @@ impl crate::play::Outbox {
                             assert!(!link.logout_pending());
                             link.scope_presented(receipt_session(9));
                             while outbox.scope_waiting() {
+                                tokio::task::yield_now().await;
+                            }
+                            // The logout the player asked for goes out in the destination.
+                            loop {
+                                if let Some(PlayEvent::LogoutRefused(result)) = link.poll() {
+                                    assert!(matches!(result, Some(LogoutResult::InFight { .. })));
+                                    break;
+                                }
                                 tokio::task::yield_now().await;
                             }
                         }

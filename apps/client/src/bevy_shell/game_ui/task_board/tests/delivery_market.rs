@@ -61,6 +61,8 @@ fn click(app: &mut App, label: &str, button: PointerButton) -> TestResult {
     app.world_mut().flush();
     if button == PointerButton::Secondary && label.starts_with("Item") {
         choose(app, "Show in Market")?;
+        // The closed menu fences the window below until its frame ends.
+        app.update();
     }
     Ok(())
 }
