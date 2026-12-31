@@ -188,13 +188,15 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 }
                 4 => Some(Intent::Completion(AchievementCompletion::Completed)),
                 5 => Some(Intent::Completion(AchievementCompletion::Incomplete)),
-                1 if !panel.catalog.enabled => Some(Intent::Previous),
-                2 if !panel.catalog.enabled => Some(Intent::Next),
+                // The buttons turn the pages of the list on the screen: the full one, or the one
+                // page of the server while there is none.
+                1 if !panel.catalog.ready && !panel.catalog.enabled => Some(Intent::Previous),
+                2 if !panel.catalog.ready && !panel.catalog.enabled => Some(Intent::Next),
                 1 => {
                     panel.catalog.page = panel.catalog.page.saturating_sub(1);
                     None
                 }
-                2 if panel
+                2 if panel.catalog.ready && panel
                     .catalog
                     .page
                     .saturating_add(1)

@@ -8,8 +8,8 @@ pub struct ArenaPanel {
     pub pending: Option<Intent>,
     /// The pending request is the automatic Drome status poll, not a click.
     pub polling: bool,
-    /// The click made during an automatic poll, sent once the poll is answered.
-    pub queued: Option<Intent>,
+    /// The clicks made during an automatic poll, sent one by one once the poll is answered.
+    pub queued: std::collections::VecDeque<Intent>,
     pub challenges: Vec<ArenaChallenge>,
     pub result: Option<ArenaResult>,
     pub drome: Option<DromeReply>,
@@ -24,7 +24,7 @@ impl ArenaPanel {
     pub fn request_dropped(&mut self) -> bool {
         let open = self.pending.take().is_some();
         let polled = std::mem::take(&mut self.polling);
-        let clicked = self.queued.take().is_some();
+        let clicked = !std::mem::take(&mut self.queued).is_empty();
         clicked || (open && !polled)
     }
 
@@ -33,7 +33,7 @@ impl ArenaPanel {
         self.hazards = Default::default();
         self.hazards_received_at = None;
         self.polling = false;
-        self.queued = None;
+        self.queued.clear();
         if self.pending.take().is_some() {
             self.feedback = Some(tr!("The session has ended"));
         }

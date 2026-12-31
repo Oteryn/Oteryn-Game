@@ -1,6 +1,6 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{PlayLink, mailbox::lock};
-use oteryn_client_ui::arena::{Intent, request};
+use oteryn_client_ui::arena::{Intent, request, request_queued};
 use oteryn_input_actions::NormalizedInputEvent;
 impl PlayLink {
     pub fn arena_request(&self, intent: Intent) {
@@ -26,10 +26,8 @@ impl PlayLink {
     pub(in crate::play) fn arena_refresh(&self, now: std::time::Instant) {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.arena;
-        if panel.pending.is_none()
-            && let Some(intent) = panel.queued.take()
-        {
-            if let Some(command) = request(panel, intent)
+        if panel.pending.is_none() && !panel.queued.is_empty() {
+            if let Some(command) = request_queued(panel)
                 && self.commands.send(PlayCommand::Feature(command)).is_err()
             {
                 panel.pending = None;

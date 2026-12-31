@@ -234,6 +234,9 @@ impl HostOwner {
         }
         play.view.observe_creature_pointer(&routed);
         play.view.observe_bar_pointer(&play.link);
+        // A default key that the player gave away or that has no action says nothing to the
+        // handlers below, but the item hotkeys name the function keys themselves.
+        let unused = routed.is_empty() && custom.is_empty();
         let mut hotkey_options = false;
         for action in custom {
             match &action {
@@ -261,6 +264,19 @@ impl HostOwner {
         let pressed: Vec<_> = routed
             .iter()
             .filter(|event| controls.contains(event))
+            .cloned()
+            .collect();
+        let own_keys = if unused { &controls } else { &pressed };
+        let item_keys: Vec<_> = own_keys
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    NormalizedInputEvent::Key { code, modifiers, .. }
+                        if (58..=69).contains(&code.get())
+                            && *modifiers == oteryn_input_actions::Modifiers::NONE
+                )
+            })
             .cloned()
             .collect();
         if play.link.custom_hotkeys_input(&pressed)
@@ -351,7 +367,9 @@ impl HostOwner {
             || play.link.house_move_out_input(&routed)
             || play.link.house_transfer_input(&routed)
             || play.link.hireling_input(&routed)
-            || play.link.hotkey_equip_input(&routed)
+            || play.link.hotkey_equip_input(&item_keys)
+            || (oteryn_client_ui::hotkey_equip::open_key(&routed)
+                && play.link.hotkey_equip_input(&routed))
             || play.link.potion_durations_input(&routed)
         {
             return;
