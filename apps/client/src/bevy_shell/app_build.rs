@@ -113,10 +113,8 @@ pub(super) fn build_app(
     #[cfg(feature = "live-ui")]
     if !options.no_gui && !options.smoke {
         ui::toolbar::editor::install(&mut app);
-    }
-    #[cfg(feature = "dev-remote")]
-    if !options.no_gui && !options.smoke {
-        dev_remote::install(&mut app, |name| std::env::var(name).ok());
+        #[cfg(feature = "dev-tools")]
+        dev_tools::install(&mut app);
     }
     app.add_plugins(diagnostics::DiagnosticsPlugin);
     if !options.no_gui && !options.smoke {

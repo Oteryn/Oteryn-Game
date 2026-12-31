@@ -1,22 +1,17 @@
 use super::*;
-use bevy::remote::http::{HostAddress, HostPort};
 use serde_json::json;
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
 
-fn app(port: Option<&str>) -> App {
+fn app() -> App {
     let mut app = App::new();
-    app.insert_sub_app(RenderApp, SubApp::new());
-    install(&mut app, |name| {
-        assert_eq!(name, PORT_ENV);
-        port.map(str::to_owned)
-    });
+    install(&mut app, &mut RemoteMethods::new());
     app
 }
 
 /// The app of an offline game screen, without a login.
 fn playing() -> Result<App, Box<dyn std::error::Error>> {
-    let mut app = app(Some("4000"));
+    let mut app = app();
     let mut owner = HostOwner::new(None)?;
     let (link, _commands, _events) = crate::play::play_channel();
     owner.preview_hud(link)?;
@@ -25,45 +20,8 @@ fn playing() -> Result<App, Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn nothing_listens_without_a_usable_port() {
-    for port in [None, Some(""), Some("0"), Some("70000"), Some("0.0.0.0:80")] {
-        let app = app(port);
-        assert!(!app.is_plugin_added::<RemotePlugin>(), "{port:?}");
-        assert!(!app.is_plugin_added::<RemoteHttpPlugin>(), "{port:?}");
-        assert!(!app.world().contains_resource::<HostAddress>(), "{port:?}");
-    }
-}
-
-#[test]
-fn only_loopback_and_only_the_main_world_are_served() {
-    let app = app(Some("4000"));
-    let world = app.world();
-    assert!(world.resource::<HostAddress>().0.is_loopback());
-    assert_eq!(world.resource::<HostPort>().0, 4000);
-    let render = app.sub_app(RenderApp).world();
-    assert!(!render.contains_resource::<HostAddress>());
-    assert!(!render.contains_resource::<RemoteMethods>());
-}
-
-#[test]
-fn only_the_interface_methods_are_offered() {
-    let app = app(Some("4000"));
-    let mut methods = app.world().resource::<RemoteMethods>().methods();
-    methods.sort();
-    assert_eq!(
-        methods,
-        [
-            "world.get_components",
-            "world.list_components",
-            "world.mutate_components",
-            "world.query"
-        ]
-    );
-}
-
-#[test]
 fn the_login_screen_is_not_served() -> Checked {
-    let mut app = app(Some("4000"));
+    let mut app = app();
     let request = json!({ "data": { "components": [Text::type_path()] } });
     let world = app.world_mut();
     assert!(query(In(Some(request.clone())), world).is_err());
