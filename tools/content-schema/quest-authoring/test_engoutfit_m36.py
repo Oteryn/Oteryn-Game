@@ -34,7 +34,10 @@ class RockSteady(unittest.TestCase):
             self.assertEqual((state['minimum'], state['set']), (before, after))
             self.assertEqual(row['topic'], topic)
             self.assertEqual(row['take'], [] if item is None else [{'item': f'oteryn:item.tibia.i{item}', 'count': 1}])
-            self.assertTrue(all('rock_steady.lua' in s for s in row['sources']))
+            self.assertTrue(all(
+                'rock_steady.lua' in s or s == 'https://tibia.fandom.com/wiki/Spolium_Profundis'
+                for s in row['sources']
+            ))
         self.assertEqual(rows['m36-rock-steady-weapon']['outfit'], {'outfit': 'oteryn:outfit.deepling', 'addons': 1})
         declared = [r for r in document['tracks'] if r['key'] == rows['m36-rock-steady-start']['storage'][0]['track']]
         self.assertEqual(len(declared), 1)

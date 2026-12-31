@@ -316,8 +316,16 @@ def validate_effects(callback, context):
     allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport', 'paired_transform', 'shared_latch', 'scene', 'base_vocation', 'teleport_effect', 'failure_teleport_effect', 'player_speech', 'return_home',
                'source_appearance', 'item_reward', 'mount_filtered_rewards',
                'item_reward_per_use', 'item_reward_cooldown', 'requires_boss_ready',
-               'timed_obstruction'}
+               'timed_obstruction', 'step_in_transition'}
     fields(effects, set(), allowed, context + ': effects')
+    if 'step_in_transition' in effects:
+        # A step-in portal names its landing twice: for the callback and for the paced step.
+        transition = effects['step_in_transition']
+        fields(transition, {'teleport'}, {'teleport'}, context + ': step_in_transition')
+        fields(transition['teleport'], {'destination'}, {'destination'}, context + ': step_in_transition')
+        require(callback['trigger'] == 'step_in'
+                and transition['teleport']['destination'] == callback.get('teleport'),
+                context + ': invalid step_in_transition')
     require(type(effects.get('item_reward_per_use', False)) is bool,
             context + ': invalid item_reward_per_use')
     require(effects.get('requires_boss_ready') is None or valid_key(effects['requires_boss_ready']),
