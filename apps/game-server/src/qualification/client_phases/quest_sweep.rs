@@ -564,6 +564,7 @@ struct Journey<'a, 'scope> {
     items: &'a crate::content::item_ref::ItemDefinitionIndex,
     client: &'a mut DevClientSession,
     last_journal_query: &'a mut Option<tokio::time::Instant>,
+    cue_failures: usize,
     reconnect: bool,
     /// Foreign-quest tracks an isolated run seeded and `run_entry` has yet to put back. `run`
     /// owns it, so a step cancelled by its deadline or a lost session cannot drop it.
@@ -609,10 +610,18 @@ impl Journey<'_, '_> {
         .map_err(|error| format!("quest-list-command-{error:?}"))?;
         // connection/routing/quest_log.rs:21 admits two reads per one-second sliding window.
         if let Some(previous) = *self.last_journal_query {
-            tokio::time::sleep_until(previous + Duration::from_millis(550)).await;
+            self.client
+                .service_liveness(
+                    (previous + Duration::from_millis(550))
+                        .saturating_duration_since(tokio::time::Instant::now()),
+                )
+                .await?;
         }
         *self.last_journal_query = Some(tokio::time::Instant::now());
+        let mut seen = seen::Seen::start(self.client);
         let reply = wire::send(self.client.session_mut(), &command).await?;
+        seen.note(&self.client.take_events());
+        evidence(&format!("quest_journal seen={seen:?}"));
         if reply.status != CommandStatus::Accepted {
             return Err("quest-list-refused".into());
         }
@@ -714,10 +723,7 @@ impl Journey<'_, '_> {
     }
 
     async fn relocate(&mut self, start: TilePos) -> TestResult {
-        let (result, _, _, _) = fixture_logout_retrying_busy(self.client).await?;
-        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err("placement-logout-refused".into());
-        }
+        harness_support::seed_logout(self.client).await?;
         character_prep::place_released_character(
             self.clients,
             self.fixture_index,
@@ -838,6 +844,7 @@ impl Journey<'_, '_> {
             ..attack::FightModes::DEFAULT
         };
         self.client.session_mut().set_fight_modes(&modes).await?;
+        let mut combat = seen::Seen::start(self.client);
         let mut seen = false;
         let mut attacked = false;
         let deadline = tokio::time::Instant::now() + KILL_WINDOW;
@@ -845,7 +852,7 @@ impl Journey<'_, '_> {
             self.client
                 .service_liveness(Duration::from_millis(100))
                 .await?;
-            self.client.take_events();
+            combat.note(&self.client.take_events());
             verdict::Harness::global().progress("quest-sweep-kill");
             let visible = self
                 .client
@@ -870,6 +877,7 @@ impl Journey<'_, '_> {
             }
         }
         let _ = self.client.session_mut().attack_target(None).await;
+        evidence(&format!("quest_kill quest={quest} seen={combat:?}"));
         let after = goal["advance_gate_to"].as_i64().unwrap_or(gate_value);
         self.await_tracks(
             &BTreeMap::from([(track.to_owned(), maximum), (gate.to_owned(), after)]),
@@ -878,15 +886,23 @@ impl Journey<'_, '_> {
         .await
     }
 
-    async fn use_object(&mut self, placement: u64) -> TestResult<UseDisposition> {
+    async fn use_object(&mut self, placement: u64, trigger: &str) -> TestResult<UseDisposition> {
         let mut key = self.world.base().digest().to_vec();
         key.extend_from_slice(&placement.to_be_bytes());
-        Ok(self
-            .client
-            .session_mut()
-            .use_object(&key, 0)
-            .await?
-            .disposition)
+        self.client.service_liveness(USE_PACE).await?;
+        let seen = seen::Seen::start(self.client);
+        let reply = self.client.session_mut().use_object(&key, 0).await?;
+        interaction_sweep::observe(
+            self.client,
+            self.world,
+            placement,
+            trigger,
+            true,
+            seen,
+            &mut self.cue_failures,
+        )
+        .await?;
+        Ok(reply.disposition)
     }
 
     async fn use_terrain_tool(&mut self, placement: u64, tools: &[Value]) -> TestResult {
@@ -931,11 +947,23 @@ impl Journey<'_, '_> {
         };
         let payload =
             wire::encode_item_use_intent(&intent).map_err(|error| format!("{error:?}"))?;
+        self.client.service_liveness(USE_PACE).await?;
+        let seen = seen::Seen::start(self.client);
         let result = self
             .client
             .session_mut()
             .world_context_use(&payload)
             .await?;
+        interaction_sweep::observe(
+            self.client,
+            self.world,
+            placement,
+            "tool",
+            true,
+            seen,
+            &mut self.cue_failures,
+        )
+        .await?;
         let disposition = crate::qualification::decode_use_reply(&result.payload)
             .map_err(|error| format!("{error:?}"))?;
         if result.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
@@ -1025,7 +1053,8 @@ impl Journey<'_, '_> {
         actor: oteryn_dev_client::EntityRef,
         message: &str,
     ) -> TestResult<Vec<String>> {
-        tokio::time::sleep(TALK_PACE).await;
+        self.client.service_liveness(TALK_PACE).await?;
+        let mut seen = seen::Seen::start(self.client);
         let result = npc_shop::talk(
             self.client.session_mut(),
             &npc_service::NpcTalkIntent {
@@ -1044,6 +1073,19 @@ impl Journey<'_, '_> {
             .await?;
         let conversation = npc_service::decode_npc_conversation(&delta.payload)
             .map_err(|error| format!("npc-conversation-{error:?}"))?;
+        seen.note(&self.client.take_events());
+        for line in &conversation.lines {
+            seen.answered(line.clone());
+        }
+        if seen.is_empty() {
+            evidence(&format!(
+                "UNEXPLAINED_SILENCE talk actor={actor:?} position={:?} message={message:?}",
+                self.client.world_spatial().actor_position
+            ));
+        }
+        evidence(&format!(
+            "quest_talk actor={actor:?} message={message:?} seen={seen:?}"
+        ));
         Ok(conversation.lines)
     }
 
@@ -1071,10 +1113,7 @@ impl Journey<'_, '_> {
                     .or_default()
                     .insert(key.clone(), value);
             }
-            let (result, _, _, _) = fixture_logout_retrying_busy(self.client).await?;
-            if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-                return Err("classic-seed-logout-refused".into());
-            }
+            harness_support::seed_logout(self.client).await?;
             self.reconnect = true;
             wait_character_released(self.clients, self.fixture_index).await?;
             for (quest, expected) in by_quest {
@@ -1142,14 +1181,36 @@ impl Journey<'_, '_> {
             if tile(self.client.world_spatial().actor_position)? == target {
                 return Err("step-in-already-on-target".into());
             }
+            let mut path = self.path_to(target, |at| at == target).await?;
+            let final_step = path.pop().ok_or("step-in-already-on-target")?;
+            walk(self.client, self.world, &path).await?;
+            let seen = seen::Seen::start(self.client);
+            let outcome = self.client.step_retrying(final_step).await?;
+            let (ordinal, event) = match target_ordinal(self.world, target, selector) {
+                Ok(index) => (index, "step"),
+                Err(_) => (0, "tile"),
+            };
+            let placement =
+                crate::map::view::placement_key(target, ordinal).ok_or("invalid-step-placement")?;
+            interaction_sweep::observe(
+                self.client,
+                self.world,
+                placement,
+                event,
+                true,
+                seen,
+                &mut self.cue_failures,
+            )
+            .await?;
+            step_in_moved(outcome.disposition)?;
             if let Some(arrival) = arrival {
-                let mut path = self.path_to(target, |at| at == target).await?;
-                let final_step = path.pop().ok_or("step-in-already-on-target")?;
-                walk(self.client, self.world, &path).await?;
-                step_in_moved(self.client.step_retrying(final_step).await?.disposition)?;
                 wait_arrival(self.client, arrival).await?;
-            } else {
-                self.approach(target, 0).await?;
+            } else if tile(self.client.world_spatial().actor_position)? != target {
+                return Err(format!(
+                    "step expected {target:?} seen {:?}",
+                    self.client.world_spatial().actor_position
+                )
+                .into());
             }
             Ok(None)
         } else {
@@ -1157,7 +1218,7 @@ impl Journey<'_, '_> {
             let placement = crate::map::view::placement_key(target, ordinal)
                 .ok_or("invalid-target-placement")?;
             self.approach(target, 1).await?;
-            if self.use_object(placement).await? != UseDisposition::Committed {
+            if self.use_object(placement, "use").await? != UseDisposition::Committed {
                 return Err("map-use-refused".into());
             }
             if let Some(arrival) = arrival {
@@ -1253,6 +1314,7 @@ impl Journey<'_, '_> {
                     race: String::new(),
                 })
                 .map_err(|error| format!("task-board-request-{error:?}"))?;
+                let mut seen = seen::Seen::start(self.client);
                 let result = self
                     .client
                     .session_mut()
@@ -1262,6 +1324,8 @@ impl Journey<'_, '_> {
                         &payload,
                     )
                     .await?;
+                seen.note(&self.client.take_events());
+                evidence(&format!("quest_task_board quest={quest} seen={seen:?}"));
                 if result.status != CommandStatus::Accepted {
                     return Err(format!("task-board-command-refused-{:?}", result.status).into());
                 }
@@ -1363,25 +1427,24 @@ impl Journey<'_, '_> {
             None => None,
         };
         let replay = replay.ok_or("reward-trigger-replay-unsupported")?;
-        tokio::time::sleep(match replay {
-            Replay::Use(_) => USE_PACE,
-            Replay::Talk(..) => TALK_PACE,
-        })
-        .await;
         let refused = match replay {
             Replay::Use(placement) => {
-                self.use_object(placement).await? == UseDisposition::NothingToUse
+                self.use_object(placement, "repeat").await? == UseDisposition::NothingToUse
             }
             Replay::Talk(actor, keyword) => {
-                npc_shop::talk(
+                self.client.service_liveness(TALK_PACE).await?;
+                let mut seen = seen::Seen::start(self.client);
+                let reply = npc_shop::talk(
                     self.client.session_mut(),
                     &npc_service::NpcTalkIntent {
                         npc_actor: actor,
                         text: keyword.to_owned(),
                     },
                 )
-                .await?
-                    == npc_service::NpcIntentDisposition::Rejected
+                .await?;
+                seen.note(&self.client.take_events());
+                evidence(&format!("quest_talk_replay actor={actor:?} seen={seen:?}"));
+                reply == npc_service::NpcIntentDisposition::Rejected
             }
         };
         self.check_log(quest).await?;
@@ -1465,10 +1528,7 @@ impl Journey<'_, '_> {
         if rows.is_empty() {
             return Err("no-authored-predecessors-to-seed".into());
         }
-        let (result, _, _, _) = fixture_logout_retrying_busy(self.client).await?;
-        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err("seed-logout-refused".into());
-        }
+        harness_support::seed_logout(self.client).await?;
         wait_character_released(self.clients, self.fixture_index).await?;
         // Recorded before the write, so a failed commit, reconnect or deadline after it cannot
         // lose the restore; putting back a row the write never reached leaves it as it is.
@@ -1538,12 +1598,10 @@ impl Journey<'_, '_> {
         }
         let logout = tokio::time::timeout(
             Duration::from_secs(10),
-            fixture_logout_retrying_busy(self.client),
+            harness_support::seed_logout(self.client),
         )
         .await;
-        if let Ok(Ok((Some(result), _, _, _))) = logout
-            && result != oteryn_protocol_oteryn::logout::LogoutResult::Accepted
-        {
+        if let Ok(Err(_)) = logout {
             return Err("restore-logout-refused".into());
         }
         wait_character_released(self.clients, self.fixture_index).await?;
@@ -1601,10 +1659,7 @@ impl Journey<'_, '_> {
         claims: &[String],
         outfits: &[String],
     ) -> TestResult {
-        let (result, _, _, _) = fixture_logout_retrying_busy(self.client).await?;
-        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err("reset-logout-refused".into());
-        }
+        harness_support::seed_logout(self.client).await?;
         wait_character_released(self.clients, self.fixture_index).await?;
         let cleared = self.clear_quest_rows(quest, claims, outfits).await;
         *self.client = connect_character(self.clients, 0x75, self.fixture_index).await?;
@@ -1699,10 +1754,7 @@ impl Journey<'_, '_> {
         if !status.success() {
             return Err("branch-item-grant-refused".into());
         }
-        let (result, _, _, _) = fixture_logout_retrying_busy(self.client).await?;
-        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err("grant-logout-refused".into());
-        }
+        harness_support::seed_logout(self.client).await?;
         wait_character_released(self.clients, self.fixture_index).await?;
         *self.client = connect_character(self.clients, 0x77, self.fixture_index).await?;
         Ok(())
@@ -1797,7 +1849,7 @@ impl Journey<'_, '_> {
         }
         let before_tracks = self.tracks(quest).await?;
         let before = inventory(self.client)?;
-        if self.use_object(chest.bundle_placement_key).await? != UseDisposition::Committed {
+        if self.use_object(chest.bundle_placement_key, "use").await? != UseDisposition::Committed {
             return Err("first-chest-use-refused".into());
         }
         let delta = BTreeMap::from([(reference, i64::from(reward.count))]);
@@ -1818,8 +1870,11 @@ impl Journey<'_, '_> {
             }
         }
         self.check_log(quest).await?;
-        tokio::time::sleep(USE_PACE).await;
-        if self.use_object(chest.bundle_placement_key).await? != UseDisposition::NothingToUse
+
+        if self
+            .use_object(chest.bundle_placement_key, "repeat")
+            .await?
+            != UseDisposition::NothingToUse
             || inventory(self.client)? != after
             || !self.claimed(claim).await?
         {
@@ -2741,10 +2796,23 @@ fn grant_requests(grants: &[(String, u64)]) -> TestResult<Vec<Vec<(u32, u32)>>> 
         .collect::<TestResult<Vec<_>>>()?;
     items.sort_unstable();
     items.dedup_by_key(|(id, _)| *id);
-    Ok(items
-        .chunks(crate::node::serve::FIXTURE_ITEM_ENTRIES)
-        .map(<[_]>::to_vec)
-        .collect())
+    let mut requests = Vec::new();
+    let mut batch = Vec::new();
+    let mut pieces = 0;
+    for (id, count) in items {
+        if batch.len() == crate::node::serve::FIXTURE_ITEM_ENTRIES
+            || pieces + count > crate::node::serve::FIXTURE_ITEM_QUANTITY
+        {
+            requests.push(std::mem::take(&mut batch));
+            pieces = 0;
+        }
+        batch.push((id, count));
+        pieces += count;
+    }
+    if !batch.is_empty() {
+        requests.push(batch);
+    }
+    Ok(requests)
 }
 
 /// Every outfit and addon grant key that any callback of the quest, alternatives included, writes.
@@ -3030,6 +3098,11 @@ pub(super) async fn run(
         Err(std::env::VarError::NotPresent) => quest_batch(None)?,
         Err(error) => return Err(format!("invalid {BATCH_VARIABLE}: {error}").into()),
     };
+    character_prep::declare_seeded(
+        "quest_sweep",
+        "position,tracks,items",
+        "prepare each quest transition",
+    );
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
     let (entries, orphans) = census(&root)?;
     for (callback, quest) in &orphans {
@@ -3149,6 +3222,7 @@ pub(super) async fn run(
             items: &items,
             client: session.as_mut().ok_or("quest sweep session absent")?,
             last_journal_query: &mut last_journal_query,
+            cue_failures: 0,
             reconnect: false,
             pending_undo: &mut pending_undo,
         };
@@ -3179,15 +3253,7 @@ pub(super) async fn run(
             drop(session.take());
         } else if isolate_entries
             && let Some(mut client) = session.take()
-            && !matches!(
-                fixture_logout_retrying_busy(&mut client).await,
-                Ok((
-                    Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
-                    _,
-                    _,
-                    _
-                ))
-            )
+            && harness_support::seed_logout(&mut client).await.is_err()
         {
             tally.row(&short, "release", Err("logout-refused"), 0.0);
         }
@@ -3202,15 +3268,7 @@ pub(super) async fn run(
         );
     }
     let released = if let Some(mut client) = session {
-        matches!(
-            fixture_logout_retrying_busy(&mut client).await,
-            Ok((
-                Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
-                _,
-                _,
-                _
-            ))
-        )
+        harness_support::seed_logout(&mut client).await.is_ok()
     } else {
         wait_character_released(clients, fixture_index)
             .await
@@ -3306,8 +3364,7 @@ async fn reposition(
     if at == target {
         return Ok(());
     }
-    let (result, _, _, _) = fixture_logout_retrying_busy(client).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+    if harness_support::seed_logout(client).await.is_err() {
         // The dropped connection is released by loss detection, which the placement awaits.
         evidence("quest_sweep reposition logout=refused");
     }
@@ -3422,15 +3479,20 @@ async fn run_entry(
                 } else if advances {
                     blocked = None;
                 }
-                tally.row(
-                    short,
-                    &check.name,
-                    result
-                        .as_ref()
-                        .map(|_| ())
-                        .map_err(|failure| failure.reason.as_str()),
-                    started.elapsed().as_secs_f64(),
-                );
+                // Cue failures do not change the dependency state of this journey.
+                let mut verdict = result
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(|failure| failure.reason.as_str());
+                let combined;
+                if std::mem::take(&mut journey.cue_failures) > 0 {
+                    combined = match verdict {
+                        Ok(()) => "missing-crystal-cues".to_owned(),
+                        Err(cause) => format!("missing-crystal-cues.{cause}"),
+                    };
+                    verdict = Err(combined.as_str());
+                }
+                tally.row(short, &check.name, verdict, started.elapsed().as_secs_f64());
                 let step = format!("{}.restore", check.name);
                 if restore_row(journey, short, &step, tally).await.is_some() {
                     wire_root.get_or_insert(step);
