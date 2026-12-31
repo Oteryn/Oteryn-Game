@@ -236,6 +236,12 @@ fn sell_all_sells_the_carried_items_and_leaves_the_worn_ones() -> TestResult {
         for size in SIZES {
             let mut client = sell_tab(size)?;
             let sell_all = |app: &mut App| control(app, |kind| matches!(kind, Kind::SellAll));
+            // The hint names what is sold, for how much and the sum.
+            client.wait("the hint of Sell all", |app| {
+                sell_all(app)
+                    .and_then(|entity| app.world().get::<HoverText>(entity))
+                    .is_some_and(|hint| hint.0 == "3 mace (90 gold)\nTotal: 90 gold")
+            })?;
             client.click("sell all", sell_all)?;
             let sale = client.command("sell all", |command| match command {
                 PlayCommand::NpcShop(command) => Some(command.0),

@@ -175,3 +175,30 @@ fn goods_nobody_carries_are_listed_with_their_pictures() -> TestResult {
         Ok(())
     })
 }
+
+/// `setTradeMode` filters the other list by the same words.
+#[test]
+fn the_search_stays_when_the_player_changes_between_buy_and_sell() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = Client::new(size, |_, outbox| {
+                inventory(outbox, 1, 3)?;
+                shop(outbox, &SALES)
+            })?;
+            let search = |app: &mut App| {
+                let world = app.world_mut();
+                world
+                    .query::<(Entity, &Field)>()
+                    .iter(world)
+                    .find_map(|(entity, field)| (*field == Field::Search).then_some(entity))
+            };
+            client.option_type("the search", search, "mace")?;
+            client.wait("no maces to buy", |app| listed(app).is_empty())?;
+            client.click("sell tab", |app| {
+                control(app, |kind| matches!(kind, Kind::Side(NpcTradeSide::Sell)))
+            })?;
+            client.wait("the maces to sell alone", |app| listed(app) == [MACE])?;
+        }
+        Ok(())
+    })
+}
