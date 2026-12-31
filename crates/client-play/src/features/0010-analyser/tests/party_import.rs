@@ -112,6 +112,27 @@ fn party_summary_file_io_is_bounded_advisory_and_keeps_live_members_untouched()
         );
         assert_eq!(link.analyser_panel().party_import.is_none(), accepted);
     }
+    // An import made while a read is on its way outlives that older answer.
+    for imported in [true, false] {
+        link.analyser_party_refresh();
+        let crate::combat_input::PlayCommand::Feature(command) = incoming.try_recv()? else {
+            return Err("party query".into());
+        };
+        if imported {
+            link.analyser_import_party(&path)?;
+        }
+        outbox.analyser_result(
+            &command,
+            &GatedCommandResult {
+                command_id: 3,
+                server_sequence: 3,
+                status: oteryn_session::CommandStatus::Accepted,
+                payload: wire::encode_reply(&rows)?,
+            },
+        );
+        assert_eq!(link.analyser_panel().party_import.is_some(), imported);
+    }
+    link.analyser_import_party(&path)?;
     outbox.logged_out();
     assert!(link.analyser_panel().party_import.is_none());
     assert!(link.analyser_import_party(&path).is_err());

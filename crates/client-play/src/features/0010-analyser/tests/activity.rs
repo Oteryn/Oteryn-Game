@@ -34,3 +34,26 @@ fn analyser_dedicated_activity_views_chart_confirmed_wire_facts()
     assert!(!link.analyser_panel().selected);
     Ok(())
 }
+
+#[test]
+fn a_handoff_and_a_recovery_keep_the_remembered_analyser_settings()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, _, outbox) = play_channel();
+    outbox.analyser_initialize(true);
+    let saved = serde_json::json!({
+        "targets": {}, "hidden": [], "impact_session": true, "input_session": false,
+        "boss_name_order": true, "auto_track_value": 500, "tracked": [6, 7],
+        "only_tracked": true,
+    });
+    link.analyser_restore_settings(saved.clone());
+    assert_eq!(link.analyser_settings(), Some(saved.clone()));
+    crate::play::mailbox::lock(&link.mailbox).reset_scope_state();
+    assert_eq!(link.analyser_settings(), None);
+    outbox.analyser_initialize(true);
+    assert_eq!(link.analyser_settings(), Some(saved.clone()));
+    oteryn_client_ui::analyser::protocol::recover(
+        &mut crate::play::mailbox::lock(&link.mailbox).analyser,
+    );
+    assert_eq!(link.analyser_settings(), Some(saved));
+    Ok(())
+}

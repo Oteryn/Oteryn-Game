@@ -27,6 +27,7 @@ fn read_summary(path: &Path) -> io::Result<Summary> {
 fn apply(panel: &mut Panel, imported: Summary) {
     panel.party_split_error = None;
     panel.party_import = Some(imported);
+    panel.party_import_newer = panel.party_pending;
     panel.tool = Tool::Party;
     panel.feedback = None;
 }
@@ -98,6 +99,7 @@ impl PlayLink {
             Err(error) => {
                 panel.party_split_error = Some(error);
                 panel.party_import = None;
+                panel.party_import_newer = panel.party_pending;
                 panel.feedback = Some(error);
             }
         }

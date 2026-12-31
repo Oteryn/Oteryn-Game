@@ -383,6 +383,7 @@ impl Mailbox {
             } else {
                 std::mem::take(&mut self.party_notice_refresh)
             },
+            analyser: self.analyser.take_preferences(),
             cyclopedia_requests: std::mem::take(&mut self.cyclopedia_requests),
             cyclopedia_request_id: self.cyclopedia_request_id,
             cyclopedia_panel_read_id: self.cyclopedia_panel_read_id,

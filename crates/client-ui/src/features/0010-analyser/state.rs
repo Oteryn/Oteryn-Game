@@ -26,6 +26,8 @@ pub struct Panel {
     pub reset_at: [u64; 14],
     pub party_split_error: Option<&'static str>,
     pub party_import: Option<super::party_import::Summary>,
+    /// Imported while a party read was on its way; that older answer leaves the import alone.
+    pub party_import_newer: bool,
     pub boss_drops: std::collections::VecDeque<super::bosses::Drop>,
     pub boss_drops_truncated: bool,
     pub tool: Tool,
@@ -99,6 +101,22 @@ pub struct Panel {
     pub healing: u64,
     pub received: u64,
     pub dropped: u64,
+}
+
+impl Panel {
+    /// The settings the player keeps per character; automatic tracking belongs to one hunt.
+    pub fn take_preferences(&mut self) -> Self {
+        let automatic = std::mem::take(&mut self.auto_tracked);
+        let mut tracked = std::mem::take(&mut self.loot_tracked);
+        tracked.retain(|item| !automatic.contains(item));
+        Self {
+            display: std::mem::take(&mut self.display),
+            auto_track_value: self.auto_track_value,
+            loot_tracked: tracked,
+            loot_only_tracked: self.loot_only_tracked,
+            ..Self::default()
+        }
+    }
 }
 
 /// Dedicated cyclopedia and analytics views over the same confirmed session facts.
