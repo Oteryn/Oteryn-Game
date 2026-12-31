@@ -697,6 +697,679 @@ async fn splash(client: &mut DevClientSession, dead: WorldSpatialEntity, fluid: 
         },
     )
     .await?;
+    let splash = provisioning::item_reference(&provisioning::item_index()?, 2886)?;
+    require(
+        entries
+            .iter()
+            .any(|item| item.item_definition_ref == splash && item.sub_type == fluid),
+        (
+            "expected full splash 2886 with fluid",
+            fluid,
+            dead,
+            splash,
+            entries,
+        ),
+    )
+}
+
+// spawn_monster.cpp scheduleSpawn: 3 teleports, then placement, each 1400ms apart.
+async fn respawn(
+    client: &mut DevClientSession,
+    old: EntityRef,
+) -> TestResult<(Vec<u128>, WorldSpatialEntity, Seen)> {
+    let mut seen = Seen::default();
+    let start = tokio::time::Instant::now();
+    let mut times = Vec::new();
+    while start.elapsed() < Duration::from_secs(87) {
+        client.service_liveness(Duration::from_millis(50)).await?;
+        let events = client.take_events();
+        let before = seen.effects.len();
+        seen.note(&events);
+        for &(at, id) in seen.effects.iter().skip(before) {
+            if id == 11 && tile(at)? == SHEEP.2 {
+                times.push(start.elapsed().as_millis());
+            }
+        }
+        for event in events {
+            if let SessionEvent::WorldSpatialEntities(delta) = event {
+                for e in &delta.value.enter {
+                    if e.entity != old
+                        && creature_sweep::creature_named(e, "Sheep")
+                        && tile(e.position)? == SHEEP.2
+                    {
+                        times.push(start.elapsed().as_millis());
+                        return Ok((times, *e, seen));
+                    }
+                }
+            }
+        }
+    }
+    Err(format!(
+        "Sheep expected three flashes then replacement at {:?}, saw {times:?} {seen:?}",
+        SHEEP.2
+    )
+    .into())
+}
+
+async fn ranged(client: &mut DevClientSession, turn: bool) -> TestResult {
+    let shooter = find(client, SPEAR)?;
+    let mut seen = Seen::start(client);
+    let mut last = shooter;
+    let mut stable = 0;
+    let samples = if turn { 210 } else { 140 };
+    for _ in 0..samples {
+        let before = seen.missiles.len();
+        seen.watch(client, TICK).await?;
+        let current = actor(client, shooter.entity)?;
+        let from = tile(current.position)?;
+        let target = tile(client.world_spatial().actor_position)?;
+        let distance = range(from, target);
+        if current.position == last.position {
+            stable += 1;
+        } else {
+            stable = 0;
+        }
+        last = current;
+        if !turn && distance == 4 && stable >= 5 {
+            return Ok(());
+        }
+        if turn
+            && stable >= 3
+            && from.x.abs_diff(target.x) != from.y.abs_diff(target.y)
+            && seen.missiles.iter().skip(before).any(|&(a, b, id)| {
+                id == 1 && a == current.position && b == client.world_spatial().actor_position
+            })
+        {
+            let dir = heading(from, target);
+            return require(
+                facing(current)? == dir,
+                (
+                    "Orc Spearman expected facing victim",
+                    dir,
+                    target,
+                    current,
+                    seen,
+                ),
+            );
+        }
+    }
+    Err(format!(
+        "Orc Spearman expected {} at {:?}, saw {last:?} {seen:?}",
+        if turn {
+            "stationary shot toward victim"
+        } else {
+            "preferred distance four"
+        },
+        client.world_spatial().actor_position
+    )
+    .into())
+}
+
+async fn health(client: &mut DevClientSession) -> TestResult {
+    let mut seen = Seen::start(client);
+    for _ in 0..230 {
+        seen.watch(client, TICK).await?;
+        let v = client
+            .actor_vitals()
+            .ok_or("expected knight vitals, absent")?;
+        let scaled = 100 * u64::from(v.health);
+        let max = u64::from(v.max_health).max(1);
+        if scaled.is_multiple_of(max) {
+            continue;
+        }
+        let expected = scaled.div_ceil(max).min(100);
+        let view = client
+            .world_entities()
+            .ok_or("expected player view, absent")?;
+        let e = view
+            .iter()
+            .find(|e| e.entity.identity == *view.own_identity())
+            .ok_or("expected player entity, absent")?;
+        let actual = match e.detail {
+            EntityDetail::Actor { health_percent, .. }
+            | EntityDetail::ActorWithIcons { health_percent, .. } => health_percent,
+            other => return Err(format!("expected player health, saw {other:?}").into()),
+        };
+        return require(
+            u64::from(actual) == expected,
+            (
+                "knight health ceiling",
+                v.health,
+                max,
+                expected,
+                actual,
+                seen,
+            ),
+        );
+    }
+    Err(format!(
+        "expected fractional health after spearman damage, saw {:?} {seen:?}",
+        client.actor_vitals()
+    )
+    .into())
+}
+
+async fn summon(
+    client: &mut DevClientSession,
+) -> TestResult<(WorldSpatialEntity, WorldSpatialEntity, Seen)> {
+    let source = find(client, NECRO)?;
+    let mut seen = Seen::start(client);
+    for _ in 0..460 {
+        client.service_liveness(TICK).await?;
+        let events = client.take_events();
+        seen.note(&events);
+        for event in events {
+            if let SessionEvent::WorldSpatialEntities(delta) = event {
+                let caster = actor(client, source.entity)?;
+                for e in &delta.value.enter {
+                    if ["Ghoul", "Ghost", "Mummy"]
+                        .iter()
+                        .any(|name| creature_sweep::creature_named(e, name))
+                        && range(tile(caster.position)?, tile(e.position)?) == 1
+                    {
+                        seen.watch(client, Duration::from_millis(300)).await?;
+                        return Ok((caster, *e, seen));
+                    }
+                }
+            }
+        }
+    }
+    Err(format!("Necromancer expected adjacent Ghoul, Ghost or Mummy, saw {seen:?}").into())
+}
+
+// Creature::dropCorpse and utils_definitions.hpp. The browse result must
+// contain the fluid on the ground separately from the monster's corpse.
+async fn residues(steps: &mut Steps, c: &SeamClients<'_>, world: &BundleWorld) {
+    let Some(mut client) = steps
+        .check("splash-hunter", 40, async {
+            character_prep::declare_seeded(
+                ROW,
+                "corridor knight, Mystic Blade, adjacent wild monsters",
+                "observe each race's death on open ground",
+            );
+            let (accounts, characters) =
+                character_prep::dedicated_slots(c, &[(1, "NODE_BOOT_G17_ACCOUNT")]).await?;
+            let scope = SeamClients {
+                accounts: &accounts,
+                characters: &characters,
+                ..*c
+            };
+            character_prep::prepare_build(&scope, 1, 1000, "p11-corridor-knight").await?;
+            let sword = full_row_p11::WEAPON_ID;
+            let mut hunter =
+                character_prep::connect_world_with_items(&scope, 0xa3, &[(sword, 1)]).await?;
+            use oteryn_protocol_oteryn::item_view::EquipmentSlot::RightHand;
+            full_e2ef5::unequip(&mut hunter, &[RightHand]).await?;
+            full_row_c02::equip(
+                &mut hunter,
+                provisioning::item_reference(&provisioning::item_index()?, sword)?,
+                RightHand,
+            )
+            .await?;
+            Ok(hunter)
+        })
+        .await
+    else {
+        return;
+    };
+    for (label, hit, residue, key, fluid, color) in [
+        (
+            "cockroach-death",
+            "venom-hit",
+            "venom-slime",
+            "oteryn:creature.cockroach",
+            6,
+            Color::LightGreen,
+        ),
+        (
+            "book-death",
+            "ink-hit",
+            "book-ink",
+            "oteryn:creature.flying_book",
+            18,
+            Color::LightGrey,
+        ),
+        (
+            "horror-death",
+            "chocolate-hit",
+            "horror-chocolate",
+            "oteryn:creature.candy_horror",
+            20,
+            Color::LightGrey,
+        ),
+        (
+            "nibblemaw-death",
+            "candy-hit",
+            "nibblemaw-candy",
+            "oteryn:creature.nibblemaw",
+            19,
+            Color::DarkRed,
+        ),
+    ] {
+        if let Some((dead, colors)) = steps
+            .check(label, 30, async {
+                let target = full_row_p05::spawn_beside(&mut client, world, key, ROW).await?;
+                kill(&mut client, world, target).await
+            })
+            .await
+        {
+            steps
+                .check(hit, 2, async { physical_colors(dead, &colors, color) })
+                .await;
+            steps
+                .check(residue, 7, splash(&mut client, dead, fluid))
+                .await;
+        }
+    }
+    steps
+        .check("flee-at-one-hp", 20, flee(&mut client, world))
+        .await;
+    steps
+        .check("hunter-leaves", 75, async {
+            for _ in 0..61 {
+                client.service_liveness(Duration::from_secs(1)).await?;
+            }
+            harness_support::seed_logout(&mut client).await
+        })
+        .await;
+}
+
+// The Cockroach has one hit point and runHealth = 1. At equality it
+// already flees. An unobstructed outward step increases Chebyshev range.
+async fn flee(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    let target =
+        full_row_p05::spawn_beside(client, world, "oteryn:creature.cockroach", ROW).await?;
+    let here = tile(client.world_spatial().actor_position)?;
+    let start = tile(target.position)?;
+    let blocked = visible_blocking_tiles(client);
+    let outward: Vec<_> = [North, East, South, West]
+        .into_iter()
+        .filter_map(|dir| destination(world, start, dir))
+        .filter(|p| {
+            p.floor == start.floor
+                && range(*p, here) > range(start, here)
+                && !blocked.contains(p)
+                && world
+                    .base()
+                    .tile(p.x, p.y, p.floor)
+                    .is_some_and(|t| !t.protection_zone())
+        })
+        .collect();
+    require(
+        !outward.is_empty(),
+        ("Cockroach expected free escape tile", here, start, &blocked),
+    )?;
+    let mut seen = Seen::start(client);
+    for _ in 0..100 {
+        client.service_liveness(TICK).await?;
+        let events = client.take_events();
+        seen.note(&events);
+        for event in events {
+            if let SessionEvent::WorldSpatialEntities(delta) = event {
+                for e in delta
+                    .value
+                    .update
+                    .iter()
+                    .filter(|e| e.entity == target.entity)
+                {
+                    let p = tile(e.position)?;
+                    if p != start {
+                        return require(
+                            outward.contains(&p),
+                            (
+                                "Cockroach expected first step away",
+                                start,
+                                here,
+                                outward,
+                                p,
+                                seen,
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    Err(
+        format!("Cockroach at {start:?} expected escape to {outward:?}, saw no movement {seen:?}")
+            .into(),
+    )
+    let occupied = tile(first.world_spatial().actor_position).ok();
+    for (label, dir) in [
+        ("circle-north", North),
+        ("circle-west", West),
+        ("circle-south", South),
+        ("circle-east", East),
+    ] {
+        steps
+            .check(label, 9, async {
+                first.service_liveness(TICK).await?;
+                move_side(&mut last, world, home, dir, occupied).await?;
+                check_turn(&mut first, id, home, dir).await
+            })
+            .await;
+    }
+    steps
+        .check("previous-customer", 9, async {
+            let name = full_row_a07::own_name(&last)?;
+            let lines = npc_lookup::say_goodbye(&mut last, id).await?;
+            let expected = format!("Good bye and enjoy your stay in Carlin, {name}");
+            require(
+                lines.contains(&expected),
+                ("Guide Alexena farewell", expected, lines),
+            )
+        })
+        .await;
+    steps
+        .check("turn-back", 3, check_turn(&mut first, id, home, West))
+        .await;
+    steps
+        .check("engaged-stays-put", 8, stationary(&mut first, id, home))
+        .await;
+    steps
+        .check("last-leaves", 8, harness_support::seed_logout(&mut last))
+        .await;
+    steps
+        .check("first-leaves", 8, harness_support::seed_logout(&mut first))
+        .await;
+}
+
+async fn greet(client: &mut DevClientSession, id: EntityRef) -> TestResult<Seen> {
+    let mut seen = Seen::start(client);
+    let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent {
+        npc_actor: id,
+        text: "hi".into(),
+    })
+    .map_err(|e| format!("NPC greeting encoding {e:?}"))?;
+    let reply = character_prep::command_unless_busy(
+        client,
+        npc::CAPABILITY_NPC_SERVICE_V1,
+        npc::COMMAND_TYPE_NPC_TALK_INTENT,
+        &payload,
+    )
+    .await?;
+    let result = npc::decode_npc_intent_result(&reply.payload);
+    require(
+        result == Ok(npc::NpcIntentDisposition::Ok),
+        ("NPC expected hi accepted", result),
+    )?;
+    let conversation = full_row_a05::conversation_after(client, reply.server_sequence).await?;
+    for line in conversation.lines {
+        seen.answered(line);
+    }
+    require(
+        conversation.open == Some((id, npc::NpcConversationState::Open)),
+        ("NPC expected open", id, conversation.open, &seen),
+    )?;
+    Ok(seen)
+}
+
+async fn move_side(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    home: TilePos,
+    dir: StepDirection,
+    occupied: Option<TilePos>,
+) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route_avoiding(
+        world,
+        from,
+        |p| heading(home, p) == dir && range(home, p) <= 2 && p != home,
+        |p| p.floor == home.floor && range(p, home) <= 4 && p != home && Some(p) != occupied,
+    )
+    .ok_or_else(|| {
+        format!("Guide Alexena expected route {dir:?} of {home:?} from {from:?}, none")
+    })?;
+    full_row_c12::walk_exact_route(client, world, &path).await?;
+    let p = tile(client.world_spatial().actor_position)?;
+    require(
+        p != home && heading(home, p) == dir && range(home, p) <= 2,
+        ("Guide Alexena expected approach", home, dir, p),
+    )
+}
+
+async fn check_turn(
+    client: &mut DevClientSession,
+    id: EntityRef,
+    home: TilePos,
+    dir: StepDirection,
+) -> TestResult {
+    let mut seen = Seen::start(client);
+    seen.watch(client, Duration::from_millis(600)).await?;
+    let current = actor(client, id)?;
+    require(
+        tile(current.position)? == home && facing(current)? == dir,
+        ("NPC expected", home, dir, current, seen),
+    )
+}
+
+async fn stationary(client: &mut DevClientSession, id: EntityRef, home: TilePos) -> TestResult {
+    let mut seen = Seen::start(client);
+    for _ in 0..50 {
+        seen.watch(client, TICK).await?;
+        let current = actor(client, id)?;
+        require(
+            tile(current.position)? == home,
+            ("expected stationary NPC", home, current, &seen),
+        )?;
+    }
+    Ok(())
+}
+
+const SPEAR: Site = site("Orc Spearman", Creature, 32738, 31248, 7, North);
+const NECRO: Site = site("Necromancer", Creature, 32907, 31104, 3, North);
+
+async fn combat(steps: &mut Steps, c: &SeamClients<'_>, world: &BundleWorld) {
+    for (label, account, s) in [
+        ("sheep-hunt", "NODE_BOOT_C10_ACCOUNT", SHEEP),
+        ("spearman", "NODE_BOOT_P02_ACCOUNT", SPEAR),
+        ("summoner", "NODE_BOOT_C17B_ACCOUNT", NECRO),
+    ] {
+        let Some(mut player) = steps
+            .check(label, 30, async {
+                let identity = character_prep::dedicated_character(c, account).await?;
+                let (accounts, characters) = identity.replace_slot(c, 1)?;
+                let scope = SeamClients {
+                    accounts: &accounts,
+                    characters: &characters,
+                    ..*c
+                };
+                character_prep::declare_seeded(
+                    ROW,
+                    "level 100 knight",
+                    "survive observing wild attacks",
+                );
+                character_prep::prepare_build(&scope, 1, 100, "knight").await?;
+                visit(&scope, world, s).await
+            })
+            .await
+        else {
+            continue;
+        };
+        if s.0 == SHEEP.0 {
+            if let Some((dead, colors)) = steps
+                .check("sheep-death", 30, kill_sheep(&mut player, world))
+                .await
+            {
+                steps
+                    .check("blood-hit", 2, async {
+                        physical_colors(dead, &colors, Color::Red)
+                    })
+                    .await;
+                steps
+                    .check("blood-full-splash", 7, splash(&mut player, dead, 5))
+                    .await;
+                if let Some((times, e, seen)) = steps
+                    .check("sheep-replacement", 90, respawn(&mut player, dead.entity))
+                    .await
+                {
+                    steps
+                        .check("respawn-flashes", 2, async {
+                            // Account for network sampling on both ends of each interval.
+                            require(
+                                times.len() == 4
+                                    && times
+                                        .windows(2)
+                                        .all(|w| (w[1] - w[0]).abs_diff(1400) <= 200),
+                                (
+                                    "Sheep expected 3 effects 11 then spawn every 1400 ms",
+                                    times,
+                                    e,
+                                    seen,
+                                ),
+                            )
+                        })
+                        .await;
+                    steps
+                        .check("respawn-north", 2, async {
+                            require(facing(e)? == North, ("Sheep replacement expected North", e))
+                        })
+                        .await;
+                }
+            }
+        } else if s.0 == SPEAR.0 {
+            steps
+                .check("keep-four-tiles", 17, ranged(&mut player, false))
+                .await;
+            steps
+                .check("face-victim", 24, ranged(&mut player, true))
+                .await;
+            steps
+                .check("living-health-ceiling", 26, health(&mut player))
+                .await;
+        } else if let Some((caster, child, seen)) =
+            steps.check("summon-arrival", 50, summon(&mut player)).await
+        {
+            for (step, at, id) in [
+                ("summoner-blue", caster.position, 13),
+                ("child-teleport", child.position, 11),
+            ] {
+                steps
+                    .check(step, 2, async {
+                        let cue = seen::Cue::EffectAt(at, id);
+                        require(
+                            seen.missing(std::slice::from_ref(&cue)).is_empty(),
+                            (caster, child, &cue, &seen),
+                        )
+                    })
+                    .await;
+            }
+            steps
+                .check("summon-sound", 2, async {
+                    require(
+                        seen.sounds.contains(&(child.position, 2060)),
+                        ("expected summon sound 2060 at child", child, &seen),
+                    )
+                })
+                .await;
+        }
+        steps
+            .check(
+                "leave-encounter",
+                if s.0 == SHEEP.0 { 10 } else { 100 },
+                async {
+                    if s.0 != SHEEP.0 {
+                        full_row_s15b::retreat_to_protection_zone(&mut player, world).await?;
+                        for _ in 0..61 {
+                            player.service_liveness(Duration::from_secs(1)).await?;
+                        }
+                    }
+                    harness_support::seed_logout(&mut player).await
+                },
+            )
+            .await;
+    }
+}
+
+async fn kill_sheep(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult<(WorldSpatialEntity, Vec<Color>)> {
+    let prey = find(client, SHEEP)?;
+    kill(client, world, prey).await
+}
+async fn kill(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    prey: WorldSpatialEntity,
+) -> TestResult<(WorldSpatialEntity, Vec<Color>)> {
+    full_row_a17::walk_beside(client, world, tile(prey.position)?).await?;
+    let mut colors = Vec::new();
+    let mut last = actor(client, prey.entity)?;
+    let mut seen = Seen::start(client);
+    let attack = client
+        .session_mut()
+        .attack_target(Some(&prey.entity))
+        .await?;
+    require(
+        attack.disposition == oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok,
+        ("expected accepted attack", prey, attack),
+    )?;
+
+    for _ in 0..200 {
+        client.service_liveness(TICK).await?;
+        let events = client.take_events();
+        seen.note(&events);
+        for event in &events {
+            if let SessionEvent::Presentation(delta) = event {
+                for shown in &delta.value {
+                    if let PresentationEventKind::ValueText {
+                        target,
+                        kind: PresentationValueKind::DamageDealt,
+                        primary,
+                        ..
+                    } = shown.kind
+                        && target == prey.entity
+                    {
+                        colors.push(primary.color);
+                    }
+                }
+            }
+        }
+        for event in events {
+            if let SessionEvent::WorldSpatialEntities(delta) = event {
+                if let Some(e) = delta.value.update.iter().find(|e| e.entity == prey.entity) {
+                    last = *e;
+                }
+                if delta
+                    .value
+                    .enter
+                    .iter()
+                    .any(|e| e.kind == EntityKind::Corpse && e.position == last.position)
+                    && actor(client, prey.entity).is_err()
+                {
+                    return Ok((last, colors));
+                }
+            }
+        }
+    }
+    Err(format!(
+        "expected corpse for {prey:?} at {:?}, saw {last:?} {seen:?}",
+        last.position
+    )
+    .into())
+}
+
+// Crystal src/game/game.cpp:7411-7440, physical hits use the target race.
+fn physical_colors(dead: WorldSpatialEntity, colors: &[Color], expected: Color) -> TestResult {
+    require(
+        !colors.is_empty() && colors.iter().all(|&c| c == expected),
+        ("physical damage expected color", dead, expected, colors),
+    )
+}
+
+async fn splash(client: &mut DevClientSession, dead: WorldSpatialEntity, fluid: u32) -> TestResult {
+    let p = dead.position;
+    let entries = look_sweep::browse(
+        client,
+        oteryn_protocol_oteryn::item_view::WorldTilePosition {
+            x: p.x,
+            y: p.y,
+            floor: p.floor,
+        },
+    )
+    .await?;
     let splash = full_e2ef1::item_reference(&full_e2ef1::item_index()?, 2886)?;
     require(
         entries
