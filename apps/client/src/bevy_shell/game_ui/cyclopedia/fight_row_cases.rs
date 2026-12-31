@@ -2,8 +2,8 @@
 use super::*;
 use bevy::picking::{
     backend::HitData,
-    events::PointerClick,
-    pointer::{Location, Pointer, PointerButton, PointerId},
+    events::{Pointer, PointerClick},
+    pointer::{Location, PointerButton, PointerId},
 };
 
 /// The row of this death and its grey shades: of the row and of its text.

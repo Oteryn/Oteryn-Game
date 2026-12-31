@@ -1,7 +1,7 @@
 //! The store summary shows what other answers of the server told about purchases.
 use super::*;
 use oteryn_client_runtime::{
-    cyclopedia_character::StoreSummary, daily_reward::DailyRewardAccess,
+    cyclopedia_character::StoreSummary, daily_reward::daily_reward::DailyRewardAccess,
     potion_durations::PotionDuration,
 };
 

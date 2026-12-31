@@ -385,7 +385,7 @@ fn o014_battle_list_filters_by_type_and_sorts_by_each_choice() {
 
 #[test]
 fn a_list_without_players_asks_nothing_about_them() {
-    let mut list = BattleListPreferences {
+    let mut list = crate::play::feature_0017_attack::view::BattleListPreferences {
         vocation: Some(1),
         ..Default::default()
     };
