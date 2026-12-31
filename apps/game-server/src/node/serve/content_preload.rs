@@ -7,7 +7,7 @@
 type Preload = (&'static str, fn());
 
 /// One entry per owner of an embedded document of at least [`tests::LARGE`] bytes.
-const PRELOADS: [Preload; 15] = [
+const PRELOADS: [Preload; 16] = [
     ("preload-map-facts", crate::map::facts::preload_content),
     ("preload-rope-spots", crate::map::floor::preload_content),
     (
@@ -39,6 +39,10 @@ const PRELOADS: [Preload; 15] = [
     (
         "preload-imbuements",
         oteryn_gameplay_items::imbuement::preload_content,
+    ),
+    (
+        "preload-look-names",
+        oteryn_gameplay_items::look_names::preload_content,
     ),
     (
         "preload-tentacle-health",
