@@ -995,3 +995,31 @@ fn t14_an_action_that_walks_to_its_object_ends_the_click_walk()
     }
     Ok(())
 }
+
+/// A creature that walks on stays selected, and so the follow key still finds it.
+#[test]
+fn the_follow_key_finds_a_selected_actor_that_moved() -> Result<(), Box<dyn std::error::Error>> {
+    let mut other = own_stepping(101, 0);
+    other.entity.identity = [3; 16];
+    let mut view = view()?.with_entities(vec![other.clone()])?;
+    view.click(TileCoord::new(101, 200))?;
+    view.inputs.clear();
+    other.position.x = 102;
+    view = view.with_entities(vec![other])?;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.target_move_initialize(true);
+    assert!(view.target_move_input(
+        &link,
+        &[NormalizedInputEvent::Key {
+            code: KeyCode::new(9)?,
+            modifiers: Modifiers::NONE.with(Modifier::Control),
+            state: ButtonState::Pressed,
+            repeat: false,
+        }],
+    ));
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::ServerMechanic(_)
+    ));
+    Ok(())
+}

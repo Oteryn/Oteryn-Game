@@ -71,3 +71,27 @@ fn malformed_personal_quest_marks_cannot_replace_confirmed_facts() {
     assert!(!map.replace_quest_marks(invalid));
     assert_eq!(map.quest_marks, treasure());
 }
+
+/// The red cross of the server lies on the mark of the player, and the click goes to it.
+#[test]
+fn a_click_goes_to_the_mark_drawn_on_top() -> Result<(), Box<dyn std::error::Error>> {
+    let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 200), 7, &[])
+        .map_err(|error| format!("{error:?}"))?;
+    let [left, top] = {
+        let mut map = lock(&view.minimap);
+        (map.x, map.y, map.floor, map.zoom) = (100, 200, 7, 4);
+        map.edit_marker(104, 200, 7, "Flag".into(), 9)?;
+        map.quest_marks = PersonalMapMarks(vec![PersonalMapMark {
+            key: "mark".into(),
+            x: 105,
+            y: 200,
+            floor: 7,
+            text: "Mark".into(),
+        }]);
+        map.whole_icon(105, 200).ok_or("the mark is on the map")?
+    };
+    assert_eq!(view.minimap_position(left, top), Some((105, 200, 7)));
+    // Beside the arms of the cross the flag shows.
+    assert_eq!(view.minimap_position(left + 1, top), Some((104, 200, 7)));
+    Ok(())
+}

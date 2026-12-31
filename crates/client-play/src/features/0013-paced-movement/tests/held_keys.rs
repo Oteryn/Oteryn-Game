@@ -257,3 +257,19 @@ fn a_blocked_diagonal_key_stops_the_route_of_the_server() -> TestResult {
     }
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn no_step_goes_out_while_the_server_asks_something() -> TestResult {
+    let (link, mut commands, _) = crate::play::play_channel();
+    let mut view = view()?;
+    let dialog = link.bevy_server_modal_fixture();
+    view.arrow(StepDir::North);
+    view.tick(&link).map_err(|_| "tick")?;
+    while let Ok(command) = commands.try_recv() {
+        assert_eq!(link.fixture_step_command(command), None);
+    }
+    assert_eq!(view.steps.wanted, None, "the press does not wait for the answer");
+    drop(dialog);
+    Ok(())
+}

@@ -56,9 +56,9 @@ impl Scene {
             map.zoom,
         ) {
             let (x, y) = (cell.x as f32, cell.y as f32);
-            for (dx, dy) in [(0., 0.), (2., 0.), (1., 1.), (0., 2.), (2., 2.)] {
+            for [dx, dy] in crate::play::feature_local_minimap::input::PERSONAL_MARK {
                 self.sprites.push_quad(QuadInstance {
-                    position: [x + dx, y + dy],
+                    position: [x + dx as f32, y + dy as f32],
                     size: [1., 1.],
                     uv: [u, v, u, v],
                 })?;

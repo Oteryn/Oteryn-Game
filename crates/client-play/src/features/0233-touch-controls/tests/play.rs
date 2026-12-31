@@ -325,3 +325,44 @@ fn logout_discards_a_touch_step_held_until_refusal() -> Result<(), Box<dyn std::
     );
     Ok(())
 }
+
+/// The creature chosen before is not what a tap on empty ground means.
+#[test]
+fn a_follow_tap_on_empty_ground_follows_nobody() -> Result<(), Box<dyn std::error::Error>> {
+    let mut view = view()?.with_entities(vec![oteryn_session::WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        kind: oteryn_session::EntityKind::Player,
+        entity: oteryn_session::EntityRef {
+            identity: [3; 16],
+            generation: 1,
+        },
+        position: ActorPosition {
+            x: 101,
+            y: 200,
+            floor: 0,
+        },
+        detail: oteryn_session::EntityDetail::Actor {
+            direction: oteryn_session::StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+    }])?;
+    view.click(TileCoord::new(101, 200))?;
+    view.inputs.clear();
+    let (link, mut commands, outbox) = play_channel();
+    outbox.target_move_initialize(true);
+    let layout = Layout::new(view.scene().view());
+    let tile = view
+        .scene()
+        .view()
+        .tile_to_screen(TileCoord::new(102, 200))
+        .map(|at| f64::from(at) + 2.0);
+    for (id, at) in [(1, layout.button_center(2)), (2, tile)] {
+        touch(&mut view, &link, id, Phase::Started, at);
+        touch(&mut view, &link, id, Phase::Ended, at);
+    }
+    assert_eq!(view.touch.mode, Some(2));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}

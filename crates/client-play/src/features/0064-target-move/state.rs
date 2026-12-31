@@ -251,6 +251,11 @@ impl LongWalk {
         }
     }
 
+    /// Whether the walk has sent nothing on the way it now looks for.
+    pub(super) const fn is_new(&self) -> bool {
+        matches!(self.plan, Plan::Search(_))
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub(in crate::play) fn goal(&self) -> ActorPosition {
         ActorPosition {

@@ -150,7 +150,7 @@ impl PlayView {
     fn cancel_target_move_input(&mut self, link: &PlayLink) {
         self.steps.wanted = None;
         self.steps.long_walk = None;
-        oteryn_client_ui::target_move::cancel(&mut lock(&link.mailbox).target_walk);
+        lock(&link.mailbox).cancel_walk();
         self.creature_drag.source = None;
         self.inputs
             .retain(|input| !matches!(input, Input::TargetWalk(_)));
@@ -240,13 +240,22 @@ impl PlayView {
             y: self.own.y,
             floor: self.floor,
         };
-        let before = lock(&link.mailbox).target_walk.goal;
-        link.target_walk_follow_up(own);
+        let waiting = self
+            .inputs
+            .iter()
+            .any(|input| matches!(input, Input::TargetWalk(_)));
+        // One lock: an answer between the two readings would look like a walk that ended.
+        let mut mailbox = lock(&link.mailbox);
+        if waiting || self.steps.long_walk.as_ref().is_some_and(LongWalk::is_new) {
+            // The player chose another place, so the last one is not asked for again.
+            mailbox.cancel_walk();
+        }
+        let before = mailbox.target_walk.goal;
+        link.follow_up(&mut mailbox, own);
         let Some(mut walk) = self.steps.long_walk.take() else {
             return;
         };
         let sent = {
-            let mut mailbox = lock(&link.mailbox);
             if self.death.dead
                 || walk.floor != self.floor
                 || self.steps.wanted.is_some()
@@ -269,12 +278,9 @@ impl PlayView {
                 }),
             }
         };
+        drop(mailbox);
         // The last piece still waits for the answer to the one before it.
-        if self
-            .inputs
-            .iter()
-            .any(|input| matches!(input, Input::TargetWalk(_)))
-        {
+        if waiting {
             self.steps.long_walk = Some(walk);
             return;
         }
@@ -296,6 +302,14 @@ impl PlayView {
             }
             Next::End => {}
         }
+    }
+}
+
+impl crate::play::mailbox::Mailbox {
+    /// The player did something else: neither the walk nor the last step is tried again.
+    fn cancel_walk(&mut self) {
+        oteryn_client_ui::target_move::cancel(&mut self.target_walk);
+        self.steps_replaced = self.steps_replaced.wrapping_add(1);
     }
 }
 
@@ -351,9 +365,13 @@ impl PlayLink {
     }
 
     /// Arrival ends a click or minimap walk; a blocked step or a dropped walk re-requests it.
+    #[cfg(any(test, feature = "test-support"))]
     pub(in crate::play) fn target_walk_follow_up(&self, own: ActorPosition) {
+        self.follow_up(&mut lock(&self.mailbox), own);
+    }
+
+    fn follow_up(&self, mailbox: &mut crate::play::mailbox::Mailbox, own: ActorPosition) {
         let now = Instant::now();
-        let mut mailbox = lock(&self.mailbox);
         let slowest_step =
             oteryn_client_ui::target_move::slowest_step(mailbox.bar_actions.own_actor.as_ref());
         let step_ms = mailbox

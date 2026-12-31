@@ -180,6 +180,11 @@ pub(super) struct Mailbox {
     pub(super) target_walk: oteryn_client_ui::target_move::WalkState,
     /// An action given after them replaced the walks that wait in the view.
     pub(super) held_walks_replaced: bool,
+    /// Counts what the player did instead of the step before it; a late repeat of that step
+    /// is not sent any more.
+    pub(super) steps_replaced: u64,
+    /// The session hands over one state in several parts; the view waits for the last one.
+    pub(super) publishing: bool,
     #[cfg(any(bevy_shell, test, feature = "test-support"))]
     pub(super) achievement_banners: std::collections::VecDeque<String>,
     pub(super) achievement_notices: oteryn_client_ui::achievement_notices::AchievementNoticesPanel,

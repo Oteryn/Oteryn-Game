@@ -2,18 +2,22 @@ use super::mailbox::{
     Mailbox,
     logout::{
         ExchangeCommand, ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection,
-        ExchangeReduction, ExchangeReply, ExchangeRequest,
+        ExchangeReduction, ExchangeReply, ExchangeRequest, Release,
     },
 };
 use super::{PlayLink, mailbox::lock, step_direction};
 use crate::input::StepDir;
-use oteryn_session::{StepDirection, StepDisposition};
+use oteryn_session::{StepDirection, StepDisposition, StepOutcome};
 use tokio::time::Instant;
 
 #[derive(Debug)]
 struct StepAttempt {
     direction: StepDirection,
     attempt: u32,
+    /// `Mailbox::steps_replaced` when the player asked for the step.
+    replaced: u64,
+    /// The answer that the repeat waits after. It ends the step when no repeat goes out.
+    last: Option<Box<StepOutcome>>,
 }
 
 impl StepAttempt {
@@ -37,6 +41,8 @@ impl PlayLink {
         let request = StepAttempt {
             direction: step_direction(direction),
             attempt: 1,
+            replaced: mailbox.steps_replaced,
+            last: None,
         }
         .request(None);
         if mailbox
@@ -55,11 +61,23 @@ impl ExchangeProjection for StepAttempt {
         !mailbox.world_input_blocked()
     }
 
-    fn current(&self, _: &Mailbox, _: ExchangeId) -> bool {
-        true
+    fn current(&self, mailbox: &Mailbox, _: ExchangeId) -> bool {
+        self.attempt == 1 || self.replaced == mailbox.steps_replaced
     }
 
-    fn resolved(&mut self, _: &mut Mailbox, _: ExchangeId, _: ExchangeOutcome, _: bool) {}
+    fn resolved(
+        &mut self,
+        mailbox: &mut Mailbox,
+        _: ExchangeId,
+        outcome: ExchangeOutcome,
+        _: bool,
+    ) {
+        if outcome == ExchangeOutcome::Released(Release::Stale)
+            && let Some(last) = self.last.take()
+        {
+            mailbox.apply_step_outcome(*last);
+        }
+    }
 
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
 
@@ -72,7 +90,9 @@ impl ExchangeProjection for StepAttempt {
         let ExchangeReply::Step { outcome, detail } = reply else {
             return ExchangeReduction::Applied;
         };
+        let replaced = self.replaced != mailbox.steps_replaced;
         if outcome.disposition == StepDisposition::TooEarly
+            && !replaced
             && self.attempt < oteryn_session::STEP_RETRY_ATTEMPTS
             && !mailbox.world_input_blocked()
             && !mailbox.activity_reset_commands
@@ -83,6 +103,8 @@ impl ExchangeProjection for StepAttempt {
                 Self {
                     direction: self.direction,
                     attempt: self.attempt + 1,
+                    replaced: self.replaced,
+                    last: Some(Box::new(outcome)),
                 }
                 .request(Some(Instant::now() + delay)),
             );
@@ -91,6 +113,7 @@ impl ExchangeProjection for StepAttempt {
         mailbox.action_feedback = Some(detail.map(|value| value.reference_message()).or_else(
             || match outcome.disposition {
                 StepDisposition::Moved => None,
+                StepDisposition::TooEarly if replaced => None,
                 StepDisposition::Blocked => Some(tr!("The way is blocked.")),
                 StepDisposition::Rejected => Some(tr!("Movement refused.")),
                 StepDisposition::TooEarly => Some(tr!("Wait before moving again.")),

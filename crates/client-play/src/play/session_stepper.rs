@@ -20,6 +20,18 @@ pub(super) fn publish<T: Stepper>(
     outbox: &Outbox,
     held: &mut Vec<WorldSpatialEntity>,
 ) -> bool {
+    // A position without its step time would be drawn as a jump.
+    super::mailbox::lock(&outbox.0).publishing = true;
+    let scope_changed = publish_parts(session, outbox, held);
+    super::mailbox::lock(&outbox.0).publishing = false;
+    scope_changed
+}
+
+fn publish_parts<T: Stepper>(
+    session: &mut T,
+    outbox: &Outbox,
+    held: &mut Vec<WorldSpatialEntity>,
+) -> bool {
     if outbox.scope_publish(session) {
         held.clear();
         return true;

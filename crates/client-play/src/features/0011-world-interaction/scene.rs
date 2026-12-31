@@ -86,7 +86,7 @@ impl Scene {
         self.rebuild_sprites()
     }
 
-    /// Keeps a selection only while that exact visible identity still exists.
+    /// Keeps a selection only while that exact visible identity still exists, wherever it is.
     pub(crate) fn retain_target(&mut self, target: Option<Targetable>) -> Result<(), BatchError> {
         self.target = target.and_then(|selected| {
             self.visible.iter().copied().find(|current| {
@@ -111,6 +111,8 @@ impl Scene {
                             && old.bundle_digest == header.bundle_digest
                             && old.reset_epoch == header.reset_epoch
                     }
+                    // An actor that walks on stays selected.
+                    _ if selected.entity.is_some() => selected.entity == current.entity,
                     _ => selected == *current,
                 }
             })

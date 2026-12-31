@@ -131,6 +131,10 @@ impl PlayView {
             }
             Some(2) => {
                 self.scene.select_actor(tile)?;
+                if self.scene.target().is_none_or(|target| target.tile != tile) {
+                    // Empty ground: the creature chosen before is not what the player tapped.
+                    return Ok(());
+                }
                 // Reuse Ctrl+F including visibility, generation and negotiated-capability checks.
                 if let Ok(code) = KeyCode::new(9) {
                     self.target_move_input(
