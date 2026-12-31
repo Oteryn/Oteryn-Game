@@ -2,9 +2,9 @@
 //! time, each after the server confirmed the one before.
 use super::*;
 use oteryn_client_runtime::weapon_proficiency::{
-    COMMAND_TYPE_PROFICIENCY_BROWSE, COMMAND_TYPE_WEAPON_PROFICIENCY_STATE,
-    ProficiencyCatalogueEntry,
+    COMMAND_TYPE_PROFICIENCY_BROWSE, ProficiencyCatalogueEntry,
 };
+use oteryn_client_runtime::weapon_proficiency_state::COMMAND_TYPE_WEAPON_PROFICIENCY_STATE;
 use std::collections::BTreeMap;
 #[derive(Default)]
 pub struct Draft {
