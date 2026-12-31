@@ -424,7 +424,7 @@ fn choose(
             play,
             state.widgets.as_ref().map(|widgets| widgets.overlay),
             &mut pick,
-            super::super::loot_pick::Target {
+            super::super::super::loot_pick::Target {
                 key: *key,
                 kind,
                 category,

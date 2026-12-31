@@ -35,7 +35,7 @@ impl QuietReads {
 
 impl PlayLink {
     /// Whether a read nobody waits for may go now, ahead of the player's next step.
-    pub(crate) fn quiet_read(&self) -> bool {
+    pub fn quiet_read(&self) -> bool {
         lock(&self.mailbox).quiet_reads.allowed(Instant::now())
     }
 }

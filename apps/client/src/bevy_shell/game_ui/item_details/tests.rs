@@ -1,7 +1,6 @@
 use super::*;
 use crate::bevy_shell::game_ui::inspect_player::inspect_player;
 use crate::{
-    bevy_shell::owner::Phase,
     combat_input::PlayCommand,
     play::{PlayLink, PlayView, play_channel},
 };
