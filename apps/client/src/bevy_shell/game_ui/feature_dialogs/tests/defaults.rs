@@ -82,6 +82,7 @@ fn srvcat_modal_enter_double_click_and_escape_use_server_defaults() -> TestResul
                     .resource_mut::<InputFocus>()
                     .set(help, FocusCause::Navigated);
             }
+            up_for_a_while(&mut app);
             app.world_mut().write_message(KeyboardInput {
                 key_code: if trigger == 0 {
                     KeyCode::Enter
@@ -131,6 +132,7 @@ fn srvcat_legacy_modal_enter_keeps_focused_button_activation() -> TestResult {
     app.world_mut()
         .resource_mut::<InputFocus>()
         .set(confirm, FocusCause::Navigated);
+    up_for_a_while(&mut app);
     app.world_mut().write_message(KeyboardInput {
         key_code: KeyCode::Enter,
         logical_key: Key::Enter,
@@ -190,6 +192,17 @@ fn a_key_with_ctrl_answers_no_dialog_and_a_sent_answer_keeps_its_choice() -> Tes
         .editor_mut()
         .set_text("1");
     app.update();
+    // The dialog pops up while the player still presses keys for the game.
+    app.world_mut().resource_mut::<State>().opened =
+        Some(std::time::Instant::now() + std::time::Duration::from_secs(3600));
+    for key in [KeyCode::Enter, KeyCode::Escape] {
+        tap(&mut app, key);
+        assert!(
+            fixture.accepted_input()?.is_none(),
+            "{key:?} came too early"
+        );
+    }
+    up_for_a_while(&mut app);
     write_key(&mut app, KeyCode::ControlLeft, ButtonState::Pressed);
     app.update();
     for key in [KeyCode::ArrowDown, KeyCode::Enter, KeyCode::Escape] {
