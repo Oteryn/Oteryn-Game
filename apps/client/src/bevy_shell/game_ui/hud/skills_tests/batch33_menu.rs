@@ -106,7 +106,7 @@ fn head_bar(app: &mut App) -> bool {
 }
 
 #[test]
-fn a_hidden_row_and_two_moved_rows_stay_after_a_restart() -> TestResult {
+fn a_hidden_row_stays_hidden_and_two_shown_again_keep_their_place_after_a_restart() -> TestResult {
     scenario(|| {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("preferences.json");
@@ -132,7 +132,7 @@ fn a_hidden_row_and_two_moved_rows_stay_after_a_restart() -> TestResult {
         }
         client.wait("the closed menu", |app| menu_entry(app, "Magic").is_none())?;
         toggle(&mut client, "Sword")?;
-        // A row that comes back comes last.
+        // A row that comes back stands in its own place again.
         for skill in ["Fist", "Axe"] {
             toggle(&mut client, skill)?;
             client.wait("the hidden row", |app| rows(app).len() == 6)?;
@@ -140,12 +140,12 @@ fn a_hidden_row_and_two_moved_rows_stay_after_a_restart() -> TestResult {
         }
         let expected = [
             "Magic",
+            "Fist",
             "Club",
+            "Axe",
             "Distance",
             "Shielding",
             "Fishing",
-            "Fist",
-            "Axe",
         ];
         reads(&mut client, &expected)?;
         client.wait("the settings saved", |app| {
