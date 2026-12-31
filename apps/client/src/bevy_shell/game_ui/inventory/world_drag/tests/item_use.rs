@@ -213,6 +213,14 @@ async fn play_item_use(fishing: bool) -> Result<(), peer::Error> {
                 .map_err(|e| e.to_string())?;
             assert!(!play_link(&app)?.use_with_armed());
         }
+        {
+            // The wait itself is not written over the game.
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            let play = owner.play.as_mut().ok_or("active play")?;
+            play.view.tick(&play.link).map_err(|e| format!("{e:?}"))?;
+            let status = play.view.hud_status();
+            assert!(!status.contains("waiting for server"), "{status}");
+        }
         while play_link(&app)?
             .world_context_feedback()
             .as_deref()

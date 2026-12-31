@@ -130,7 +130,11 @@ impl PlayView {
             .map_err(|_| TickError::Render)?;
         self.sample_presentation(tokio::time::Instant::now().into_std())
             .map_err(|_| TickError::Render)?;
-        self.world_context_feedback = link.world_context_feedback();
+        // Tibia says nothing while the server answers; only the answer is shown.
+        let waiting = oteryn_client_ui::tr!("Use with: waiting for server");
+        self.world_context_feedback = link
+            .world_context_feedback()
+            .filter(|text| *text != waiting);
         self.project_death(link).map_err(|_| TickError::Render)?;
         self.vitals = link.actor_vitals();
         self.sync_resource_hud(link);
