@@ -372,6 +372,10 @@ pub fn finish(
         .iter()
         .any(|value| !oteryn_client_ui::modal_dialogs::TextEditor::accepts(value, limit))
     {
+        play.link.action_bar_notice(native::local(
+            "The text is too long.",
+            "Tekst jest za długi.",
+        ));
         return;
     }
     if let Some(form) = shown.layout.host.window_form() {

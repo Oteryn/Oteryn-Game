@@ -306,12 +306,23 @@ fn premium(link: &PlayLink, view: &FormView, held: &Held) -> Model {
                 local("Ends", "Koniec"),
                 oteryn_client_ui::house::format_ownership_date(until)
             ));
-            texts.push(format!(
-                "{}: {days} {}, {hours} {}",
-                local("Remaining", "Pozostało"),
-                local("days", "dni"),
+            let day = if days == 1 {
+                local("day", "dzień")
+            } else {
+                local("days", "dni")
+            };
+            let hour = if hours == 1 {
+                local("hour", "godz.")
+            } else {
                 local("hours", "godz.")
-            ));
+            };
+            let left = if days > 0 {
+                format!("{days} {day}, {hours} {hour}")
+            } else {
+                let minutes = facts.left_seconds / 60 % 60;
+                format!("{hours} {hour}, {minutes} min")
+            };
+            texts.push(format!("{}: {left}", local("Remaining", "Pozostało")));
         }
         None => texts.extend([String::new(), String::new()]),
     }

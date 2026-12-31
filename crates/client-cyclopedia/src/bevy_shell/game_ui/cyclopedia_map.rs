@@ -333,7 +333,10 @@ fn pressed(
         return;
     };
     match *control {
-        Control::Mark(id) => state.marks ^= 1 << id,
+        Control::Mark(id) => {
+            state.marks ^= 1 << id;
+            state.show_all = state.marks == (1 << MARKS) - 1;
+        }
         Control::Rose(x, y) => {
             // `minimap:move`: one tile, or two when a pixel shows two.
             let tiles = if state.zoom < 0 { 2 } else { 1 };

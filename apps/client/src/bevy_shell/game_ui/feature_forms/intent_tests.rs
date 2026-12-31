@@ -983,6 +983,8 @@ fn oversized_replacements_reject_the_entire_form_action() -> TestResult {
         for &action in actions {
             click(&mut app, Some(action))?;
             assert!(commands.try_recv().is_err(), "{title} action {action}");
+            let told = with_link(&app, |link| link.take_window_notices())?.pop_back();
+            assert_eq!(told.ok_or(title)?.text, "The text is too long.");
             let after = with_link(&app, |link| link.feature_form_view(form))?;
             assert_eq!(after.fields, before.fields, "{title} action {action}");
             assert_eq!(after.text, before.text, "{title} action {action}");

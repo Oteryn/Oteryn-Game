@@ -244,7 +244,11 @@ impl State {
     /// Reads the shown form's values and puts its status in place of the technical text.
     pub fn read(&mut self, link: &PlayLink, scene: &PlayView, view: &mut FormView) {
         self.model = window(view.title).map(|window| {
-            self.held.around = scene.objects_around();
+            self.held.around = if matches!(view.title, "Writing and mail" | "Training") {
+                scene.objects_around()
+            } else {
+                Vec::new()
+            };
             (window.model)(link, view, &self.held)
         });
         if let Some(model) = &self.model {
