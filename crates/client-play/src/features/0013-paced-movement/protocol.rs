@@ -191,6 +191,11 @@ impl PlayView {
                     Duration::from_millis(u64::from(outcome.step_wait_ms))
                 };
                 if let Some((origin, predicted)) = prediction {
+                    let duration = duration + self.steps.stretch;
+                    if let Some((_, started)) = previous {
+                        let after = now.saturating_duration_since(started);
+                        self.steps.pace.answered(after, duration);
+                    }
                     self.walk = (predicted == self.own)
                         .then(|| {
                             self.own_glide(

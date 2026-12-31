@@ -25,6 +25,9 @@ pub(super) struct StepInput {
     /// How long after the last step the next one may go. A diagonal step waits longer than it
     /// is drawn.
     pub wait: Duration,
+    /// How late the answers of this walk come, and what that adds to the step now drawn.
+    pub pace: oteryn_client_simulation::pace::WalkPace,
+    pub stretch: Duration,
     /// The moment the picture now being made shows.
     pub drawn_at: Option<Instant>,
     /// When the last turn was sent, and the key that is held for it.

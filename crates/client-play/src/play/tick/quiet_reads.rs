@@ -2,7 +2,10 @@
 //! at a time, so a step of the player would wait for the answer to such a read. While the player
 //! walks, a read goes only right after a step was answered, when its own answer still comes
 //! before the next step is due.
-use super::super::{PlayLink, PlayView, mailbox::lock};
+use super::super::{
+    PlayLink, PlayView,
+    mailbox::{Mailbox, lock},
+};
 use std::time::{Duration, Instant};
 
 /// The answer time assumed before the first one was measured.
@@ -17,7 +20,7 @@ pub(in crate::play) struct QuietReads {
 }
 
 impl QuietReads {
-    fn hold(&mut self, hold: bool, now: Instant) {
+    pub(in crate::play) fn hold(&mut self, hold: bool, now: Instant) {
         self.held_since = hold.then(|| self.held_since.unwrap_or(now));
     }
 
@@ -30,6 +33,13 @@ impl QuietReads {
             self.held_since = Some(now);
         }
         starved
+    }
+}
+
+impl Mailbox {
+    /// Whether the session task may send a waiting read now, ahead of the player's next step.
+    pub(in crate::play) fn reads_may_go(&mut self) -> bool {
+        self.quiet_reads.allowed(Instant::now())
     }
 }
 

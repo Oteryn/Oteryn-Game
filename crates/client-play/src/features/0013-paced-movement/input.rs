@@ -7,6 +7,9 @@ use std::time::{Duration, Instant};
 /// The longest wait after a step in which the next one still counts as the same walk.
 const WALK_ON: Duration = Duration::from_millis(50);
 
+/// The longest stop after which the next step still keeps the pace of the walk before it.
+const SAME_WALK: Duration = Duration::from_millis(600);
+
 /// How many raised items a tile needs before a step from it can climb over what blocks the way.
 const CLIMB_ITEMS: u8 = 3;
 
@@ -63,7 +66,17 @@ impl PlayView {
             return false;
         };
         self.trace_step("predicted", ms);
-        let start = self.step_start(Instant::now());
+        let now = Instant::now();
+        let start = self.step_start(now);
+        let walking = self
+            .walk
+            .and_then(|(_, start)| start.checked_add(self.steps.wait))
+            .is_some_and(|end| now.saturating_duration_since(end) <= SAME_WALK);
+        if !walking {
+            self.steps.pace.reset();
+        }
+        let nominal = Duration::from_millis(u64::from(ms));
+        self.steps.stretch = self.steps.pace.stretch(nominal);
         let from = self.own;
         let origin = oteryn_session::ActorPosition {
             x: from.x,
@@ -78,7 +91,7 @@ impl PlayView {
         });
         self.prewalk = Some((origin, destination));
         self.walk = self
-            .own_glide(from, destination, Duration::from_millis(u64::from(ms)))
+            .own_glide(from, destination, nominal + self.steps.stretch)
             .map(|glide| (glide, start));
         true
     }

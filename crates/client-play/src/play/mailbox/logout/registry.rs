@@ -499,14 +499,14 @@ impl ExchangeRegistry {
         {
             return None;
         }
+        // A read would hold the player's next step up until its answer is here.
+        let reads = only.is_some() || mailbox.reads_may_go();
         loop {
             let position = mailbox.exchanges.queue.iter().position(|id| {
                 only.is_none_or(|only| only == *id)
-                    && mailbox
-                        .exchanges
-                        .entries
-                        .get(id)
-                        .is_none_or(|entry| entry.request.command.is_ready())
+                    && mailbox.exchanges.entries.get(id).is_none_or(|entry| {
+                        entry.request.command.is_ready() && (reads || !entry.request.kind.is_read())
+                    })
             })?;
             let id = mailbox.exchanges.queue.remove(position)?;
             let Some(entry) = mailbox.exchanges.entries.get(&id) else {

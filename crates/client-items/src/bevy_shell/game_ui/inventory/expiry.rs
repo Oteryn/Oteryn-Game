@@ -103,6 +103,7 @@ pub fn project(
                 })
             })
             .min_by_key(|(h, _)| samples.checked.get(h).map(|v| v.requested))
+        && play.link.quiet_read()
         && play.link.inspect_slot_expiry(handle)
     {
         samples

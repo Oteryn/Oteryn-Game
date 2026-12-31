@@ -47,6 +47,11 @@ pub(in crate::play) enum ExchangeKind {
 }
 
 impl ExchangeKind {
+    /// Asks for state and changes none, so it can wait for a gap in the player's walk.
+    fn is_read(self) -> bool {
+        matches!(self, Self::Read | Self::ReadContinuation)
+    }
+
     fn can_retry(self) -> bool {
         matches!(
             self,

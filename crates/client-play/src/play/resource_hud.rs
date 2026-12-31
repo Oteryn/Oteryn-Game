@@ -398,6 +398,7 @@ impl PlayView {
                 .resource_hud
                 .stamina_requested
                 .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(30))
+            && link.quiet_read()
             && link.request_hud_stamina()
         {
             self.resource_hud.stamina_requested = Some(now);

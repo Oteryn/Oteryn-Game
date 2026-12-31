@@ -837,3 +837,27 @@ fn projection_reply_decoders_are_listed_for_the_reply_property() -> Result<(), T
     );
     Ok(())
 }
+
+/// A read registered while the player walks lets the steps go first and is sent in the next gap.
+#[test]
+fn a_registered_read_waits_for_the_walk() -> Result<(), TestError> {
+    let (link, _commands, outbox) = play_channel();
+    let mut read = step(StepDirection::East);
+    read.kind = ExchangeKind::Read;
+    lock(&link.mailbox)
+        .quiet_reads
+        .hold(true, std::time::Instant::now());
+    let id = link.register_exchange(read).ok_or("register the read")?;
+    assert!(
+        outbox.next_registered_exchange().is_none(),
+        "the read went ahead of a step"
+    );
+    lock(&link.mailbox)
+        .quiet_reads
+        .hold(false, std::time::Instant::now());
+    assert_eq!(
+        outbox.next_registered_exchange().map(|sent| sent.id),
+        Some(id)
+    );
+    Ok(())
+}
