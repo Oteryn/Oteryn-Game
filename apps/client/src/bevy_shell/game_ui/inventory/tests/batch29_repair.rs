@@ -274,7 +274,7 @@ fn an_item_picked_from_the_list_is_inspected_and_then_used() -> TestResult {
             .into_iter()
             .find(|cell| texts(world, *cell).contains(&name))
     };
-    scenario(|| {
+    scenario(move || {
         for size in SIZES {
             let mut live = join(size)?;
             live.client
