@@ -211,6 +211,21 @@ class DamageInspectionTests(unittest.TestCase):
                 PROVISION.inspect_damage("/control.sock", SESSION, self.TARGET)
 
 
+class DismissTests(unittest.TestCase):
+    TARGET = "0123456789abcdef0123456789abcdef 7"
+
+    def test_dismiss_names_the_exact_actor_and_reports_a_refusal(self):
+        with patch.object(PROVISION, "_request", return_value=b"dismissed\n") as exchange:
+            self.assertEqual(PROVISION.dismiss("/control.sock", SESSION, self.TARGET), "dismissed")
+            exchange.assert_called_once_with("/control.sock", f"dismiss {SESSION} {self.TARGET}\n", 64)
+        with patch.object(PROVISION, "_request", return_value=b"rejected reason=creature_unavailable\n") as exchange:
+            with self.assertRaises(ValueError):
+                PROVISION.dismiss("/control.sock", SESSION, self.TARGET[:-1] + "0")
+            exchange.assert_not_called()
+            with self.assertRaises(RuntimeError):
+                PROVISION.dismiss("/control.sock", SESSION, self.TARGET)
+
+
 class ForgeCensusTests(unittest.TestCase):
     def test_inspect_forge_requests_the_exact_session_and_returns_the_census(self):
         with patch.object(PROVISION, "_request", return_value=b'[{"stacks":3}]') as exchange:

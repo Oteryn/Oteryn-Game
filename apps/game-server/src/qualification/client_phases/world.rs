@@ -19,8 +19,12 @@ use harness_support::logout_retrying_busy;
 
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
+#[path = "look_sweep.rs"]
+mod look_sweep;
 #[path = "interaction_sweep.rs"]
 mod interaction_sweep;
+#[path = "seen.rs"]
+mod seen;
 #[path = "item_sweep.rs"]
 mod item_sweep;
 #[path = "mp/mount.rs"]
@@ -212,6 +216,13 @@ include!("full_row_a18_mount.rs");
 include!("full_row_a19_mount.rs");
 include!("full_row_a20_mount.rs");
 include!("full_row_a21_mount.rs");
+include!("full_row_a22_mount.rs");
+include!("full_row_a23_mount.rs");
+include!("full_row_a24_mount.rs");
+include!("full_row_a25_mount.rs");
+include!("full_row_a26_mount.rs");
+include!("full_row_a27_mount.rs");
+include!("full_row_a28_mount.rs");
 include!("full_row_a12_mount.rs");
 include!("full_row_a10_mount.rs");
 include!("full_row_a03_mount.rs");
@@ -3917,6 +3928,55 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            if e2e_row_selected(328) {
+                verdict::indexed("A22.full", async {
+                    full_row_a22::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(329) {
+                verdict::indexed("A23.full", async {
+                    full_row_a23::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(330) {
+                verdict::indexed("A24.full", async {
+                    full_row_a24::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(331) {
+                verdict::indexed("A25.full", async {
+                    full_row_a25::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(332) {
+                verdict::indexed("A26.full", async {
+                    full_row_a26::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(333) {
+                verdict::indexed("A27.full", async {
+                    full_row_a27::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(334) {
+                verdict::indexed("A28.full", async {
+                    full_row_a28::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
         }
         packets_released = packets_released.and(all_characters_released(clients).await);
         if packets_released.is_ok() {
@@ -4712,16 +4772,44 @@ async fn connect_character_observed_with_capabilities(
     capture: Option<oteryn_dev_client::WireCapture>,
     supported_capabilities: &[u32],
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
-    wait_character_released(clients, index).await?;
-    let token = character_admission_token(clients, tag, index).await?;
-    let client = oteryn_dev_client::connect_session_recording_with_capabilities(
-        character_join_request(clients, index, &token)?,
-        supported_capabilities,
-        capture,
-    )
-    .await?;
-    verdict::Harness::global().progress("admission");
-    Ok(client)
+    // A recording holds the bytes of exactly one connection.
+    let attempts = if capture.is_some() { 1 } else { JOIN_ATTEMPTS };
+    let mut attempt = 1;
+    loop {
+        wait_character_released(clients, index).await?;
+        let token = character_admission_token(clients, tag, index).await?;
+        let joined = oteryn_dev_client::connect_session_recording_with_capabilities(
+            character_join_request(clients, index, &token)?,
+            supported_capabilities,
+            capture.clone(),
+        )
+        .await;
+        match joined {
+            Ok(client) => {
+                verdict::Harness::global().progress("admission");
+                return Ok(client);
+            }
+            Err(error) if attempt < attempts && join_was_unavailable(&error) => {
+                evidence(&format!(
+                    "join unavailable account={index} attempt={attempt} error={error}"
+                ));
+                attempt += 1;
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+const JOIN_ATTEMPTS: u32 = 5;
+
+/// The server answered "unavailable, try again" (E1051) or closed before the join was complete. A
+/// player presses the button again, so one such answer is recorded and does not fail the row. Every
+/// other refusal is an answer.
+fn join_was_unavailable(error: &oteryn_dev_client::DevClientError) -> bool {
+    let code = oteryn_protocol_oteryn::FoundationProtocolError::SessionJoinUnavailable.code();
+    let error = error.to_string();
+    error.contains(&format!("E{code:04}")) || error.contains("in join_snapshot")
 }
 
 /// One admission attempt without waiting for the previous session to be released.

@@ -14,14 +14,19 @@ use crate::foundation::{
     AuthenticatedTransportRefV1, ChannelContentPin, CharacterLease, GameSessionId, MessageType,
     MovementLocalPosition, decode_wire_envelope,
 };
+use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+use crate::gameplay_transport::channel_journal::RunEnd;
 use crate::gameplay_transport::connection::{
-    ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
-    ResumeAttempt, UseCommand, serve_admitted,
+    AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
+    IDLE_LIVENESS, ResumeAttempt, UseCommand, serve_admitted,
 };
 use crate::gameplay_transport::item_fence_of;
+use crate::gameplay_transport::kill_reward::DrainOutcome;
 use crate::spell::cast::CharacterCastFacts;
+use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::actor_spell::SpellTargetPosition;
+use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory,
 };
@@ -81,6 +86,10 @@ enum Case {
     Stacked,
     ConvinceReplay,
     AnimateReplay,
+    /// The rune on the body of a kill that lies in memory alone, at once.
+    FreshKill,
+    /// As [`Case::FreshKill`], after the body has its second look.
+    AgedKill,
 }
 
 #[test]
@@ -216,6 +225,23 @@ fn animate_rejoins_after_lost_reply_and_retires_corpse_once() -> TestResult {
     )
 }
 
+// Migration 3324: the first body of a Rat (i5964) lies 10 s and cannot be moved, the next (i3994) can.
+#[test]
+fn animate_refuses_the_fresh_body_of_a_kill_in_memory() -> TestResult {
+    scenario(
+        Case::FreshKill,
+        "animate_refuses_the_fresh_body_of_a_kill_in_memory",
+    )
+}
+
+#[test]
+fn animate_takes_the_aged_body_of_a_kill_in_memory() -> TestResult {
+    scenario(
+        Case::AgedKill,
+        "animate_takes_the_aged_body_of_a_kill_in_memory",
+    )
+}
+
 fn scenario(case: Case, name: &'static str) -> TestResult {
     scenario_with_client(case, name, false)
 }
@@ -236,7 +262,14 @@ fn scenario_with_client(case: Case, name: &'static str, client: bool) -> TestRes
 }
 
 async fn run_case(admin: String, case: Case, client: bool) -> TestResult {
-    let harness = Harness::create_with_admission_seed(admin, "f_c16c", true, false).await?;
+    let harness = Harness::create_with_admission_seed(
+        admin,
+        "f_c16c",
+        // Only a Character with the progression of the real content settles a kill in memory.
+        !matches!(case, Case::FreshKill | Case::AgedKill),
+        false,
+    )
+    .await?;
     super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| {
         run_fixture(harness, case, client).await
     })
@@ -268,7 +301,10 @@ async fn run_fixture(harness: &Harness, case: Case, client: bool) -> TestResult 
             | Case::MissingRevision
             | Case::Stacked
             | Case::AnimateReplay
+            | Case::FreshKill
+            | Case::AgedKill
     );
+    let from_kill = matches!(case, Case::FreshKill | Case::AgedKill);
     let empty = matches!(
         case,
         Case::EmptyBlackSkull
@@ -283,7 +319,8 @@ async fn run_fixture(harness: &Harness, case: Case, client: bool) -> TestResult 
         | Case::Animate
         | Case::Stacked
         | Case::ConvinceReplay
-        | Case::AnimateReplay => UseDisposition::Committed,
+        | Case::AnimateReplay
+        | Case::AgedKill => UseDisposition::Committed,
         Case::BlackSkull | Case::EmptyBlackSkull => UseDisposition::NotPossible,
         Case::EmptyEligible => UseDisposition::NoTarget,
         Case::EmptyCoolingDown => UseDisposition::Exhausted,
@@ -293,9 +330,12 @@ async fn run_fixture(harness: &Harness, case: Case, client: bool) -> TestResult 
         | Case::EmptyLowMagic
         | Case::EmptyLowLevel => UseDisposition::RequirementNotMet,
         Case::Pz => UseDisposition::ProtectionZone,
-        Case::Cap | Case::CapLowMana | Case::Controlled | Case::Los | Case::Occupied => {
-            UseDisposition::TargetIllegal
-        }
+        Case::Cap
+        | Case::CapLowMana
+        | Case::Controlled
+        | Case::Los
+        | Case::Occupied
+        | Case::FreshKill => UseDisposition::TargetIllegal,
     };
     let committed = expected == UseDisposition::Committed;
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
@@ -557,6 +597,9 @@ async fn run_fixture(harness: &Harness, case: Case, client: bool) -> TestResult 
         .current_session_at(session)
         .await?;
     admitted.item_fence = item_fence_of(current);
+    if from_kill {
+        bind_progression(&owner, harness, &mut admitted).await?;
+    }
     let formula = native.training_formula().ok_or("training formula")?;
     let druid = convert_vocation(formula, &DurableBuildState::default(), "druid").map_err(debug)?;
     assert!(matches!(
@@ -648,7 +691,7 @@ async fn run_fixture(harness: &Harness, case: Case, client: bool) -> TestResult 
             .bind(id(42).as_slice()).execute(&harness.pool).await?;
         let address = {
             let mut runtime = owner.runtime.lock().await;
-            if case != Case::Occupied {
+            if case != Case::Occupied && !from_kill {
                 let before = runtime.read_actor_position(target_actor).map_err(debug)?;
                 runtime
                     .borrow_movement_position()
@@ -665,7 +708,9 @@ async fn run_fixture(harness: &Harness, case: Case, client: bool) -> TestResult 
         } else {
             "definition-r1"
         };
-        seed_corpse(harness, &address, 180, 100, revision).await?;
+        if !from_kill {
+            seed_corpse(harness, &address, 180, 100, revision).await?;
+        }
         if case == Case::Stacked {
             seed_corpse(harness, &address, 190, 101, revision).await?;
         }
@@ -719,6 +764,32 @@ async fn run_fixture(harness: &Harness, case: Case, client: bool) -> TestResult 
         .execute(&harness.pool)
         .await?;
     }
+
+    let killed = if from_kill {
+        let killed = kill_in_memory(&mut owner, harness, &room, admitted, victim).await?;
+        if case == Case::AgedKill {
+            age_in_memory(&owner, killed.corpse).await?;
+        }
+        assert_eq!(
+            shown_body(&owner, killed.corpse).await?,
+            if case == Case::AgedKill {
+                AGED_BODY
+            } else {
+                FRESH_BODY
+            }
+        );
+        assert_only_in_memory(&owner, harness, killed.corpse).await?;
+        // The clock of the stored items had its pass a moment ago, as it has every second.
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_item_deadline_pass_us = u64::MAX / 2;
+        Some(killed)
+    } else {
+        None
+    };
 
     let before = {
         let runtime = owner.runtime.lock().await;
@@ -824,11 +895,25 @@ async fn run_fixture(harness: &Harness, case: Case, client: bool) -> TestResult 
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>((intent, snapshot_sequence))
     };
-    let (end, result) = tokio::time::timeout(
-        std::time::Duration::from_secs(60),
-        join_two(serving, casting),
-    )
-    .await?;
+    let stop = CancellationToken::new();
+    let served = async {
+        let served = tokio::time::timeout(
+            std::time::Duration::from_secs(60),
+            join_two(serving, casting),
+        )
+        .await;
+        stop.cancel();
+        served
+    };
+    let (end, result) = if from_kill {
+        // The rune waits until the saver has stored the body.
+        let (served, saved) = join_two(served, Box::pin(owner.run_list_saver(&stop))).await;
+        let served = served?;
+        assert_eq!(saved, RunEnd::Saved);
+        served
+    } else {
+        served.await?
+    };
     let (intent, snapshot_sequence) = result?;
     let ConnectionEnd::AdmittedThenDisconnected(retained) = end else {
         return Err(format!("unexpected first connection end: {end:?}").into());
@@ -989,7 +1074,25 @@ async fn run_fixture(harness: &Harness, case: Case, client: bool) -> TestResult 
     .fetch_one(&harness.pool)
     .await?;
     assert_eq!(quantity, if committed { 2 } else { 3 });
-    if animate {
+    if let Some(killed) = &killed {
+        assert_corpse_item(harness, killed.corpse, !committed).await?;
+        let body: String = sqlx::query_scalar(
+            "SELECT definition_production_key FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(killed.corpse.as_slice())
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(body, if committed { AGED_BODY } else { FRESH_BODY });
+        for item in &killed.loot {
+            let lifecycle: i16 = sqlx::query_scalar(
+                "SELECT lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+            )
+            .bind(item.as_slice())
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(lifecycle, if committed { 2 } else { 1 });
+        }
+    } else if animate {
         assert_corpse(harness, 180, !committed || case == Case::Stacked).await?;
         if case == Case::Stacked {
             assert_corpse(harness, 190, false).await?;
@@ -1108,13 +1211,161 @@ async fn read_use(
     Ok(())
 }
 
+const FRESH_BODY: &str = "oteryn:item.tibia.i5964";
+const AGED_BODY: &str = "oteryn:item.tibia.i3994";
+
+struct Killed {
+    corpse: [u8; 16],
+    loot: Vec<[u8; 16]>,
+}
+
+/// The real progression binding, at the level that the rune asks for.
+async fn bind_progression(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    owner.admit_progression_session(admitted).await;
+    assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
+    assert!(
+        owner
+            .progression_binding(admitted.game_session_id)
+            .is_some()
+    );
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let updated = sqlx::query(
+        "UPDATE game_character_progression_state SET level=50,total_experience=1847300 WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(updated.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The player kills the Rat with normal swings while the background save is on.
+async fn kill_in_memory(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    room: &crate::content::QualifiedNativeEntryRoom,
+    player: AdmittedSession,
+    victim: EntityRef,
+) -> TestResult<Killed> {
+    let session = player.game_session_id;
+    let actor = player.runtime_actor.ok_or("fighting actor")?;
+    owner
+        .open_list(true)
+        .await
+        .ok_or("one list for one Channel")?;
+    {
+        let runtime = owner.runtime.lock().await;
+        assert_eq!(
+            owner.states.attack.lock().await.set_target(
+                &runtime,
+                Some(room),
+                actor,
+                session,
+                owner.owner_now(),
+                Some(victim),
+                1,
+            ),
+            AttackIntentDisposition::Ok
+        );
+    }
+    let mut swings = 0;
+    loop {
+        owner.refresh_attack_weapon(actor, session).await;
+        owner.drain_auto_attacks().await;
+        if owner
+            .states
+            .attack
+            .lock()
+            .await
+            .kills()
+            .has_session(session)
+        {
+            break;
+        }
+        swings += 1;
+        assert!(swings < 64, "the Rat dies to normal swings");
+        owner.clock_origin -= std::time::Duration::from_secs(3);
+    }
+    let mut drains = 0;
+    while owner.drain_kill_rewards(session).await != DrainOutcome::Drained {
+        drains += 1;
+        assert!(drains < 8, "the kill settles");
+        owner.root.maintain_ready_once().await.map_err(debug)?;
+    }
+    let journal = owner.states.journal.get().ok_or("the list is on")?;
+    let held = journal.held_corpses();
+    let [body] = held.as_slice() else {
+        return Err(format!("one body in memory, not {}", held.len()).into());
+    };
+    let killed = Killed {
+        corpse: body.copy.corpse,
+        loot: (body.copy.entries.iter())
+            .map(|entry| entry.item.item_instance_id)
+            .collect(),
+    };
+    assert_only_in_memory(owner, h, killed.corpse).await?;
+    Ok(killed)
+}
+
+async fn assert_only_in_memory(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    corpse: [u8; 16],
+) -> TestResult {
+    let journal = owner.states.journal.get().ok_or("the list is on")?;
+    assert_eq!(journal.held_corpses_len(), 1);
+    let stored: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(corpse.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(stored, 0);
+    Ok(())
+}
+
+async fn shown_body(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    corpse: [u8; 16],
+) -> TestResult<String> {
+    let runtime = owner.runtime.lock().await;
+    let shown = runtime.visible_corpse_item(corpse).ok_or("the body")?;
+    assert_eq!(shown.position, VICTIM);
+    Ok(shown.item.production_key)
+}
+
+async fn age_in_memory(owner: &ComposedFreshAdmission<'_, '_, '_>, corpse: [u8; 16]) -> TestResult {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            owner.drain_due_corpses().await;
+            if shown_body(owner, corpse).await? != FRESH_BODY {
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    })
+    .await?
+}
+
 async fn assert_corpse(h: &Harness, item: u8, live: bool) -> TestResult {
+    assert_corpse_item(h, id(item), live).await
+}
+
+async fn assert_corpse_item(h: &Harness, item: [u8; 16], live: bool) -> TestResult {
     let state: (i16, i64, bool) = sqlx::query_as(
         "SELECT i.lifecycle,i.quantity,g.item_instance_id IS NOT NULL
          FROM game_item_instances i LEFT JOIN game_item_ground_locations g USING(item_instance_id)
          WHERE i.item_instance_id=encode($1,'hex')::uuid",
     )
-    .bind(id(item).as_slice())
+    .bind(item.as_slice())
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(state, if live { (1, 1, true) } else { (2, 0, false) });

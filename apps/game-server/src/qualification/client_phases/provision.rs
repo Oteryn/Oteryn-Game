@@ -34,6 +34,7 @@ pub(in crate::qualification) async fn provision_profile(
         "c05-exiva" | "c10-soul" | "c16c-sorcerer" | "death-sorcerer" | "g23" | "levitate"
         | "rune-sorcerer" | "w09-aid-audit" | "w20b-sorcerer" => "sorcerer",
         "rune-druid" => "druid",
+        "p11-corridor-knight" => "knight",
         crate::node::serve::W11_BOSS_PROFILE => "knight",
         _ => profile.strip_prefix("sweep-").unwrap_or(profile),
     };
