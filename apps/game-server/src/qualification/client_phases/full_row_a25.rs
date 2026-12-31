@@ -1,4 +1,6 @@
 //! A25: combat feedback on the wire. Select with rows=331:1.
+//! OTERYN_E2E_ROW_PART=0 (default) or 1. Part 0 rotates two monster attacks
+//! per OTERYN_E2E_A25_CONDITION_BATCH=0..3 (default 0).
 //! Crystal 201189f8: protocolgame.cpp:2217, spells.cpp:434-525,
 //! player.cpp:3695 and game.cpp:7406, 7886, 8364, 8401.
 use super::*;
@@ -12,13 +14,32 @@ use oteryn_protocol_oteryn::{
 };
 use seen::{Cue, Seen};
 
+#[path = "full_row_a25_more.rs"]
+mod more;
+
 const ROW: &str = "A25.full";
 const SETTLE: Duration = Duration::from_millis(250);
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut steps = Steps::new("A25");
-    Box::pin(elements(&mut steps, clients)).await;
-    Box::pin(journey(&mut steps, clients)).await;
+    match std::env::var("OTERYN_E2E_ROW_PART").as_deref() {
+        Ok("0") | Err(std::env::VarError::NotPresent) => {
+            Box::pin(elements(&mut steps, clients)).await;
+            Box::pin(journey(&mut steps, clients)).await;
+            Box::pin(more::skill_loss(&mut steps, clients)).await;
+            Box::pin(more::pvp(&mut steps, clients)).await;
+        }
+        Ok("1") => Box::pin(more::run(&mut steps, clients)).await,
+        other => {
+            steps
+                .check("row-part", 1, async {
+                    Err::<(), _>(
+                        format!("OTERYN_E2E_ROW_PART expected 0 or 1, saw {other:?}").into(),
+                    )
+                })
+                .await;
+        }
+    }
     steps.finish("combat-feedback");
 }
 
@@ -84,7 +105,7 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
             )
             .await;
         steps
-            .check("rune-requirement", 15, underlevel_rune(&mut client))
+            .check("rune-requirement", 15, rune_gate(&mut client, 3152))
             .await;
         steps
             .check("advance", 85, advance(&mut client, clients))
@@ -146,26 +167,53 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
         ("ink", "ink_blob", Color::LightGrey, 10),
         ("energy", "shrieking_cry_stal", Color::Purple, 12),
     ] {
+        let mut hit = None;
         steps
-            .check(name, 45, physical(&mut client, clients, key, color, effect))
+            .check(
+                name,
+                45,
+                physical(&mut client, clients, key, color, effect, &mut hit),
+            )
             .await;
+        // game.cpp:7410-7460 and utils_definitions.hpp, ITEM_SMALLSPLASH.
+        let (step, fluid) = match key {
+            "rat" => ("blood-pool", 5),
+            "spider" => ("slime-pool", 6),
+            "chocolate_blob" => ("chocolate-pool", 20),
+            "honey_elemental" => ("candy-pool", 19),
+            "ink_blob" => ("ink-pool", 18),
+            _ => continue,
+        };
+        steps
+            .check(step, 3, async { splash(&mut client, hit, 2889, fluid) })
+            .await;
+        if key == "rat" {
+            // items.xml:2889 decays into 2890 at 45 seconds.
+            steps
+                .check("blood-decay", 50, async {
+                    client.service_liveness(Duration::from_secs(46)).await?;
+                    splash(&mut client, hit, 2890, fluid)
+                })
+                .await;
+        }
     }
+    Box::pin(more::conditions(steps, &mut client, clients)).await;
     steps.check("hunter-logout", 90, release(&mut client)).await;
 }
 
 // Crystal data/scripts/runes/intense_healing_rune.lua requires level 15.
 // Oteryn server decision: all rune requirements share REQUIREMENT_NOT_MET
 // (crates/protocol-oteryn/src/world_object.rs, UseDisposition).
-async fn underlevel_rune(client: &mut DevClientSession) -> TestResult {
-    let reference = provisioning::item_reference(&provisioning::item_index()?, 3152)?;
+async fn rune_gate(client: &mut DevClientSession, id: u32) -> TestResult {
+    let reference = provisioning::item_reference(&provisioning::item_index()?, id)?;
     let entities = client
         .world_entities()
-        .ok_or("rune 3152 expected visible caster, no entities")?;
+        .ok_or("rune expected visible caster, no entities")?;
     let caster = entities
         .iter()
         .find(|entry| &entry.entity.identity == entities.own_identity())
         .map(|entry| entry.entity)
-        .ok_or("rune 3152 expected visible caster, self absent")?;
+        .ok_or("rune expected visible caster, self absent")?;
     let before = full_row_p11::inventory_count(client.inventory(), reference);
     let mut seen = Seen::start(client);
     let (reply, _) = full_row_c06::use_rune(client, reference, Some(caster)).await?;
@@ -175,7 +223,8 @@ async fn underlevel_rune(client: &mut DevClientSession) -> TestResult {
     require(
         reply == expected && before.is_some_and(|n| n > 0) && after == before,
         (
-            "rune 3152 expected refusal and unchanged count",
+            id,
+            "expected rune refusal and unchanged count",
             expected,
             before,
             reply,
@@ -312,14 +361,43 @@ async fn advance(client: &mut DevClientSession, clients: &SeamClients<'_>) -> Te
     .await
 }
 
+fn splash(
+    client: &mut DevClientSession,
+    at: Option<ActorPosition>,
+    id: u16,
+    fluid: u32,
+) -> TestResult {
+    let position = at.ok_or_else(|| format!("expected splash {id}/{fluid}, no hit position"))?;
+    let tile = client
+        .session_mut()
+        .world_map_snapshot()
+        .and_then(|map| map.tiles.into_iter().find(|t| t.position == position));
+    require(
+        tile.as_ref().is_some_and(|t| {
+            t.items
+                .iter()
+                .any(|i| i.appearance_id == id && i.sub_type == fluid)
+        }),
+        (
+            "expected pool appearance and fluid",
+            position,
+            id,
+            fluid,
+            tile,
+        ),
+    )
+}
+
 async fn physical(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     key: &str,
     color: Color,
     effect: u32,
+    hit: &mut Option<ActorPosition>,
 ) -> TestResult {
     let (mut seen, target) = attack(client, clients, key).await?;
+    *hit = Some(target.position);
     let mut cues = vec![
         Cue::EffectAt(target.position, effect),
         Cue::Value(Kind::DamageDealt, color),
