@@ -150,7 +150,7 @@
  "Major Updates": "Stora uppdateringar",
  "Client Features": "Klientfunktioner",
  "Compact Status Panel (not available yet)": "Kompakt statuspanel (inte tillgängligt än)",
- "Could not load these options; defaults are in use: {error}": "Det gick inte att läsa in dessa alternativ; standardvärdena används: {error}",
+ "The options were not changed: {error}": "Alternativen ändrades inte: {error}", "Could not load these options; defaults are in use: {error}": "Det gick inte att läsa in dessa alternativ; standardvärdena används: {error}",
  "Useful Info": "Användbar information",
  "Support": "Support",
  "Daily rewards": "Dagliga belöningar",

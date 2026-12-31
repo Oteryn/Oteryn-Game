@@ -222,28 +222,23 @@ pub(super) fn filter(
     }
 }
 
-/// Restores an action's default primary chord; an action without one becomes unbound again.
+/// Restores an action's default keys: no secondary chord, and no primary one without a default.
 /// Extra action-bar slots are unbound in their own action-bar storage, and utility actions keep
 /// their first key with the custom hotkeys.
 fn restore(p: &mut ReferencePreferences, binding: &PreferenceBinding) -> Result<(), String> {
-    if binding.is_extra_action_bar_slot() {
-        p.rebind_secondary(binding.id, "")
-            .map_err(|error| error.to_string())?;
-        return p.rebind(binding.id, "").map_err(|error| error.to_string());
-    }
-    if let Some(chord) = binding.utility_default() {
-        p.rebind_secondary(binding.id, "")
-            .map_err(|error| error.to_string())?;
-        return p
-            .rebind(binding.id, &chord)
-            .map_err(|error| error.to_string());
-    }
-    if binding.default_chord.is_empty() {
+    p.rebind_secondary(binding.id, "")
+        .map_err(|error| error.to_string())?;
+    let result = if binding.is_extra_action_bar_slot() {
+        p.rebind(binding.id, "")
+    } else if let Some(chord) = binding.utility_default() {
+        p.rebind(binding.id, &chord)
+    } else if binding.default_chord.is_empty() {
         p.keybindings.remove(binding.id);
-        return Ok(());
-    }
-    p.rebind(binding.id, binding.default_chord)
-        .map_err(|error| error.to_string())
+        Ok(())
+    } else {
+        p.rebind(binding.id, binding.default_chord)
+    };
+    result.map_err(|error| error.to_string())
 }
 
 /// Keys that work the window itself and never become a key of an action.
@@ -374,4 +369,21 @@ pub fn activate(
         },
         localized("Key binding changed", "Zmieniono skrót"),
     );
+}
+
+#[cfg(test)]
+#[test]
+fn the_default_of_an_action_takes_away_its_second_key() -> Result<(), Box<dyn std::error::Error>> {
+    let bindings = keyboard_bindings();
+    let battle = bindings
+        .iter()
+        .find(|binding| binding.id == "0017-battle-toggle")
+        .ok_or("battle list")?;
+    let mut draft = ReferencePreferences::default();
+    draft.rebind(battle.id, "CTRL+ALT+SHIFT+F6")?;
+    draft.rebind_secondary(battle.id, "CTRL+ALT+SHIFT+F7")?;
+    restore(&mut draft, battle)?;
+    assert_eq!(draft.binding_chord(battle), battle.default_chord);
+    assert!(!draft.secondary_keybindings.contains_key(battle.id));
+    Ok(())
 }

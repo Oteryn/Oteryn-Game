@@ -12,6 +12,15 @@ type FeedbackRole = (
 pub type DialogRole = (With<OptionsDialog>, Without<ChoicePopup>, Without<Thumb>);
 pub type PopupRole = (Without<OptionsDialog>, Without<Thumb>);
 pub type ThumbRole = (Without<OptionsDialog>, Without<ChoicePopup>);
+/// A control with what it shows now, so an unchanged one is not written each frame.
+type ControlState = (
+    Entity,
+    &'static Control,
+    Option<&'static SliderValue>,
+    Option<&'static SliderRange>,
+    Has<Checked>,
+    Has<InteractionDisabled>,
+);
 #[derive(SystemParam)]
 pub struct Captions<'w, 's> {
     monitors: Query<'w, 's, (), With<bevy::window::Monitor>>,
@@ -33,7 +42,7 @@ pub fn project(
     mut focus: ResMut<InputFocus>,
     navigation: Query<Entity, With<Navigation>>,
     bodies: Query<Entity, With<PageBody>>,
-    controls: Query<(Entity, &Control, Option<&SliderValue>)>,
+    controls: Query<ControlState>,
     mut dialogs: Query<(&mut Node, &mut GlobalZIndex), DialogRole>,
     mut popups: Query<(&ChoicePopup, &mut Node), PopupRole>,
     mut thumbs: Query<(&Thumb, &mut Node), ThumbRole>,
@@ -130,7 +139,7 @@ pub fn project(
         *held = Some(target);
     }
     let blocked = top_server_dialog(&owner);
-    for (entity, control, slider) in &controls {
+    for (entity, control, slider, _, checked, disabled) in &controls {
         // Dynamic page/navigation controls are already queued for despawn on a rebuild.
         if rebuild
             && !matches!(
@@ -151,10 +160,10 @@ pub fn project(
             _ => None,
         };
         match value {
-            Some(Value::Check(true)) => {
+            Some(Value::Check(true)) if !checked => {
                 commands.entity(entity).try_insert(Checked);
             }
-            Some(Value::Check(false)) => {
+            Some(Value::Check(false)) if checked => {
                 commands.entity(entity).remove::<Checked>();
             }
             Some(Value::Number(value)) if slider.is_some_and(|old| old.0 != f32::from(value)) => {
@@ -167,13 +176,15 @@ pub fn project(
         if blocked
             || matches!(*control, Control::Check(id) if metadata::find(state.page,id).is_some_and(|row| !row.enabled(draft)))
         {
-            commands.entity(entity).try_insert(InteractionDisabled);
-        } else {
+            if !disabled {
+                commands.entity(entity).try_insert(InteractionDisabled);
+            }
+        } else if disabled {
             commands.entity(entity).remove::<InteractionDisabled>();
         }
     }
     for (indicator, mut image) in &mut indicators {
-        let Ok((_, control, _)) = controls.get(indicator.0) else {
+        let Ok((_, control, ..)) = controls.get(indicator.0) else {
             continue;
         };
         let checked = match *control {
@@ -222,7 +233,7 @@ pub fn project(
         }
     }
     for (thumb, mut node) in &mut thumbs {
-        let Ok((_, Control::Number(id), _)) = controls.get(thumb.0) else {
+        let Ok((_, Control::Number(id), _, old, ..)) = controls.get(thumb.0) else {
             continue;
         };
         let Some(row) = metadata::find(state.page, id) else {
@@ -234,9 +245,9 @@ pub fn project(
         let range = if *id == "graphics.monitor" {
             let count = captions.monitors.iter().count().clamp(1, usize::from(max));
             let range = SliderRange::new(0., count as f32);
-            commands
-                .entity(thumb.0)
-                .try_insert(SliderRange::new(0., count as f32));
+            if old != Some(&range) {
+                commands.entity(thumb.0).try_insert(range);
+            }
             range
         } else {
             SliderRange::new(f32::from(min), f32::from(max))

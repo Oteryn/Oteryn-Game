@@ -253,6 +253,16 @@ impl PreferenceStore {
         })
     }
 
+    /// The file of the character, or the local defaults while the character has none.
+    pub(crate) fn load_for_character(base: &Path, identity: [u8; 16]) -> io::Result<Self> {
+        let selected = Self::character_path(base, identity);
+        Self::load(if selected.exists() {
+            selected
+        } else {
+            base.to_owned()
+        })
+    }
+
     pub fn preferences(&self) -> &ReferencePreferences {
         &self.preferences
     }

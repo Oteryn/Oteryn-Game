@@ -571,3 +571,54 @@ fn map_picker_reads_clicked_world_object_through_overlay() -> TestResult {
     assert_eq!(value(&mut app, 3), "0");
     Ok(())
 }
+
+#[test]
+fn an_equip_hotkey_keeps_equipping_after_its_key_changes() -> TestResult {
+    let (mut app, _) = editor_app()?;
+    let equip = CustomAction::Object {
+        definition: 42,
+        sub_type: 0,
+        target: ObjectTarget::Equip,
+    };
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .edit_preferences(|p| {
+            p.custom_hotkeys.insert("SUPER+F9".into(), equip.clone());
+        });
+    control(&mut app, Control::Select("SUPER+F9".into()));
+    set_value(&mut app, 0, "SUPER+F10");
+    control(&mut app, Control::Save);
+    let owner = app.world().non_send::<HostOwner>();
+    let hotkeys = &owner.preferences_draft().ok_or("draft")?.custom_hotkeys;
+    assert_eq!(hotkeys.get("SUPER+F10"), Some(&equip));
+    assert!(!hotkeys.contains_key("SUPER+F9"));
+    Ok(())
+}
+
+#[test]
+fn the_list_of_a_page_opened_again_has_its_rows() -> TestResult {
+    let (mut app, _) = editor_app()?;
+    app.insert_resource(Skins {
+        buttons: source::ButtonImages {
+            up: default(),
+            down: default(),
+        },
+        checked: default(),
+        unchecked: default(),
+        frame: default(),
+        inset: default(),
+        font: default(),
+    })
+    .add_systems(Update, project);
+    for opening in ["first", "second"] {
+        let list = app.world_mut().spawn((Listing, Node::default())).id();
+        app.update();
+        let rows = app
+            .world()
+            .get::<Children>(list)
+            .map_or(0, |rows| rows.len());
+        assert!(rows > 0, "the {opening} opening shows the default hotkeys");
+        app.world_mut().entity_mut(list).despawn();
+    }
+    Ok(())
+}

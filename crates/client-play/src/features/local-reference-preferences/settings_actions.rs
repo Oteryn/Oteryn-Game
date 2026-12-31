@@ -132,8 +132,7 @@ impl SettingsState {
         if mailbox.local_preferences.console.status != self.preferences.console.status {
             mailbox.chat.console.filters.status = self.preferences.console.status;
         }
-        if mailbox.local_preferences.console.others_status
-            != self.preferences.console.others_status
+        if mailbox.local_preferences.console.others_status != self.preferences.console.others_status
         {
             mailbox.chat.console.filters.others_status = self.preferences.console.others_status;
         }
@@ -208,9 +207,26 @@ impl SettingsState {
             return store.replace_in_background(&self.preferences, source);
         }
         store.replace_from(&self.preferences, source)?;
-        let mut restored = store.preferences().clone();
+        let restored = store.preferences().clone();
+        self.accept_transferred(restored).map_err(io::Error::other)
+    }
+
+    /// An import, a restore or a reset brings its own rendering engine, and the next start uses
+    /// it; the other session options stay.
+    pub(super) fn accept_transferred(
+        &mut self,
+        mut restored: ReferencePreferences,
+    ) -> Result<(), String> {
         restored.miscellaneous = self.preferences.miscellaneous;
+        let engine = restored.graphics.engine;
+        let changed = engine != self.preferences.graphics.engine;
+        if changed {
+            restored.miscellaneous.startup_engine = Some(engine);
+        }
         self.accept_replaced(restored);
+        if changed {
+            return self.persist_session_options();
+        }
         Ok(())
     }
 
@@ -519,7 +535,13 @@ impl SettingsState {
             return false;
         }
         preferences.reconcile_controls(Some(&self.preferences));
-        if self.preferences.graphics.engine != preferences.graphics.engine {
+        // An open draft can still hold the engine from before an import or a reset.
+        if preferences
+            .miscellaneous
+            .startup_engine
+            .unwrap_or(self.preferences.graphics.engine)
+            != preferences.graphics.engine
+        {
             preferences.miscellaneous.startup_engine = Some(preferences.graphics.engine);
         }
         let result = self.persist_preferences(&preferences);
