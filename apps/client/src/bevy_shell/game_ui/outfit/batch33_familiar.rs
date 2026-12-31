@@ -238,3 +238,59 @@ fn ok_sends_the_outfit_that_was_confirmed_and_no_later_choice() -> TestResult {
         Ok(())
     })
 }
+
+/// OTClient keeps the familiar in a preset; choosing the preset chooses the familiar too.
+#[test]
+fn a_preset_brings_its_familiar_back() -> TestResult {
+    use super::{Action, Kind, presets::Control};
+    scenario(|| {
+        let looks = looks(Some(Selected {
+            selection: Selection {
+                outfit_key: "knight".into(),
+                colours: [0; 4],
+                addons: 0,
+                mount_key: None,
+            },
+            revision: 1,
+            provenance: "content-1".into(),
+        }))?;
+        let mut live = Live::new(
+            SIZES[0],
+            &[
+                6,
+                CAPABILITY_APPEARANCE_V1,
+                CAPABILITY_FAMILIAR_APPEARANCE_V1,
+            ],
+            &[DomainSnapshot {
+                domain_id: STATE_DOMAIN_APPEARANCE,
+                revision: 1,
+                snapshot_type: SNAPSHOT_TYPE_APPEARANCE,
+                payload: &looks,
+            }],
+        )?;
+        live.client.press_chord("Ctrl+Alt+A")?;
+        let (id, _) = live.request(QUERY)?;
+        live.reply(id, CommandStatus::Accepted, &view(4, 0)?)?;
+        press(&mut live, "Familiar")?;
+        live.shows(SAVED)?;
+        press(&mut live, "Paladin Familiar")?;
+        live.shows(CHOSEN)?;
+        press(&mut live, "Create preset")?;
+        press(&mut live, SAVED)?;
+        live.client.wait("the first familiar", |app| {
+            !visible_texts(app).iter().any(|text| text == CHOSEN)
+        })?;
+        live.client.click_scrolled("the preset", |app| {
+            let world = app.world_mut();
+            world
+                .query::<(bevy::prelude::Entity, &Action)>()
+                .iter(world)
+                .find_map(|(entity, action)| {
+                    matches!(action.kind, Kind::Preset(Control::Apply(_))).then_some(entity)
+                })
+        })?;
+        live.shows(CHOSEN)?;
+        save(&mut live)?;
+        Ok(())
+    })
+}

@@ -31,7 +31,10 @@ pub(super) fn restore(owner: &HostOwner, link: &crate::play::PlayLink, state: &m
     if let Some(name) = kept.preset
         && let Some(saved) = owner.settings.preferences.outfit_presets.get(&name)
     {
-        presets::apply(link, state, &name, saved);
+        let familiars = &owner.settings.preferences.outfit_familiars;
+        if presets::apply(link, state, &name, saved) {
+            state.want_familiar(familiars.get(&name).map(String::as_str));
+        }
     }
 }
 
@@ -61,6 +64,12 @@ pub(super) fn remember(
             presets
                 .get(name)
                 .is_some_and(|saved| presets::shown(&state, &panel.fields, saved))
+                && !owner
+                    .settings
+                    .preferences
+                    .outfit_familiars
+                    .get(name)
+                    .is_some_and(|key| state.familiar.left(key))
         }),
     };
     let now = (*generation, kept);

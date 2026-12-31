@@ -273,6 +273,7 @@ impl State {
         self.familiar = Default::default();
         self.preset = None;
         self.preset_riding = None;
+        self.preset_refusal = None;
         self.mount_tab = false;
         self.familiar_tab = false;
         self.presets_tab = false;
