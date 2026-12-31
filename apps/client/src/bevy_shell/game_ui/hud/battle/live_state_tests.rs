@@ -340,7 +340,7 @@ fn gap_0605_actor_live_follow_and_mana_shield() -> TestResult {
                 })
                 .await?;
 
-                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(2)));
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(12)));
                 app.update();
                 app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
                 command(&mut peer, 3, target_move::COMMAND_TYPE_FOLLOW_STATE, &[]).await?;
@@ -441,7 +441,7 @@ fn actor_live_refusal(follow: bool, refusal: &'static str) -> TestResult {
                 })
                 .await?;
 
-                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(2)));
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(12)));
                 app.update();
                 app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
                 command(&mut peer, 3, target_move::COMMAND_TYPE_FOLLOW_STATE, &[]).await?;

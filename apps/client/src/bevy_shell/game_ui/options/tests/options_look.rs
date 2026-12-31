@@ -232,9 +232,18 @@ fn a_slider_has_a_step_at_each_end_that_moves_it_by_one() -> TestResult {
 #[test]
 fn the_captions_of_lists_and_sliders_stay_in_one_line() -> TestResult {
     scenario(|| {
-        for page in ["Graphics", "Effects", "Sound", "Controls"] {
-            let page = format!("options.page.{page}");
-            let mut client = opened(&["options.advanced", page.as_str()])?;
+        for path in [
+            &["options.advanced", "options.page.Graphics"][..],
+            &[
+                "options.advanced",
+                "options.page.Graphics",
+                "options.page.Effects",
+            ],
+            &["options.advanced", "options.page.Sound"],
+            &["options.advanced", "options.page.Controls"],
+        ] {
+            let page = path.last().ok_or("a page")?;
+            let mut client = opened(path)?;
             let world = client.app.world_mut();
             let captions: Vec<(String, f32)> = world
                 .query::<(&Text, &bevy::text::TextLayoutInfo, &InheritedVisibility)>()

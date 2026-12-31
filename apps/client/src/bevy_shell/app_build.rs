@@ -136,7 +136,7 @@ pub(super) fn build_app(
     // These schedules contain hundreds of short systems, many serialized on
     // HostOwner. Avoid per-system worker handoffs while retaining the render
     // thread and parallel jobs inside each system.
-    #[cfg(feature = "parallel-ecs")]
+    #[cfg(any(windows, feature = "parallel-ecs"))]
     if !options.no_gui && std::env::var_os("OTERYN_PARALLEL_SCHEDULES").is_none() {
         use bevy::ecs::schedule::SingleThreadedExecutor;
         use bevy::render::{Render, RenderApp};

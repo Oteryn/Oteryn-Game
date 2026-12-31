@@ -74,7 +74,8 @@ rustix = { workspace = true, features = ["process"] }
 [target.'cfg(windows)'.dependencies]
 bevy_ecs = { version = "=0.20.1", default-features = false }
 # The Windows client is the Bevy host: the same pins as the optional `bevy-shell` set above.
-bevy = { version = "=0.20.1", default-features = false, features = ["std", "async_executor", "bevy_asset", "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_sprite_render", "bevy_ui_render", "bevy_ui_widgets", "ui_picking", "png", "x11", "system_clipboard", "bevy_log", "default_font"] }
+# `multi_threaded` draws on a thread of its own, beside the one that prepares the next frame.
+bevy = { version = "=0.20.1", default-features = false, features = ["std", "multi_threaded", "async_executor", "bevy_asset", "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_sprite_render", "bevy_ui_render", "bevy_ui_widgets", "ui_picking", "png", "x11", "system_clipboard", "bevy_log", "default_font"] }
 bevy_tasks = { version = "=0.20.1", default-features = false, features = ["multi_threaded"] }
 oteryn-client-ui-bevy = { version = "=0.1.0", path = "../../crates/client-ui-bevy" }
 oteryn-input-platform = { version = "=0.1.0", path = "../../crates/input-platform", features = ["native-winit"] }

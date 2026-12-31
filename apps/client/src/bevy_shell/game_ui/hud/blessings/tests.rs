@@ -684,7 +684,7 @@ fn blessings_hud_requires_fresh_ownership_after_refresh_refusals() -> TestResult
     outbox.bevy_blessings_details_initialize();
     outbox.bevy_blessing_holdings_initialize();
     app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-        Duration::from_secs(5),
+        Duration::from_secs(30),
     ));
 
     let details = include_bytes!(concat!(
@@ -743,7 +743,7 @@ fn blessings_hud_requires_fresh_ownership_after_refresh_refusals() -> TestResult
             }));
         }
         app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-            Duration::from_secs(5),
+            Duration::from_secs(30),
         ));
     }
     Ok(())
