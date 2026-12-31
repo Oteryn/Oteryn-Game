@@ -110,18 +110,20 @@ fn unpinned_missing_or_foreign_bundles_are_refused() -> Result<(), Box<dyn std::
 
 #[test]
 fn a_folder_of_the_same_files_gives_the_same_graphics() -> Result<(), Box<dyn std::error::Error>> {
-    let (bundle, folder) = (tempfile::tempdir()?, tempfile::tempdir()?);
-    let pins = fixture::write(bundle.path())?;
-    assert_eq!(fixture::write_folder(folder.path())?, pins);
+    let (bundle, folder) = (scratch("bundle")?, scratch("folder")?);
+    let pins = fixture::write(&bundle)?;
+    assert_eq!(fixture::write_folder(&folder)?, pins);
     assert_eq!(
-        TibiaGraphics::load_folder(folder.path(), &pins)?,
-        TibiaGraphics::load_pinned(bundle.path(), &pins)?
+        TibiaGraphics::load_folder(&folder, &pins)?,
+        TibiaGraphics::load_pinned(&bundle, &pins)?
     );
     // Other pictures under the same names are refused.
-    std::fs::write(folder.path().join("fonts/Verdana10px.png"), b"other")?;
+    std::fs::write(folder.join("fonts/Verdana10px.png"), b"other")?;
     assert!(matches!(
-        TibiaGraphics::load_folder(folder.path(), &pins),
+        TibiaGraphics::load_folder(&folder, &pins),
         Err(AssetError::HashMismatch { .. })
     ));
+    std::fs::remove_dir_all(bundle)?;
+    std::fs::remove_dir_all(folder)?;
     Ok(())
 }
