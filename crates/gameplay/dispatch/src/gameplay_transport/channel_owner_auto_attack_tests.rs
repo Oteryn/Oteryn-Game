@@ -650,7 +650,7 @@ fn a_visible_rat_is_held_and_a_new_target_starts_its_own_lineage_at_ordinal_zero
 #[test]
 fn an_npc_in_view_is_refused_as_not_a_creature_and_keeps_the_held_target() {
     use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
-    let mut owner = owner_with_capacity(OPEN_PLAYER, OPEN_RAT, 3);
+    let mut owner = owner_with_capacity(OPEN_PLAYER, OPEN_RAT, 4);
     let rat = owner.rat;
     assert_eq!(owner.target(T0, Some(rat), 1), AttackIntentDisposition::Ok);
     let placement = |x: i32| NpcPlacement {
