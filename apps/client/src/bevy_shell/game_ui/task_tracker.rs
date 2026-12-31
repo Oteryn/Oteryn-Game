@@ -18,8 +18,8 @@ use std::{
 mod tests;
 /// The name of the saved visibility of the character.
 const REMEMBERED: &str = "task_tracker";
-const REFRESH: Duration = Duration::from_secs(10);
-/// The same while the tracker is hidden and only the prey tracker reads the answers.
+const REFRESH: Duration = Duration::from_secs(5);
+/// The same while neither this tracker nor the prey tracker is open to show the answers.
 const HIDDEN_REFRESH: Duration = Duration::from_secs(30);
 #[derive(Component)]
 struct Tracker(u64);
@@ -39,6 +39,8 @@ struct TrackerControl {
 struct State {
     generation: Option<u64>,
     next_refresh: Duration,
+    /// Whether this tracker or the prey tracker was open at the last look.
+    watched: bool,
     root: Option<Entity>,
     text: String,
     collapsed: bool,
@@ -189,7 +191,7 @@ fn project(
     mut owner: NonSendMut<HostOwner>,
     sidebar: Res<Sidebar>,
     skins: Res<Skins>,
-    time: Res<Time>,
+    (time, prey_tracker): (Res<Time>, Option<Res<super::prey::PreyTracker>>),
     mut state: ResMut<State>,
 ) {
     #[cfg(feature = "live-ui")]
@@ -222,8 +224,16 @@ fn project(
     };
     let board = play.link.task_board_panel();
     let prey = play.link.prey_panel();
-    if time.elapsed() >= state.next_refresh && play.link.quiet_read() {
-        let refresh = if visible { REFRESH } else { HIDDEN_REFRESH };
+    let watched = visible || prey_tracker.is_some_and(|tracker| tracker.visible == generation);
+    if watched && !state.watched {
+        // A tracker just opened shows what the server knows now.
+        state.next_refresh = Duration::ZERO;
+    }
+    state.watched = watched;
+    // Before the server admits one of them there is nothing to ask, and no turn to spend on it.
+    let admitted = prey.selected || board.selected;
+    if admitted && time.elapsed() >= state.next_refresh && play.link.quiet_read() {
+        let refresh = if watched { REFRESH } else { HIDDEN_REFRESH };
         state.next_refresh = time.elapsed().saturating_add(refresh);
         // Read-only queries use the existing capability and pending guards. Do not
         // interrupt selections or confirmation flows in either full editor.

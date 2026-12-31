@@ -231,7 +231,7 @@ fn check_blocked_holdings(replace: bool) -> Result {
     app.update();
 
     app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-        Duration::from_secs(6),
+        Duration::from_secs(31),
     ));
     app.update();
     app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
