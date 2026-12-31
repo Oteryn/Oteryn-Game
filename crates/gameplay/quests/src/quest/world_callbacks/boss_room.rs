@@ -1,10 +1,8 @@
 //! Boss lever fights described by content rows: one rule list per fight, run by the
 //! shared encounter owner (Crystal data/libs/functions/boss_lever.lua plus the fight's
 //! own creature scripts).
-mod annex;
 use super::effects::{Encounter, EncounterMonster, EncounterPhase};
 use super::{Callback, Position};
-pub use annex::Annex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
@@ -137,8 +135,6 @@ pub struct BossDay {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct BossFight {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub annexes: Vec<Annex>,
     /// Cooldown ledger key, `oteryn:boss.<name>`.
     pub boss_key: String,
     /// The creature the lever names; its quest guardian gives way to this fight.
@@ -247,13 +243,7 @@ pub enum BossWhen {
     },
     /// Each time the creature casts this ability, `oteryn:ability.<name>`. The place of the
     /// event is where it stands then.
-    Cast {
-        creature: String,
-        spell: String,
-        /// Skip this cast's room action if every living copy was hit since the last cast.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        unless_all_hit: Vec<String>,
-    },
+    Cast { creature: String, spell: String },
     /// Once, when participants used the object `item` on every one of these tiles. The
     /// place of the event is the tile used last.
     Used { positions: Vec<Position>, item: u16 },
@@ -442,13 +432,6 @@ pub struct BossMove {
     /// Only the players on a tile that holds this object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<u16>,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub struct StepHit {
-    pub kind: String,
-    pub amount: u32,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -651,8 +634,6 @@ pub enum BossAction {
         from: u16,
         to: u16,
         for_ms: [u32; 2],
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        step_hit: Option<StepHit>,
     },
     /// Take such an object away again.
     Take {
@@ -966,8 +947,6 @@ impl BossFight {
         // One creature belongs to one entry, or a single death would count twice.
         let mut named = BTreeSet::new();
         monsters.len() <= 16
-            && self.annexes.len() <= monsters.len()
-            && self.annexes.iter().all(|a| a.valid(monsters, in_room))
             && self.native.len() <= 16
             && self.joins.len() <= 16
             && monsters
@@ -1036,14 +1015,8 @@ impl BossRule {
                 BossWhen::Hit {
                     creature, chance, ..
                 } => named(creature) && (1..=100).contains(chance),
-                BossWhen::Cast {
-                    creature,
-                    spell,
-                    unless_all_hit,
-                } => {
+                BossWhen::Cast { creature, spell } => {
                     named(creature)
-                        && unless_all_hit.len() <= 16
-                        && unless_all_hit.iter().all(named)
                         && spell.starts_with("oteryn:ability.")
                         && super::super::valid_quest_key(spell)
                 }
@@ -1324,14 +1297,8 @@ impl BossAction {
                 from,
                 to,
                 for_ms: [low, high],
-                step_hit,
             } => {
                 at.valid(known, here, in_room)
-                    && step_hit.as_ref().is_none_or(|hit| {
-                        *to != 0
-                            && STRIKE_KINDS.contains(&hit.kind.as_str())
-                            && range(&[hit.amount; 2])
-                    })
                     && from != to
                     && low <= high
                     && (1_000..=MAX_LIMIT_MS).contains(low)

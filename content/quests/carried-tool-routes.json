@@ -14,7 +14,7 @@
     "oteryn:quest-callback/foolish-age-cloth",
     "oteryn:quest-callback/foolish-collect-sulphur",
     "oteryn:quest-callback/foolish-cut-flower",
-    "oteryn:quest-callback/foolish-cut-leaves",
+    "oteryn:quest-callback/foolish-scare-kazzan",
     "oteryn:quest-callback/foolish-seat-cushion",
     "oteryn:quest-callback/foolish-shave-emperor",
     "oteryn:quest-callback/foolish-swap-crates",
@@ -61,9 +61,6 @@
     "oteryn:quest-callback/qc-lizard-sanctuary-altar-1",
     "oteryn:quest-callback/qc-lizard-sanctuary-altar-2",
     "oteryn:quest-callback/secret-service-tbi-s2",
-    "oteryn:quest-callback/secret-service-tbi-s2-burst",
-    "oteryn:quest-callback/secret-service-tbi-s2-lost",
-    "oteryn:quest-callback/secret-service-tbi-s2-miss",
     "oteryn:quest-callback/secret-service-tbi-s6",
     "oteryn:quest-callback/secret-service-tbi-s7",
     "oteryn:quest-callback/alawars-vault-folda-shaft",
@@ -123,16 +120,7 @@
     "oteryn:quest-callback/explorer-society/collect-bells",
     "oteryn:quest-callback/explorer-society/cut-ice",
     "oteryn:quest-callback/secret-library/chalk",
-    "oteryn:quest-callback/secret-library/chalk-33198-31760",
-    "oteryn:quest-callback/secret-library/chalk-33198-31761",
-    "oteryn:quest-callback/secret-library/chalk-33198-31762",
-    "oteryn:quest-callback/secret-library/chalk-33199-31760",
-    "oteryn:quest-callback/secret-library/chalk-33199-31761",
-    "oteryn:quest-callback/secret-library/chalk-33199-31762",
-    "oteryn:quest-callback/secret-library/chalk-33200-31760",
-    "oteryn:quest-callback/secret-library/chalk-33200-31761",
     "oteryn:quest-callback/secret-library/desk",
-    "oteryn:quest-callback/secret-library/fittings",
     "oteryn:quest-callback/secret-library/scythe-entry",
     "oteryn:quest-callback/to-blind-the-enemy/mirror",
     "oteryn:quest-callback/postman-folda-mailbox",
@@ -264,18 +252,6 @@
     [
       "oteryn:quest.kilmaresh_quest",
       "oteryn:quest-callback/kilmaresh/wanted-fire-"
-    ],
-    [
-      "oteryn:quest.oramond_quest",
-      "oteryn:quest-callback/oramond/armor-rack-"
-    ],
-    [
-      "oteryn:quest.oramond_quest",
-      "oteryn:quest-callback/oramond/edible-fungus-"
-    ],
-    [
-      "oteryn:quest.oramond_quest",
-      "oteryn:quest-callback/oramond/particle-accelerator"
     ],
     [
       "oteryn:quest.primal_ordeal_quest",

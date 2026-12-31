@@ -12,8 +12,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
         .any(|s| !s.preserve && !s.read_only && !(s.minimum..=s.maximum).contains(&s.set));
     // A passage that raises its stage may tell the player of a place found. The step comes
     // again and again: the writer grants only the achievement that the account lacks.
-    let found = (callback.trigger == Trigger::StepIn
-        || super::route_achievement::discovery(callback))
+    let found = callback.trigger == Trigger::StepIn
         && !callback.reward_bundle
         && callback.storage.iter().any(|s| s.at_least && !s.read_only);
     if (callback.trigger != Trigger::Use && !found)

@@ -7,7 +7,6 @@ pub mod mimar_souls;
 pub mod moonsnow;
 pub mod thalassara_access;
 pub mod timira_waves;
-mod visit_spawn;
 
 use super::super::grizzly_kills::KosheiVisitClaim;
 use super::scheduler::QuestScheduler;
@@ -114,10 +113,8 @@ pub struct ReturningVisit {
 
 #[derive(Default)]
 pub struct EncounterVisits {
-    native: Option<visit_spawn::NativeVisit>,
     pub live: Vec<EncounterVisit>,
     pub returns: QuestScheduler<ReturningVisit>,
-    reinforcement_portals: bool,
 }
 
 impl EncounterVisits {

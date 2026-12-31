@@ -879,7 +879,7 @@
           "maximum": 1
         }
       ],
-      "completes": false,
+      "completes": true,
       "required_receipts": [
         {
           "transition": "oteryn:quest-callback/white-raven-monks-diary",

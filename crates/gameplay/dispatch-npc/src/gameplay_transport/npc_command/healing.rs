@@ -1,5 +1,4 @@
 //! Free source NPC healing under the existing Channel vitals and canonical condition owners.
-mod gated;
 use super::*;
 use crate::content::npc_catalogue::healing::{HealingProfile, profile};
 use crate::domain::condition::{ConditionType, DotElement, StatusKind};
@@ -20,9 +19,8 @@ pub(super) fn apply<H: NpcHost>(
         session,
         intent,
     )?;
+    let profile = profile(&key)?;
     let text = intent.text.trim_matches(' ');
-    let aid = gated::request(admission, command, &key, text);
-    let profile = profile(&key).or(aid.map(|_| HealingProfile::Standard))?;
     let greeting = matches!(
         profile,
         HealingProfile::RookGuard | HealingProfile::RookPriest
@@ -36,7 +34,7 @@ pub(super) fn apply<H: NpcHost>(
     } else {
         text.eq_ignore_ascii_case("heal") || text.eq_ignore_ascii_case("healing")
     };
-    if aid.is_none() && !greeting && !healing {
+    if !greeting && !healing {
         return None;
     }
     let mut sessions = admission.host.npc_conversations().sessions.lock().ok()?;
@@ -88,10 +86,7 @@ pub(super) fn apply<H: NpcHost>(
     let mut cures = Vec::new();
     let mut target = vitals.health;
     let line;
-    let mut effect = None;
-    if let Some((aid, unlocked)) = aid {
-        (target, effect, line) = aid.treat(unlocked, vitals.health, has, &mut cures);
-    } else if profile == HealingProfile::Full {
+    if profile == HealingProfile::Full {
         if vitals.health < vitals.max_health {
             target = vitals.max_health;
             cures.extend([
@@ -165,11 +160,8 @@ pub(super) fn apply<H: NpcHost>(
     if (gained != 0 || conditions_changed) && !states.commit(runtime, actor, session, next) {
         return None;
     }
-    if profile == HealingProfile::Full && gained != 0 {
-        // Crystal enpa_deia_pema.lua:116, CONST_ME_MAGIC_BLUE.
-        effect = Some(13);
-    }
-    if let Some(effect) = effect
+    if profile == HealingProfile::Full
+        && gained != 0
         && let Some(map) = admission.host.bundle_map()
         && let Ok(position) = runtime.read_actor_position(actor)
         && let (Ok(x), Ok(y), Some(floor)) = (
@@ -180,18 +172,13 @@ pub(super) fn apply<H: NpcHost>(
                 .and_then(i8::checked_neg),
         )
     {
+        // Crystal enpa_deia_pema.lua:116, CONST_ME_MAGIC_BLUE.
         map.facts
-            .emit_movement_effect(crate::map::overlay::TilePos { x, y, floor }, effect);
+            .emit_movement_effect(crate::map::overlay::TilePos { x, y, floor }, 13);
     }
     conversation.healing_command = Some(command.command_id);
     conversation.premium = None;
     conversation.bank = None;
     conversation.exchange = None;
-    let mut reply = NpcConversations::bank_reply(intent, line.into());
-    if line.is_empty()
-        && let Some(conversation) = &mut reply.conversation
-    {
-        conversation.lines.clear();
-    }
-    Some(reply)
+    Some(NpcConversations::bank_reply(intent, line.into()))
 }

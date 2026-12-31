@@ -19,7 +19,6 @@ mod movement_attack;
 pub mod movement_goal;
 pub(crate) mod native_profile;
 mod near_players;
-mod opening_attacks;
 pub mod plans;
 pub mod profile_schedule;
 mod source_target;

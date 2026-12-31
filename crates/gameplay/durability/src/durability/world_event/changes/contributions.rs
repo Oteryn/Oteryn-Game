@@ -21,14 +21,6 @@ pub(super) async fn current_epoch(
     world: WorldId,
 ) -> Result<Option<u64>, DurabilityError> {
     lock_admission_relations(tx).await?;
-    observe_epoch(tx, world).await
-}
-
-/// The same epoch for a look, which keeps no writer away.
-pub(super) async fn observe_epoch(
-    tx: &mut Transaction<'_, Postgres>,
-    world: WorldId,
-) -> Result<Option<u64>, DurabilityError> {
     let current: Option<String> = sqlx::query_scalar(
         "SELECT a.reset_epoch::text FROM game_world_reset_active a
          WHERE a.world_id=encode($1,'hex')::uuid AND NOT EXISTS(
@@ -37,13 +29,7 @@ pub(super) async fn observe_epoch(
     .bind(world.as_bytes().as_slice())
     .fetch_optional(&mut **tx)
     .await?;
-    current
-        .map(|value| {
-            value
-                .parse()
-                .map_err(|_| DurabilityError::InvalidStoredState)
-        })
-        .transpose()
+    current.map(|value| value.parse().map_err(|_| DurabilityError::InvalidStoredState)).transpose()
 }
 
 async fn read_save(
@@ -87,14 +73,7 @@ pub(super) async fn record_save(
             i64::try_from(ship.min(SHIP_COAL)).map_err(|_| DurabilityError::InvalidStoredState)?;
     }
 
-    let pump = stock(
-        tx,
-        world,
-        previous,
-        ContributionKind::AwashCoal,
-        save.pump_carry,
-    )
-    .await?;
+    let pump = stock(tx, world, previous, ContributionKind::AwashCoal, save.pump_carry).await?;
     save.awash_drained = pump >= PUMP_COAL;
     save.pump_carry = if save.awash_drained {
         0
@@ -156,15 +135,7 @@ pub(in crate::durability) async fn gate(
         _ => {
             let save = read_save(tx, world, epoch).await?;
             !save.awash_drained
-                && stock(
-                    tx,
-                    world,
-                    epoch,
-                    ContributionKind::AwashCoal,
-                    save.pump_carry,
-                )
-                .await?
-                    >= PUMP_COAL
+                && stock(tx, world, epoch, ContributionKind::AwashCoal, save.pump_carry).await? >= PUMP_COAL
         }
     };
     Ok(Some(active))
@@ -188,10 +159,7 @@ pub(in crate::durability) async fn credit(
     }
     if kind == ContributionKind::Coal
         && (load(tx, world, epoch).await?.is_none()
-            || ship_stock(tx, world, epoch)
-                .await?
-                .saturating_add(u64::from(amount))
-                > SHIP_COAL)
+            || ship_stock(tx, world, epoch).await?.saturating_add(u64::from(amount)) > SHIP_COAL)
     {
         return Ok(false);
     }
@@ -227,10 +195,7 @@ pub(in crate::durability) async fn credit_quest(
     fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
     cause: crate::durability::quest_state::QuestCause,
     reward: Option<&oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback>,
-    callback: Option<(
-        &oteryn_gameplay_quests::quest::world_callbacks::Callback,
-        u64,
-    )>,
+    callback: Option<(&oteryn_gameplay_quests::quest::world_callbacks::Callback, u64)>,
 ) -> Result<bool, DurabilityError> {
     use crate::durability::quest_state::QuestCause;
     use oteryn_gameplay_quests::quest::world_contributions::{pump_coal, ship_coal};
@@ -242,31 +207,13 @@ pub(in crate::durability) async fn credit_quest(
         let QuestCause::Use(command) = cause else {
             return Ok(false);
         };
-        return credit(
-            tx,
-            recovery,
-            world,
-            Some(epoch),
-            command,
-            ContributionKind::AwashCoal,
-            amount,
-        )
-        .await;
+        return credit(tx, recovery, world, Some(epoch), command, ContributionKind::AwashCoal, amount).await;
     }
     if let Some(amount) = reward.and_then(ship_coal) {
         let QuestCause::Command(command) = cause else {
             return Ok(false);
         };
-        return credit(
-            tx,
-            recovery,
-            world,
-            None,
-            command,
-            ContributionKind::Coal,
-            amount,
-        )
-        .await;
+        return credit(tx, recovery, world, None, command, ContributionKind::Coal, amount).await;
     }
     Ok(true)
 }

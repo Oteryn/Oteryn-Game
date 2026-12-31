@@ -11,7 +11,6 @@
 //! container reward; its existing native contents and grant owner are retained.
 use super::*;
 use serde::{Deserialize, Serialize};
-mod written_predecessor;
 
 facts! {
     "../../../../../content/quests/native-facts/completion-sets.json",
@@ -529,7 +528,6 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
     retain_alawar_predecessor(&mut catalogue, &rules)?;
     retain_draconia_predecessor(&mut catalogue, &rules)?;
     retain_classic_predecessors(&mut catalogue, &rules)?;
-    written_predecessor::retain(&mut catalogue, &rules)?;
     catalogue.completion_sets = rules;
     Ok(catalogue)
 }

@@ -86,7 +86,7 @@ pub(super) async fn capture_origin(
         };
         let health = runtime.companion_snapshot(target).map_err(debug)?.health;
         runtime
-            .borrow_exact_actor_commit_at_us(observed.get())
+            .borrow_exact_actor_commit_at(now)
             .commit_damage_for_bound_attacker(
                 target,
                 actor,

@@ -16,7 +16,6 @@ mod selector_partitions;
 pub mod spike_mound;
 #[cfg(test)]
 mod vengoth_tests;
-mod vocation_step;
 
 mod wave;
 mod witness;
@@ -107,10 +106,6 @@ crate::quest::native_facts::objects::facts!("world-callbacks.json",
     summit_maximum: i64 => i64,
     tinder_prefix: &'static str => text,
     brotherhood_rank: &'static str => text,
-    lower_tower_rank: i64 => i64,
-    lower_tower_cells: [&'static str; 3] => texts,
-    middle_tower_rank: i64 => i64,
-    middle_tower_cells: [&'static str; 3] => texts,
     tower_cells: [&'static str; 3] => texts,
     nightmare_rank: &'static str => text,
 );
@@ -161,8 +156,6 @@ mod ambush;
 pub use ambush::Ambush;
 mod arbaziloth;
 mod asura_authored;
-#[cfg(test)]
-mod botany_tests;
 mod character_requirements;
 pub use character_requirements::{
     ActiveCondition, CharacterRequirements, OutfitAddonRequirement, marapur_dive,
@@ -177,7 +170,6 @@ mod corpse_transform;
 mod counter_initials;
 #[cfg(test)]
 mod counter_initials_tests;
-pub(super) mod counter_journal;
 pub use corpse_transform::{CorpseOutcome, CorpseOutcomeEffect, CorpseTransform};
 mod counterparts;
 pub mod court_warlock;
@@ -187,9 +179,7 @@ mod creature_removal;
 pub use creature_removal::CreatureRemoval;
 mod dense_ground;
 mod dense_step_teleport;
-mod destroy_tools;
 mod effects;
-pub mod elemental_gate;
 mod endurance;
 pub use endurance::{BEAT_SECONDS, Endurance, EnduranceArea, EnduranceMessage};
 #[cfg(test)]
@@ -202,7 +192,6 @@ pub mod ground_add;
 mod ground_stack;
 mod guarded_routes;
 mod harm;
-pub(super) use harm::separate_bands;
 pub use harm::{ChanceBand, Harm, HarmElement, LifeShare, PlayerVitals};
 #[cfg(test)]
 mod harm_tests;
@@ -234,7 +223,6 @@ mod puzzle_tests;
 mod quarry_survey_tests;
 mod questpc7_compat;
 mod random_outcome;
-
 pub use random_outcome::RandomOutcome;
 mod remove_item;
 pub use remove_item::remove_item_transform;
@@ -258,7 +246,6 @@ mod target_range;
 pub mod timira_chest;
 pub mod timira_group;
 pub mod timira_water;
-pub mod tool_outcomes;
 pub use target_range::{TARGETS, TargetHit, TargetRange};
 #[cfg(test)]
 mod target_range_tests;
@@ -488,11 +475,7 @@ pub struct ItemOnTarget {
     pub source_fluid_subtype: Option<u8>,
     pub item: String,
     /// Exact interchangeable source definitions, never wildcard identity matching.
-    #[serde(
-        default,
-        deserialize_with = "destroy_tools::read",
-        skip_serializing_if = "Vec::is_empty"
-    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alternatives: Vec<String>,
     pub count: u16,
     pub replacement: Option<String>,
@@ -1087,27 +1070,19 @@ impl Callback {
                 })
     }
 
-    /// Direct use requires the player to stand on the exact native anchor.
+    /// A reusable selected tool can act directly at its exact native teleport anchor.
     #[must_use]
     pub fn direct_native_tool_anchor(&self) -> Option<&NativeSelector> {
         self.selector.native.as_ref().filter(|_| {
-            self.trigger == Trigger::Use
+            self.use_range == 0
+                && self.trigger == Trigger::Use
                 && self.actor_kind == ActorKind::Player
                 && self.requires_world_admission
-                && self.item_on_target.as_ref().is_some_and(|tool| {
-                    tool.selected_instance
-                        && if self.effects.direct_native_exchange {
-                            self.teleport.is_none()
-                                && !tool.reusable
-                                && tool.count == 1
-                                && tool.replacement.is_some()
-                                && tool.target_replacement.is_none()
-                                && !tool.target_remove
-                                && tool.ingredients.is_empty()
-                        } else {
-                            self.use_range == 0 && self.teleport.is_some() && tool.reusable
-                        }
-                })
+                && self.teleport.is_some()
+                && self
+                    .item_on_target
+                    .as_ref()
+                    .is_some_and(|tool| tool.selected_instance && tool.reusable)
         })
     }
 
@@ -1479,9 +1454,6 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/great-dragon-hunt.json"
     ))?);
     callbacks.extend(parse(include_str!(
-        "../../../../../content/quests/world-callbacks/hive-cells.json"
-    ))?);
-    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/hot-cuisine-books.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1564,9 +1536,6 @@ fn load_callback_documents(
     callbacks.extend(parse(arbaziloth::DOCUMENT)?);
     callbacks.extend(parse(shared_offerings::DOCUMENT)?);
     callbacks.extend(parse(include_str!(
-        "../../../../../content/quests/world-callbacks/oramond-machines.json"
-    ))?);
-    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/oramond-native-roots.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1616,9 +1585,6 @@ fn load_callback_documents(
     .into_iter()
     .partition(|callback| callback.vampire_coffin_fallback().is_some());
     callbacks.extend(quest_contacts);
-    callbacks.extend(parse(include_str!(
-        "../../../../../content/quests/world-callbacks/rotten-blood.json"
-    ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/rottin-wood.json"
     ))?);
@@ -1703,7 +1669,6 @@ fn load_callback_documents(
     )?);
     callbacks.extend(super::carried_step::callbacks());
     callbacks.extend(super::children_puzzle::callbacks());
-    callbacks.extend(super::column_puzzle::BOARD.callbacks()?);
     callbacks.extend(super::shared_switches::callbacks());
     callbacks.extend(parse_with_provenance(
         include_str!("../../../../../content/quests/authored-world-callbacks.json"),
@@ -1731,7 +1696,6 @@ fn load_callback_documents(
     native_callbacks.push(super::dreamer_carrot::callback());
     native_callbacks.push(super::dreamer_death_ring::reset_callback());
     native_callbacks.extend(super::dreamer_fire_bug::callbacks());
-    native_callbacks.extend_from_slice(tool_outcomes::shared()?);
     native_callbacks.push(super::koshei_amulet::callback()?);
     native_callbacks.extend(super::koshei_amulet::catacomb_access()?);
     native_callbacks.push(super::targuna_ram::callback()?);
@@ -1846,9 +1810,6 @@ fn answer_apart(peer: &Callback, callback: &Callback) -> bool {
         .zip(callback.effects.source_appearance)
         .is_some_and(|(first, second)| first != second);
     coffin_pair
-        || separate_tool_uses(peer, callback)
-        || route_achievement::pair(peer, callback).is_some()
-        || scene::machine::separate_inputs(peer, callback)
         || effects::disjoint_operands(peer, callback)
         || separate_mounds
         || distinct_live_appearances
@@ -1900,30 +1861,10 @@ pub(super) fn shares_ownership(left: &Callback, right: &Callback) -> bool {
         || outfits.is_some_and(|(left, right)| left == right)
 }
 
-// USE partitions bare clicks from selected inventory instances before checking
-// storage. A native station may therefore offer both commands in the same phase.
-fn separate_tool_uses(left: &Callback, right: &Callback) -> bool {
-    let (bare, tool) = match (&left.item_on_target, &right.item_on_target) {
-        (None, Some(tool)) => (left, tool),
-        (Some(tool), None) => (right, tool),
-        _ => return false,
-    };
-    tool.selected_instance
-        && bare.effects.storage_branch
-        && left.trigger == Trigger::Use
-        && right.trigger == Trigger::Use
-        && left.actor_kind == ActorKind::Player
-        && right.actor_kind == ActorKind::Player
-        && left.quest == right.quest
-        && left.selector.native.is_some()
-        && left.selector == right.selector
-}
-
 /// Both rows can answer one World event.
 pub(super) fn shares_event(left: &Callback, right: &Callback) -> bool {
     left.trigger == right.trigger
         && selectors_share_event(&left.selector, &right.selector)
-        && !separate_tool_uses(left, right)
         && !super::quest_scripts::credits(&left.key)
         && !super::quest_scripts::credits(&right.key)
 }
@@ -2089,9 +2030,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
             callback.trigger,
             bewitched_item,
             &callback.selector,
-            super::children_puzzle::binding(&callback.key)
-                .or_else(|| super::column_puzzle::BOARD.binding(&callback.key))
-                .map(|(_, solved)| solved),
+            super::children_puzzle::binding(&callback.key).map(|(_, solved)| solved),
             callback
                 .effects
                 .direct_use_area
@@ -2453,11 +2392,6 @@ fn validate_document(
                 && !callback.has_personal_state())
             || !shared_offerings::valid(callback)
             || callback.effects.combat_gate.as_ref().is_some_and(|gate| !gate.valid_for(callback))
-            || callback.effects.passage_exit.as_ref().is_some_and(|exit| {
-                !super::valid_quest_key(exit) || callback.lever.is_none() || !callback.reversible
-                    || callback.opening_only || callback.passages.is_empty()
-                    || callback.passages.iter().any(|p| !p.require_state || p.if_present)
-            })
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
@@ -2522,14 +2456,12 @@ fn validate_document(
                     Some(NativeRule::MakeBelieveGong { interaction }) => interaction.accepts(callback),
                     _ => false,
                 })
-            || (!callback.effects.ground_outputs.is_empty() && !per_use_reward::ground_outputs_admitted(callback))
             || (callback.opening_only
                 && (callback.trigger != Trigger::Use
                     || callback.lever.is_none()
                     || !callback.reversible
                     || !callback.has_state()
                     || (callback.offerings.is_empty()
-                        && callback.effects.ground_outputs.is_empty()
                         && callback.effects.paired_transform.is_none()
                         && !callback.effects.party_transfer.as_ref().is_some_and(|party| party.carried_admission.is_some()))
                     || callback.experience.is_some()
@@ -2563,8 +2495,7 @@ fn validate_document(
                     })
             })
             || (!callback.world_requirements.is_empty()
-                && ((callback.has_personal_state() && !callback.requires_world_admission
-                    && !(callback.is_read_only() && scene::machine::ride(callback)))
+                && ((callback.has_personal_state() && !callback.requires_world_admission)
                     || ((!callback.offerings.is_empty() || callback.item_on_target.is_some())
                         && !callback.requires_world_admission)
                     || (callback.minimum_level.is_some()
@@ -2596,14 +2527,11 @@ fn validate_document(
                 .is_some_and(|rule| !rule.valid_for(callback))
             || callback.effects.native_teleport_from.is_some_and(|from| {
                 !valid_pos(from)
-                    || !(callback.is_read_only() && callback.teleport.is_some_and(|to| to != from)
-                        || callback.effects.encounter.as_ref().is_some_and(|room| {
-                            room.visit_timeout.is_some() && room.players.len() == 1
-                                && room.players[0].to != from && callback.teleport.is_none()
-                        }))
+                    || !callback.is_read_only()
                     || callback.trigger != Trigger::StepIn
                     || callback.selector.native.is_none()
                     || !callback.return_on_failure
+                    || callback.teleport.is_none_or(|to| to == from)
             })
             || callback.head_equipment().is_some_and(|head| {
                 !callback.is_read_only()
@@ -2645,7 +2573,7 @@ fn validate_document(
             || callback
                 .passages
                 .iter()
-                .any(|p| p.if_present && callback.effects.passages_reset_after_ms.is_none() && !callback.resets_guarded_exit())
+                .any(|p| p.if_present && callback.effects.passages_reset_after_ms.is_none())
             || unique_storage.len() != callback.storage.len()
             || callback.storage.iter().filter(|s| s.add.is_some()).count() > 1
             || callback.storage.iter().any(|s| {
@@ -2829,7 +2757,7 @@ fn validate_document(
             })
             || ((!callback.present.is_empty() || !callback.required_travel.is_empty())
                 && (!callback.has_state() || callback.is_read_only()))
-            || (callback.offerings.len() > MAX_EFFECTS && !callback.consumes_required_stacks())
+            || callback.offerings.len() > MAX_EFFECTS
             || callback
                 .experience
                 .is_some_and(|xp| !(1..=super::QUESTGATE0_RL_05).contains(&xp))
@@ -2848,7 +2776,7 @@ fn validate_document(
                 !(1..=20).contains(&subtype)
                     || callback.trigger != Trigger::Use
                     || callback.selector.native.is_none()
-                    || (callback.effects.target_transform.is_none() && callback.effects.next_fluid.is_none())
+                    || callback.effects.target_transform.is_none()
                     || !callback.has_personal_state()
                     || !callback.item_on_target.as_ref().is_some_and(|tool| {
                         tool.selected_instance && tool.reusable && tool.ingredients.is_empty()
@@ -2961,7 +2889,7 @@ fn validate_document(
                             || accepted.contains(input.item.as_str())
                     })
                     || !super::valid_quest_key(&item.item)
-                    || item.alternatives.len() > if callback.effects.pour_fluid.is_some() { 23 } else if callback.effects.weapon_destruction.is_some() || (callback.effects.transform.is_some() && item.has_weapon_alternatives()) || item.uses_destruction_weapons() { 255 } else { 3 }
+                    || item.alternatives.len() > if callback.effects.pour_fluid.is_some() { 23 } else if callback.effects.weapon_destruction.is_some() { 255 } else { 3 }
                     || accepted.len() != item.alternatives.len() + 1
                     || item
                         .alternatives
@@ -2979,7 +2907,7 @@ fn validate_document(
             || callback
                 .success_message
                 .as_ref()
-                .is_some_and(|s| s.is_empty() || s.len() > 1_020 || s.contains(['\n', '\r', '\0']))
+                .is_some_and(|s| s.is_empty() || s.len() > 256 || s.contains(['\n', '\r', '\0']))
             || callback
                 .native_rule
                 .is_some_and(|rule| !valid_native_callback(callback, rule))
@@ -3006,7 +2934,7 @@ fn validate_document(
                     || s.set_if.is_some_and(|value| {
                         !(s.minimum..=s.maximum).contains(&value)
                             || s.preserve || s.read_only || s.at_least || s.increment || s.add.is_some()
-                            || callback.native_rule.is_some() || (callback.requires_world_admission && !scene::machine::ride(callback) && callback.effects.requires_boss_ready.is_none()) || callback.opening_only
+                            || callback.native_rule.is_some() || callback.requires_world_admission || callback.opening_only
                     })
                     || (s.at_least && (s.preserve || s.increment || callback.native_rule.is_some()))
                     || (s.increment
@@ -3246,24 +3174,12 @@ pub(super) fn value_marker_key(callback: &Callback) -> Result<String, String> {
 
 pub(super) const TOWER_BROTHERHOOD_RANK: &str = FACTS.brotherhood_rank;
 
-/// Crystal movement_tower.lua accepts either order at the floor's required rank.
-pub(super) const TOWER_NIGHTMARE_RANK: &str = FACTS.nightmare_rank;
-
-pub(super) fn tower_minimum_rank(key: &str) -> Option<i64> {
-    if FACTS.lower_tower_cells.contains(&key) {
-        Some(FACTS.lower_tower_rank)
-    } else if FACTS.middle_tower_cells.contains(&key) {
-        Some(FACTS.middle_tower_rank)
-    } else {
-        FACTS
-            .tower_cells
-            .contains(&key)
-            .then_some(super::TOWER_MINIMUM_RANK)
-    }
-}
-
+/// Crystal movement_tower.lua admits rank four from either order on these three cells.
 pub fn tower_nightmare_rank(key: &str) -> Option<&'static str> {
-    tower_minimum_rank(key).map(|_| FACTS.nightmare_rank)
+    FACTS
+        .tower_cells
+        .contains(&key)
+        .then_some(FACTS.nightmare_rank)
 }
 
 /// Exact canonical state operation used by both lowering and the mutation boundary.
@@ -3321,13 +3237,11 @@ pub fn primary_transition(callback: &Callback) -> Result<QuestTransition, String
             },
         })
         .collect();
-    counter_journal::lower(callback, &mut effects)?;
     state_operations::append_effects(
         callback,
         binding.filter(|_| bound_index.is_none()),
         &mut effects,
     );
-    super::progress_thresholds::bind(&mut effects);
     Ok(QuestTransition {
         world_change: callback.world_change.clone(),
         key: callback.key.clone(),
@@ -3382,10 +3296,10 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
     if let Some(policy) = super::world_change_journals::policy_binding(&callback.key)? {
         fields.insert("journal_policy".into(), policy);
     }
-    if let Some(minimum) = tower_minimum_rank(&callback.key) {
+    if let Some(alternate) = tower_nightmare_rank(&callback.key) {
         fields.insert(
             "tower_nightmare_rank".into(),
-            serde_json::json!([FACTS.nightmare_rank, minimum]),
+            serde_json::json!([alternate, 4]),
         );
     }
     fields.remove("sources");
@@ -3419,7 +3333,6 @@ mod travel_rows_tests;
 
 mod reward_draw;
 mod rewards;
-pub mod route_achievement;
 
 #[cfg(test)]
 mod clock_tests;

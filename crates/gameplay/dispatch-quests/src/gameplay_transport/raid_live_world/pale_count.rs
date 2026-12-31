@@ -61,18 +61,6 @@ impl PaleCountBlocker<'_> {
 }
 
 impl CellBlocker for PaleCountBlocker<'_> {
-    fn ground_height(&self, position: crate::map::overlay::TilePos) -> usize {
-        self.inner.ground_height(position)
-    }
-
-    fn permits_house_door(&self, cell: LogicalCell) -> bool {
-        self.inner.permits_house_door(cell)
-    }
-
-    fn releases_static_blocker(&self, cell: LogicalCell) -> bool {
-        self.inner.releases_static_blocker(cell)
-    }
-
     fn permits_party_walkthrough(
         &self,
         runtime: &ChannelRuntimeV1,

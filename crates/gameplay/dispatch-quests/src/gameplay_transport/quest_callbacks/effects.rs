@@ -70,14 +70,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 entry: facts,
             }));
         }
-        if callback
-            .effects
-            .scene
-            .as_ref()
-            .is_some_and(|s| s.machine.is_some())
-        {
-            return super::scene::machine::prepare(map, callback, after);
-        }
         if callback.effects.scene.is_some() {
             return self.prepare_quest_scene(map, callback, close);
         }
@@ -324,9 +316,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let dynamic_to = portal.map(|portal| portal.destination);
         let zelos_legacy_exit = entered.position()
             == oteryn_gameplay_encounters::bosses::phase_controller::king_zelos::LEGACY_EXIT;
-        let vortex = entered.position()
-            == oteryn_gameplay_encounters::bosses::phase_controller::king_zelos::KING_POST;
-        if !vortex && !zelos_gate && !zelos_legacy_exit && portal.is_none() {
+        if !zelos_gate && !zelos_legacy_exit && portal.is_none() {
             return entered;
         }
         let optional_pvp = match self
@@ -361,16 +351,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             || !states.spell_idle(&runtime, actor, session)
             || !self.states.player_trades.physical(session, None)
         {
-            return entered;
-        }
-        if vortex {
-            crate::gameplay_transport::encounter_phases::health_limits::cleanse(
-                &mut runtime,
-                &mut states,
-                actor,
-                session,
-                self.owner_now().get() / 1000,
-            );
             return entered;
         }
         // The policy lookup awaited outside the owner. A lever/expiry may have

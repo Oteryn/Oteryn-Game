@@ -767,34 +767,25 @@ def registered(project: dict, manifest: dict, lock: dict, count: int) -> tuple:
 
 def bewitched_raid(root, creatures, placements):
     rule = load(root, "content/encounters/world-quests/bewitched-rounds.json")
-    source = {"url": rule["raid"]["sources"][0],
-              "basis": "Raid population and boss eligibility. Retained encounter area."}
-    event = {"url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-             "basis": "Oteryn encounter placement and population; source event and cadence"}
-    # The whole witch cellar: the largest wave needs 36 tiles.
-    area = {"from": {"x": 32768, "y": 32019, "floor": 8},
-            "to": {"x": 32772, "y": 32029, "floor": 8}}
-
-    def entry(creature, name, low, high, boss):
-        return {"creature": creature, "source_name": name, "amount": {"min": low, "max": high},
-                "area_anchor": area_anchor(area), "area": dict(area), "boss": boss,
-                "spawn_mode": "area", "source": source}
-
+    source = {"url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
+              "basis": "Oteryn encounter placement and population; source event and cadence"}
+    area = {"from": {"x": 32768, "y": 32025, "floor": 8},
+            "to": {"x": 32771, "y": 32029, "floor": 8}}
     record = {
         "key": "oteryn:raid.bewitched", "name": "Bewitched", "kind": "calendar",
-        "wiki_area": "Green Claw Swamp", "boss_names": ["Bane Lord"],
-        "wiki_records": [], "wiki_sources": [], "sources": [event, source],
+        "wiki_area": "Green Claw Swamp", "boss_names": [],
+        "wiki_records": [], "wiki_sources": [], "sources": [source],
         "schedule": {"kind": "calendar", "repeat": True,
                      "window": {"start_month": rule["start_month"], "start_day": rule["start_day"],
                                 "end_month": 6, "end_day": 25},
-                     "interval_ms": rule["raid"]["interval_seconds"] * 1000, "source": source},
+                     "interval_ms": rule["round_seconds"] * 1000, "source": source},
         "variants": [{"key": "oteryn:bewitched", "announcements": [
                           {"delay_ms": 0, "kind": "warning",
-                           "text": "The swamp witches need new reagents for their brew!", "source": event}],
-                      # The boss takes its tile before the wave can fill the cellar.
+                           "text": "The swamp witches need new reagents for their brew!", "source": source}],
                       "waves": [{"delay_ms": 0, "entries": [
-                          entry(rule["raid"]["boss"], "Bane Lord", 1, 1, True),
-                          entry("oteryn:creature.bane_bringer", "Bane Bringer", 20, 35, False)]}],
+                          {"creature": "oteryn:creature.bane_bringer", "source_name": "Bane Bringer",
+                           "amount": {"min": 3, "max": 5}, "area_anchor": area_anchor(area),
+                           "area": area, "boss": False, "spawn_mode": "area", "source": source}]}],
                       "unresolved": []}],
         "variant_group": None,
         "end": {"kind": "despawn_after", "despawn_after_ms": rule["wave_seconds"] * 1000},
@@ -851,23 +842,6 @@ def timed_hatch_records(root: Path, creatures: dict, placements: dict) -> list[d
     return result
 
 
-def open_zzaion_siege(root: Path, records: list[dict]) -> None:
-    """The siege gate (siege-gate.json) binds the breach, so the raid runs on its Global clock."""
-    gate = load(root, "content/encounters/raids/siege-gate.json")
-    record = next(r for r in records if r["key"] == gate["raid"])
-    [variant] = record["variants"]
-    for row, delay in zip(variant["announcements"],
-                          (0, 180_000, 600_000, 1_200_000, 1_800_000), strict=True):
-        row["delay_ms"] = delay
-        row["text"] = row["text"].replace("!.", "!")
-    for wave in variant["waves"]:
-        wave["delay_ms"] = 1_801_000
-    if gate["breach"] not in {row["text"] for row in variant["announcements"]}:
-        raise ValueError("Zzaion breach announcement is unbound")
-    record["inactive_reasons"] = []
-    record["active"] = True
-
-
 def outputs(root: Path, *, register: bool = True) -> dict[str, bytes]:
     staged = verified_apply_plan(root)
     sources = verified_sources(load(root, CAPTURE))
@@ -891,7 +865,6 @@ def outputs(root: Path, *, register: bool = True) -> dict[str, bytes]:
     records.append(iceberg_raid(load(root, PLACEMENTS), creature_catalogue(root), stampede))
     records.append(bewitched_raid(root, creature_catalogue(root), load(root, PLACEMENTS)))
     records.extend(timed_hatch_records(root, creature_catalogue(root), load(root, PLACEMENTS)))
-    open_zzaion_siege(root, records)
     records.sort(key=lambda record: record["key"])
     totals = {
         kind: {

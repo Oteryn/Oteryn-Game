@@ -78,17 +78,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             else {
                 return Ok(None);
             };
-            let at = resolved.pos;
-            if crate::durability::world_event::vintage::vat(
-                at.x,
-                at.y,
-                u16::from(at.floor.unsigned_abs()),
-            ) {
-                tools.extend(
-                    crate::durability::world_event::vintage::tools()
-                        .map(|tool| (tool, resolved.placement_key, None, false)),
-                );
-            }
             tools.extend(callbacks.iter().filter_map(|callback| {
                 (crate::gameplay_transport::mount_taming::quest_objects::accepts(callback)
                     && (intent.use_with_position.is_none()
@@ -97,10 +86,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .then_some((
                     callback.item_on_target.as_ref()?,
                     resolved.placement_key,
-                    callback
-                        .effects
-                        .pour_fluid
-                        .filter(|_| callback.effects.next_fluid.is_none()),
+                    callback.effects.pour_fluid,
                     callback.effects.weapon_destruction.is_some(),
                 ))
             }));
@@ -111,10 +97,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .then_some((
                     callback.item_on_target.as_ref()?,
                     key,
-                    callback
-                        .effects
-                        .pour_fluid
-                        .filter(|_| callback.effects.next_fluid.is_none()),
+                    callback.effects.pour_fluid,
                     callback.effects.weapon_destruction.is_some(),
                 ))
             }));
@@ -149,10 +132,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 matches(map, callback, key).then_some((
                     callback.item_on_target.as_ref()?,
                     key,
-                    callback
-                        .effects
-                        .pour_fluid
-                        .filter(|_| callback.effects.next_fluid.is_none()),
+                    callback.effects.pour_fluid,
                     callback.effects.weapon_destruction.is_some(),
                 ))
             }));
@@ -274,10 +254,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             // keeps its ordinary handler there, which also gives the refusal.
             return Ok(None);
         };
-        let weapon_attack = if roll
-            || (required.item != selected.definition.production_key
-                && required.has_weapon_alternatives())
-        {
+        let weapon_attack = if roll {
             let definition = &selected.definition;
             let attack = self
                 .host

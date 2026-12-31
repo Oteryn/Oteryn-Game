@@ -3,9 +3,7 @@
 
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_revision_sequencer::RevisionSlot;
-use crate::durability::quest_state::{
-    QuestCause, QuestTransitionOutcome, QuestTransitionRequest, SourceStepOccurrence,
-};
+use crate::durability::quest_state::{QuestCause, QuestTransitionRequest, SourceStepOccurrence};
 use crate::foundation::{
     ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
@@ -125,7 +123,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let session = fence.game_session_id;
         let outcome = slot
-            .commit_quest_transition_with_admission(
+            .commit_quest_transition(
                 self.root,
                 self.character,
                 self.holder,
@@ -135,19 +133,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     cause: QuestCause::NearbyUse(occurrence),
                 },
                 std::sync::Arc::clone(catalogue),
-                &self.premium_coordinator,
             )
             .await;
-        // Later script steps check the session copy before the periodic refresh.
-        match &outcome {
-            Ok(QuestTransitionOutcome::Committed(receipt)) => {
-                self.apply_committed_quest_copy(session, true, receipt);
-            }
-            Ok(QuestTransitionOutcome::AlreadyCommitted(receipt)) => {
-                self.apply_committed_quest_copy(session, false, receipt);
-            }
-            _ => {}
-        }
         drop(slot);
         // The next talk or step of the player asks the copy: it may not miss the credit for long.
         self.schedule_unread_refresh(session);

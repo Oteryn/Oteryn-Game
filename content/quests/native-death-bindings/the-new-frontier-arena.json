@@ -21,8 +21,9 @@
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
           "default": 0,
           "from": {
-            "kind": "eq",
-            "value": 25
+            "kind": "between",
+            "value": 15,
+            "maximum": 25
           },
           "set": 26
         },
@@ -30,8 +31,8 @@
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission09_1",
           "default": -1,
           "from": {
-            "kind": "eq",
-            "value": 1
+            "kind": "lt",
+            "value": 3
           },
           "set": 2
         }

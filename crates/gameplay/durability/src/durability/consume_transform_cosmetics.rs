@@ -23,7 +23,6 @@ pub trait ItemCosmeticPremium: Sync {
 pub(super) enum Preparation {
     Unrelated,
     Refused(UseDisposition),
-    OutfitRequired(u32),
     Ready(ActionPlan),
 }
 
@@ -179,7 +178,7 @@ async fn prepare_with_custody(
             return Ok(Preparation::Refused(UseDisposition::PremiumRequired));
         }
         Err(rules::Refusal::OutfitRequired) => {
-            return Ok(Preparation::OutfitRequired(rule.item_id));
+            return Ok(Preparation::Refused(UseDisposition::RequirementNotMet));
         }
         Err(rules::Refusal::ContentUnavailable | rules::Refusal::InvalidProgress) => {
             return Ok(Preparation::Refused(UseDisposition::NotPossible));

@@ -8,17 +8,6 @@ use crate::foundation::{CommandId, CommandRef, ScopeOwnershipGeneration};
 use oteryn_gameplay_world_change::counter::ordered_use::{Death, Outcome, State, mummy};
 use sqlx::types::Json;
 
-struct Premium;
-impl crate::durability::quest_state::grizzly::GrizzlyPremiumGate for Premium {
-    async fn task_permitted(
-        &self,
-        _: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        _: [u8; 16],
-    ) -> Result<bool, crate::durability::DurabilityError> {
-        Ok(true)
-    }
-}
-
 #[test]
 fn worldchg_ordered_use_postgres_fifth_jar_and_replay() -> fixture::TestResult {
     let Some(admin) = fixture::configured_admin() else {
@@ -74,15 +63,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     let last = mummy::RULES.steps - 1;
     assert_eq!(
         h.root
-            .use_mummy_jar(
-                &authority,
-                &h.node,
-                before_admission,
-                1,
-                command(1)?,
-                last,
-                &Premium
-            )
+            .use_mummy_jar(&authority, &h.node, before_admission, 1, command(1)?, last)
             .await?,
         None
     );
@@ -108,85 +89,53 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         fence.character_lease_generation,
         before_admission.character_lease_generation
     );
-    let used = |reference, step| {
-        h.root
-            .use_mummy_jar(&authority, &h.node, fence, 1, reference, step, &Premium)
-    };
     let attempt = |reference, step| {
-        let used = used(reference, step);
-        async move { used.await.map(|result| result.map(|result| result.outcome)) }
+        h.root
+            .use_mummy_jar(&authority, &h.node, fence, 1, reference, step)
     };
-    let seed = |completed| {
-        sqlx::query(
-            "INSERT INTO game_world_change_ordered_use(world_id,change_key,reset_epoch,state)
-            VALUES(encode($1,'hex')::uuid,$2,1,$3)
-            ON CONFLICT(world_id,change_key,reset_epoch) DO UPDATE SET state=EXCLUDED.state",
-        )
-        .bind(world.as_bytes().as_slice())
-        .bind(mummy::KEY)
-        .bind(Json(State {
-            completed,
-            ..State::default()
-        }))
-        .execute(&h.pool)
-    };
-    // The jars break in any order, so only a jar that is already broken refuses.
-    seed(1).await?;
-    assert_eq!(attempt(command(2)?, 0).await?, Some(Outcome::OutOfOrder));
+    assert_eq!(attempt(command(2)?, last).await?, Some(Outcome::OutOfOrder));
     sqlx::query("INSERT INTO game_world_change_use_cooldowns VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,0,9223372036854775807)")
         .bind(world.as_bytes().as_slice()).bind(mummy::KEY).bind(fence.character_id.as_bytes().as_slice())
         .execute(&h.pool).await?;
-    // A failed jar holds back this character's next use of every other jar.
-    assert_eq!(attempt(command(3)?, last).await?, Some(Outcome::Cooldown));
+    assert_eq!(attempt(command(3)?, 0).await?, Some(Outcome::Cooldown));
 
-    // Seed the first four successes. The last jar keeps its real production draw, so
-    // the case spends new commands until one of them opens the tomb.
-    seed(last).await?;
-    let mut number = 4;
+    // Seed the first four successes so the integration case does not depend on
+    // a favorable production draw. The terminal Use still goes through the real writer.
+    sqlx::query(
+        "UPDATE game_world_change_ordered_use SET state=$3
+        WHERE world_id=encode($1,'hex')::uuid AND change_key=$2 AND reset_epoch=1",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(mummy::KEY)
+    .bind(Json(State {
+        completed: last,
+        ..State::default()
+    }))
+    .execute(&h.pool)
+    .await?;
     // The root has one holder and a use never waits for it, so the retry that arrives
     // while the first use is in flight waits for the holder, as its live caller does.
-    loop {
-        sqlx::query("DELETE FROM game_world_change_use_cooldowns WHERE change_key=$1")
-            .bind(mummy::KEY)
-            .execute(&h.pool)
-            .await?;
-        let retry = async {
-            h.root.await_ready().await?;
-            Ok::<_, Box<dyn std::error::Error>>(attempt(command(number)?, last).await?)
-        };
-        let (first, replay) = tokio::join!(attempt(command(number)?, last), retry);
-        let first = first?;
-        assert_eq!(replay?, first);
-        if first == Some(Outcome::Opened) {
-            break;
-        }
-        assert_eq!(first, Some(Outcome::Failed));
-        number += 1;
-        assert!(number < 1_000, "the last jar never broke");
+    let retry = async {
         h.root.await_ready().await?;
-    }
-    assert!(
-        used(command(number)?, last)
-            .await?
-            .is_some_and(|result| result.replay)
-    );
-    assert_eq!(attempt(command(number)?, 0).await?, None);
+        Ok::<_, Box<dyn std::error::Error>>(attempt(command(4)?, last).await?)
+    };
+    let (a, b) = tokio::join!(attempt(command(4)?, last), retry);
+    assert_eq!(a?, Some(Outcome::Advanced));
+    assert_eq!(b?, Some(Outcome::Advanced));
+    assert_eq!(attempt(command(4)?, 0).await?, None);
     assert_eq!(
         h.root
-            .reconcile_mummy_use(&authority, runtime_scope, 1, command(number)?, last)
+            .reconcile_mummy_use(&authority, runtime_scope, 1, command(4)?, last)
             .await?,
-        Some(Outcome::Opened),
+        Some(Outcome::Advanced),
     );
     assert_eq!(
         h.root
-            .reconcile_mummy_use(&authority, runtime_scope, 1, command(number)?, 0)
+            .reconcile_mummy_use(&authority, runtime_scope, 1, command(4)?, 0)
             .await?,
         None,
     );
-    assert_eq!(
-        attempt(command(number + 1)?, last).await?,
-        Some(Outcome::OutOfOrder)
-    );
+    assert_eq!(attempt(command(5)?, last).await?, Some(Outcome::OutOfOrder));
 
     let read = || async {
         let Json(state): Json<State> = sqlx::query_scalar(

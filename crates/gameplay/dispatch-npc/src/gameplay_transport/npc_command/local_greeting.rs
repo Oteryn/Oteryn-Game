@@ -9,12 +9,6 @@ use std::collections::BTreeMap;
 
 /// Whether a quest row or program greets for `npc`. Every other NPC answers in place.
 pub fn has_quest_greeting<H: NpcHost>(admission: &NpcOwner<'_, '_, '_, '_, H>, npc: &str) -> bool {
-    if crate::durability::quest_state::greeting_access::for_npc(npc).is_some() {
-        return true;
-    }
-    if greeting_dismissal::configured(npc) {
-        return true;
-    }
     // These greetings already follow the quest copy inside the chat owner.
     if npc == jimmy::npc()
         || npc == GNOME_TROOPER
@@ -40,7 +34,7 @@ pub fn has_quest_greeting<H: NpcHost>(admission: &NpcOwner<'_, '_, '_, '_, H>, n
 }
 
 enum Selected {
-    Quest(Box<quest_dialogue::Step>, Option<u64>),
+    Quest(Box<quest_dialogue::Step>),
     Program(catalogue::Step),
 }
 
@@ -55,9 +49,6 @@ pub async fn local_quest_greeting<H: NpcHost>(
     joined: u64,
     intent: NpcTalkIntent,
 ) -> Result<Option<Vec<String>>, ()> {
-    if !greeting_access::allowed(admission, actor, session, &intent).await {
-        return Err(());
-    }
     let mut command = UseCommand {
         game_session_id: session,
         command_id,
@@ -77,7 +68,6 @@ pub async fn local_quest_greeting<H: NpcHost>(
         let context = current(&runtime)
             .filter(|context| context.1 == joined)
             .ok_or(())?;
-        greeting_dismissal::schedule(admission, &runtime, actor, command, &context.2, joined);
         // A local greeting can be the session's first NPC interaction.
         admission
             .host
@@ -134,7 +124,7 @@ pub async fn local_quest_greeting<H: NpcHost>(
                 },
                 phase,
             )
-            .map(|(step, dismiss)| Selected::Quest(Box::new(step), dismiss))
+            .map(|step| Selected::Quest(Box::new(step)))
         };
         let program = || {
             // Hartford counts carried beaks, which only an addressed talk reads.
@@ -161,7 +151,7 @@ pub async fn local_quest_greeting<H: NpcHost>(
     };
     let (outcome, writes) = match selected {
         None => return Ok(None),
-        Some(Selected::Quest(mut step, dismiss)) => {
+        Some(Selected::Quest(mut step)) => {
             step.local_chat = true;
             let writes = step.writes();
             if writes && command.item_fence.is_none() {
@@ -174,7 +164,7 @@ pub async fn local_quest_greeting<H: NpcHost>(
                 );
             }
             (
-                reward_dismissal::apply(admission, actor, command, intent, (*step, dismiss)).await,
+                quest_dialogue::apply(admission, actor, command, intent, *step).await,
                 writes,
             )
         }

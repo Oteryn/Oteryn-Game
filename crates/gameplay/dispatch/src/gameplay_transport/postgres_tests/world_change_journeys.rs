@@ -1,7 +1,5 @@
 //! Real journal callbacks on small maps of their authored cells. Travel between
 //! disconnected regions is arranged beside the next trigger, never on it.
-#[path = "world_change_journeys/guide.rs"]
-mod guide;
 use super::creature_death_fixtures::death;
 use super::engworldchg_journals_fixtures::{kill_actor, step, use_marker, value};
 use super::fixture::{Harness, debug, id};
@@ -95,16 +93,16 @@ async fn play(h: &Harness, name: &str, first: &str, last: &str) -> TestResult {
     };
     let (world, start) = if name == mummy::KEY {
         tomb(native)?
-    } else if name == "mages_tower" {
-        let entry = find(first)?;
-        (
-            super::tower_access::world(native, entry, find(last)?)?,
-            landing(find(last)?)?,
-        )
     } else {
         let (a, b) = (find(first)?, find(last)?);
         let start = east(at(a)?);
-        let ordinal = 1;
+        // callback-routes.json:58-59 and quest_callbacks.rs:1047-1052 bind
+        // the exit to ordinal 2. world_cells gives secondary markers ordinal 1.
+        let (a, b, ordinal) = if name == "mages_tower" {
+            (b, a, 2)
+        } else {
+            (a, b, 1)
+        };
         let (p, q) = (at(a)?, at(b)?);
         let mut extra = vec![east(q), east(east(q))];
         extra.extend(b.teleport);
@@ -381,17 +379,6 @@ async fn visit(
     p: &mut AdmittedSession,
     c: &Callback,
 ) -> TestResult {
-    if c.quest == "oteryn:quest.the_mages_tower_world_change" {
-        let at = at(c)?;
-        seat(o, p, Position { y: at.y + 1, ..at }).await?;
-        return step(
-            o,
-            p,
-            p.continuity.next_command_id,
-            oteryn_protocol_oteryn::world_spatial::StepDirection::North,
-        )
-        .await;
-    }
     seat(o, p, east(at(c)?)).await?;
     step(o, p, p.continuity.next_command_id, West).await
 }
@@ -803,9 +790,6 @@ async fn tower(
     let kind = CounterKind::MagesTower;
     let energized = "oteryn:creature.energized_raging_mage";
     let raging = "oteryn:creature.raging_mage";
-    visit(o, p, a).await?;
-    position(o, p, landing(b)?).await?;
-    super::tower_access::earn(h, o, p).await?;
     // Both directions are available before conversion. The exit remains
     // ungated afterwards (world_callbacks_tests.rs:1974-2031).
     visit(o, p, a).await?;
@@ -873,26 +857,9 @@ async fn tower(
     assert_eq!(u64::try_from(personal)?, MAGES_TOWER_WORLD_KILLS);
     visit(o, p, b).await?;
     position(o, p, landing(b)?).await?;
-    let balance = || async {
-        sqlx::query_scalar::<_, i64>(
-            "SELECT counter::bigint FROM game_world_change_personal_counters WHERE change_key=$1",
-        )
-        .bind(kind.key())
-        .fetch_one(&h.pool)
-        .await
-    };
-    super::tower_access::strike(o, p, raging, 4001).await?;
-    assert_eq!(balance().await?, personal);
-    let session = p.game_session_id;
-    o.states.chat.admit(session, "Climber", o.owner_now());
     death(o, p, energized, 3001).await?;
     let converted = counter(h, kind).await?;
     assert_eq!((converted.stage, converted.counts[0]), (2, 0));
-    assert_eq!(balance().await?, personal);
-    for command in [4002, 4003] {
-        super::tower_access::strike(o, p, raging, command).await?;
-        assert_eq!(balance().await?, 0);
-    }
     death(o, p, raging, 3002).await?;
     let final_state = counter(h, kind).await?;
     assert_eq!(final_state.stage, 3);
@@ -901,40 +868,7 @@ async fn tower(
     assert_eq!(counter(h, kind).await?.deadline_ms, final_state.deadline_ms);
     assert_eq!(earned(h, MAGESLAYER).await?, 1);
     visit(o, p, b).await?;
-    position(o, p, landing(b)?).await?;
-    let messages = o.states.chat.drain(session);
-    for expected in [
-        "GNAAAAAHRRRG!! WHAT? WHAT DID YOU DO TO ME!! I... I feel the energies crawling away... from me... DIE!!!!",
-        "I WILL RETURN!! My death will just be a door to await my homecoming, my physical hull will be... my... argh...",
-    ] {
-        assert_eq!(messages.iter().filter(|line| matches!(line, oteryn_protocol_oteryn::chat::ChatLine::Private { speaker_name, text } if speaker_name == "Game" && text == expected)).count(), 1, "{messages:?}");
-    }
-    // Publish a future save so this test never races a short random delay.
-    sqlx::raw_sql(
-        "CREATE FUNCTION next_save_clock() RETURNS trigger LANGUAGE plpgsql AS $$
-        BEGIN
-          NEW.activated_at = game_server_save_at(game_server_save_day(clock_timestamp(),false)+1);
-          NEW.reset_month = to_char(NEW.activated_at AT TIME ZONE 'Europe/Berlin','YYYY-MM');
-          RETURN NEW;
-        END $$;
-        CREATE TRIGGER next_save_clock BEFORE INSERT ON game_world_reset_epochs
-        FOR EACH ROW EXECUTE FUNCTION next_save_clock()",
-    )
-    .execute(&h.pool)
-    .await?;
-    o.reset_epoch += 1;
-    super::world_journey_day::publish(h, p.world_id, o.reset_epoch).await?;
-    let pending = counter(h, kind).await?;
-    assert_eq!(pending.stage, 4);
-    let opens = pending.deadline_ms.ok_or("missing daily opening")?;
-    assert_eq!(pending.tick(kind, opens - 1).map_err(debug)?.stage, 4);
-    assert_eq!(pending.tick(kind, opens).map_err(debug)?.stage, 1);
-    for _ in 0..2 {
-        visit(o, p, a).await?;
-        position(o, p, landing(b)?).await?;
-        assert_eq!(counter(h, kind).await?, pending);
-    }
-    Ok(())
+    position(o, p, landing(b)?).await
 }
 
 // Build the immutable stacks using the same ordinals as map/facts/world_change_phases.rs:72-154.
@@ -956,12 +890,8 @@ fn tomb(
             .map(|r| r.get() - 1)
             .ok_or("item reference")
     };
-    let portal = "oteryn:item.tibia.i1949";
-    let (bytes, mut pins) = boot::tests::bundle_with_item_states(
-        (&jar, compact(&jar)?),
-        (&wall, compact(&wall)?),
-        &[(portal, compact(portal)?)],
-    );
+    let (bytes, mut pins) =
+        boot::tests::bundle_with_item_ids((&jar, compact(&jar)?), (&wall, compact(&wall)?));
     let mut manifest = bundle::read(&bytes)?.manifest;
     let mut stacks = BTreeMap::new();
     for (placement, palette) in bindings
@@ -974,12 +904,6 @@ fn tomb(
         stacks.insert((floor, x, y), (placement.ordinal, palette));
         stacks.insert((floor, x + 1, y), (0, 0));
     }
-    // Crystal 201189f8 world.otbm, both native entrance attributes.
-    for x in [32942, 32943] {
-        stacks.insert((-12, x, 32781), (0, 0));
-        stacks.insert((-12, x, 32782), (1, 5));
-        stacks.insert((-12, x, 32786), (0, 0));
-    }
     let mut sectors = BTreeMap::<_, Vec<_>>::new();
     let item = |palette| sector::Item {
         palette,
@@ -988,11 +912,7 @@ fn tomb(
     };
     for (&(floor, x, y), &(ordinal, palette)) in &stacks {
         let mut items = vec![item(0); usize::from(ordinal)];
-        let mut top = item(palette);
-        if palette == 5 {
-            top.attrs.teleport = Some((x, 32786, (-12i8).to_ne_bytes()[0]));
-        }
-        items.push(top);
+        items.push(item(palette));
         sectors
             .entry((floor, x / 32, y / 32))
             .or_default()
@@ -1128,38 +1048,6 @@ async fn ordered(
     );
     state.ok_or_else(|| "missing ordered use projection".into())
 }
-async fn cross_portal(
-    o: &ComposedFreshAdmission<'_, '_, '_>,
-    p: &mut AdmittedSession,
-    x: u16,
-    expected_y: u16,
-) -> TestResult {
-    let at = |y| Position { x, y, floor: -12 };
-    seat(o, p, at(32781)).await?;
-    step(
-        o,
-        p,
-        p.continuity.next_command_id,
-        oteryn_protocol_oteryn::world_spatial::StepDirection::South,
-    )
-    .await?;
-    position(o, p, at(expected_y)).await
-}
-
-async fn entry_credits(h: &Harness, p: &AdmittedSession) -> TestResult<i64> {
-    let fence = p.item_fence.ok_or("fence")?;
-    Ok(sqlx::query_scalar(
-        "SELECT credits FROM game_world_change_entry_credits
-         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND change_key=$3",
-    )
-    .bind(fence.character_id.as_bytes().as_slice())
-    .bind(p.world_id.as_bytes().as_slice())
-    .bind(mummy::KEY)
-    .fetch_optional(&h.pool)
-    .await?
-    .unwrap_or_default())
-}
-
 async fn jars(
     h: &Harness,
     o: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -1181,7 +1069,7 @@ async fn jars(
       BEGIN
         FOR i IN 1..1000 LOOP
           PERFORM setseed(i/1000.0);
-          IF floor(random()*TG_ARGV[0]::integer)=TG_ARGV[1]::integer THEN
+          IF floor(random()*TG_ARGV[0]::integer)=0 THEN
             PERFORM setseed(i/1000.0);
             RETURN NEW;
           END IF;
@@ -1192,113 +1080,24 @@ async fn jars(
     .execute(&h.pool)
     .await?;
     assert_eq!(mummy::RULES.chance_denominator, 10); // mummy-mechanics.json:12
-    sqlx::query("CREATE TRIGGER seed_jar BEFORE INSERT ON game_world_change_ordered_use FOR EACH ROW EXECUTE FUNCTION seed_jar_draw('10','1')").execute(&h.pool).await?;
-    let first_command = crate::foundation::CommandRef::new(
-        p.game_session_id,
-        crate::foundation::CommandId::new(p.continuity.next_command_id).map_err(debug)?,
-    );
-    let premium = o.premium_coordinator.take();
-    for _ in 0..2 {
-        assert_eq!(
-            jar_use(o, p, binding.jars[0]).await?,
-            UseDisposition::RequirementNotMet
-        );
-        assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
-    }
-    o.states
-        .chat
-        .admit(p.game_session_id, "Jar witness", o.owner_now());
-    assert_eq!(
-        o.root
-            .reconcile_mummy_use(
-                o.character,
-                p.item_fence.ok_or("fence")?.runtime_scope,
-                o.reset_epoch,
-                first_command,
-                0
-            )
-            .await?,
-        Some(oteryn_gameplay_world_change::counter::ordered_use::Outcome::PremiumRequired)
-    );
+    sqlx::query("CREATE TRIGGER seed_jar BEFORE INSERT ON game_world_change_ordered_use FOR EACH ROW EXECUTE FUNCTION seed_jar_draw('10')").execute(&h.pool).await?;
     assert_eq!(
         jar_use(o, p, binding.jars[1]).await?,
         UseDisposition::RequirementNotMet
     );
     assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
-    o.premium_coordinator = premium;
-    let guide = guide::place(o, p).await?;
-    guide::ask(o,p,guide,100,"Horestis near Ankrahmun is slumbering in his tomb. I wouldn't disrupt his sleep if I were you - this might be better for us all. Seriously.").await?;
-    cross_portal(o, p, 32942, 32782).await?;
-    assert_eq!(entry_credits(h, p).await?, 0);
-    let effects = |o: &ComposedFreshAdmission<'_, '_, '_>| -> TestResult<Vec<_>> {
-        Ok(o.bundle_map().ok_or("map")?.facts.movement_effects_since(0))
-    };
-    assert!(effects(o)?.is_empty());
-    let feedback = |o: &ComposedFreshAdmission<'_, '_, '_>, session, expected: &str| {
-        let lines = o.states.chat.drain(session);
-        assert!(
-            lines.iter().any(|line| matches!(line,
-                oteryn_protocol_oteryn::chat::ChatLine::System {text}
-                | oteryn_protocol_oteryn::chat::ChatLine::Private {text, ..} if text == expected
-            )),
-            "missing {expected} among {lines:?}"
-        );
-    };
-    assert_eq!(
-        jar_use(o, p, binding.jars[0]).await?,
-        UseDisposition::Exhausted
-    );
-    feedback(o, p.game_session_id, "Waaaaaah");
-    let failed = effects(o)?;
-    assert_eq!(failed.len(), 1);
-    assert_eq!(failed[0].2, 18); // Fandom Death Effect
-
-    assert_eq!(mummy::RULES.failed_cooldown_ms, 3_600_000);
-    assert_eq!(
-        jar_use(o, p, binding.jars[2]).await?,
-        UseDisposition::Exhausted
-    );
-    feedback(
-        o,
-        p.game_session_id,
-        "You are too afraid to destroy this object",
-    );
-    assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
-    assert_eq!(entry_credits(h, p).await?, 0);
-    assert_eq!(effects(o)?, failed);
-    // Advance the failed attempt by an hour; no progress, credits or draws are staged.
-    let expired = sqlx::query("UPDATE game_world_change_use_cooldowns SET retry_at_ms=retry_at_ms-3600000 WHERE change_key=$1")
-        .bind(mummy::KEY).execute(&h.pool).await?;
-    assert_eq!(expired.rows_affected(), 1);
-    sqlx::raw_sql("DROP TRIGGER seed_jar ON game_world_change_ordered_use;
-        CREATE TRIGGER seed_jar BEFORE INSERT ON game_world_change_ordered_use FOR EACH ROW EXECUTE FUNCTION seed_jar_draw('10','0')")
-        .execute(&h.pool).await?;
-    for (i, jar) in binding.jars.iter().rev().enumerate() {
+    for (i, jar) in binding.jars.iter().enumerate() {
         assert_eq!(jar_use(o, p, *jar).await?, UseDisposition::Committed);
         let state = ordered(o, p, o.reset_epoch).await?;
-        let cues = effects(o)?;
-        assert_eq!(cues.len(), i + 2);
-        let Position { x, y, floor } = cell(*jar)?;
-        assert_eq!(cues[i + 1].1, crate::map::overlay::TilePos { x, y, floor });
-        assert_eq!(cues[i + 1].2, 5); // Fandom Explosion Effect
         assert_eq!(usize::from(state.completed), i + 1);
-        assert_eq!(entry_credits(h, p).await?, i64::from(state.completed));
         assert_eq!(state.opened_ms.is_some(), i + 1 == binding.jars.len());
     }
-    feedback(
-        o,
-        p.game_session_id,
-        "The great Pharaoh Horestis near Ankrahmun has risen from his slumber to crush all intruders.",
-    );
     let open = ordered(o, p, o.reset_epoch).await?;
-    let delivered = effects(o)?;
     assert_eq!(
         jar_use(o, p, binding.jars[0]).await?,
         UseDisposition::RequirementNotMet
     );
     assert_eq!(ordered(o, p, o.reset_epoch).await?, open);
-    assert_eq!(effects(o)?, delivered);
-    assert_eq!(entry_credits(h, p).await?, i64::from(open.completed));
     // variant-rules.json:12-13 awards Fearless after 50 successful uses.
     let fearless = "oteryn:achievement/fearless";
     let progress: i64 = sqlx::query_scalar(
@@ -1309,10 +1108,9 @@ async fn jars(
     .await?;
     assert_eq!(progress, i64::from(mummy::RULES.steps));
     assert_eq!(earned(h, fearless).await?, 0);
-    guide::ask(o,p,guide,110,"The great Pharaoh Horestis near Ankrahmun has risen from his slumber to crush all intruders.").await?;
     let opened = open.opened_ms.ok_or("tomb closed")?;
-    let project = |o: &ComposedFreshAdmission<'_, '_, '_>, state, now, blocked, barrier| {
-        let map = o.bundle_map().ok_or("map")?;
+    let map = o.bundle_map().ok_or("map")?;
+    let project = |state, now, blocked, barrier| {
         assert!(
             map.facts
                 .project_mummy_objects(map.overlay.base(), state, now)
@@ -1329,76 +1127,28 @@ async fn jars(
         }
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    project(o, open, opened, false, false)?;
+    project(open, opened, false, false)?;
     assert!(mummy::active_spawn(open, Death::Boss));
-    cross_portal(o, p, 32943, 32786).await?;
-    let remaining = i64::from(open.completed) - 1;
-    assert_eq!(entry_credits(h, p).await?, remaining);
-    let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pending_arrivals")
-        .fetch_one(&h.pool)
-        .await?;
-    assert_eq!(pending, 0);
     let home = binding
         .homes()
         .find(|(_, key)| *key == mummy::BOSS)
         .ok_or("boss")?;
-    // Native spawn.x32922_y32741_z11 in spawns-40000-41999.json.
-    let reward = ((32923, 32741, 11), "oteryn:creature.sandstone_scorpion");
-    let priest = ((32940, 32743, 12), "oteryn:creature.death_priest");
-    let actors = cohort(o, mummy::KEY, o.reset_epoch + 1, vec![home, reward, priest]).await?;
-    let priest_visible = async |o: &ComposedFreshAdmission<'_, '_, '_>| {
-        o.runtime
-            .lock()
-            .await
-            .spawn_point_creatures()
-            .iter()
-            .any(|(_, at, actor)| (at.x, at.y, at.floor) == priest.0 && actor.is_some())
-    };
-    let world_id = p.world_id;
-    let visible =
-        async |o: &ComposedFreshAdmission<'_, '_, '_>, state, epoch| -> TestResult<bool> {
-            let day = h
-                .root
-                .world_changes(world_id, epoch)
-                .await?
-                .ok_or("World day")?;
-            let mut runtime = o.runtime.lock().await;
-            let rewards = crate::gameplay_transport::world_change_reward::RewardSpawns::new(
-                &runtime, state, &day,
-            )
-            .map_err(debug)?;
-            runtime
-                .project_world_spawn_cohorts(|base, at, _| rewards.point(base, at))
-                .map_err(debug)?;
-            Ok(runtime
-                .spawn_point_creatures()
-                .iter()
-                .any(|(_, at, actor)| (at.x, at.y, at.floor) == reward.0 && actor.is_some()))
-        };
-    assert!(visible(o, open, o.reset_epoch).await?);
-    assert!(visible(o, open, o.reset_epoch).await?);
+    let actors = cohort(o, mummy::KEY, o.reset_epoch + 1, vec![home]).await?;
     kill_actor(o, p, actors[0], 30).await?;
     let dead = ordered(o, p, o.reset_epoch).await?;
     assert!(dead.boss_defeated);
-    assert!(priest_visible(o).await);
     assert_eq!(dead.defeated_guards, 0);
     assert!(!mummy::active_spawn(dead, Death::Boss));
     for slot in 0..mummy::RULES.guard_count {
         assert!(mummy::active_spawn(dead, Death::Guard(slot)));
     }
-    project(o, dead, opened + mummy::WALL_MS - 1, false, false)?;
-    project(o, dead, opened + mummy::WALL_MS, true, false)?;
-    project(o, dead, opened + mummy::BARRIER_MS, true, true)?;
-    guide::ask(o,p,guide,120,"Horestis's body has been desecrated. His curse now hangs over Ankrahmun like the shadow of the vulture and his tomb is almost empty.").await?;
+    project(dead, opened + mummy::WALL_MS - 1, false, false)?;
+    project(dead, opened + mummy::WALL_MS, true, false)?;
+    project(dead, opened + mummy::BARRIER_MS, true, true)?;
     let next = o.reset_epoch + 1;
     super::world_journey_day::publish(h, p.world_id, next).await?;
     let fresh = ordered(o, p, next).await?;
     assert_eq!(fresh, Default::default());
-    assert!(!visible(o, fresh, next).await?);
-    assert!(!priest_visible(o).await);
-    assert!(!visible(o, fresh, next).await?);
-    assert!(!priest_visible(o).await);
-    assert_eq!(entry_credits(h, p).await?, remaining);
-    project(o, fresh, opened + mummy::BARRIER_MS + 1, true, false)?;
+    project(fresh, opened + mummy::BARRIER_MS + 1, true, false)?;
     Ok(())
 }

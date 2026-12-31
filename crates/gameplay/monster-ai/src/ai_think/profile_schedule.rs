@@ -449,15 +449,9 @@ impl ProfileScheduleState {
                 if !(native && is_melee && plan.extra_melee_after) {
                     if ticks < entry.interval_ms {
                         waits = true;
-                        if !(native
-                            && !movement_retry
-                            && list == ScheduleList::Attack
-                            && ticks == CREATURE_THINK_INTERVAL_MILLIS
-                            && super::opening_attacks::contains(&entry.ability.key))
-                        {
-                            continue;
-                        }
-                    } else if ticks % entry.interval_ms >= interval_ms {
+                        continue;
+                    }
+                    if ticks % entry.interval_ms >= interval_ms {
                         continue;
                     }
                 }

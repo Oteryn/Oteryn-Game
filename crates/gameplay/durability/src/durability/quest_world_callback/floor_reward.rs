@@ -1,5 +1,5 @@
 //! Native Use floor outputs share the Quest receipt and Ground custody transaction.
-use super::QuestWorldToolContext;
+use super::QuestWorldContext;
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::durability::{
     DurabilityError,
@@ -31,12 +31,13 @@ pub(in crate::durability) async fn write(
     fence: CurrentCharacterGameplayFence,
     request: &QuestTransitionRequest,
     callback: &Callback,
-    context: &QuestWorldToolContext,
+    context: &QuestWorldContext,
     native: &NativeGameplayState,
     tuple: SelectedType2Tuple,
 ) -> Result<bool, DurabilityError> {
     let (
         Some(item),
+        Some(source),
         QuestCause::Use(command),
         RuntimeScopeRefV1::Channel {
             world_id,
@@ -44,6 +45,7 @@ pub(in crate::durability) async fn write(
         },
     ) = (
         &callback.effects.floor_reward,
+        &callback.selector.native,
         request.cause,
         fence.runtime_scope,
     )
@@ -77,17 +79,7 @@ pub(in crate::durability) async fn write(
         return Ok(false);
     }
 
-    let Some(position) = (if callback.effects.floor_reward_at_actor {
-        context.floor_reward_position
-    } else {
-        callback
-            .selector
-            .native
-            .as_ref()
-            .map(|source| source.position)
-    }) else {
-        return Ok(false);
-    };
+    let position = source.position;
     let ground = GroundPlacement {
         spatial_position: map_item_spatial_position(position.x, position.y, position.floor),
         corpse_ref: b"quest-floor-reward-v1".to_vec(),

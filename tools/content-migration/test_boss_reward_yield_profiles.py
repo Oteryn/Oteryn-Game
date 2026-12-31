@@ -316,9 +316,6 @@ class ActualTraderRewardYieldTests(unittest.TestCase):
     def test_actual_trader_callback_yield_retains_known_facts_and_replays(self):
         self.assertEqual({row['key'] for row in self.callbacks}, {
             'oteryn:quest-reward/chosen/trader/buy-sword',
-            'oteryn:quest-reward/chosen/trader/buy-sword-cheap',
-            'oteryn:quest-reward/chosen/trader/buy-sword-expensive',
-            'oteryn:quest-reward/chosen/trader/sword-retry',
             'oteryn:quest-reward/chosen/trader/sword',
         })
         previous = {row['production_definition']['production_key']: row

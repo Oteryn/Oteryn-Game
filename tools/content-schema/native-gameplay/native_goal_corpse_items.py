@@ -200,7 +200,7 @@ def admit_native(root, generated, profile_path, manifest_path, order, canonical)
         if len(present) > 1:
             raise ValueError('NATIVE_GOAL_CORPSE_DUPLICATE_PROFILE')
         if key in portable and not present:
-            raise ValueError(f'NATIVE_GOAL_CORPSE_PORTABLE_PROFILE_REQUIRED: {key}')
+            raise ValueError('NATIVE_GOAL_CORPSE_PORTABLE_PROFILE_REQUIRED')
         semantics = definition['semantics']
         admission = GROUND_CORPSE_ADMISSION
         if present:

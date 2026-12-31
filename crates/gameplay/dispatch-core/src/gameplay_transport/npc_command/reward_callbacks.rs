@@ -177,16 +177,7 @@ pub struct OfferCooldown {
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct MountRequirement {
-    pub key: String,
-    pub owned: bool,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Offer {
-    #[serde(default)]
-    pub account_mount: Option<MountRequirement>,
     pub npc: String,
     #[serde(default)]
     pub shared_with: Option<String>,
@@ -215,9 +206,6 @@ pub struct Offer {
     #[serde(default)]
     pub cooldown: Option<OfferCooldown>,
     pub next_topic: u16,
-    /// Close this question on a reply that matches no confirmation.
-    #[serde(default)]
-    pub cancel_reply: Option<String>,
     #[serde(default)]
     pub weekday: Option<reward_callbacks::RewardWeekday>,
     // A dialogue alias can select the NPC's existing fenced reward callback.

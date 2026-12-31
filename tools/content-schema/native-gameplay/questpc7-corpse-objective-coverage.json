@@ -484,28 +484,6 @@
       },
       "disposition": "existing",
       "reason": "retained existing native profile owner"
-    },
-    {
-      "objective": "oteryn:quest-death/questpc7-grave-cobra-scarlett",
-      "creature": "oteryn:creature.scarlett_etzel",
-      "corpse": {
-        "family": "Item",
-        "key": "oteryn:item.tibia.i31453",
-        "revision": "definition-r1"
-      },
-      "disposition": "existing",
-      "reason": "retained existing native profile owner"
-    },
-    {
-      "objective": "oteryn:quest-death/questpc7-grave-reported-king_zelos",
-      "creature": "oteryn:creature.king_zelos",
-      "corpse": {
-        "family": "Item",
-        "key": "oteryn:item.tibia.i31611",
-        "revision": "definition-r1"
-      },
-      "disposition": "existing",
-      "reason": "retained existing native profile owner"
     }
   ]
 }

@@ -1,6 +1,3 @@
-#[path = "questpc7_hero_fixtures/chambers.rs"]
-mod chambers;
-
 use super::fixture::{Harness, debug};
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
@@ -13,11 +10,10 @@ const KILLS: &str = "oteryn:quest-progress/questpc7/hero/constructs";
 
 const BOSS: &str = "oteryn:quest-progress/questpc7/hero/maxxen";
 
-async fn reward_quantities(h: &Harness) -> TestResult<[i64; 6]> {
+async fn reward_quantities(h: &Harness) -> TestResult<[i64; 5]> {
     use super::questpc7_outfit_items_fixtures::quantity;
 
     Ok([
-        quantity(h, 2853).await?,
         quantity(h, 21897).await?,
         quantity(h, 21203).await?,
         quantity(h, 3035).await?,
@@ -215,32 +211,6 @@ pub(super) async fn exercise(
         -1
     );
     walk(owner, a, 33564, 31951).await?;
-    assert_eq!(
-        value(owner, a, TRACK).await?,
-        -1,
-        "no investigation before Squire"
-    );
-    walk(owner, a, 33565, 31951).await?;
-    // This isolated investigation starts on the workshop map. The separate
-    // earned_votes_to_squire journey proves which promotion completes the quest.
-    let election = oteryn_gameplay_world_change::owner::civic::rathleton().ok_or("election")?;
-    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites_and_completions(
-        h,
-        owner,
-        a,
-        &[(
-            election.rank_track.clone(),
-            i64::try_from(election.ranks.len())?,
-        )],
-        std::slice::from_ref(&election.quest),
-        107,
-    )
-    .await?;
-    owner.refresh_quest_session(a.game_session_id, false).await;
-    walk(owner, a, 33564, 31951).await?;
-    assert_eq!(value(owner, a, TRACK).await?, 1);
-    walk(owner, a, 33565, 31951).await?;
-    walk(owner, a, 33564, 31951).await?;
     assert_eq!(value(owner, a, TRACK).await?, 1);
     walk(owner, a, 33568, 31951).await?;
     assert_eq!(
@@ -265,8 +235,7 @@ pub(super) async fn exercise(
     walk(owner, a, 33568, 31951).await?;
     assert_eq!(value(owner, a, TRACK).await?, 3);
     if shared {
-        exercise_shared(owner, a, &callbacks, "hero-shared-deep-entry").await?;
-        return chambers::exercise(owner, a, &callbacks).await;
+        return exercise_shared(owner, a, &callbacks).await;
     }
     owner.refresh_quest_session(a.game_session_id, false).await;
     assert_eq!(
@@ -350,15 +319,8 @@ pub(super) async fn exercise(
         1,
         "native dungeon-door access is earned with completion"
     );
-    let [containers, blueprints, bags, coins, ingots, walnuts] = before_reward;
-    let after_reward = [
-        containers + 1,
-        blueprints + 1,
-        bags + 4,
-        coins + 5,
-        ingots,
-        walnuts + 1,
-    ];
+    let [blueprints, bags, coins, ingots, walnuts] = before_reward;
+    let after_reward = [blueprints + 1, bags + 5, coins + 4, ingots + 1, walnuts + 1];
     assert_eq!(reward_quantities(h).await?, after_reward);
     assert_eq!(
         professor_grants(h).await?,
@@ -395,7 +357,6 @@ pub(super) fn shared_world(
     let mut objects = Vec::new();
     let mut extra = Vec::new();
     for row in callbacks.iter().filter(|row| row.quest == callback.quest) {
-        extra.extend(row.teleport);
         if let Some(at) = row.selector.position {
             if row.key != callback.key
                 && let Some(item) = row.selector.appearance
@@ -498,12 +459,11 @@ async fn exercise_shared(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     callbacks: &[Callback],
-    key: &str,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
     let entry = callbacks
         .iter()
-        .find(|row| row.key.ends_with(key))
+        .find(|row| row.key == "oteryn:quest-callback/hero-shared-deep-entry")
         .ok_or("Deep Terror entry")?;
     let Some(SharedTrial::Entry { group, trial }) = &entry.effects.shared_trial else {
         return Err("Deep Terror trial".into());

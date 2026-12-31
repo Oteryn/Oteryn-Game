@@ -44,7 +44,7 @@ pub(crate) async fn contribute(
         None => clock(tx).await?,
     };
     let start = occurrence(tx, rule, now).await?;
-    let Phase::Round(round) = phase(tx, world, rule, start, now).await? else {
+    let Phase::Round(round) = rule.phase(start, now, 0) else {
         return Ok(false);
     };
     if subject.item == bewitched::FIREWOOD {
@@ -110,63 +110,7 @@ pub(crate) async fn bewitched_wave_due(
     let rule = rule()?;
     let now = now_ms / 1000;
     let start = occurrence(tx, rule, now).await?;
-    if now < start || now >= rule.end(start) {
-        return Ok(false);
-    }
-    let bytes: Vec<u8> =
-        sqlx::query_scalar("SELECT decode(current_setting('oteryn.raid_world'),'hex')")
-            .fetch_one(&mut **tx)
-            .await?;
-    let world = WorldId::decode(&bytes).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let Some((slot, _)) = slot(tx, rule, world, start, now).await? else {
-        return Ok(false);
-    };
-    Ok(previous_ms.is_none_or(|last| last / 1000 < slot)
-        && matches!(phase(tx, world, rule, start, now).await?, Phase::Round(_)))
-}
-
-async fn slot(
-    tx: &mut Transaction<'_, Postgres>,
-    rule: &Series,
-    world: WorldId,
-    start: i64,
-    now: i64,
-) -> Result<Option<(i64, bool)>, DurabilityError> {
-    // A daily save must not reset the 25-minute clock. Retain the offset of
-    // the first boot of this occurrence, even on a later Channel replay.
-    let boot: Option<i64> = sqlx::query_scalar(
-        "SELECT floor(extract(epoch FROM activated_at))::bigint FROM game_world_reset_epochs
-         WHERE world_id=encode($1,'hex')::uuid AND activated_at>=to_timestamp($2::bigint)
-         AND activated_at<=to_timestamp($3::bigint) ORDER BY reset_epoch LIMIT 1",
-    )
-    .bind(world.as_bytes().as_slice())
-    .bind(start)
-    .bind(now)
-    .fetch_optional(&mut **tx)
-    .await?;
-    Ok(boot.and_then(|boot| rule.raid_slot(world.as_bytes(), start, boot, now)))
-}
-
-pub(crate) async fn select_wave(
-    tx: &mut Transaction<'_, Postgres>,
-    key: &str,
-    firing: [u8; 16],
-    fired_at_ms: i64,
-    creatures: &mut Vec<crate::durability::raid_runner::RaidCreaturePlan>,
-) -> Result<(), DurabilityError> {
-    let rule = rule()?;
-    if key != rule.raid.key {
-        return Ok(());
-    }
-    let bytes:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(world_id) FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid")
-        .bind(firing.as_slice()).fetch_one(&mut **tx).await?;
-    let world = WorldId::decode(&bytes).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let now = fired_at_ms / 1000;
-    let start = occurrence(tx, rule, now).await?;
-    if !matches!(slot(tx, rule, world, start, now).await?, Some((_, true))) {
-        creatures.retain(|entry| entry.creature.as_str() != rule.raid.boss);
-    }
-    Ok(())
+    Ok(rule.wave_due(start, now, previous_ms.map(|last| last / 1000)))
 }
 
 pub(crate) async fn bewitched_xp_percent(
@@ -181,27 +125,7 @@ pub(crate) async fn bewitched_xp_percent(
     if now < end || now >= end + rule.bonus_seconds {
         return Ok(0);
     }
-    Ok(rule.experience_percent(
-        start,
-        now,
-        completed(tx, world, rule, start, rule.rounds()).await?,
-    ))
-}
-
-async fn phase(
-    tx: &mut Transaction<'_, Postgres>,
-    world: WorldId,
-    rule: &Series,
-    start: i64,
-    now: i64,
-) -> Result<Phase, DurabilityError> {
-    let closed = rule.closed(start, now);
-    let count = if closed == 0 {
-        0
-    } else {
-        completed(tx, world, rule, start, closed).await?
-    };
-    Ok(rule.phase(start, now, count))
+    Ok(rule.experience_percent(start, now, completed(tx, world, rule, start).await?))
 }
 
 async fn completed(
@@ -209,7 +133,6 @@ async fn completed(
     world: WorldId,
     rule: &Series,
     start: i64,
-    closed: u16,
 ) -> Result<u16, DurabilityError> {
     // Wait for in-flight offerings at the boundary without serializing
     // concurrent XP settlements for the duration of the bonus.
@@ -222,7 +145,7 @@ async fn completed(
     .bind(world.as_bytes().as_slice())
     .bind(&rule.key)
     .bind(start)
-    .bind(i32::from(closed))
+    .bind(i32::from(rule.rounds()))
     .bind(rule.goal)
     .fetch_one(&mut **tx)
     .await?;
@@ -239,7 +162,11 @@ pub(super) async fn announcement(
     if now < start || now >= rule.end(start) + rule.bonus_seconds {
         return Ok(None);
     }
-    let phase = phase(tx, world, rule, start, now).await?;
+    let phase = if now >= rule.end(start) {
+        rule.phase(start, now, completed(tx, world, rule, start).await?)
+    } else {
+        rule.phase(start, now, 0)
+    };
     let message = match phase {
         Phase::Upcoming => return Ok(None),
         Phase::Round(round) => {

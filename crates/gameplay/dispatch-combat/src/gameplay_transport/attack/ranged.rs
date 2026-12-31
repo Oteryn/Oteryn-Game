@@ -379,6 +379,7 @@ pub fn loadout(
                     && matches!(profile, ProjectV2RangedWeapon::Distance { .. }))
                 .then_some(level),
                 range,
+                range_bonus: 0,
                 consumption: match profile {
                     ProjectV2RangedWeapon::Distance { .. } => Consumption::Always,
                     ProjectV2RangedWeapon::Throwing { .. } => {

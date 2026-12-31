@@ -948,15 +948,6 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_orc_king.lua:87-122:sha256:f3150f54d1eaa69191179ce8a78f4d8ce94d10653120f2aa8ff2b969340c5b5a",
         "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
       ],
-      "greeting_encounter": [
-        "oteryn:creature.orc_warlord",
-        "oteryn:creature.orc_warlord",
-        "oteryn:creature.slime",
-        "oteryn:creature.slime",
-        "oteryn:creature.slime",
-        "oteryn:creature.slime",
-        "oteryn:creature.slime"
-      ],
       "achievement_progress": [
         {
           "key": "oteryn:achievement/allow_cookies",
@@ -1046,25 +1037,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyda.lua:63-98:sha256:050e67f4379e4ea89c8ad0ce4c7293ef433fa4e5fec01ec1f1b08a286c7a4d14",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyda.lua:52-54",
         "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
-      ],
-      "magic_effects": [
-        {
-          "effect": "",
-          "damage": {
-            "key": "quest.soulfire",
-            "element": "Fire",
-            "delayed": true,
-            "segments": [
-              {
-                "count": 60,
-                "amount": 10,
-                "interval_ms": 2000
-              }
-            ]
-          }
-        }
       ],
       "achievement_progress": [
         {
@@ -1401,7 +1374,7 @@
       "keywords": [
         "yes"
       ],
-      "topic": 99,
+      "topic": 100,
       "next_topic": 0,
       "storage": [
         {
@@ -1428,49 +1401,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "What a foolish decision! You are indeed a worthy candidate! But let's talk about business ...",
-        "Being a jester is not just about telling jokes. A good jester heavily relies on requisites ...",
-        "Getting some requisites will be your first job. First of all we need a good supply of water squirt flowers ...",
-        "I'm making them on my own in my spare time but I need the right material. South of Thais, next to the Whiteflower Temple, you will find the ideal flowers ...",
-        "Take a kitchen knife, cut the thickest and healthiest flower and bring it here. Then talk to me about your mission."
+        "Cut a flower with a kitchen knife at the Whiteflower Temple."
       ],
       "sources": [
-        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/foolish-join-confirm",
-      "quest": "oteryn:quest.what_a_foolish_quest",
-      "npc": "oteryn:npc.bozo",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 100,
-      "next_topic": 99,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 0,
-          "preserve": true
-        }
-      ],
-      "requires": [],
-      "requires_premium": true,
-      "take": [],
-      "give": null,
-      "present": [],
-      "outfit": null,
-      "completes": false,
-      "achievement": null,
-      "reply": [
-        "So you want to make a total fool of yourself? Fine with me, but note that becoming a real fool means more than being just an ordinary fool ...",
-        "You will have to master a whole series of challenging, lengthy and, above all, totally foolish quests ...",
-        "Are you sure you want to waste a part of your limited lifetime on a quest that makes a fool of yourself and which might award you with the prestigious title of a grand fool in a far away future?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
       ]
     },
     {
@@ -1500,10 +1434,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Do you wish to become a jester and join the fools guild?"
+        "Would you like to join the fools' guild?"
       ],
       "sources": [
-        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
       ]
     },
     {
@@ -1624,7 +1558,7 @@
         "yes"
       ],
       "topic": 201,
-      "next_topic": 202,
+      "next_topic": 0,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
@@ -1655,10 +1589,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Ok, now we need one piece of green cloth. Do you have one with you by chance?"
+        "Ask me about the next piece of cloth."
       ],
       "sources": [
-        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
       ]
     },
     {
@@ -1694,10 +1628,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Ok, now we need one piece of blue cloth. Do you have one with you by chance?"
+        "Have you brought the blue cloth?"
       ],
       "sources": [
-        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
       ]
     },
     {
@@ -1708,7 +1642,7 @@
         "yes"
       ],
       "topic": 202,
-      "next_topic": 203,
+      "next_topic": 0,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
@@ -1739,10 +1673,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "At last we need one piece of yellow cloth. Do you have one with you by chance?"
+        "Ask me about the next piece of cloth."
       ],
       "sources": [
-        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
       ]
     },
     {
@@ -1778,10 +1712,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Ok, now we need one piece of green cloth. Do you have one with you by chance?"
+        "Have you brought the green cloth?"
       ],
       "sources": [
-        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
       ]
     },
     {
@@ -1792,7 +1726,7 @@
         "yes"
       ],
       "topic": 200,
-      "next_topic": 201,
+      "next_topic": 0,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
@@ -1823,10 +1757,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Ok, now we need one piece of blue cloth. Do you have one with you by chance?"
+        "Ask me about the next piece of cloth."
       ],
       "sources": [
-        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
       ]
     },
     {
@@ -1862,10 +1796,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "First we will need one piece of red cloth. Do you have it with you?"
+        "Have you brought the red cloth?"
       ],
       "sources": [
-        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
       ]
     },
     {
@@ -1910,10 +1844,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "That's it. Here is your jester outfit. It's admittedly a bit basic but maybe you'll earn some nice accessories soon. At least you are more fittingly dressed for your next missions now."
+        "Your jester outfit is ready."
       ],
       "sources": [
-        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
       ]
     },
     {
@@ -1949,10 +1883,10 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "At last we need one piece of yellow cloth. Do you have one with you by chance?"
+        "Have you brought the yellow cloth?"
       ],
       "sources": [
-        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
       ]
     },
     {
@@ -2387,16 +2321,12 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd",
-        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler",
         "crystal:6ebc58ad675547f3febb466bfa9bf8f1444e5c5c:data-global/scripts/lib/register_actions.lua"
       ],
       "carried_item": "oteryn:item.tibia.i135",
       "creature_target": "oteryn:creature.quara_constrictor",
       "fresh_corpse": true,
-      "per_occurrence_mint": true,
-      "fresh_corpse_alternates": [
-        "oteryn:creature.quara_constrictor_scout"
-      ]
+      "per_occurrence_mint": true
     },
     {
       "key": "oteryn:quest-reward/foolish-sample-slime",
@@ -2441,54 +2371,15 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "This mission stinks ... and now you do as well!"
+        "You collect the noxious fumes."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd",
-        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Poison_Gas"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
       ],
       "carried_item": "oteryn:item.tibia.i135",
       "creature_target": "oteryn:creature.slime",
       "fresh_corpse": true,
-      "per_occurrence_mint": true,
-      "magic_effects": [
-        {
-          "effect": "CONST_ME_POISONAREA",
-          "damage": {
-            "key": "quest.poison_gas",
-            "element": "Poison",
-            "delayed": false,
-            "segments": [
-              {
-                "count": 5,
-                "amount": 5,
-                "interval_ms": 5000
-              },
-              {
-                "count": 5,
-                "amount": 4,
-                "interval_ms": 5000
-              },
-              {
-                "count": 7,
-                "amount": 3,
-                "interval_ms": 5000
-              },
-              {
-                "count": 10,
-                "amount": 2,
-                "interval_ms": 5000
-              },
-              {
-                "count": 19,
-                "amount": 1,
-                "interval_ms": 5000
-              }
-            ]
-          }
-        }
-      ]
+      "per_occurrence_mint": true
     },
     {
       "key": "oteryn:quest-reward/foolish-sample-stalker",
@@ -2542,51 +2433,6 @@
       "creature_target": "oteryn:creature.stalker",
       "fresh_corpse": true,
       "per_occurrence_mint": true
-    },
-    {
-      "key": "oteryn:quest-reward/foolish-scare-kazzan",
-      "quest": "oteryn:quest.what_a_foolish_quest",
-      "npc": "oteryn:npc.kazzan",
-      "keywords": [
-        "hi"
-      ],
-      "topic": 0,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
-          "minimum": 35,
-          "maximum": 35,
-          "set": 35,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/scared_kazzan",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1,
-          "preserve": false
-        }
-      ],
-      "requires": [],
-      "requires_premium": true,
-      "take": [],
-      "give": null,
-      "present": [],
-      "outfit": null,
-      "completes": false,
-      "achievement": null,
-      "reply": [
-        "WAAAAAHHH!!!"
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kazzan.lua:59-68"
-      ],
-      "requires_actor_conditions": [
-        {
-          "outfit": 65
-        }
-      ]
     },
     {
       "key": "oteryn:quest-reward/foolish-sign-contract",
@@ -3921,7 +3767,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Now travel to Tiquanda and use a kitchen knife to cut some leaves of the jungle dweller bush for me. Bring them with you when you report about your mission."
+        "Now bring me some leaves from Tiquanda."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -3989,7 +3835,7 @@
       "requires_premium": true,
       "take": [
         {
-          "item": "oteryn:item.tibia.i120",
+          "item": "oteryn:item.tibia.i3129",
           "count": 1
         }
       ],
@@ -3999,7 +3845,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "So far so good. I will prepare some nasty surprise for your next mission. Talk to me about it whenever you feel ready."
+        "The guild has recorded your work."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -4032,7 +3878,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Do you have the leaves with you?"
+        "Have you brought the leaves for my cigar?"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -4921,7 +4767,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Use the mummy disguise near Kazzan and greet him within ten seconds. Then report back to me."
+        "Use this mummy disguise by Kazzan's seat, then report back."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -5244,23 +5090,6 @@
       "sources": [
         "https://tibia.fandom.com/wiki/Special_Flask_(Fools_Guild)"
       ]
-    }
-  ],
-  "item_disguises": [
-    {
-      "key": "quest.mummy",
-      "item": "oteryn:item.tibia.i144",
-      "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
-      "required": 35,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/what_a_foolish_quest/action_disguise.lua:1-13"
-      ],
-      "use_text": "You are now disguised as a mummy for 10 seconds. Hurry up and scare the caliph!",
-      "speech_type": 36,
-      "use_effect": 0,
-      "restore_text": "",
-      "appearance": 65,
-      "costume_duration_ms": 10000
     }
   ],
   "tracks": [

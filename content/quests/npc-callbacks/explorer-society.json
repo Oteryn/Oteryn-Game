@@ -26,24 +26,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 62,
-          "maximum": 62,
-          "set": 62,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_music",
-          "minimum": 62,
-          "maximum": 62,
-          "set": 62,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_frozen_trench",
-          "minimum": 3,
-          "maximum": 3,
-          "set": 3,
-          "preserve": true
+          "minimum": 55,
+          "maximum": 55,
+          "set": 56
         }
       ],
       "take": [],
@@ -61,10 +46,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Both carvings are now charged and harmonised. In theory you should be able to travel in zero time from one base to the other ...",
-        "However, you will need to have an orichalcum pearl in your possession to use it as power source. It will be destroyed during the process. I will give you 6 of such pearls and you can buy new ones in our bases ...",
-        "In addition, you need to be a premium explorer to use the astral travel. ...",
-        "And remember: it's a small teleport for you, but a big teleport for all Tibians! Here is a small present for your efforts!"
+        "The astral portals are ready. Each crossing consumes one orichalcum pearl."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
@@ -76,8 +58,7 @@
           "minimum": 0,
           "maximum": 19
         }
-      ],
-      "completes": true
+      ]
     },
     {
       "key": "oteryn:quest-reward/explorer-society/angus/astral-report-field-course",
@@ -104,24 +85,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 62,
-          "maximum": 62,
-          "set": 62,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_music",
-          "minimum": 62,
-          "maximum": 62,
-          "set": 62,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_frozen_trench",
-          "minimum": 3,
-          "maximum": 3,
-          "set": 3,
-          "preserve": true
+          "minimum": 55,
+          "maximum": 55,
+          "set": 56
         }
       ],
       "take": [],
@@ -133,10 +99,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Both carvings are now charged and harmonised. In theory you should be able to travel in zero time from one base to the other ...",
-        "However, you will need to have an orichalcum pearl in your possession to use it as power source. It will be destroyed during the process. I will give you 6 of such pearls and you can buy new ones in our bases ...",
-        "In addition, you need to be a premium explorer to use the astral travel. ...",
-        "And remember: it's a small teleport for you, but a big teleport for all Tibians! Here is a small present for your efforts!"
+        "The astral portals are ready. Each crossing consumes one orichalcum pearl."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
@@ -148,14 +111,8 @@
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
           "minimum": 20,
           "maximum": 20
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/crown_backpack_due",
-          "minimum": 0,
-          "maximum": 0
         }
-      ],
-      "completes": true
+      ]
     },
     {
       "key": "oteryn:quest-reward/explorer-society/angus/bonelord-secret-report",
@@ -175,10 +132,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 26,
-          "maximum": 35,
-          "set": 32,
-          "at_least": true
+          "minimum": 30,
+          "maximum": 30,
+          "set": 32
         }
       ],
       "take": [
@@ -191,12 +147,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You did it! Excellent! The scientific world will be shaken by this discovery!"
+        "Thank you. I have recorded your report."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/Wrinkled_Parchment",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "https://tibia.fandom.com/wiki/Wrinkled_Parchment"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -213,11 +168,17 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 26,
-          "maximum": 35,
-          "set": 30,
-          "at_least": true
+          "minimum": 29,
+          "maximum": 29,
+          "set": 30
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
@@ -230,27 +191,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
-          "minimum": 8,
-          "maximum": 8,
-          "set": 8,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 17,
-          "maximum": 17,
-          "set": 17,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 26,
-          "maximum": 26,
-          "set": 26,
-          "preserve": true
         }
       ],
       "take": [],
@@ -258,12 +198,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Excellent! So travel to the city of Darashia and then head north-east for the pyramid ...",
-        "If any documents are left, you probably find them in the catacombs beneath. Good luck!"
+        "Recover a copy of the Bonelords’ writing from the dark pyramid."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -284,10 +222,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 14,
-          "at_least": true
+          "minimum": 13,
+          "maximum": 13,
+          "set": 14
         }
       ],
       "take": [
@@ -300,11 +237,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Again I think it will do. Thank you! If you think you are ready, ask for another butterfly hunt."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -328,10 +264,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 12,
-          "at_least": true
+          "minimum": 11,
+          "maximum": 11,
+          "set": 12
         }
       ],
       "take": [],
@@ -343,12 +278,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "This preparation kit will allow you to collect a blue butterfly you have killed ...",
-        "Just use it on the fresh corpse of a blue butterfly, return the prepared butterfly to me and give me a report of your butterfly hunt."
+        "Here is a fresh kit for the next butterfly hunt sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -369,10 +302,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 11,
-          "at_least": true
+          "minimum": 10,
+          "maximum": 10,
+          "set": 11
         }
       ],
       "take": [
@@ -385,21 +317,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "A little bit battered but it will do. Thank you! If you think you are ready, ask for another butterfly hunt."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 9
-        }
       ]
     },
     {
@@ -413,24 +337,23 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 9,
-          "at_least": true
+          "minimum": 8,
+          "maximum": 8,
+          "set": 9
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
           "minimum": 0,
           "maximum": 0,
           "set": 9
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
-          "minimum": 5,
-          "maximum": 5,
-          "set": 5,
-          "preserve": true
         }
       ],
       "take": [],
@@ -442,19 +365,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "This preparation kit will allow you to collect a purple butterfly you have killed ...",
-        "Just use it on the fresh corpse of a purple butterfly, return the prepared butterfly to me and give me a report of your butterfly hunt."
+        "Collect a purple butterfly with this conservation kit."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 7
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -475,10 +389,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 17,
-          "at_least": true
+          "minimum": 16,
+          "maximum": 16,
+          "set": 17
         }
       ],
       "take": [
@@ -491,11 +404,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "That is an extraordinary species you have brought. Thank you! That was the last butterfly we needed."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -519,10 +431,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 15,
-          "at_least": true
+          "minimum": 14,
+          "maximum": 14,
+          "set": 15
         }
       ],
       "take": [],
@@ -534,12 +445,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "This preparation kit will allow you to collect a red butterfly you have killed ...",
-        "Just use it on the fresh corpse of a red butterfly, return the prepared butterfly to me and give me a report of your butterfly hunt."
+        "Here is a fresh kit for the next butterfly hunt sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -575,11 +484,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Phew, I had no idea that ectoplasm would smell that ... oh, it's you, well, sorry. Thank you for the ectoplasm."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -596,6 +504,13 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
+          "minimum": 44,
+          "maximum": 44,
+          "set": 44,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
           "minimum": 0,
           "maximum": 0,
@@ -606,27 +521,6 @@
           "minimum": 44,
           "maximum": 44,
           "set": 45
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
-          "minimum": 38,
-          "maximum": 38,
-          "set": 38,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
-          "minimum": 41,
-          "maximum": 41,
-          "set": 41,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
-          "minimum": 44,
-          "maximum": 44,
-          "set": 44,
-          "preserve": true
         }
       ],
       "take": [],
@@ -638,12 +532,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Good! Take this container and use it on a ghost that was recently slain. Return with the collected ectoplasm and hand me that container ...",
-        "Don't lose the container. They are expensive!"
+        "Use this collector on a recently slain ghost."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -664,10 +556,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 35,
-          "maximum": 44,
-          "set": 38,
-          "at_least": true
+          "minimum": 36,
+          "maximum": 36,
+          "set": 38
         }
       ],
       "take": [
@@ -680,21 +571,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Let me have a look! Yes, that's what we wanted. A copy of 'Songs of the Forest'. I won't ask any questions about those bloodstains."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 18
-        }
       ]
     },
     {
@@ -708,11 +591,17 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 35,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
           "minimum": 35,
-          "maximum": 44,
-          "set": 36,
-          "at_least": true
+          "maximum": 35,
+          "set": 36
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
@@ -725,27 +614,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
-          "minimum": 29,
-          "maximum": 29,
-          "set": 29,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
-          "minimum": 32,
-          "maximum": 32,
-          "set": 32,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
-          "minimum": 35,
-          "maximum": 35,
-          "set": 35,
-          "preserve": true
         }
       ],
       "take": [],
@@ -753,18 +621,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Excellent. This mission is easy but nonetheless vital. Travel to Ab'Dendriel and get the book."
+        "Bring back Songs of the Forest from Hellgate."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 16
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -788,12 +648,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
         }
       ],
       "take": [],
@@ -801,11 +655,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "We will see if you can handle this simple task. Get the pickaxe from Uzgod in Kazordoon and bring it to one of our bases. Report there about the pickaxe."
+        "Bring Uzgod’s pickaxe back to either Explorer Society base."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -861,10 +714,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 8,
-          "at_least": true
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
         }
       ],
       "take": [
@@ -877,13 +729,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Just in time. Sadly not much ice is left over but it will do. Thank you again."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Just_in_Time"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -892,70 +741,7 @@
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
           "minimum": 0,
-          "maximum": 6
-        },
-        {
-          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
-          "minimum": -1,
-          "maximum": 6
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/ice-report-just-in-time",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 5,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
-          "minimum": 7,
-          "maximum": 7,
-          "set": 8
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 8,
-          "at_least": true
-        }
-      ],
-      "take": [
-        {
-          "item": "oteryn:item.tibia.i4837",
-          "count": 1
-        }
-      ],
-      "give": null,
-      "outfit": null,
-      "achievement": "oteryn:achievement/just_in_time",
-      "reply": [
-        "Just in time. Sadly not much ice is left over but it will do. Thank you again."
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Just_in_Time"
-      ],
-      "failure_reply": [
-        "Bring the requested item before reporting."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 6
-        },
-        {
-          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
-          "minimum": 7,
-          "maximum": 13
+          "maximum": 5
         }
       ]
     },
@@ -977,10 +763,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 6,
-          "at_least": true
+          "minimum": 7,
+          "maximum": 7,
+          "set": 6
         }
       ],
       "take": [],
@@ -988,11 +773,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "*Sigh* I think the time is right to grant you another chance to get that ice. Hurry up this time."
+        "Try collecting another ice sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "requires": [
         {
@@ -1013,24 +797,23 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
           "minimum": 5,
-          "maximum": 26,
-          "set": 6,
-          "at_least": true
+          "maximum": 5,
+          "set": 6
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
           "minimum": 0,
           "maximum": 0,
           "set": 6
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
-          "minimum": 5,
-          "maximum": 5,
-          "set": 5,
-          "preserve": true
         }
       ],
       "take": [],
@@ -1042,18 +825,16 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "So listen please: Take this ice pick and use it on a block of ice in the caves beneath Folda. Get some ice and bring it here as fast as you can ...",
-        "Should the ice melt away, report on your ice delivery mission anyway. I will then tell you if the time is right to start another mission."
+        "Use the ice pick on an icicle and bring the sample back before it melts."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "requires": [
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
           "minimum": 0,
-          "maximum": 4
+          "maximum": 5
         }
       ]
     },
@@ -1075,10 +856,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 26,
-          "maximum": 35,
-          "set": 29,
-          "at_least": true
+          "minimum": 27,
+          "maximum": 27,
+          "set": 29
         }
       ],
       "take": [
@@ -1091,21 +871,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Yes, that is the prized relic we have been looking for so long. You did a great job, thank you."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 15
-        }
       ]
     },
     {
@@ -1119,11 +891,17 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
           "minimum": 26,
-          "maximum": 35,
-          "set": 27,
-          "at_least": true
+          "maximum": 26,
+          "set": 27
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
@@ -1136,27 +914,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
-          "minimum": 8,
-          "maximum": 8,
-          "set": 8,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 17,
-          "maximum": 17,
-          "set": 17,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 26,
-          "maximum": 26,
-          "set": 26,
-          "preserve": true
         }
       ],
       "take": [],
@@ -1164,20 +921,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You have indeed the spirit of an adventurer! In the south-east of Tiquanda is a small settlement of the lizard people ...",
-        "Beneath the newly constructed temple there, the lizards hide the said urn. Our attempts to acquire this item were without success ...",
-        "Perhaps you are more successful."
+        "Look for the funeral urn in Chor."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 13
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -1198,10 +945,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 35,
-          "maximum": 44,
-          "set": 41,
-          "at_least": true
+          "minimum": 39,
+          "maximum": 39,
+          "set": 41
         }
       ],
       "take": [
@@ -1214,11 +960,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "A flawless memory stone! Incredible! It will take years even to figure out how it works but what an opportunity for science, thank you!"
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -1235,100 +980,29 @@
       "next_topic": 0,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 35,
-          "maximum": 44,
-          "set": 39,
-          "at_least": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 39
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/memory_stone_door",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
-          "minimum": 29,
-          "maximum": 29,
-          "set": 29,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
-          "minimum": 32,
-          "maximum": 32,
-          "set": 32,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
-          "minimum": 35,
-          "maximum": 35,
-          "set": 35,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "In the ruins of north-western Edron you should be able to find a memory stone. Good luck."
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 19
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/memory-stone-start-field-course",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 23,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 0,
-          "maximum": 44,
-          "set": 39,
-          "at_least": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 39
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/memory_stone_door",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
           "minimum": 38,
           "maximum": 38,
           "set": 38,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 0,
+          "maximum": 38,
+          "set": 39
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 39
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/memory_stone_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
         }
       ],
       "take": [],
@@ -1336,18 +1010,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "In the ruins of north-western Edron you should be able to find a memory stone. Good luck."
+        "Recover a memory stone from the ruins northwest of Edron."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 20,
-          "maximum": 20
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -1368,10 +1034,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 26,
-          "maximum": 35,
-          "set": 35,
-          "at_least": true
+          "minimum": 33,
+          "maximum": 33,
+          "set": 35
         }
       ],
       "take": [
@@ -1384,12 +1049,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You really got it? Amazing! Thank you for your efforts."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/Strange_Powder",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "https://tibia.fandom.com/wiki/Strange_Powder"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -1406,11 +1070,17 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "set": 32,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 26,
-          "maximum": 35,
-          "set": 33,
-          "at_least": true
+          "minimum": 32,
+          "maximum": 32,
+          "set": 33
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
@@ -1423,27 +1093,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
-          "minimum": 8,
-          "maximum": 8,
-          "set": 8,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 17,
-          "maximum": 17,
-          "set": 17,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 26,
-          "maximum": 26,
-          "set": 26,
-          "preserve": true
         }
       ],
       "take": [],
@@ -1451,12 +1100,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You are a brave soul. As far as we can tell, the orcs maintain some sort of training facility in some hill in the north-east of their city ...",
-        "There you should find lots of their war wolves and hopefully also some of the orcish powder. Good luck!"
+        "Look for the powder at the orcs’ training grounds."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -1492,24 +1139,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Excellent, you brought just the tool we need! Of course it was only a simple task. However ...",
-        "I officially welcome you to the explorer society. From now on you can ask for missions to improve your rank.",
-        "You are now a Novice."
+        "Excellent, you brought just the tool we need! I welcome you to the Explorer Society. You are now a Novice. Ask about missions to improve your rank."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#Joining_the_Explorers",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#Joining_the_Explorers"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 3
-        }
       ]
     },
     {
@@ -1530,10 +1167,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 20,
-          "at_least": true
+          "minimum": 19,
+          "maximum": 19,
+          "set": 20
         }
       ],
       "take": [
@@ -1546,21 +1182,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I see. It seems you've got some quite useful sample by sheer luck. Thank you! Just tell me when you are ready to continue with the plant collection."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 12
-        }
       ]
     },
     {
@@ -1574,24 +1202,23 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 17,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 18,
-          "at_least": true
+          "minimum": 17,
+          "maximum": 17,
+          "set": 18
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
           "minimum": 0,
           "maximum": 0,
           "set": 18
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
-          "minimum": 5,
-          "maximum": 5,
-          "set": 5,
-          "preserve": true
         }
       ],
       "take": [],
@@ -1603,18 +1230,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Fine! Here take this botanist's container. Use it on a jungle bells plant to collect a sample for us. Report about your plant collection when you have been successful."
+        "Use the botanist container on jungle bells."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 10
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -1635,10 +1254,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 23,
-          "at_least": true
+          "minimum": 22,
+          "maximum": 22,
+          "set": 23
         }
       ],
       "take": [
@@ -1651,11 +1269,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Ah, finally. I started to wonder what took you so long. But thank you! Another fine sample, indeed. Just tell me when you are ready to continue with the plant collection."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -1679,10 +1296,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 21,
-          "at_least": true
+          "minimum": 20,
+          "maximum": 20,
+          "set": 21
         }
       ],
       "take": [],
@@ -1694,11 +1310,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Use this botanist's container on a witches cauldron to collect a sample for us. Bring it here and report about your plant collection."
+        "Here is a fresh kit for the next plant collection sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -1719,10 +1334,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 26,
-          "at_least": true
+          "minimum": 25,
+          "maximum": 25,
+          "set": 26
         }
       ],
       "take": [
@@ -1735,11 +1349,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "What a lovely sample! With that you have finished your plant collection missions."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -1763,10 +1376,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 24,
-          "at_least": true
+          "minimum": 23,
+          "maximum": 23,
+          "set": 24
         }
       ],
       "take": [],
@@ -1778,11 +1390,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Use this botanist's container on a giant jungle rose to obtain a sample for us. Bring it here and report about your plant collection."
+        "Here is a fresh kit for the next plant collection sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -1848,10 +1459,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 35,
-          "maximum": 44,
-          "set": 44,
-          "at_least": true
+          "minimum": 43,
+          "maximum": 43,
+          "set": 44
         }
       ],
       "take": [
@@ -1864,11 +1474,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "It's a bit wrinkled but it will do. Thanks again."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -1885,38 +1494,23 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 41,
+          "maximum": 41,
+          "set": 41,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 35,
-          "maximum": 44,
-          "set": 42,
-          "at_least": true
+          "minimum": 41,
+          "maximum": 41,
+          "set": 42
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
           "minimum": 0,
           "maximum": 0,
           "set": 42
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
-          "minimum": 29,
-          "maximum": 29,
-          "set": 29,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
-          "minimum": 32,
-          "maximum": 32,
-          "set": 32,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
-          "minimum": 35,
-          "maximum": 35,
-          "set": 35,
-          "preserve": true
         }
       ],
       "take": [],
@@ -1928,72 +1522,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Excellent! Here, take this tracing paper and use it on the object you will find there to create a copy of the ancient runes."
+        "Take a tracing of the ancient runes underneath Banuta."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 19
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/rune-writings-start-field-course",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 25,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 0,
-          "maximum": 44,
-          "set": 42,
-          "at_least": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 42
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
-          "minimum": 38,
-          "maximum": 38,
-          "set": 38,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4842",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Excellent! Here, take this tracing paper and use it on the object you will find there to create a copy of the ancient runes."
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 20,
-          "maximum": 20
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -2074,13 +1606,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "That is quite courageous. We know, it's much we are asking for. The queen of the banshees lives in the so called Ghostlands, south west of Carlin. It is rumoured that her lair is located in the deepest dungeons beneath that cursed place ...",
-        "Any violence will probably be futile, you will have to negotiate with her. Try to get a spectral dress from her. Good luck."
+        "Seek out the Queen of the Banshees beneath the Ghostlands. Ask her for permission to take a spectral dress."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Spectral_Dress",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Spectral_Dress"
       ]
     },
     {
@@ -2167,12 +1697,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "With the objects you've provided our researchers will make steady progress. Still we are missing some test results from fellow explorers ...",
-        "Please travel to our base in Northport and ask them to mail us their latest research reports. Then return here and ask about new missions."
+        "Visit our other base for its latest research, then ask me about missions again."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -2220,12 +1748,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Good, just take this spectral essence and use it on the strange carving in this building as well as on the corresponding tile in our base at Northport ...",
-        "As soon as you have charged the portal tiles that way, report about the spectral portals."
+        "Charge this base’s carving first, then charge the other base’s carving."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
     },
     {
@@ -2298,20 +1824,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
-          "minimum": 29,
-          "maximum": 29,
-          "set": 29,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
-          "minimum": 32,
-          "maximum": 32,
-          "set": 32,
-          "preserve": true
         }
       ],
       "take": [],
@@ -2381,10 +1893,10 @@
       "next_topic": 0,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_spectral_stone",
-          "minimum": 55,
-          "maximum": 55,
-          "set": 55,
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+          "minimum": 56,
+          "maximum": 56,
+          "set": 56,
           "preserve": true
         },
         {
@@ -2395,7 +1907,7 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 55,
+          "minimum": 56,
           "maximum": 56,
           "set": 57
         }
@@ -2408,8 +1920,7 @@
         "Ask Buddel for passage to Okolnir and look for traces of the old dragons."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua:61-66",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua:61-66"
       ],
       "requires": [
         {
@@ -2462,7 +1973,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua:88-97"
-      ]
+      ],
+      "completes": true
     },
     {
       "key": "oteryn:quest-reward/explorer-society/lurik/ice-music-start",
@@ -2534,24 +2046,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 62,
-          "maximum": 62,
-          "set": 62,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_music",
-          "minimum": 62,
-          "maximum": 62,
-          "set": 62,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_frozen_trench",
-          "minimum": 3,
-          "maximum": 3,
-          "set": 3,
-          "preserve": true
+          "minimum": 55,
+          "maximum": 55,
+          "set": 56
         }
       ],
       "take": [],
@@ -2569,10 +2066,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Both carvings are now charged and harmonised. In theory you should be able to travel in zero time from one base to the other ...",
-        "However, you will need to have an orichalcum pearl in your possession to use it as power source. It will be destroyed during the process. I will give you 6 of such pearls and you can buy new ones in our bases ...",
-        "In addition, you need to be a premium explorer to use the astral travel. ...",
-        "And remember: it's a small teleport for you, but a big teleport for all Tibians! Here is a small present for your efforts!"
+        "The astral portals are ready. Each crossing consumes one orichalcum pearl."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
@@ -2584,8 +2078,7 @@
           "minimum": 0,
           "maximum": 19
         }
-      ],
-      "completes": true
+      ]
     },
     {
       "key": "oteryn:quest-reward/explorer-society/mortimer/astral-report-field-course",
@@ -2612,24 +2105,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 62,
-          "maximum": 62,
-          "set": 62,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_music",
-          "minimum": 62,
-          "maximum": 62,
-          "set": 62,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_frozen_trench",
-          "minimum": 3,
-          "maximum": 3,
-          "set": 3,
-          "preserve": true
+          "minimum": 55,
+          "maximum": 55,
+          "set": 56
         }
       ],
       "take": [],
@@ -2641,10 +2119,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Both carvings are now charged and harmonised. In theory you should be able to travel in zero time from one base to the other ...",
-        "However, you will need to have an orichalcum pearl in your possession to use it as power source. It will be destroyed during the process. I will give you 6 of such pearls and you can buy new ones in our bases ...",
-        "In addition, you need to be a premium explorer to use the astral travel. ...",
-        "And remember: it's a small teleport for you, but a big teleport for all Tibians! Here is a small present for your efforts!"
+        "The astral portals are ready. Each crossing consumes one orichalcum pearl."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
@@ -2656,14 +2131,8 @@
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
           "minimum": 20,
           "maximum": 20
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/crown_backpack_due",
-          "minimum": 0,
-          "maximum": 0
         }
-      ],
-      "completes": true
+      ]
     },
     {
       "key": "oteryn:quest-reward/explorer-society/mortimer/bonelord-secret-report",
@@ -2683,10 +2152,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 26,
-          "maximum": 35,
-          "set": 32,
-          "at_least": true
+          "minimum": 30,
+          "maximum": 30,
+          "set": 32
         }
       ],
       "take": [
@@ -2699,12 +2167,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You did it! Excellent! The scientific world will be shaken by this discovery!"
+        "Thank you. I have recorded your report."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/Wrinkled_Parchment",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "https://tibia.fandom.com/wiki/Wrinkled_Parchment"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -2721,11 +2188,17 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 26,
-          "maximum": 35,
-          "set": 30,
-          "at_least": true
+          "minimum": 29,
+          "maximum": 29,
+          "set": 30
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
@@ -2738,27 +2211,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
-          "minimum": 8,
-          "maximum": 8,
-          "set": 8,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 17,
-          "maximum": 17,
-          "set": 17,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 26,
-          "maximum": 26,
-          "set": 26,
-          "preserve": true
         }
       ],
       "take": [],
@@ -2766,12 +2218,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Excellent! So travel to the city of Darashia and then head north-east for the pyramid ...",
-        "If any documents are left, you probably find them in the catacombs beneath. Good luck!"
+        "Recover a copy of the Bonelords’ writing from the dark pyramid."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -2792,10 +2242,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 14,
-          "at_least": true
+          "minimum": 13,
+          "maximum": 13,
+          "set": 14
         }
       ],
       "take": [
@@ -2808,11 +2257,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Again I think it will do. Thank you! If you think you are ready, ask for another butterfly hunt."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -2836,10 +2284,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 12,
-          "at_least": true
+          "minimum": 11,
+          "maximum": 11,
+          "set": 12
         }
       ],
       "take": [],
@@ -2851,12 +2298,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "This preparation kit will allow you to collect a blue butterfly you have killed ...",
-        "Just use it on the fresh corpse of a blue butterfly, return the prepared butterfly to me and give me a report of your butterfly hunt."
+        "Here is a fresh kit for the next butterfly hunt sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -2877,10 +2322,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 11,
-          "at_least": true
+          "minimum": 10,
+          "maximum": 10,
+          "set": 11
         }
       ],
       "take": [
@@ -2893,21 +2337,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "A little bit battered but it will do. Thank you! If you think you are ready, ask for another butterfly hunt."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 9
-        }
       ]
     },
     {
@@ -2921,24 +2357,23 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 9,
-          "at_least": true
+          "minimum": 8,
+          "maximum": 8,
+          "set": 9
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
           "minimum": 0,
           "maximum": 0,
           "set": 9
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
-          "minimum": 5,
-          "maximum": 5,
-          "set": 5,
-          "preserve": true
         }
       ],
       "take": [],
@@ -2950,19 +2385,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "This preparation kit will allow you to collect a purple butterfly you have killed ...",
-        "Just use it on the fresh corpse of a purple butterfly, return the prepared butterfly to me and give me a report of your butterfly hunt."
+        "Collect a purple butterfly with this conservation kit."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 7
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -2983,10 +2409,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 17,
-          "at_least": true
+          "minimum": 16,
+          "maximum": 16,
+          "set": 17
         }
       ],
       "take": [
@@ -2999,11 +2424,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "That is an extraordinary species you have brought. Thank you! That was the last butterfly we needed."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -3027,10 +2451,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 15,
-          "at_least": true
+          "minimum": 14,
+          "maximum": 14,
+          "set": 15
         }
       ],
       "take": [],
@@ -3042,12 +2465,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "This preparation kit will allow you to collect a red butterfly you have killed ...",
-        "Just use it on the fresh corpse of a red butterfly, return the prepared butterfly to me and give me a report of your butterfly hunt."
+        "Here is a fresh kit for the next butterfly hunt sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -3083,11 +2504,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Phew, I had no idea that ectoplasm would smell that ... oh, it's you, well, sorry. Thank you for the ectoplasm."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -3104,6 +2524,13 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
+          "minimum": 44,
+          "maximum": 44,
+          "set": 44,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
           "minimum": 0,
           "maximum": 0,
@@ -3114,27 +2541,6 @@
           "minimum": 44,
           "maximum": 44,
           "set": 45
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
-          "minimum": 38,
-          "maximum": 38,
-          "set": 38,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
-          "minimum": 41,
-          "maximum": 41,
-          "set": 41,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
-          "minimum": 44,
-          "maximum": 44,
-          "set": 44,
-          "preserve": true
         }
       ],
       "take": [],
@@ -3146,12 +2552,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Good! Take this container and use it on a ghost that was recently slain. Return with the collected ectoplasm and hand me that container ...",
-        "Don't lose the container. They are expensive!"
+        "Use this collector on a recently slain ghost."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -3172,10 +2576,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 35,
-          "maximum": 44,
-          "set": 38,
-          "at_least": true
+          "minimum": 36,
+          "maximum": 36,
+          "set": 38
         }
       ],
       "take": [
@@ -3188,21 +2591,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Let me have a look! Yes, that's what we wanted. A copy of 'Songs of the Forest'. I won't ask any questions about those bloodstains."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 18
-        }
       ]
     },
     {
@@ -3216,11 +2611,17 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 35,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
           "minimum": 35,
-          "maximum": 44,
-          "set": 36,
-          "at_least": true
+          "maximum": 35,
+          "set": 36
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
@@ -3233,27 +2634,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
-          "minimum": 29,
-          "maximum": 29,
-          "set": 29,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
-          "minimum": 32,
-          "maximum": 32,
-          "set": 32,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
-          "minimum": 35,
-          "maximum": 35,
-          "set": 35,
-          "preserve": true
         }
       ],
       "take": [],
@@ -3261,18 +2641,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Excellent. This mission is easy but nonetheless vital. Travel to Ab'Dendriel and get the book."
+        "Bring back Songs of the Forest from Hellgate."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 16
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -3296,12 +2668,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
         }
       ],
       "take": [],
@@ -3309,11 +2675,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "We will see if you can handle this simple task. Get the pickaxe from Uzgod in Kazordoon and bring it to one of our bases. Report there about the pickaxe."
+        "Bring Uzgod’s pickaxe back to either Explorer Society base."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -3369,10 +2734,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 8,
-          "at_least": true
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
         }
       ],
       "take": [
@@ -3385,13 +2749,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Just in time. Sadly not much ice is left over but it will do. Thank you again."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Just_in_Time"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -3400,70 +2761,7 @@
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
           "minimum": 0,
-          "maximum": 6
-        },
-        {
-          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
-          "minimum": -1,
-          "maximum": 6
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/ice-report-just-in-time",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 5,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
-          "minimum": 7,
-          "maximum": 7,
-          "set": 8
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 8,
-          "at_least": true
-        }
-      ],
-      "take": [
-        {
-          "item": "oteryn:item.tibia.i4837",
-          "count": 1
-        }
-      ],
-      "give": null,
-      "outfit": null,
-      "achievement": "oteryn:achievement/just_in_time",
-      "reply": [
-        "Just in time. Sadly not much ice is left over but it will do. Thank you again."
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Just_in_Time"
-      ],
-      "failure_reply": [
-        "Bring the requested item before reporting."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 6
-        },
-        {
-          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
-          "minimum": 7,
-          "maximum": 13
+          "maximum": 5
         }
       ]
     },
@@ -3485,10 +2783,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 6,
-          "at_least": true
+          "minimum": 7,
+          "maximum": 7,
+          "set": 6
         }
       ],
       "take": [],
@@ -3496,11 +2793,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "*Sigh* I think the time is right to grant you another chance to get that ice. Hurry up this time."
+        "Try collecting another ice sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "requires": [
         {
@@ -3521,24 +2817,23 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
           "minimum": 5,
-          "maximum": 26,
-          "set": 6,
-          "at_least": true
+          "maximum": 5,
+          "set": 6
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
           "minimum": 0,
           "maximum": 0,
           "set": 6
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
-          "minimum": 5,
-          "maximum": 5,
-          "set": 5,
-          "preserve": true
         }
       ],
       "take": [],
@@ -3550,18 +2845,16 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "So listen please: Take this ice pick and use it on a block of ice in the caves beneath Folda. Get some ice and bring it here as fast as you can ...",
-        "Should the ice melt away, report on your ice delivery mission anyway. I will then tell you if the time is right to start another mission."
+        "Use the ice pick on an icicle and bring the sample back before it melts."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "requires": [
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
           "minimum": 0,
-          "maximum": 4
+          "maximum": 5
         }
       ]
     },
@@ -3583,10 +2876,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 26,
-          "maximum": 35,
-          "set": 29,
-          "at_least": true
+          "minimum": 27,
+          "maximum": 27,
+          "set": 29
         }
       ],
       "take": [
@@ -3599,21 +2891,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Yes, that is the prized relic we have been looking for so long. You did a great job, thank you."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 15
-        }
       ]
     },
     {
@@ -3627,11 +2911,17 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
           "minimum": 26,
-          "maximum": 35,
-          "set": 27,
-          "at_least": true
+          "maximum": 26,
+          "set": 27
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
@@ -3644,27 +2934,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
-          "minimum": 8,
-          "maximum": 8,
-          "set": 8,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 17,
-          "maximum": 17,
-          "set": 17,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 26,
-          "maximum": 26,
-          "set": 26,
-          "preserve": true
         }
       ],
       "take": [],
@@ -3672,20 +2941,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You have indeed the spirit of an adventurer! In the south-east of Tiquanda is a small settlement of the lizard people ...",
-        "Beneath the newly constructed temple there, the lizards hide the said urn. Our attempts to acquire this item were without success ...",
-        "Perhaps you are more successful."
+        "Look for the funeral urn in Chor."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 13
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -3706,10 +2965,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 35,
-          "maximum": 44,
-          "set": 41,
-          "at_least": true
+          "minimum": 39,
+          "maximum": 39,
+          "set": 41
         }
       ],
       "take": [
@@ -3722,11 +2980,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "A flawless memory stone! Incredible! It will take years even to figure out how it works but what an opportunity for science, thank you!"
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -3743,100 +3000,29 @@
       "next_topic": 0,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 35,
-          "maximum": 44,
-          "set": 39,
-          "at_least": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 39
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/memory_stone_door",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
-          "minimum": 29,
-          "maximum": 29,
-          "set": 29,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
-          "minimum": 32,
-          "maximum": 32,
-          "set": 32,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
-          "minimum": 35,
-          "maximum": 35,
-          "set": 35,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "In the ruins of north-western Edron you should be able to find a memory stone. Good luck."
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 19
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/memory-stone-start-field-course",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 23,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 0,
-          "maximum": 44,
-          "set": 39,
-          "at_least": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 39
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/memory_stone_door",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
           "minimum": 38,
           "maximum": 38,
           "set": 38,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 0,
+          "maximum": 38,
+          "set": 39
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 39
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/memory_stone_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
         }
       ],
       "take": [],
@@ -3844,18 +3030,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "In the ruins of north-western Edron you should be able to find a memory stone. Good luck."
+        "Recover a memory stone from the ruins northwest of Edron."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 20,
-          "maximum": 20
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -3876,10 +3054,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 26,
-          "maximum": 35,
-          "set": 35,
-          "at_least": true
+          "minimum": 33,
+          "maximum": 33,
+          "set": 35
         }
       ],
       "take": [
@@ -3892,12 +3069,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You really got it? Amazing! Thank you for your efforts."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/Strange_Powder",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "https://tibia.fandom.com/wiki/Strange_Powder"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -3914,11 +3090,17 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+          "minimum": 32,
+          "maximum": 32,
+          "set": 32,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 26,
-          "maximum": 35,
-          "set": 33,
-          "at_least": true
+          "minimum": 32,
+          "maximum": 32,
+          "set": 33
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
@@ -3931,27 +3113,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
-          "minimum": 8,
-          "maximum": 8,
-          "set": 8,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 17,
-          "maximum": 17,
-          "set": 17,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 26,
-          "maximum": 26,
-          "set": 26,
-          "preserve": true
         }
       ],
       "take": [],
@@ -3959,12 +3120,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You are a brave soul. As far as we can tell, the orcs maintain some sort of training facility in some hill in the north-east of their city ...",
-        "There you should find lots of their war wolves and hopefully also some of the orcish powder. Good luck!"
+        "Look for the powder at the orcs’ training grounds."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -4000,24 +3159,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Excellent, you brought just the tool we need! Of course it was only a simple task. However ...",
-        "I officially welcome you to the explorer society. From now on you can ask for missions to improve your rank.",
-        "You are now a Novice."
+        "Excellent, you brought just the tool we need! I welcome you to the Explorer Society. You are now a Novice. Ask about missions to improve your rank."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#Joining_the_Explorers",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#Joining_the_Explorers"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 3
-        }
       ]
     },
     {
@@ -4038,10 +3187,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 20,
-          "at_least": true
+          "minimum": 19,
+          "maximum": 19,
+          "set": 20
         }
       ],
       "take": [
@@ -4054,21 +3202,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I see. It seems you've got some quite useful sample by sheer luck. Thank you! Just tell me when you are ready to continue with the plant collection."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 12
-        }
       ]
     },
     {
@@ -4082,24 +3222,23 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 17,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 18,
-          "at_least": true
+          "minimum": 17,
+          "maximum": 17,
+          "set": 18
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
           "minimum": 0,
           "maximum": 0,
           "set": 18
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
-          "minimum": 5,
-          "maximum": 5,
-          "set": 5,
-          "preserve": true
         }
       ],
       "take": [],
@@ -4111,18 +3250,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Fine! Here take this botanist's container. Use it on a jungle bells plant to collect a sample for us. Report about your plant collection when you have been successful."
+        "Use the botanist container on jungle bells."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 10
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -4143,10 +3274,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 23,
-          "at_least": true
+          "minimum": 22,
+          "maximum": 22,
+          "set": 23
         }
       ],
       "take": [
@@ -4159,11 +3289,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Ah, finally. I started to wonder what took you so long. But thank you! Another fine sample, indeed. Just tell me when you are ready to continue with the plant collection."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -4187,10 +3316,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 21,
-          "at_least": true
+          "minimum": 20,
+          "maximum": 20,
+          "set": 21
         }
       ],
       "take": [],
@@ -4202,11 +3330,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Use this botanist's container on a witches cauldron to collect a sample for us. Bring it here and report about your plant collection."
+        "Here is a fresh kit for the next plant collection sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -4227,10 +3354,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 26,
-          "at_least": true
+          "minimum": 25,
+          "maximum": 25,
+          "set": 26
         }
       ],
       "take": [
@@ -4243,11 +3369,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "What a lovely sample! With that you have finished your plant collection missions."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -4271,10 +3396,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 24,
-          "at_least": true
+          "minimum": 23,
+          "maximum": 23,
+          "set": 24
         }
       ],
       "take": [],
@@ -4286,11 +3410,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Use this botanist's container on a giant jungle rose to obtain a sample for us. Bring it here and report about your plant collection."
+        "Here is a fresh kit for the next plant collection sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -4356,10 +3479,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 35,
-          "maximum": 44,
-          "set": 44,
-          "at_least": true
+          "minimum": 43,
+          "maximum": 43,
+          "set": 44
         }
       ],
       "take": [
@@ -4372,11 +3494,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "It's a bit wrinkled but it will do. Thanks again."
+        "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -4393,38 +3514,23 @@
       "next_topic": 0,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_memory_stone",
+          "minimum": 41,
+          "maximum": 41,
+          "set": 41,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 35,
-          "maximum": 44,
-          "set": 42,
-          "at_least": true
+          "minimum": 41,
+          "maximum": 41,
+          "set": 42
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
           "minimum": 0,
           "maximum": 0,
           "set": 42
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
-          "minimum": 29,
-          "maximum": 29,
-          "set": 29,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
-          "minimum": 32,
-          "maximum": 32,
-          "set": 32,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
-          "minimum": 35,
-          "maximum": 35,
-          "set": 35,
-          "preserve": true
         }
       ],
       "take": [],
@@ -4436,72 +3542,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Excellent! Here, take this tracing paper and use it on the object you will find there to create a copy of the ancient runes."
+        "Take a tracing of the ancient runes underneath Banuta."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 19
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/rune-writings-start-field-course",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 25,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 0,
-          "maximum": 44,
-          "set": 42,
-          "at_least": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_rune_writings",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 42
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
-          "minimum": 38,
-          "maximum": 38,
-          "set": 38,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4842",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Excellent! Here, take this tracing paper and use it on the object you will find there to create a copy of the ancient runes."
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 20,
-          "maximum": 20
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -4582,13 +3626,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "That is quite courageous. We know, it's much we are asking for. The queen of the banshees lives in the so called Ghostlands, south west of Carlin. It is rumoured that her lair is located in the deepest dungeons beneath that cursed place ...",
-        "Any violence will probably be futile, you will have to negotiate with her. Try to get a spectral dress from her. Good luck."
+        "Seek out the Queen of the Banshees beneath the Ghostlands. Ask her for permission to take a spectral dress."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Spectral_Dress",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Spectral_Dress"
       ]
     },
     {
@@ -4675,12 +3717,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "With the objects you've provided our researchers will make steady progress. Still we are missing some test results from fellow explorers ...",
-        "Please travel to our base in Northport and ask them to mail us their latest research reports. Then return here and ask about new missions."
+        "Visit our other base for its latest research, then ask me about missions again."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -4728,12 +3768,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Good, just take this spectral essence and use it on the strange carving in this building as well as on the corresponding tile in our base at Northport ...",
-        "As soon as you have charged the portal tiles that way, report about the spectral portals."
+        "Charge this base’s carving first, then charge the other base’s carving."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
       ]
     },
     {
@@ -4813,21 +3851,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Good good. You listening: Me was stolen valuable heirloom. Brooch from my family. Good thing is criminal was caught. Bad thing is, criminal now in dwarven prison of Dwacatra is and must have taken brooch with him ...",
-        "To get into Dwacatra you having to get several keys. Each key opening way to other key until you get key to dwarven prison ...",
-        "Last key should be in the generals quarter near armory. Only general might have key to enter there, too. But me not knowing how to enter general's private room at barracks. You looking on your own ...",
-        "When got key, then you going down to dwarven prison and getting me that brooch. Tell me that you got brooch when having it."
+        "A prisoner took my family brooch into Dwacatra. Find the prison keys and bring my brooch back."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/uzgod.lua:77-109",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 0
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/uzgod.lua:77-109"
       ]
     },
     {
@@ -4871,18 +3898,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thanking you for brooch. Me guessing you now want your pickaxe?"
+        "My family brooch! Are you ready for your pickaxe?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/uzgod.lua:92-116",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 0
-        }
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/uzgod.lua:92-116"
       ]
     },
     {
@@ -4924,11 +3943,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Here you have it."
+        "Here is the society’s pickaxe."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/uzgod.lua:116-122",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/uzgod.lua:116-122"
       ]
     },
     {
@@ -4951,10 +3969,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 10,
-          "at_least": true
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
         }
       ],
       "take": [
@@ -4974,20 +3991,12 @@
         "You collect the sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_butterfly.lua:3-8",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_butterfly.lua:3-8"
       ],
       "corpse_target": {
         "appearance": 4992,
         "maximum_age_ms": 60000
-      },
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 8
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-reward/explorer-society/collect/butterfly-blue",
@@ -5009,10 +4018,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 13,
-          "at_least": true
+          "minimum": 12,
+          "maximum": 12,
+          "set": 13
         }
       ],
       "take": [
@@ -5032,8 +4040,7 @@
         "You collect the sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_butterfly.lua:9-14",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_butterfly.lua:9-14"
       ],
       "corpse_target": {
         "appearance": 4993,
@@ -5060,10 +4067,9 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 5,
-          "maximum": 26,
-          "set": 16,
-          "at_least": true
+          "minimum": 15,
+          "maximum": 15,
+          "set": 16
         }
       ],
       "take": [
@@ -5083,8 +4089,7 @@
         "You collect the sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_butterfly.lua:15-20",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_butterfly.lua:15-20"
       ],
       "corpse_target": {
         "appearance": 4991,
@@ -5133,1757 +4138,12 @@
         "You collect the sample."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_ectoplasm_container.lua:13-20",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_ectoplasm_container.lua:13-20"
       ],
       "corpse_target": {
         "appearance": 4094,
-        "maximum_age_ms": 310000,
-        "minimum_age_ms": 10000
+        "maximum_age_ms": 310000
       }
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/lurik/trench-start",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.lurik",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 1,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_islandof_dragons",
-          "minimum": 59,
-          "maximum": 59,
-          "set": 59,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_music",
-          "minimum": 62,
-          "maximum": 62,
-          "set": 62,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_quest",
-          "minimum": 3,
-          "maximum": 3,
-          "set": 3,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_frozen_trench",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Wonderful. I knew that I could count on you. Get old Buddel to bring you to Tyrsung and secretly sneak to the southern coast. ...",
-        "The ship of the Venorean hunters should anchor there. They have no idea that they stopped right over the Frozen Trench. ...",
-        "This ice cave is said to bear many secrets. We sent one of our best explorers to investigate what's going on down there. ...",
-        "However, he has not returned yet and we fear the worst. Please investigate the underwater cave and find out what has happened to him!"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires_premium": true,
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
-          "minimum": 44,
-          "maximum": 44
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/lurik/trench-report",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.lurik",
-      "keywords": [
-        "mission"
-      ],
-      "topic": 0,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_frozen_trench",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 3
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": "oteryn:achievement/sea_scout",
-      "reply": [
-        "These are horrible news. I wonder if there was a malfunction of the diving helmet ...",
-        "In any case, a horrible death for that poor explorer. ...",
-        "We will try to retrieve the frozen corpse to give him a proper burial. ...",
-        "Thank you very much for your help! You have completed two very difficult undersea missions for us and deserve a reward. ...",
-        "As token of our appreciation and with respect to your achievement, you are hereby granted the sea scout badge. ...",
-        "I will put the according stamp in your explorer log. Thank you again!"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires_premium": true
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/astral-report-field-course-deferred",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "mission"
-      ],
-      "topic": 0,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_spectral_stone",
-          "minimum": 55,
-          "maximum": 55,
-          "set": 55,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 56
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 62,
-          "maximum": 62,
-          "set": 62,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_music",
-          "minimum": 62,
-          "maximum": 62,
-          "set": 62,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_frozen_trench",
-          "minimum": 3,
-          "maximum": 3,
-          "set": 3,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/crown_backpack_due",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 0
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i5021",
-        "count": 6,
-        "contents": [],
-        "additional": [
-          {
-            "item": "oteryn:item.tibia.i9605",
-            "count": 1
-          }
-        ]
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Both carvings are now charged and harmonised. In theory you should be able to travel in zero time from one base to the other ...",
-        "However, you will need to have an orichalcum pearl in your possession to use it as power source. It will be destroyed during the process. I will give you 6 of such pearls and you can buy new ones in our bases ...",
-        "In addition, you need to be a premium explorer to use the astral travel. ...",
-        "And remember: it's a small teleport for you, but a big teleport for all Tibians! Here is a small present for your efforts!"
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Astral_Portals",
-        "content/quests/authored-bindings/the-explorer-society.json#/quests/0/stages/20"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 20,
-          "maximum": 20
-        }
-      ],
-      "completes": true
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/astral-report-field-course-deferred",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "mission"
-      ],
-      "topic": 0,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_spectral_stone",
-          "minimum": 55,
-          "maximum": 55,
-          "set": 55,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 56
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 62,
-          "maximum": 62,
-          "set": 62,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_music",
-          "minimum": 62,
-          "maximum": 62,
-          "set": 62,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_frozen_trench",
-          "minimum": 3,
-          "maximum": 3,
-          "set": 3,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/crown_backpack_due",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 0
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i5021",
-        "count": 6,
-        "contents": [],
-        "additional": [
-          {
-            "item": "oteryn:item.tibia.i9605",
-            "count": 1
-          }
-        ]
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Both carvings are now charged and harmonised. In theory you should be able to travel in zero time from one base to the other ...",
-        "However, you will need to have an orichalcum pearl in your possession to use it as power source. It will be destroyed during the process. I will give you 6 of such pearls and you can buy new ones in our bases ...",
-        "In addition, you need to be a premium explorer to use the astral travel. ...",
-        "And remember: it's a small teleport for you, but a big teleport for all Tibians! Here is a small present for your efforts!"
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Astral_Portals",
-        "content/quests/authored-bindings/the-explorer-society.json#/quests/0/stages/20"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 20,
-          "maximum": 20
-        }
-      ],
-      "completes": true
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/berenice/calassa-field-door",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.berenice",
-      "keywords": [
-        "calassa",
-        "mission"
-      ],
-      "topic": 0,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 20,
-          "maximum": 20,
-          "set": 20,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_quest",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_door",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Captain Max can take you to Calassa. Please retrieve the logbook."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "requires_premium": true
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-preparation-kit-9-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "preparation kit"
-      ],
-      "topic": 0,
-      "next_topic": 71,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 9,
-          "maximum": 9,
-          "set": 9,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a preparation kit for 250 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-preparation-kit-9",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 71,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 9,
-          "maximum": 9,
-          "set": 9,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4863",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your preparation kit."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
-      ],
-      "fee": {
-        "gold": 250,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4863",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-preparation-kit-12-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "preparation kit"
-      ],
-      "topic": 0,
-      "next_topic": 71,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 12,
-          "maximum": 12,
-          "set": 12,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a preparation kit for 250 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-preparation-kit-12",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 71,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 12,
-          "maximum": 12,
-          "set": 12,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4863",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your preparation kit."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
-      ],
-      "fee": {
-        "gold": 250,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4863",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-preparation-kit-15-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "preparation kit"
-      ],
-      "topic": 0,
-      "next_topic": 71,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 15,
-          "maximum": 15,
-          "set": 15,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a preparation kit for 250 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-preparation-kit-15",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 71,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 15,
-          "maximum": 15,
-          "set": 15,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4863",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your preparation kit."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
-      ],
-      "fee": {
-        "gold": 250,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4863",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-botanists-container-18-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "botanist's container"
-      ],
-      "topic": 0,
-      "next_topic": 72,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 18,
-          "maximum": 18,
-          "set": 18,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a botanist's container for 500 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-botanists-container-18",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 72,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 18,
-          "maximum": 18,
-          "set": 18,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4867",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your botanist's container."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
-      ],
-      "fee": {
-        "gold": 500,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4867",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-botanists-container-21-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "botanist's container"
-      ],
-      "topic": 0,
-      "next_topic": 72,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 21,
-          "maximum": 21,
-          "set": 21,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a botanist's container for 500 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-botanists-container-21",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 72,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 21,
-          "maximum": 21,
-          "set": 21,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4867",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your botanist's container."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
-      ],
-      "fee": {
-        "gold": 500,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4867",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-botanists-container-24-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "botanist's container"
-      ],
-      "topic": 0,
-      "next_topic": 72,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 24,
-          "maximum": 24,
-          "set": 24,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a botanist's container for 500 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-botanists-container-24",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 72,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 24,
-          "maximum": 24,
-          "set": 24,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4867",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your botanist's container."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
-      ],
-      "fee": {
-        "gold": 500,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4867",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-ectoplasm-container-45-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "ectoplasm container"
-      ],
-      "topic": 0,
-      "next_topic": 73,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
-          "minimum": 45,
-          "maximum": 45,
-          "set": 45,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a ectoplasm container for 750 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Ectoplasm_Container"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-ectoplasm-container-45",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 73,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
-          "minimum": 45,
-          "maximum": 45,
-          "set": 45,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4852",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your ectoplasm container."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Ectoplasm_Container"
-      ],
-      "fee": {
-        "gold": 750,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4852",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-crown-backpack-56-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "crown backpack"
-      ],
-      "topic": 0,
-      "next_topic": 74,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
-          "minimum": 56,
-          "maximum": 56,
-          "set": 56,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a crown backpack for 800 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Crown_Backpack"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-crown-backpack-56",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 74,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
-          "minimum": 56,
-          "maximum": 56,
-          "set": 56,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i9605",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your crown backpack."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Crown_Backpack"
-      ],
-      "fee": {
-        "gold": 800,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-orichalcum-pearl-56-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "orichalcum pearl"
-      ],
-      "topic": 0,
-      "next_topic": 75,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
-          "minimum": 56,
-          "maximum": 56,
-          "set": 56,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a orichalcum pearl for 80 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Orichalcum_Pearl"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/angus/buy-orichalcum-pearl-56",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.angus",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 75,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
-          "minimum": 56,
-          "maximum": 56,
-          "set": 56,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i5021",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your orichalcum pearl."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Orichalcum_Pearl"
-      ],
-      "fee": {
-        "gold": 80,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-preparation-kit-9-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "preparation kit"
-      ],
-      "topic": 0,
-      "next_topic": 71,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 9,
-          "maximum": 9,
-          "set": 9,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a preparation kit for 250 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-preparation-kit-9",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 71,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 9,
-          "maximum": 9,
-          "set": 9,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4863",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your preparation kit."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
-      ],
-      "fee": {
-        "gold": 250,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4863",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-preparation-kit-12-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "preparation kit"
-      ],
-      "topic": 0,
-      "next_topic": 71,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 12,
-          "maximum": 12,
-          "set": 12,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a preparation kit for 250 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-preparation-kit-12",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 71,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 12,
-          "maximum": 12,
-          "set": 12,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4863",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your preparation kit."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
-      ],
-      "fee": {
-        "gold": 250,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4863",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-preparation-kit-15-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "preparation kit"
-      ],
-      "topic": 0,
-      "next_topic": 71,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 15,
-          "maximum": 15,
-          "set": 15,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a preparation kit for 250 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-preparation-kit-15",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 71,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
-          "minimum": 15,
-          "maximum": 15,
-          "set": 15,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4863",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your preparation kit."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Butterfly_Conservation_Kit_(Empty)"
-      ],
-      "fee": {
-        "gold": 250,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4863",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-botanists-container-18-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "botanist's container"
-      ],
-      "topic": 0,
-      "next_topic": 72,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 18,
-          "maximum": 18,
-          "set": 18,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a botanist's container for 500 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-botanists-container-18",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 72,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 18,
-          "maximum": 18,
-          "set": 18,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4867",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your botanist's container."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
-      ],
-      "fee": {
-        "gold": 500,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4867",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-botanists-container-21-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "botanist's container"
-      ],
-      "topic": 0,
-      "next_topic": 72,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 21,
-          "maximum": 21,
-          "set": 21,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a botanist's container for 500 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-botanists-container-21",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 72,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 21,
-          "maximum": 21,
-          "set": 21,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4867",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your botanist's container."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
-      ],
-      "fee": {
-        "gold": 500,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4867",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-botanists-container-24-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "botanist's container"
-      ],
-      "topic": 0,
-      "next_topic": 72,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 24,
-          "maximum": 24,
-          "set": 24,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a botanist's container for 500 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-botanists-container-24",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 72,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
-          "minimum": 24,
-          "maximum": 24,
-          "set": 24,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4867",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your botanist's container."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Botanist's_Container_(Empty)"
-      ],
-      "fee": {
-        "gold": 500,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4867",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-ectoplasm-container-45-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "ectoplasm container"
-      ],
-      "topic": 0,
-      "next_topic": 73,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
-          "minimum": 45,
-          "maximum": 45,
-          "set": 45,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a ectoplasm container for 750 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Ectoplasm_Container"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-ectoplasm-container-45",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 73,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
-          "minimum": 45,
-          "maximum": 45,
-          "set": 45,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4852",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your ectoplasm container."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Ectoplasm_Container"
-      ],
-      "fee": {
-        "gold": 750,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4852",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-crown-backpack-56-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "crown backpack"
-      ],
-      "topic": 0,
-      "next_topic": 74,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
-          "minimum": 56,
-          "maximum": 56,
-          "set": 56,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a crown backpack for 800 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Crown_Backpack"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-crown-backpack-56",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 74,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
-          "minimum": 56,
-          "maximum": 56,
-          "set": 56,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i9605",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your crown backpack."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Crown_Backpack"
-      ],
-      "fee": {
-        "gold": 800,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-orichalcum-pearl-56-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "orichalcum pearl"
-      ],
-      "topic": 0,
-      "next_topic": 75,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
-          "minimum": 56,
-          "maximum": 56,
-          "set": 56,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a orichalcum pearl for 80 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Orichalcum_Pearl"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/mortimer/buy-orichalcum-pearl-56",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 75,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
-          "minimum": 56,
-          "maximum": 56,
-          "set": 56,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i5021",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your orichalcum pearl."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Orichalcum_Pearl"
-      ],
-      "fee": {
-        "gold": 80,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/elvith/buy-elven-poetry-book-37-ask",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.elvith",
-      "keywords": [
-        "elven poetry book"
-      ],
-      "topic": 0,
-      "next_topic": 71,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
-          "minimum": 37,
-          "maximum": 37,
-          "set": 37,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you want to buy a elven poetry book for 500 gold?"
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Elven_Poetry_Book"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/explorer-society/elvith/buy-elven-poetry-book-37",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "npc": "oteryn:npc.elvith",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 71,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry",
-          "minimum": 37,
-          "maximum": 37,
-          "set": 37,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i4844",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Here is your elven poetry book."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
-        "https://tibia.fandom.com/wiki/Elven_Poetry_Book"
-      ],
-      "fee": {
-        "gold": 500,
-        "include_bank": true
-      },
-      "repeatable": true,
-      "per_occurrence_mint": true,
-      "inventory": [
-        {
-          "item": "oteryn:item.tibia.i4844",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
     }
   ],
   "tracks": [
@@ -6895,30 +4155,7 @@
       "max": 20,
       "sources": [
         "content/quests/authored-bindings/the-explorer-society.json"
-      ],
-      "writable": true
-    },
-    {
-      "key": "oteryn:quest-progress/quest/u7_6/explorer_society/the_frozen_trench",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "initial": 0,
-      "min": 0,
-      "max": 3,
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "writable": true
-    },
-    {
-      "key": "oteryn:quest-progress/quest/u7_6/explorer_society/crown_backpack_due",
-      "quest": "oteryn:quest.the_explorer_society_quest",
-      "initial": 0,
-      "min": 0,
-      "max": 1,
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ],
-      "writable": true
+      ]
     }
   ]
 }

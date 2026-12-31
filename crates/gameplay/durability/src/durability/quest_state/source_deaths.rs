@@ -15,8 +15,7 @@ pub struct SourceDeathContext {
     pub position: [i32; 3],
     pub dealt_damage: bool,
     pub protected_victory: Option<(i64, bool)>,
-    /// Winning contributor frozen for this rule (highest XP for XP-ranked deaths,
-    /// most damage otherwise). Only settlement may attach the XP winner.
+    /// Present most-damage identity frozen by the lethal owner for this recipient.
     /// On a party rule, set only after matching the recipient to that player's roster.
     pub top_damage_character: Option<[u8; 16]>,
 }
@@ -79,8 +78,7 @@ impl SourceDeathContext {
                 self.dealt_damage,
                 self.top_damage_character.is_some(),
             )
-            || ((rule.top_damage_only || rule.highest_experience_only)
-                && self.top_damage_character != Some(self.character))
+            || (rule.top_damage_only && self.top_damage_character != Some(self.character))
         {
             return Ok(false);
         }
@@ -144,12 +142,8 @@ pub(super) async fn grant_prepare_achievement(
     rule: &oteryn_gameplay_content::content::prepare_death_reward::PrepareDeathReward,
     occurrence: &[u8],
 ) -> StoredResult<()> {
-    // An outfit may precede the achievement awarded by a later quest report.
-    let Some(achievement) = rule.achievement else {
-        return Ok(());
-    };
     super::super::account_achievement::grant_missing(
-        tx, character, &[achievement], "oteryn:quest-prepare-death", occurrence,
+        tx, character, &[rule.achievement], "oteryn:quest-prepare-death", occurrence,
     ).await
 }
 

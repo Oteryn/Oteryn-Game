@@ -86,6 +86,87 @@ pub(crate) fn destination(
     })
 }
 
+/// The step of one tile along the signs of `dx` and `dy`, if `admits` takes its tile.
+fn open_step(
+    at: MovementLocalPosition,
+    (dx, dy): (i32, i32),
+    admits: impl Fn(MovementLocalPosition) -> bool,
+) -> Option<CardinalStep> {
+    let wanted = (dx.signum(), dy.signum());
+    let step = STEPS.into_iter().find(|step| delta(*step) == wanted)?;
+    destination(at, step).is_some_and(admits).then_some(step)
+}
+
+/// Uniformly one of the open steps, as the donor's shuffled `getRandomStep` and `getDanceStep`.
+fn drawn_step(steps: &[CardinalStep], draw: u64) -> Option<CardinalStep> {
+    let index = draw.checked_rem(u64::try_from(steps.len()).ok()?)?;
+    steps.get(usize::try_from(index).ok()?).copied()
+}
+
+/// Crystal201189f `monster.cpp:1776-2266` `getDistanceStep` without flight: a ranged creature
+/// that stands too near steps out, past an obstacle sideways, else diagonally. `draw` picks
+/// between two steps that are equally good.
+fn retreat_step(
+    position: MovementLocalPosition,
+    at: MovementLocalPosition,
+    draw: u64,
+    admits: impl Fn(MovementLocalPosition) -> bool,
+) -> Option<CardinalStep> {
+    let open = |step| open_step(position, step, &admits);
+    let either = |a: Option<CardinalStep>, b: Option<CardinalStep>| match (a, b) {
+        (Some(a), Some(b)) => Some(if draw.is_multiple_of(2) { a } else { b }),
+        (a, b) => a.or(b),
+    };
+    let dx = position.x.checked_sub(at.x)?;
+    let dy = position.y.checked_sub(at.y)?;
+    let (out_x, out_y) = (dx.signum(), dy.signum());
+    if dx == 0 && dy == 0 {
+        let steps: Vec<_> = CARDINALS
+            .into_iter()
+            .filter(|step| open(delta(*step)).is_some())
+            .collect();
+        return drawn_step(&steps, draw);
+    }
+    if dx.unsigned_abs() == dy.unsigned_abs() {
+        return either(open((0, out_y)), open((out_x, 0)))
+            .or_else(|| open((out_x, out_y)))
+            .or_else(|| {
+                // Round an obstacle: back along one axis only where the way out beyond is free.
+                let across = || open((-out_x, 0)).filter(|_| open((-out_x, out_y)).is_some());
+                let along = || open((0, -out_y)).filter(|_| open((out_x, -out_y)).is_some());
+                if out_x < 0 && out_y < 0 {
+                    along().or_else(across)
+                } else {
+                    across().or_else(along)
+                }
+            });
+    }
+    let vertical = dy.unsigned_abs() > dx.unsigned_abs();
+    let (offset, outward) = if vertical { (dx, out_y) } else { (dy, out_x) };
+    let turned = |side: i32, out: i32| if vertical { (side, out) } else { (out, side) };
+    if let Some(step) = open(turned(0, outward)) {
+        return Some(step);
+    }
+    let low = open(turned(-1, 0));
+    let high = open(turned(1, 0));
+    let sideways = if offset == 0 {
+        either(low, high)
+    } else if offset < 0 {
+        low
+    } else {
+        high
+    };
+    sideways.or_else(|| {
+        let low_out = open(turned(-1, outward));
+        let high_out = open(turned(1, outward));
+        match (low_out, high_out) {
+            (None, None) => None,
+            (Some(_), Some(_)) => either(low_out, high_out),
+            _ => low.or(low_out).or(high).or(high_out),
+        }
+    })
+}
+
 impl MovementGoal {
     pub(crate) fn target(self) -> Option<(ExactActorRef, MovementLocalPosition)> {
         match self {
@@ -154,8 +235,7 @@ impl MovementGoal {
                     })
             })
             .collect();
-        let index = (draw / 1_000_000).checked_rem(u64::try_from(steps.len()).ok()?)?;
-        steps.get(usize::try_from(index).ok()?).copied()
+        drawn_step(&steps, draw / 1_000_000)
     }
 
     pub(crate) fn local_step(
@@ -165,6 +245,7 @@ impl MovementGoal {
         draw: u64,
         admits: impl Fn(MovementLocalPosition) -> bool,
     ) -> Option<CardinalStep> {
+        let admits = &admits;
         let candidates = || {
             CARDINALS.into_iter().filter_map(|step| {
                 let next = destination(position, step)?;
@@ -178,17 +259,18 @@ impl MovementGoal {
                 }
                 let steps: Vec<_> = candidates()
                     .filter(|(_, next)| chebyshev(*next, at) == 1)
+                    .map(|(step, _)| step)
                     .collect();
-                let index = usize::try_from(draw / 1_000_000 % 4).ok()?;
-                (0..4)
-                    .map(|offset| CARDINALS[(index + offset) % 4])
-                    .find(|step| steps.iter().any(|(candidate, _)| candidate == step))
+                drawn_step(&steps, draw / 1_000_000)
             }
             Self::KeepDistance { at, distance, .. } => {
                 let current = chebyshev(position, at);
                 let wanted = i64::from(distance);
                 if current == wanted {
                     return None;
+                }
+                if current < wanted {
+                    return retreat_step(position, at, draw, admits);
                 }
                 candidates()
                     .filter(|(_, next)| {
@@ -202,23 +284,45 @@ impl MovementGoal {
                 if current >= 11 {
                     return None;
                 }
-                candidates()
+                let step = candidates()
                     .filter(|(_, next)| chebyshev(*next, at) >= current)
                     .max_by_key(|(step, next)| {
                         (
                             chebyshev(*next, at),
                             std::cmp::Reverse(CARDINALS.iter().position(|s| s == step)),
                         )
+                    });
+                if let Some((step, next)) = step
+                    && chebyshev(next, at) > current
+                {
+                    return Some(step);
+                }
+                // Crystal201189f `monster.cpp:2723-2751` flees by a path that takes diagonals:
+                // away from a diagonal opponent before a step along it, else after one.
+                let dx = position.x.checked_sub(at.x)?;
+                let dy = position.y.checked_sub(at.y)?;
+                let outward = || {
+                    STEPS.into_iter().find(|step| {
+                        step.is_diagonal()
+                            && destination(position, *step)
+                                .is_some_and(|next| chebyshev(next, at) > current && admits(next))
+                    })
+                };
+                if dx.unsigned_abs() == dy.unsigned_abs() {
+                    open_step(position, (dx, dy), &admits).or(step.map(|(step, _)| step))
+                } else {
+                    step.map(|(step, _)| step).or_else(outward)
+                }
+            }
+            // Crystal201189f `monster.cpp:1669-1684`: any open direction, not one that may be shut.
+            Self::Wander { anchor, radius, .. } => {
+                let steps: Vec<_> = candidates()
+                    .filter(|(_, next)| {
+                        next.floor == anchor.floor && chebyshev(*next, anchor) <= i64::from(radius)
                     })
                     .map(|(step, _)| step)
-            }
-            Self::Wander { anchor, radius, .. } => {
-                let step = CARDINALS[usize::try_from(draw % 4).ok()?];
-                let next = destination(position, step)?;
-                (next.floor == anchor.floor
-                    && chebyshev(next, anchor) <= i64::from(radius)
-                    && admits(next))
-                .then_some(step)
+                    .collect();
+                drawn_step(&steps, draw)
             }
             _ => None,
         }

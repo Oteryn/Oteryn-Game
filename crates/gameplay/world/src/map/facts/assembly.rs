@@ -488,11 +488,9 @@ impl BundleFacts {
                     PaletteDoor::No => {}
                 }
                 let ordinal = ordinal as u8;
-                // Grant a move handle only when the mint can retain the inscription.
-                let parchment_seal =
-                    key == oteryn_gameplay_items::map_pickup::PARCHMENT_SEAL_PLACEMENT;
-                let written = item.attrs.text.is_some()
-                    && (parchment_seal || item.attrs.action.is_none())
+                // The exact map seal preserves its inscription through the durable mint.
+                let parchment_seal = key
+                    == oteryn_gameplay_items::map_pickup::PARCHMENT_SEAL_PLACEMENT
                     && tile.house == 0
                     && !dropped
                     && !self.map_source_children.contains_key(&key)
@@ -503,9 +501,10 @@ impl BundleFacts {
                         .get(item.palette as usize)
                         .is_some_and(|entry| {
                             entry.family == Family::Item
-                                && oteryn_gameplay_items::map_pickup::written_item(key, &entry.key)
+                                && entry.key
+                                    == oteryn_gameplay_items::map_pickup::PARCHMENT_SEAL_ITEM
                         })
-                    && inscription_attributes(&item.attrs);
+                    && parchment_seal_attributes(&item.attrs);
                 let fixed_reward = tile.house == 0
                     && item.attrs == Attrs::default()
                     && self.palette.get(item.palette as usize).is_some_and(|p| {
@@ -522,7 +521,7 @@ impl BundleFacts {
                     });
                 let placement = Placement {
                     palette: item.palette,
-                    bound: !written && (dropped || bound(&item.attrs) || fixed_reward),
+                    bound: !parchment_seal && (dropped || bound(&item.attrs) || fixed_reward),
                     fixed_reward,
                     dropped,
                     count: item
@@ -532,7 +531,7 @@ impl BundleFacts {
                         .unwrap_or(1),
                     sub_type: item.attrs.charges.unwrap_or(0),
                     attrs: item.attrs.clone(),
-                    pickup: if written && parchment_seal {
+                    pickup: if parchment_seal {
                         Ok(1)
                     } else {
                         pickup::eligibility(
@@ -626,7 +625,7 @@ impl BundleFacts {
     }
 }
 
-fn inscription_attributes(attrs: &Attrs) -> bool {
+fn parchment_seal_attributes(attrs: &Attrs) -> bool {
     let Ok(facts) = MOVEMENT_APPEARANCES.as_ref() else {
         return false;
     };

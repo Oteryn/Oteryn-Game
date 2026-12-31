@@ -22,7 +22,6 @@ mod clock_refresh;
 mod clock_refresh_tests;
 mod colours_peer;
 mod corpse;
-mod experience;
 mod inventory;
 mod published_markers;
 mod questpc7_registry_bounds;
@@ -78,9 +77,9 @@ const fn read_fluids(reader: &mut Reader) -> FluidHandIn {
 }
 
 // Crystal 201189f8 data-global/npc/bozo.lua:159 and data-global/npc/lazaran.lua:153.
-const FLUID_HAND_INS: [FluidHandIn; 3] = rows!(
+const FLUID_HAND_INS: [FluidHandIn; 2] = rows!(
     "../../../../../content/quests/native-facts/reward-fluids.json",
-    3,
+    2,
     read_fluids,
     |a, b| same_key(a.key, b.key)
 );
@@ -134,6 +133,10 @@ const RECOVERIES: [Recovery; 11] = rows!(
 super::native_facts::objects::facts!("reward-callbacks.json",
     gnomadness_ripptor: &'static str => text,
     commission_seconds: i64 => i64,
+    alliance_start: &'static str => text,
+    settlement_access: &'static str => text,
+    frontier_mission: &'static str => text,
+    settlement_granted: i64 => i64,
     jorge: &'static str => text,
     exchange_topic: u16 => u16,
     token_topic: u16 => u16,
@@ -394,8 +397,6 @@ pub enum CreationSex {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct QuestParticipant {
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub completes: bool,
     pub quest: String,
     pub storage: Vec<Storage>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -433,9 +434,7 @@ impl TrackRequirement {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum ActorConditionRequirement {
-    LookType(u32),
     Fire,
-    Outfit(u32),
     Drunk,
     Poison,
 }
@@ -553,8 +552,6 @@ impl ProgressRequirements {
 pub struct BlessingPurchase {
     pub service: String,
     pub discount_gold: u64,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub additional_map_marks: Vec<QuestMapMark>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -611,9 +608,6 @@ impl RaidResetRequirement {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct RewardCallback {
-    /// Leave a shared dialogue keyword to the NPC outside this reward stage.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub eligible_only: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub completes: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -678,9 +672,6 @@ pub struct RewardCallback {
     /// Sample the exact original fresh Ground corpse instead of a live creature.
     #[serde(default, skip_serializing_if = "is_false")]
     pub fresh_corpse: bool,
-    /// Additional original species for the same fresh-corpse action and receipt.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub fresh_corpse_alternates: Vec<String>,
     pub keywords: Vec<String>,
     /// Earlier donor branches consume these words before this reward can match.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -742,8 +733,6 @@ pub struct RewardCallback {
     pub fee: Option<MonetaryFee>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dice_outcome: Option<DiceOutcome>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub random_assignment: bool,
     /// Carried evidence checked under the same locks, without consuming it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub present: Vec<ItemAmount>,
@@ -769,9 +758,6 @@ pub struct RewardCallback {
     pub outfits: Vec<OutfitReward>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exact_take: bool,
-    /// Exchange all carried units at the authored rate, splitting output into bounded stacks.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exchange_all_stack_size: Option<std::num::NonZeroU16>,
     pub achievement: Option<String>,
     /// Award the achievement when this hand-in completes the account-owned pair.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -780,13 +766,8 @@ pub struct RewardCallback {
     pub achievement_progress: Vec<AchievementProgress>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub experience: Option<i64>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub experience_per_level: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub magic_effects: Vec<super::npc_magic::Cue>,
-    /// An explicit silent topic transition where only the player's words are known.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub silent: bool,
     pub reply: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failure_reply: Vec<String>,
@@ -803,10 +784,7 @@ const CREATURE_LINE_BYTES: usize = 255;
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct DrivenOut {
-    /// Deliver the removal line only to the user of the tool.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub private: bool,
-    /// Said aloud by the creature unless the tool sends a private message.
+    /// Said aloud by the creature as it goes.
     pub says: String,
     /// The creature may serve a monster.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -840,8 +818,17 @@ pub fn spike_commission_wait(
 const MAX_GREETING_ENCOUNTER: usize = 9;
 
 impl RewardCallback {
+    // Ongulf's authored finale grants settlement access in the completing receipt.
+    // Imported saves prove the same prerequisite through the mission-six track.
+    fn frontier_settlement_track(&self) -> Option<&'static str> {
+        (self.key == FACTS.alliance_start).then_some(FACTS.settlement_access)
+    }
+
     pub fn prerequisite_tracks(&self) -> impl Iterator<Item = &str> {
-        self.requires.iter().map(|gate| gate.track.as_str())
+        self.requires
+            .iter()
+            .map(|gate| gate.track.as_str())
+            .chain(self.frontier_settlement_track())
     }
 
     pub fn meets_track_requirements(
@@ -849,9 +836,14 @@ impl RewardCallback {
         catalogue: &QuestStateCatalogue,
         stored: &BTreeMap<String, i64>,
     ) -> bool {
-        self.requires
-            .iter()
-            .all(|gate| gate.holds(catalogue, stored))
+        self.requires.iter().all(|gate| {
+            gate.holds(catalogue, stored)
+                || (gate.track == FACTS.frontier_mission
+                    && self
+                        .frontier_settlement_track()
+                        .and_then(|key| stored.get(key))
+                        == Some(&FACTS.settlement_granted))
+        })
     }
 
     /// How many draws select a bundle: one for each bundle, or a percentile.
@@ -1193,9 +1185,7 @@ impl RewardCallback {
         let dialogue = serde_json::from_value::<Self>(serde_json::json!({
             "key": self.key, "quest": self.quest, "npc": self.npc, "keywords": self.keywords,
             "msg_contains": self.msg_contains, "topic": self.topic, "next_topic": self.next_topic, "storage": self.storage,
-            "silent": self.silent,
             "requires": self.requires, "requires_premium": self.requires_premium,
-            "inventory": self.inventory,
             "minimum_level": self.minimum_level, "npc_area": self.npc_area,
             "take": [], "give": null, "outfit": null, "achievement": null,
             "reply": self.reply, "failure_reply": self.failure_reply, "sources": self.sources
@@ -1284,7 +1274,6 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/classic-missions.json"),
     include_str!("../../../../../content/quests/native-reward-callbacks/engclaim.json"),
     OUTFIT_COMPLETIONS,
-    include_str!("../../../../../content/quests/npc-callbacks/alliance-tasks.json"),
     include_str!("../../../../../content/quests/npc-callbacks/ape-city.json"),
     include_str!("../../../../../content/quests/npc-callbacks/beginning.json"),
     include_str!("../../../../../content/quests/npc-callbacks/bewitched.json"),
@@ -1326,7 +1315,6 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
     include_str!("../../../../../content/quests/npc-callbacks/lantern-standard.json"),
     include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/oramond-survey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/orc-king-greeting.json"),
     include_str!("../../../../../content/quests/npc-callbacks/podzilla-rathleton.json"),
     include_str!("../../../../../content/quests/npc-callbacks/q115-rookie-guard.json"),
@@ -1343,11 +1331,9 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
     include_str!("../../../../../content/quests/npc-callbacks/quest-handoffs.json"),
     QUESTPC7_PROGRAMMES,
-    include_str!("../../../../../content/quests/npc-callbacks/repenters.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rift-runner.json"),
     include_str!("../../../../../content/quests/npc-callbacks/ripptor.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/rotten-blood.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rottin-wood.json"),
     SHADOWS_OF_YALAHAR,
     include_str!("../../../../../content/quests/npc-callbacks/sinatuki.json"),
@@ -1508,7 +1494,7 @@ pub(super) fn retain_arito_reward_predecessor(
     )
 }
 
-pub(super) fn retain_additive_reward_predecessor(
+fn retain_additive_reward_predecessor(
     catalogue: &mut QuestStateCatalogue,
     quest: &str,
     callbacks: impl IntoIterator<Item = RewardCallback>,
@@ -1693,8 +1679,6 @@ pub fn offered_rows(catalogue: &QuestStateCatalogue) -> Result<Vec<&RewardCallba
         .filter(|callback| {
             callback.blessing_purchase.is_none()
                 && catalogue.transition(&callback.key).is_some()
-                // The placed Guardian dialogue selects its own hand-in after all three orbs.
-                && callback.key != super::fire_feathered_native::CLAIM
                 && !phantom_army_source_only(&callback.key)
                 && !superseded_arito_offer(&callback.key)
         })
@@ -1829,11 +1813,7 @@ pub fn reads_corpse_of(creature: &str) -> bool {
     embedded_callbacks().is_ok_and(|callbacks| {
         callbacks.iter().any(|callback| {
             (callback.fresh_corpse || callback.corpse_target.is_some())
-                && (callback.creature_target.as_deref() == Some(creature)
-                    || callback
-                        .fresh_corpse_alternates
-                        .iter()
-                        .any(|race| race == creature))
+                && callback.creature_target.as_deref() == Some(creature)
         })
     })
 }
@@ -2029,7 +2009,6 @@ fn append_storkus_dust_deposits(callbacks: &mut Vec<RewardCallback>) -> Result<(
             deposit.take[0].count = count;
             let finished = count == remaining;
             deposit.inventory = vec![InventoryRequirement {
-                equipped_head: false,
                 item: payment.item.clone(),
                 minimum: u32::from(count),
                 maximum: if finished { u32::MAX } else { u32::from(count) },
@@ -2285,18 +2264,6 @@ fn validate_document_with_capacity(
                     // The PostgreSQL occurrence receipt requires an item-only mint.
                     || c.achievement.is_some()
                     || !c.achievement_progress.is_empty()))
-            || (c.exchange_all_stack_size.is_some()
-                && (!c.exact_take
-                    || !matches!(&c.take[..], [input] if input.count == 1 && input.fluid_subtype.is_none())
-                    || !c.give.as_ref().is_some_and(|g| {
-                        g.count > 0
-                            && g.contents.is_empty()
-                            && g.additional.is_empty()
-                            && g.backpack_outputs.is_empty()
-                            && g.key_number.is_none()
-                            && g.text.is_none()
-                    })))
-            || (c.experience_per_level && c.experience.is_none())
             || c.experience
                 .is_some_and(|amount| !(1..=super::QUESTGATE0_RL_05).contains(&amount))
         {
@@ -2329,10 +2296,7 @@ fn validate_document_with_capacity(
                 || c.creation_sex.is_some()
                 || !c.inventory.is_empty()
                 || !c.present.is_empty()
-                || (c.map_mark.is_some() && c.key.len() + "/mark-1".len() > 128)
-                || (!purchase.additional_map_marks.is_empty() && c.map_mark.is_none())
-                || purchase.additional_map_marks.len() >= super::map_marks::MAX_NPC_RULE_MAP_MARKS
-                || purchase.additional_map_marks.iter().any(|mark| !mark.valid())
+                || c.map_mark.is_some()
                 || c.account_reservation.is_some()
                 || c.blessing_turn_in.is_some()
                 || c.give.is_some()
@@ -2477,9 +2441,11 @@ fn validate_document_with_capacity(
                     || c.world_claim.is_some()
                     || c.carried_item.is_some()
                     || c.dice_outcome.is_some()
+                    || c.topic != 0
                     || c.next_topic != 0
-                    || !(c.topic == 0 && c.keywords.iter().all(|word| matches!(word.as_str(), "hi" | "hello" | "hail"))
-                        || c.topic != 0 && c.keywords == ["yes"] && !c.take.is_empty() && !c.repeatable)
+                    || c.keywords
+                        .iter()
+                        .any(|word| !matches!(word.as_str(), "hi" | "hello" | "hail"))
                     || !c.storage.iter().any(|state| {
                         state.maximum == state.minimum
                             && !state.preserve
@@ -2505,15 +2471,6 @@ fn validate_document_with_capacity(
                 .as_ref()
                 .is_some_and(|target| !target.valid(c))
             || (c.fresh_corpse && c.creature_target.is_none())
-            || (!c.fresh_corpse_alternates.is_empty()
-                && (!c.fresh_corpse
-                    || c.npc_tool_target().is_some()
-                    || c.fresh_corpse_alternates.len() > 4
-                    || c.fresh_corpse_alternates.iter().enumerate().any(|(i, race)| {
-                        !slug(race, "oteryn:creature.", b"_", 160)
-                            || Some(race) == c.creature_target.as_ref()
-                            || c.fresh_corpse_alternates[..i].contains(race)
-                    })))
             || (c.direct_corpse_use()
                 && (c.world_claim.is_some()
                     || c.corpse_target.is_some()
@@ -2645,8 +2602,7 @@ fn validate_document_with_capacity(
                 .any(|key| !slug(key, "oteryn:outfit.", b"_", 128))
             || (c.storage.is_empty() && c.state_ops.is_empty() && !c.value_only_guarded())
             || c.magic_effects.len() > 8
-            || c.magic_effects.iter().any(|cue| !cue.valid())
-            || c.magic_effects.iter().filter(|cue| cue.damage.is_some()).count() > 1
+            || c.magic_effects.iter().any(|cue| cue.effect_id().is_none())
             || c.storage.len() > super::QUESTSTATE0_RL_02
             || c.progress_requirements
                 .as_ref()
@@ -2705,16 +2661,10 @@ fn validate_document_with_capacity(
                 != c.requires_completed_quests.len()
             || c.requires_completed_quests
                 .iter()
-                .any(|key| {
-                    if key == &c.quest {
-                        // A repeatable exchange may require a prior victory, never grant it.
-                        !c.repeatable || c.completes || !c.is_paid_exchange()
-                    } else {
-                        !slug(key, FACTS.quest_prefix, b"._", 128)
-                    }
-                })
+                .any(|key| key == &c.quest || !slug(key, FACTS.quest_prefix, b"._", 128))
             || (c.achievement_requires_full_outfit
                 && (c.achievement.is_none()
+                    || !c.addon_only
                     || c.outfit.as_ref().is_none_or(|reward| {
                         !matches!(reward.addons, 1 | 2)
                             || reward.sex.is_some()
@@ -2869,8 +2819,7 @@ fn validate_document_with_capacity(
             || c.failure_reply.iter().any(|line| {
                 line.is_empty() || line.len() > 512 || line.chars().any(char::is_control)
             })
-            || (c.silent && (!c.reply.is_empty() || c.topic == 0 || c.storage.is_empty()))
-            || (!c.silent && c.reply.is_empty() && c.weighted_exchange.is_none() && c.driven_out.is_none())
+            || (c.reply.is_empty() && c.weighted_exchange.is_none() && c.driven_out.is_none())
             || c.achievement_progress.len() > 8
             || c.achievement_progress
                 .iter()
@@ -2952,9 +2901,9 @@ pub fn durable_plan(callback: &RewardCallback) -> Result<serde_json::Value, Stri
     if let Some(counter) = callback
         .counter
         .as_ref()
-        .filter(|_| callback.per_occurrence_mint || !callback.state_ops.is_empty())
+        .filter(|_| callback.per_occurrence_mint)
     {
-        // Each receipt with state operations validates its changed tracks against the exact source plan.
+        // The occurrence receipt validates its changed tracks against the exact source plan.
         // Keep the counter claim identity and expose its implicit effect to that validator.
         let operations = value
             .as_object_mut()
@@ -2999,18 +2948,6 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
         callback.experience,
     ))
     .map_err(|e| e.to_string())?;
-    let legacy = if let Some(size) = callback.exchange_all_stack_size {
-        serde_json::to_vec(&("oteryn:quest-exchange-all-v1", legacy, size))
-            .map_err(|e| e.to_string())?
-    } else {
-        legacy
-    };
-    let legacy = if callback.experience_per_level {
-        serde_json::to_vec(&("oteryn:quest-experience-per-level-v1", legacy))
-            .map_err(|e| e.to_string())?
-    } else {
-        legacy
-    };
     let current =
         if callback.state_ops.is_empty() && callback.fee.is_none() && !callback.requires_premium {
             legacy
@@ -3441,7 +3378,7 @@ fn extend_callbacks(
                             .map(StateOperation::quest_effect),
                     )
                     .collect(),
-                completes: participant.completes,
+                completes: false,
                 experience: None,
             });
         }

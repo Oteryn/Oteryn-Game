@@ -222,35 +222,7 @@ pub struct LibraryEncounter {
     cleared_at: Option<u64>,
 }
 
-#[derive(Debug)]
-pub struct ChargeHit {
-    pub actor: ExactActorRef,
-    pub session: GameSessionId,
-    pub amount: u32,
-    pub boss: ExactActorRef,
-    pub until: u64,
-}
-
 impl LibraryEncounter {
-    pub fn victory_source(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        death: oteryn_gameplay_entities::CreatureDeathOccurrenceKey,
-    ) -> Option<&'static str> {
-        self.phase.current(runtime).ok()?;
-        match &self.mechanic {
-            Mechanic::Finale(fight) => fight.source(death),
-            _ => None,
-        }
-    }
-
-    pub fn take_charge_hits(&mut self) -> Vec<ChargeHit> {
-        match &mut self.mechanic {
-            Mechanic::Finale(fight) => fight.take_hits(),
-            _ => Vec::new(),
-        }
-    }
-
     pub fn bind(
         runtime: &mut ChannelRuntimeV1,
         players: &[(ExactActorRef, GameSessionId)],
@@ -452,15 +424,7 @@ impl LibraryEncounter {
             fight.note_knowledge_death();
             return Ok(true);
         }
-        let recorded = self.phase.projected_death(runtime, actor)?;
-        if recorded
-            && self.phase.progress.completed()
-            && let Mechanic::Finale(fight) = &mut self.mechanic
-        {
-            fight.victory = Some(runtime.borrow_combat_death().projected_death(actor)?.0);
-            fight.terminal_messages();
-        }
-        Ok(recorded)
+        self.phase.projected_death(runtime, actor)
     }
 
     /// The tile where Oberon's ward turned a hit away.
@@ -468,13 +432,6 @@ impl LibraryEncounter {
         match &mut self.mechanic {
             Mechanic::Oberon(fight) => fight.take_ward(runtime),
             _ => None,
-        }
-    }
-
-    pub fn take_announcements(&mut self) -> Vec<&'static str> {
-        match &mut self.mechanic {
-            Mechanic::Finale(fight) => fight.take_messages(),
-            _ => Vec::new(),
         }
     }
 
@@ -522,25 +479,20 @@ impl LibraryEncounter {
             && matches!(&self.mechanic, Mechanic::Forms(fight) if fight.waits_for_desk())
     }
 
-    pub fn use_desk(
+    pub fn unleash_desk(
         &mut self,
         runtime: &ChannelRuntimeV1,
         player: ExactActorRef,
         session: GameSessionId,
         position: MovementLocalPosition,
-        applying: bool,
     ) -> bool {
-        if self.phase.current(runtime).is_err()
-            || !self.phase.participants.contains(&(player, session))
-            || runtime.player_control_facts(player, session).is_err()
-            || position != FormFight::desk()
-        {
+        if !self.desk_waits(runtime, player, session, position) {
             return false;
         }
         let Mechanic::Forms(fight) = &mut self.mechanic else {
             return false;
         };
-        fight.use_desk(applying)
+        fight.unleash()
     }
 
     pub fn exit_due(
@@ -669,9 +621,7 @@ impl LibraryEncounter {
         }
         match &mut self.mechanic {
             Mechanic::Ghulosh(fight) => fight.advance(&mut self.phase, runtime, now, map_admits),
-            Mechanic::Finale(fight) => {
-                fight.advance(&mut self.phase, runtime, now, draw, map_admits)
-            }
+            Mechanic::Finale(fight) => fight.advance(&mut self.phase, runtime, now, map_admits),
             Mechanic::Forms(fight) => fight.advance(&mut self.phase, runtime, now, map_admits),
             Mechanic::Oberon(fight) => fight.advance(runtime, draw, map_admits),
             Mechanic::Gorzindel(fight) => {

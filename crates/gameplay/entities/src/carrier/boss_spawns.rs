@@ -81,7 +81,7 @@ impl ChannelRuntimeV1 {
         let actor = ExactActorRef(actor);
         let result = self
             .carrier
-            .initialize_position(
+            .place_spawned_creature(
                 &self.continuity,
                 actor.0,
                 context,
@@ -91,7 +91,7 @@ impl ChannelRuntimeV1 {
                     floor: at.floor,
                 },
             )
-            .and_then(|_| self.install_creature_policy(actor, &creature));
+            .and_then(|()| self.install_creature_policy(actor, &creature));
         if let Err(error) = result {
             let _ = self.carrier.remove(&self.continuity, actor.0);
             return Err(error);

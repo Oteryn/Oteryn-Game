@@ -1,7 +1,6 @@
 //! One phase registry on the existing encounter, native death queue and quest writer.
 
 pub mod grave_danger;
-pub(crate) mod health_limits;
 pub mod open_rooms;
 pub mod sequence;
 pub mod stage;
@@ -116,20 +115,6 @@ pub struct Zelos {
     pub _soldier_radius: serde::de::IgnoredAny,
     #[serde(rename = "late_damage_percent")]
     pub _late_damage_percent: serde::de::IgnoredAny,
-    #[serde(rename = "unleashed_hex")]
-    pub _unleashed_hex: serde::de::IgnoredAny,
-    #[serde(rename = "hex_interval_ms")]
-    pub _hex_interval_ms: serde::de::IgnoredAny,
-    #[serde(rename = "hex_chance")]
-    pub _hex_chance: serde::de::IgnoredAny,
-    #[serde(rename = "hex_duration_ms")]
-    pub _hex_duration_ms: serde::de::IgnoredAny,
-    #[serde(rename = "hex_range")]
-    pub _hex_range: serde::de::IgnoredAny,
-    #[serde(rename = "hex_percent")]
-    pub _hex_percent: serde::de::IgnoredAny,
-    #[serde(rename = "hex_spawn_radius")]
-    pub _hex_spawn_radius: serde::de::IgnoredAny,
 }
 
 // A malformed embedded record is a build defect.
@@ -180,11 +165,15 @@ pub fn bind(
         });
     }
     if let Some(EncounterPhase::BossRoom(plan)) = &encounter.phase {
-        let mut fight = RoomFight::bind(runtime, encounter, plan, (actors, players), now_us)?;
-        source.clone_into(&mut fight.source);
         return Ok(ActivePhase {
             key,
-            fight: Fight::BossRoom(Box::new(fight)),
+            fight: Fight::BossRoom(Box::new(RoomFight::bind(
+                runtime,
+                encounter,
+                plan,
+                (actors, players),
+                now_us,
+            )?)),
             room: encounter.clone(),
             participants: players.to_vec(),
             credits,
@@ -895,10 +884,6 @@ pub fn tick_phases(
                         })
                 });
                 if occupied && !fight.exit_due(now_ms) {
-                    let draw = health_limits::draw(runtime, phase.key, now_us);
-                    fight.advance_hex(runtime, now_ms, draw, |runtime, at| {
-                        placement(&phase.cells, runtime, at)
-                    });
                     if let Err(error) = fight.advance(runtime, now_ms, |runtime, at| {
                         placement(&phase.cells, runtime, at)
                     }) {
@@ -956,7 +941,7 @@ pub fn tick_phases(
                     Err(error) => Err(error),
                 }
             }
-            Fight::SecretLibrary(fight) => {let result=tick_library(
+            Fight::SecretLibrary(fight) => match tick_library(
                 runtime,
                 fight,
                 &phase.cells,
@@ -966,14 +951,10 @@ pub fn tick_phases(
                 phase
                     .library_deadline
                     .is_some_and(|deadline| now_us >= deadline),
-            );
-            for message in fight.take_announcements(){
-                feedback.extend(phase.participants.iter().map(|&(_,session)|(session,message)));
-            }
-            match result {
+            ) {
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
-            }},
+            },
             Fight::Waves(fight) => {
                 match fight.advance(runtime, states, &phase.cells, &phase.room, now_us) {
                     Ok(keep) => return keep,
@@ -1045,7 +1026,6 @@ pub fn tick_court_warlock(
 }
 
 pub fn apply_wave_curses(runtime: &ChannelRuntimeV1, states: &mut ChannelSpellStates, now: u64) {
-    health_limits::sync(runtime, states);
     let mut applications = Vec::new();
     if let Ok(mut active) = states.encounter_phases.active.lock() {
         for phase in active.iter_mut() {

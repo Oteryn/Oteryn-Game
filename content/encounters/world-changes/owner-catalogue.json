@@ -86,9 +86,9 @@
           "url": "https://tibia.fandom.com/index.php?curid=76139&oldid=1082154"
         }
       ],
-      "reason": "The native World occurrence, spawn, loot and save lifecycle are bound. The affected bank suspends service until recovery or reset. The Board and Towncryer announce outstanding robberies. A fenced bag return reopens service and pays the finder atomically.",
+      "reason": "The native World occurrence, spawn, loot and save lifecycle are bound. Banker suspension, announcements and recovery are pending.",
       "missing_facts": [
-        "Exact occurrence odds, city weights, unverified escorts and robber coin distributions remain provisional."
+        "Banker suspension, announcements and fenced bag recovery are pending."
       ]
     },
     {
@@ -1612,7 +1612,6 @@
           "lifetime_ms": 3600000,
           "appearance": 14098,
           "creature": "oteryn:creature.dragon_hatchling",
-          "experience_bonus_percent": 25,
           "npc": "oteryn:npc.rosemarie",
           "npc_at": [
             32534,

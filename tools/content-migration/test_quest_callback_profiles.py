@@ -558,14 +558,12 @@ class QuestCallbackProfiles(unittest.TestCase):
         # the Pile of Bones (fireaxe2). The fireaxe1 bag still has the necklace.
         self.assertIn('oteryn:item.tibia.i3085', expected)
         self.assertNotIn(fire_axe, expected)
-        # The Crystal Wand parchment (2835) and the two Purple Tome books (2822, 2823)
-        # complete their chest contents.
-        self.assertEqual(len(expected), 162)
+        self.assertEqual(len(expected), 159)
         self.assertEqual(fire_axe_rewards, [fire_axe])
         expected.update(fire_axe_rewards)
         # ITEMHOLD-Q admits the Ornamented Shield bag (2859, 2949, 3053,
         # 3083), with 3083 also used by Triangle Tower; retain the complete closure.
-        self.assertEqual(len(expected), 163)
+        self.assertEqual(len(expected), 160)
         # Goblin Temple adds pan3466 and snowball2992; vial2874 was already present.
         self.assertTrue({'oteryn:item.tibia.i3466','oteryn:item.tibia.i2992'} <= expected)
         # Draconia adds the one-charge ice rapier and serpent sword to full bags.

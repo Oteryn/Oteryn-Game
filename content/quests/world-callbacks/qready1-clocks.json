@@ -243,16 +243,6 @@
           "effect": {
             "kind": "set_now"
           }
-        },
-        {
-          "track": "oteryn:quest-progress/bewitched/ingredients",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "add",
-            "value": 1
-          }
         }
       ],
       "item_on_target": {
@@ -263,8 +253,7 @@
       "return_on_failure": false,
       "failure_message": "There is no need for that ingredient right now.",
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-        "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
       ]
     },
     {
@@ -314,16 +303,6 @@
           "effect": {
             "kind": "set_now"
           }
-        },
-        {
-          "track": "oteryn:quest-progress/bewitched/ingredients",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "add",
-            "value": 1
-          }
         }
       ],
       "item_on_target": {
@@ -334,8 +313,7 @@
       "return_on_failure": false,
       "failure_message": "There is no need for that ingredient right now.",
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-        "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
       ]
     },
     {
@@ -385,16 +363,6 @@
           "effect": {
             "kind": "set_now"
           }
-        },
-        {
-          "track": "oteryn:quest-progress/bewitched/ingredients",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "add",
-            "value": 1
-          }
         }
       ],
       "item_on_target": {
@@ -405,8 +373,7 @@
       "return_on_failure": false,
       "failure_message": "There is no need for that ingredient right now.",
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-        "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
       ]
     },
     {
@@ -456,16 +423,6 @@
           "effect": {
             "kind": "set_now"
           }
-        },
-        {
-          "track": "oteryn:quest-progress/bewitched/ingredients",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "add",
-            "value": 1
-          }
         }
       ],
       "item_on_target": {
@@ -476,8 +433,7 @@
       "return_on_failure": false,
       "failure_message": "There is no need for that ingredient right now.",
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-        "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
       ]
     },
     {
@@ -527,16 +483,6 @@
           "effect": {
             "kind": "set_now"
           }
-        },
-        {
-          "track": "oteryn:quest-progress/bewitched/ingredients",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "add",
-            "value": 1
-          }
         }
       ],
       "item_on_target": {
@@ -547,8 +493,7 @@
       "return_on_failure": false,
       "failure_message": "There is no need for that ingredient right now.",
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-        "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
       ]
     },
     {
@@ -598,16 +543,6 @@
           "effect": {
             "kind": "set_now"
           }
-        },
-        {
-          "track": "oteryn:quest-progress/bewitched/ingredients",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "add",
-            "value": 1
-          }
         }
       ],
       "item_on_target": {
@@ -618,8 +553,7 @@
       "return_on_failure": false,
       "failure_message": "There is no need for that ingredient right now.",
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-        "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
       ]
     },
     {
@@ -669,16 +603,6 @@
           "effect": {
             "kind": "set_now"
           }
-        },
-        {
-          "track": "oteryn:quest-progress/bewitched/ingredients",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "add",
-            "value": 1
-          }
         }
       ],
       "item_on_target": {
@@ -689,8 +613,7 @@
       "return_on_failure": false,
       "failure_message": "There is no need for that ingredient right now.",
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-        "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
       ]
     },
     {
@@ -740,16 +663,6 @@
           "effect": {
             "kind": "set_now"
           }
-        },
-        {
-          "track": "oteryn:quest-progress/bewitched/ingredients",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "add",
-            "value": 1
-          }
         }
       ],
       "item_on_target": {
@@ -760,8 +673,7 @@
       "return_on_failure": false,
       "failure_message": "There is no need for that ingredient right now.",
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-        "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
       ]
     },
     {
@@ -811,16 +723,6 @@
           "effect": {
             "kind": "set_now"
           }
-        },
-        {
-          "track": "oteryn:quest-progress/bewitched/ingredients",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "add",
-            "value": 1
-          }
         }
       ],
       "item_on_target": {
@@ -831,8 +733,7 @@
       "return_on_failure": false,
       "failure_message": "There is no need for that ingredient right now.",
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-        "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
       ]
     },
     {
@@ -882,16 +783,6 @@
           "effect": {
             "kind": "set_now"
           }
-        },
-        {
-          "track": "oteryn:quest-progress/bewitched/ingredients",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "add",
-            "value": 1
-          }
         }
       ],
       "item_on_target": {
@@ -902,8 +793,7 @@
       "return_on_failure": false,
       "failure_message": "There is no need for that ingredient right now.",
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-        "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
       ]
     },
     {
@@ -953,16 +843,6 @@
           "effect": {
             "kind": "set_now"
           }
-        },
-        {
-          "track": "oteryn:quest-progress/bewitched/ingredients",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "add",
-            "value": 1
-          }
         }
       ],
       "item_on_target": {
@@ -973,8 +853,7 @@
       "return_on_failure": false,
       "failure_message": "There is no need for that ingredient right now.",
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-        "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
       ]
     },
     {
@@ -1024,16 +903,6 @@
           "effect": {
             "kind": "set_now"
           }
-        },
-        {
-          "track": "oteryn:quest-progress/bewitched/ingredients",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "add",
-            "value": 1
-          }
         }
       ],
       "item_on_target": {
@@ -1044,8 +913,7 @@
       "return_on_failure": false,
       "failure_message": "There is no need for that ingredient right now.",
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-        "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
       ]
     },
     {
@@ -1095,16 +963,6 @@
           "effect": {
             "kind": "set_now"
           }
-        },
-        {
-          "track": "oteryn:quest-progress/bewitched/wood",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "add",
-            "value": 1
-          }
         }
       ],
       "item_on_target": {
@@ -1115,8 +973,7 @@
       "return_on_failure": false,
       "failure_message": "There is no need for that ingredient right now.",
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
-        "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
       ]
     }
   ],

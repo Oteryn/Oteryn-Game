@@ -277,7 +277,6 @@ async fn mint_one(
                 }),
             }),
             before_semantically_absent: true,
-            belt: false,
             inbox: None,
         },
         tx.tuple().tuple(),

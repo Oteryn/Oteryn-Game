@@ -1,9 +1,6 @@
 //! Bounded source scene edits; every effect publishes through one map projection.
 use super::*;
 
-pub mod machine;
-mod opposite;
-
 pub const MAX_SCENE_EDITS: usize = 32;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -65,19 +62,12 @@ pub struct SceneEvacuation {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SceneEdits {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub machine: Option<machine::Machine>,
     /// Each distinct position must be occupied by a live player when stepping in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub player_pads: Vec<Position>,
     /// Multiple unchanged controls can toggle the same scene by its physical object.
     #[serde(default, skip_serializing_if = "is_false")]
     pub toggle_by_presence: bool,
-    /// The open door can close its paired control from the doorway itself.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub direct_close: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub opposite_lever: Option<Position>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relocations: Vec<SceneRelocation>,
     pub open: Vec<SceneEdit>,
@@ -99,9 +89,6 @@ pub struct SceneEdits {
     /// The lever turns on every pull; the scene plays only when it is complete.
     #[serde(default, skip_serializing_if = "is_false")]
     pub idle_turn: bool,
-    /// Distinct transfers required to retry a failed conversion during this save.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retry_transfers: Option<u8>,
     /// Consume one Ground item and publish its immovable scene replacement.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ground_conversion: bool,
@@ -134,12 +121,11 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
             && edits
                 .iter()
                 .map(|edit| {
-                    let creation =
-                        if (fenced || scene.opposite_lever.is_some()) && edit.remove.is_none() {
-                            edit.create
-                        } else {
-                            None
-                        };
+                    let creation = if fenced && edit.remove.is_none() {
+                        edit.create
+                    } else {
+                        None
+                    };
                     (edit.position, edit.remove, creation)
                 })
                 .collect::<BTreeSet<_>>()
@@ -214,9 +200,7 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         })
         && scene.close.is_empty()
         && !scene.remove_self;
-    let valid_control = if let Some(other) = scene.opposite_lever {
-        opposite::valid(callback, scene, other)
-    } else if scene.toggle_by_presence {
+    let valid_control = if scene.toggle_by_presence {
         callback.reversible
             && callback.lever.is_none()
             && callback.selector.native.is_some()
@@ -307,35 +291,11 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
             && scene.evacuate_open.is_empty()
             && callback.trigger == Trigger::Use
             && callback.lever.is_some()))
-        && scene.machine.as_ref().map_or_else(
-            || (callback.trigger == Trigger::Use && valid_control) || movement_scene,
-            |machine| machine.valid(callback, scene),
-        )
+        && ((callback.trigger == Trigger::Use && valid_control) || movement_scene)
         && pads_valid
-        && (!scene.direct_close
-            || (callback.reversible
-                && callback.lever.is_some()
-                && callback.selector.position.is_some()
-                && callback
-                    .selector
-                    .ordinal
-                    .is_some_and(|ordinal| u8::try_from(ordinal).is_ok())
-                && !callback.has_personal_state()
-                && callback.world_requirements.is_empty()
-                && matches!((scene.open.as_slice(), scene.close.as_slice()), ([open], [close])
-                if open.position == close.position
-                && open.remove.is_some() && open.remove == close.create
-                && open.create.is_some() && open.create == close.remove
-                && open.passable == Some(true) && close.passable == Some(false)
-                && !open.allow_missing && !close.allow_missing)))
         && (!scene.ground_conversion || ground_conversion)
-        && scene.retry_transfers.is_none_or(|limit| {
-            scene.idle_turn && (2..=MAX_SCENE_EDITS).contains(&usize::from(limit))
-        })
         && (!scene.idle_turn
-            || ((scene.ground_move.is_some() || ground_conversion)
-                && callback.lever.is_some()
-                && !callback.reversible))
+            || (scene.ground_move.is_some() && callback.lever.is_some() && !callback.reversible))
         && scene.ground_move.as_ref().is_none_or(|movement| {
             (-15..=0).contains(&movement.from.floor)
                 && (-15..=0).contains(&movement.to.floor)
@@ -355,43 +315,20 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         && (fenced || callback.teleport.is_none())
         && (callback.offerings.is_empty() || offering_scene || ground_conversion)
         && callback.item_on_target.as_ref().is_none_or(|tool| {
-            // A consumed tool must leave a changed source and reserve every
-            // remote replacement before the selected instance is debited.
-            fenced
-                && tool.selected_instance
-                && !tool.target_remove
-                && (tool.reusable
-                    || (tool.count == 1
-                        && tool.replacement.is_none()
-                        && tool.target_replacement.is_some()
-                        && tool.ingredients.is_empty()
-                        && !scene.remove_self
-                        && scene
-                            .open
-                            .iter()
-                            .all(|edit| edit.remove.is_some() && edit.create.is_some())))
+            fenced && tool.selected_instance && tool.reusable && !tool.target_remove
         })
         && callback.native_rule.is_none()
         && callback.experience.is_none()
         && callback.monk_reward.is_none()
         && callback.effects.transform.is_none()
-        && (callback.effects.magic.is_none()
-            || offering_scene
-            || scene.ground_move.as_ref().is_some_and(|movement| {
-                callback
-                    .effects
-                    .magic
-                    .as_ref()
-                    .is_some_and(|magic| magic.position == Some(movement.from))
-            }))
+        && (callback.effects.magic.is_none() || offering_scene)
         && (callback.effects.reset_after_ms.is_none() || offering_scene)
         && callback.effects.facing.is_none()
         && callback.effects.item_reward.is_none()
         && callback.effects.outfit_reward.is_none()
         && !callback.completes
         && !callback.premium_required
-        && (scene.machine.is_some()
-            || !scene.open.is_empty()
+        && (!scene.open.is_empty()
             || scene.remove_self
             || movement_scene
             || (fenced

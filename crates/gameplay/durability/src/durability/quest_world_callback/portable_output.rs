@@ -13,10 +13,7 @@ use oteryn_gameplay_content::content::native_gameplay::{
 use oteryn_gameplay_quests::quest::world_callbacks::SceneEdit;
 use sqlx::{Postgres, Transaction};
 
-pub(super) mod dispenser;
-
 pub(super) struct PortableOutput {
-    quantity: i32,
     item: String,
     definition: TypedDefinitionRef,
     ground: GroundPlacement,
@@ -29,33 +26,16 @@ pub(super) async fn prepare(
     input: &Input,
     context: &QuestWorldToolContext,
 ) -> Result<Option<PortableOutput>, DurabilityError> {
-    let Some(id) = edit.create else {
-        return Ok(None);
-    };
-    if input.kind != "ground" || input.count != 1 {
-        return Ok(None);
-    }
-    prepare_stack(tx, native, id, edit.position, 1, context).await
-}
-
-async fn prepare_stack(
-    tx: &mut Transaction<'_, Postgres>,
-    native: &NativeGameplayState,
-    id: u16,
-    at: oteryn_gameplay_quests::quest::world_callbacks::Position,
-    quantity: u16,
-    context: &QuestWorldToolContext,
-) -> Result<Option<PortableOutput>, DurabilityError> {
-    let Some(policy) = native.item_policy_for_source_id(u32::from(id)) else {
+    let Some(policy) = edit
+        .create
+        .and_then(|id| native.item_policy_for_source_id(u32::from(id)))
+    else {
         return Ok(None);
     };
     let policy = policy.record();
     if policy.production_definition.family != "Item"
-        || quantity == 0
-        || (quantity > 1
-            && !matches!(&policy.semantics.stack, ReferenceItemField::Known(stack)
-            if stack.stackable == ReferenceItemField::Known(true)
-                && matches!(stack.stack_max,ReferenceItemField::Known(max) if max >= quantity)))
+        || input.kind != "ground"
+        || input.count != 1
         || !policy.admission.materializable
         || !matches!(&policy.semantics.physical, ReferenceItemField::Known(physical)
             if physical.pickupable == ReferenceItemField::Known(true)
@@ -85,10 +65,10 @@ async fn prepare_stack(
         .await?;
     let mut corpse_ref = ITEM_LOOP_DROP_REF_PREFIX.to_vec();
     corpse_ref.extend_from_slice(&uuid_text(&item)?);
+    let at = edit.position;
     let spatial_position =
         super::super::map_item_mint_audit::map_item_spatial_position(at.x, at.y, at.floor);
     Ok(Some(PortableOutput {
-        quantity: i32::from(quantity),
         item,
         definition: TypedDefinitionRef {
             family: policy.production_definition.family.clone(),
@@ -175,9 +155,9 @@ impl PortableOutput {
         sqlx::query(
             "INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key, \
                  definition_revision_ref,quantity,lifecycle,minted_transaction_id) \
-             VALUES($1::uuid,encode($2,'hex')::uuid,'Item',$3,$4,$6,1,$5::uuid)",
+             VALUES($1::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,$5::uuid)",
         ).bind(&self.item).bind(world).bind(&self.definition.production_key)
-            .bind(&self.definition.revision_ref).bind(transaction).bind(self.quantity).execute(&mut **tx).await?;
+            .bind(&self.definition.revision_ref).bind(transaction).execute(&mut **tx).await?;
         let ground = self.ground;
         sqlx::query(
             "INSERT INTO game_item_ground_locations(item_instance_id,world_id,channel_id,runtime_scope_ownership_generation, \

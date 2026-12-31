@@ -429,9 +429,7 @@ pub async fn post_mail_item(
     .bind(item.as_slice())
     .fetch_one(&mut **tx)
     .await?;
-    if has_children && (!qualified_parcel_tree
-        || super::quest_world_callback::transport::parcel_blocked(tx, &item).await?)
-    {
+    if has_children && !qualified_parcel_tree {
         return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable));
     }
     // The Inbox owner grants no direct runtime writes to its tables. MAIL's

@@ -7,7 +7,6 @@
 //! cooldown and cleanse cooldown, and the first base Decaying Defender outfit.
 
 pub mod area_icons;
-pub mod charges;
 pub mod flames;
 
 use super::mechanic_tables::{self, Key, leaked};
@@ -40,9 +39,6 @@ facts! {
     pub GLOOM_BASE_DAMAGE: u32,
     pub GLOOM_JUMP_NUMERATOR: u32,
     pub GLOOM_JUMP_DENOMINATOR: u32,
-    pub GLOOM_CASTER_DAMAGE: u32,
-    pub GLOOM_CASTER_NUMERATOR: u32,
-    pub GLOOM_MAX_TARGETS: u8,
     pub ROTTEN_CHARGE_ROOM_DAMAGE: u32,
     TEARS_KEY: text,
     TEARS_REQUIRED: u16,
@@ -446,9 +442,8 @@ impl RottenBloodState {
         })
     }
 
-    /// Fandom Rotten Blood Quest/Spoiler, Method. A character reaching the plate
-    /// before the mission must pay the same two tears as a blessed character.
-    /// Only the final two uses in Crystal actions_sacrifice.lua consume tears.
+    /// Crystal actions_sacrifice.lua:4-29: stage 1 -> 2 only checks possession;
+    /// the next two altar uses consume one bloody tear each.
     pub fn sacrifice(self, tears_held: u32) -> Result<AccessChange, RottenBloodRefusal> {
         if self.access() {
             return Err(RottenBloodRefusal::AlreadyHasAccess);
@@ -461,7 +456,7 @@ impl RottenBloodState {
                 access_stage: self.access_stage + 1,
                 ..self
             },
-            tears_consumed: u32::from(self.access_stage > STARTED) * u32::from(TEARS_REQUIRED),
+            tears_consumed: u32::from(self.access_stage != STARTED) * u32::from(TEARS_REQUIRED),
             gold_consumed: 0,
         })
     }

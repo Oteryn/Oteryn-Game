@@ -52,7 +52,6 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-koshei.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-m10.json"),
     include_str!("../../../../../../../content/quests/npc-offers/rookgaard-exchanges.json"),
-    include_str!("../../../../../../../content/quests/npc-offers/rotten-blood.json"),
     include_str!("../../../../../../../content/quests/npc-offers/spirithunters.json"),
     include_str!("../../../../../../../content/quests/npc-offers/stampor.json"),
     include_str!("../../../../../../../content/quests/npc-offers/threatened-dreams.json"),
@@ -198,12 +197,6 @@ fn never_together(left: &Offer, right: &Offer) -> bool {
                     .map(|gate| (gate.track.as_str(), gate.minimum, gate.maximum)),
             )
     }
-    if let (Some(a), Some(b)) = (&left.account_mount, &right.account_mount)
-        && a.key == b.key
-        && a.owned != b.owned
-    {
-        return true;
-    }
     ranges(left).any(|(track, minimum, maximum)| {
         ranges(right).any(|(other, low, high)| track == other && (maximum < low || high < minimum))
     }) || left
@@ -278,10 +271,6 @@ fn valid(offers: &[Offer], capacity: usize) -> bool {
                     offer.npc != MATCHING.leader || other != MATCHING.shared_leader
                 })
                 || !offer.valid_travora_sharing()
-                || offer
-                    .account_mount
-                    .as_ref()
-                    .is_some_and(|m| !m.key.starts_with("oteryn:content.mount."))
                 || offer.requires.len() > 8
                 || offer.inventory.len() > 8
                 || offer.inventory.iter().any(|rule| {

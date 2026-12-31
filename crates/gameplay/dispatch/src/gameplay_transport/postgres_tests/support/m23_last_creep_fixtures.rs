@@ -198,15 +198,6 @@ async fn use_marker(
     admitted: &mut AdmittedSession,
     p: Position,
 ) -> TestResult<UseDisposition> {
-    use_marker_command(owner, admitted, p, admitted.continuity.next_command_id).await
-}
-
-async fn use_marker_command(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    p: Position,
-    command: u64,
-) -> TestResult<UseDisposition> {
     let map = owner.bundle_map().ok_or("map")?;
     let key = oteryn_world_bundle::bundle::placement_key(p.floor, p.x, p.y, 1)
         .ok_or("placement")?;
@@ -217,13 +208,18 @@ async fn use_marker_command(
         expected_revision: map.facts.object_revision(key),
     })
     .map_err(debug)?;
-    let reply =
-        super::quest_world_callbacks_fixtures::wire(owner, admitted, command, 2, payload).await?;
+    let reply = super::quest_world_callbacks_fixtures::wire(
+        owner,
+        admitted,
+        admitted.continuity.next_command_id,
+        2,
+        payload,
+    )
+    .await?;
     oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)
 }
 
-pub(super) async fn exchange_carried(
-    key: &str,
+async fn exchange_shapechanger(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult<(u64, Vec<u8>, UseDisposition)> {
@@ -231,8 +227,8 @@ pub(super) async fn exchange_carried(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .and_then(|n| n.item_index())
-        .and_then(|i| i.definition_ref("Item", key, "definition-r1"))
-        .ok_or("carried native reference")?;
+        .and_then(|i| i.definition_ref("Item", "oteryn:item.tibia.i12251", "definition-r1"))
+        .ok_or("Shapechanger native reference")?;
     let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(
         &oteryn_protocol_oteryn::world_object::UseIntent {
             target: oteryn_protocol_oteryn::world_object::UseTarget::Item(
@@ -256,8 +252,7 @@ async fn use_shapechanger(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult<(u64, Vec<u8>)> {
-    let (id, actual, result) =
-        exchange_carried("oteryn:item.tibia.i12251", owner, admitted).await?;
+    let (id, actual, result) = exchange_shapechanger(owner, admitted).await?;
     assert_eq!(
         result,
         UseDisposition::Committed,
@@ -445,10 +440,6 @@ pub(super) async fn exercise(
     in_season: bool,
     scenario: TrialScenario,
 ) -> TestResult {
-    let premium = owner
-        .premium_coordinator
-        .take()
-        .ok_or("trial Premium fixture")?;
     let competitive = !matches!(scenario, TrialScenario::Personal);
     let winner = matches!(scenario, TrialScenario::Winner);
     // 10:00 Berlin on the first day of an event, and the same time one day earlier.
@@ -594,7 +585,7 @@ pub(super) async fn exercise(
         .await;
     let before = item(h).await?;
     let before_journal = journal(h).await?;
-    let (_, _, outside_use) = exchange_carried("oteryn:item.tibia.i12251", owner, admitted).await?;
+    let (_, _, outside_use) = exchange_shapechanger(owner, admitted).await?;
     assert_ne!(
         outside_use,
         UseDisposition::Committed,
@@ -603,22 +594,6 @@ pub(super) async fn exercise(
     assert_eq!(position(owner, admitted).await?, start());
     assert_eq!(journal(h).await?, before_journal);
     assert_eq!(item(h).await?, before);
-    // Even a real Shapechanger and the Casper journal entry cannot admit a free account.
-    for _ in 0..2 {
-        super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted).await?;
-        assert_eq!(
-            use_marker(owner, admitted, pos(&d["start"])?).await?,
-            UseDisposition::Rejected,
-            "free trial entry"
-        );
-        assert_eq!(position(owner, admitted).await?, start());
-        assert_eq!(journal(h).await?, before_journal);
-        assert_eq!(item(h).await?, before);
-    }
-    owner.premium_coordinator = Some(premium);
-    owner.admit_premium(super::fixture::id(40), admitted.game_session_id);
-    super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted).await?;
-    let entry_command = admitted.continuity.next_command_id;
     let entrance = use_marker(owner, admitted, pos(&d["start"])?).await?;
     if !in_season {
         assert_eq!(entrance, UseDisposition::Rejected);
@@ -628,13 +603,6 @@ pub(super) async fn exercise(
         return Ok(());
     }
     assert_eq!(entrance, UseDisposition::Committed);
-    let after_entry = journal(h).await?;
-    assert_eq!(
-        use_marker_command(owner, admitted, pos(&d["start"])?, entry_command).await?,
-        entrance
-    );
-    assert_eq!(journal(h).await?, after_entry);
-    assert_eq!(item(h).await?, before);
     let central = pos(&d["central"])?;
     assert_eq!(position(owner, admitted).await?, central);
     let normal = owner

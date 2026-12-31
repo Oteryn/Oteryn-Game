@@ -39,7 +39,6 @@ pub const ACTIVE_TASK_LIMIT: usize = GRIZZLY.active_task_limit;
 pub const BOSS_ROOM_SECONDS: u64 = GRIZZLY.boss_room_seconds;
 const SOURCE_REVISION: &str = "201189f871d23597b82caf88fd611454a2ddefb8";
 const RULES_VERSION: &[u8] = b"oteryn-grizzly-rules-v3-chosen-campaign";
-const PROMOTIONS: &str = include_str!("../../../../../content/quests/grizzly-promotions.json");
 const EMBEDDED: &str = include_str!("../../../../../content/quests/killing-in-the-name-of.json");
 
 pub type GrizzlyState = BTreeMap<String, i64>;
@@ -230,22 +229,9 @@ pub struct GrizzlyStorage {
 }
 
 #[derive(Debug, Deserialize)]
-struct Promotion {
-    achievement: String,
-    experience: Option<i64>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Promotions {
-    rewards: BTreeMap<i64, Promotion>,
-}
-
-#[derive(Debug, Deserialize)]
 pub struct GrizzlyCatalogue {
     schema: String,
     source_revision: String,
-    #[serde(skip)]
-    promotions: BTreeMap<i64, Promotion>,
     pub tasks: Vec<GrizzlyTask>,
     pub bosses: Vec<GrizzlyBoss>,
     pub storages: Vec<GrizzlyStorage>,
@@ -262,17 +248,9 @@ pub struct GrizzlyTransition {
 pub fn catalogue() -> Result<&'static GrizzlyCatalogue, GrizzlyRefusal> {
     static DATA: OnceLock<Result<GrizzlyCatalogue, GrizzlyRefusal>> = OnceLock::new();
     DATA.get_or_init(|| {
-        let mut data: GrizzlyCatalogue =
+        let data: GrizzlyCatalogue =
             serde_json::from_str(EMBEDDED).map_err(|_| GrizzlyRefusal::InvalidCatalogue)?;
-        data.promotions = serde_json::from_str::<Promotions>(PROMOTIONS)
-            .map_err(|_| GrizzlyRefusal::InvalidCatalogue)?
-            .rewards;
-        if data.promotions.values().any(|reward| {
-            reward.achievement.is_empty()
-                || reward
-                    .experience
-                    .is_some_and(|amount| !(1..=super::QUESTGATE0_RL_05).contains(&amount))
-        }) || data.schema != "OTERYN_GRIZZLY_ADAMS/v1"
+        if data.schema != "OTERYN_GRIZZLY_ADAMS/v1"
             || data.source_revision != SOURCE_REVISION
             || data.tasks.len() != usize::from(GRIZZLY.task_count)
             || data.bosses.len() != GRIZZLY.boss_count
@@ -304,7 +282,6 @@ pub fn definition_hash() -> [u8; 32] {
     Sha256::new()
         .chain_update(RULES_VERSION)
         .chain_update(EMBEDDED)
-        .chain_update(PROMOTIONS)
         .finalize()
         .into()
 }

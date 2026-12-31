@@ -822,6 +822,8 @@ async fn collect_and_bless_lava(
     use crate::gameplay_transport::connection::UseCommand;
     use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
     use crate::gameplay_transport::item_view::ItemKey;
+    // Blue lava can only be collected at night: World minute 0.
+    use crate::gameplay_transport::quest_callbacks::threatened_dreams::LIGHT_TEST_TIME;
     use oteryn_protocol_oteryn::item_view::EquipmentSlot;
 
     const EMPTY_FLASK: u32 = 53696;
@@ -845,18 +847,10 @@ async fn collect_and_bless_lava(
         "SELECT uuid_send(item_instance_id) FROM game_item_instances
          WHERE definition_production_key=$1 AND lifecycle=1",
     ).bind(MOON_MIRROR).fetch_one(&h.pool).await?;
-    let collect_at = async |owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-                            admitted: &mut AdmittedSession,
-                            minute: u64| {
-        crate::gameplay_transport::quest_callbacks::threatened_dreams::LIGHT_TEST_TIME
-            .scope(
-                minute * crate::world_clock::TIBIAN_MINUTE_MS,
-                interact_from(owner, admitted, EMPTY_FLASK, LAVA_APPROACH, LAVA_POOL, 0),
-            )
-            .await
-    };
     assert_eq!(
-        collect_at(owner, admitted, 0).await?,
+        LIGHT_TEST_TIME
+            .scope(0, interact_from(owner, admitted, EMPTY_FLASK, LAVA_APPROACH, LAVA_POOL, 0))
+            .await?,
         UseDisposition::Rejected,
         "a Moon Mirror in the backpack does not protect against the heat",
     );
@@ -879,24 +873,14 @@ async fn collect_and_bless_lava(
     ).await;
     assert!(matches!(equipment, EquipmentMoveResult::Committed));
     assert_eq!(
-        collect_at(owner, admitted, 6 * 60).await?,
-        UseDisposition::Rejected,
-    );
-    assert_eq!(quantity(h, owner, EMPTY_FLASK).await?, 1);
-    assert_eq!(quantity(h, owner, BLUE_LAVA).await?, 0);
-    assert_eq!(stage(h).await?, 14);
-    assert_eq!(
-        collect_at(owner, admitted, 18 * 60).await?,
+        LIGHT_TEST_TIME
+            .scope(0, interact_from(owner, admitted, EMPTY_FLASK, LAVA_APPROACH, LAVA_POOL, 0))
+            .await?,
         UseDisposition::Committed,
     );
     assert_eq!(quantity(h, owner, EMPTY_FLASK).await?, 0);
     assert_eq!(quantity(h, owner, BLUE_LAVA).await?, 1);
     assert_eq!(stage(h).await?, 15);
-    assert_eq!(
-        collect_at(owner, admitted, 18 * 60).await?,
-        UseDisposition::NothingToUse,
-    );
-    assert_eq!(quantity(h, owner, BLUE_LAVA).await?, 1);
     travel(owner, admitted, NIRAL).await?;
     talk(owner, admitted, niral, 3541, "hi").await?;
     talk(owner, admitted, niral, 3542, "moon").await?;

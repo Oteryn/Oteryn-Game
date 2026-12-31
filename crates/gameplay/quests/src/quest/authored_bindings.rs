@@ -30,7 +30,6 @@ mod npc_keys;
 pub use npc_keys::native_dialogue_npcs;
 pub mod kills;
 mod progress_storage;
-mod reply_predecessor;
 mod shared_tracks;
 mod state_operations;
 pub mod task_board_use;
@@ -402,7 +401,6 @@ impl Bindings {
     pub fn attach(&self, base: &QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
         let mut normalized = self.clone();
         for quest in &mut normalized.quests {
-            super::world_callbacks::tool_outcomes::expand(quest)?;
             for stage in &mut quest.stages {
                 match &mut stage.trigger {
                     Trigger::NpcDialogue {
@@ -506,8 +504,7 @@ impl Bindings {
                 .get_mut(&quest.quest)
                 .ok_or("authored quest hash")?;
             let digest = authored_hasher(*before, base, quest);
-            let text_predecessor = reply_predecessor::previous(quest)?
-                .or_else(|| stampede_pre_refresh_binding(quest))
+            let stampede_predecessor = stampede_pre_refresh_binding(quest)
                 .map(|previous| serde_json::to_vec(&previous))
                 .transpose()
                 .map_err(|error| error.to_string())?
@@ -568,7 +565,7 @@ impl Bindings {
                     }],
                 );
             }
-            if let Some(previous) = text_predecessor {
+            if let Some(previous) = stampede_predecessor {
                 catalogue
                     .predecessors
                     .insert(quest.quest.clone(), vec![previous]);

@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::super::loader::{LoweredQuestState, QuestTextRef};
-use super::super::threatened_dreams::dialogue;
 use super::source_texts::SourceTexts;
 use super::{JournalPiece, JournalText, QuestJournal};
 
@@ -119,9 +118,10 @@ fn template(
             vec![key]
         }
         [enfeebled, frazzlemaws]
-            if reference.sha256 == dialogue::HUNT_TEMPLATE
-                && enfeebled == dialogue::SILENCER_TRACK
-                && frazzlemaws == dialogue::FRAZZLEMAW_TRACK =>
+            if reference.sha256
+                == "030435699e631a7d9fd8bd1cbbdea212192d5c4e726c39055d5e1ec83fc46965"
+                && enfeebled == "quest/u11_40/threatened_dreams/mission02/enfeebled_count"
+                && frazzlemaws == "quest/u11_40/threatened_dreams/mission02/frazzlemaws_count" =>
         {
             // Crystal data-global/lib/core/quests.lua:6250–6255 prints
             // frazzlemaws before silencers. Both admitted counters start at zero.

@@ -39,9 +39,9 @@ GROUPS = ("physical", "stack", "container", "temporal", "classification")
 # verified loot corpses add Poison Spider, Bug, Black Sheep, Cat, Roaring Lion
 # and Sibang (5974, 5990, 5994, 286, 19103, 6045) with 24 decay stages.
 # The Collector adds one exact source corpse for the carried-device callback.
-MAX_RULES, MAX_ROOTS, MAX_CHAIN, MAX_ITEMS = 32, 96, 8, 320
+MAX_RULES, MAX_ROOTS, MAX_CHAIN, MAX_ITEMS = 32, 81, 8, 280
 # Match the authored death-loot reader in gameplay dispatch.
-MAX_AUTHORED_DROP_RULES = 64
+MAX_AUTHORED_DROP_RULES = 48
 # Classic quests qualify eight additional roots and 26 additional stages.
 CLASSIC_ROOTS, CLASSIC_STAGES = 8, 26
 FROST_FLOWER_DECAY_STAGES = {28807, 28808, 28809}
@@ -291,44 +291,22 @@ def required_with_loot_scope(root, creatures, *, defer_authored=False):
 
 
 def bind_marapur_foam_stalker(creatures):
-    """Use the shared Foam Stalker body for the quest variant seen in Marapur.
-
-    Crystal 201189f8 items.xml:72786-72791 and the ordinary Foam Stalker source
-    bind the retained corpse. Global names the quest variant's spume but does not
-    publish a distinct body for it.
-    """
-    bind_shared_body(
-        creatures, "foam_stalker", "venerable_foam_stalker", 39344, "MARAPUR_FOAM_STALKER"
-    )
-
-
-def bind_furious_fire_elemental(creatures):
-    """Use the ordinary Fire Elemental body for the Repenters' summoned form.
-
-    repenters.json uses the carried tool on this fresh corpse (appearance 8136,
-    fire_elemental.lua:33 of Crystal 201189f8).
-    """
-    bind_shared_body(
-        creatures, "fire_elemental", "furious_fire_elemental", 8136, "FURIOUS_FIRE_ELEMENTAL"
-    )
-
-
-def bind_shared_body(creatures, ordinary_name, variant_name, body_item, error):
-    keys = ("oteryn:creature." + ordinary_name, "oteryn:creature." + variant_name)
+    """Use the shared Foam Stalker body for the quest variant seen in Marapur."""
+    keys = ("oteryn:creature.foam_stalker", "oteryn:creature.venerable_foam_stalker")
     profiles = {}
     for row in creatures["records"]:
         profile = row["profile"]
         key = profile["target"]["key"]
         if key in keys:
             if key in profiles:
-                raise ValueError(error + "_DUPLICATE")
+                raise ValueError("MARAPUR_FOAM_STALKER_DUPLICATE")
             profiles[key] = row
-    ordinary, variant = (profiles[key] for key in keys)
+    ordinary, venerable = (profiles[key] for key in keys)
     shared = ordinary["profile"]["data"]["profile"]["details"]["corpse_item"]
-    source_profile = variant["profile"]
+    source_profile = venerable["profile"]
     # A freshly admitted row has no attack closure yet; bind_attack_definitions
     # later copies this same root profile into it, so the corpse carries over.
-    closure = variant.get("attack_definitions")
+    closure = venerable.get("attack_definitions")
     attack_profiles = (
         []
         if closure is None
@@ -339,14 +317,17 @@ def bind_shared_body(creatures, ordinary_name, variant_name, body_item, error):
         ]
     )
     if closure is not None and len(attack_profiles) != 1:
-        raise ValueError(error + "_ATTACK_PROFILE")
+        raise ValueError("MARAPUR_FOAM_STALKER_ATTACK_PROFILE")
+    # Crystal 201189f8 items.xml:72786-72791 and the ordinary Foam Stalker
+    # source bind the retained corpse. Global names the quest variant's spume
+    # but does not publish a distinct body for it.
     details = [profile["data"]["profile"]["details"] for profile in (source_profile, *attack_profiles)]
-    if item_id(shared) != body_item or any(body.get("corpse_item") not in (None, shared) for body in details):
-        raise ValueError(error + "_CORPSE")
+    if item_id(shared) != 39344 or any(body.get("corpse_item") not in (None, shared) for body in details):
+        raise ValueError("MARAPUR_FOAM_STALKER_CORPSE")
     for body in details:
         body["corpse_item"] = shared.copy()
     if any(source_profile != attack_profile for attack_profile in attack_profiles):
-        raise ValueError(error + "_ATTACK_PROFILE")
+        raise ValueError("MARAPUR_FOAM_STALKER_ATTACK_PROFILE")
 
 
 def decay_closure(roots, xml):
@@ -720,12 +701,6 @@ def qualifications(root=ROOT, creatures=None, *, include_rat=False):
             number in roots,
             limits.get(number),
         )
-        # The dead djinn's middle stage is published with the container default of its
-        # appearance; the pinned XML names none. Every corpse owner shares that capacity.
-        if number == 4183 and records[key]["semantics"]["container"] == grizzly.source.NA:
-            records[key]["semantics"]["container"] = grizzly.source.K(
-                {"capacity": grizzly.source.K(8)}
-            )
     return Qualification(roots, records, source_capacities, ordinary_loot_only)
 
 

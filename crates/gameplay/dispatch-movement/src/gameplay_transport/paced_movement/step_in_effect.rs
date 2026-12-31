@@ -11,37 +11,50 @@ use oteryn_gameplay_foundation::foundation::condition::{ApplicationFacts, Condit
 use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Clone, Copy)]
 enum Effect {
     Heal(u64),
-    Haste { duration_ms: u32, speed_delta: i32 },
+    Haste {
+        duration_ms: u32,
+        slope: i32,
+        offset: i32,
+    },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StepInEffect<'a> {
+struct StepInEffect {
     appearance: u16,
-    reuse_key: &'a str,
+    reuse_key: &'static str,
     reuse_seconds: u32,
     effect: Effect,
     visual: u16,
-    message: &'a str,
+    message: &'static str,
 }
 
-// Tibia Fandom, Grimvale Quest/Spoiler § Obtaining the Liquid Silver Trap
-// supplies effects and text. Crystal 201189f8 movements_strangely_glowing_mark.lua
-// supplies appearance bindings, visuals and independent reuse deadlines.
-// Invalid embedded content is a build defect. Never load a partial rule set.
-#[allow(clippy::expect_used)]
-static RULES: std::sync::LazyLock<Vec<StepInEffect<'static>>> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/items/step-in-effects.json"
-    ))
-    .expect("invalid embedded step-in effects")
-});
+// Crystal 201189f8 and Canary 47dfd51f, grimvale/movements_strangely_glowing_mark.lua:1–35.
+const RULES: &[StepInEffect] = &[
+    StepInEffect {
+        appearance: 22076,
+        reuse_key: "grimvale-glowing-mark-heal",
+        reuse_seconds: 60,
+        effect: Effect::Heal(200),
+        visual: 15,
+        message: "The glowing mark restores your health.",
+    },
+    StepInEffect {
+        appearance: 22077,
+        reuse_key: "grimvale-glowing-mark-haste",
+        reuse_seconds: 60,
+        effect: Effect::Haste {
+            duration_ms: 22_000,
+            slope: 700,
+            offset: -56,
+        },
+        visual: 13,
+        message: "The glowing mark changes your speed.",
+    },
+];
 
-impl StepInEffect<'static> {
+impl StepInEffect {
     fn successor(
         &self,
         current: &PlayerSpellState,
@@ -52,13 +65,11 @@ impl StepInEffect<'static> {
             Effect::Heal(amount) => current.after_health_gain(amount).map(|(next, _)| next),
             Effect::Haste {
                 duration_ms,
-                speed_delta,
+                slope,
+                offset,
             } => {
                 let revision = current.revision().checked_add(1)?;
                 let mut next = current.clone();
-                // Spell haste computes total speed as a * (base - 40) + b.
-                // A unit slope cancels the base when the store derives the delta.
-                let offset = speed_delta.checked_add(40)?;
                 let definition = ConditionDefinition::new(
                     self.reuse_key,
                     1,
@@ -66,8 +77,8 @@ impl StepInEffect<'static> {
                         paralysis: false,
                         duration_ms,
                         range: SpeedRange {
-                            a_min: 1000,
-                            a_max: 1000,
+                            a_min: slope,
+                            a_max: slope,
                             b_min: offset,
                             b_max: offset,
                         },
@@ -239,7 +250,7 @@ mod tests {
         let max = state.character_facts().max_health;
         state.health = 1;
         let healed = RULES[0].successor(&state, 1, [1; 32]).ok_or("heal")?;
-        assert_eq!(healed.health, 251);
+        assert_eq!(healed.health, 201);
         state.health = max - 1;
         let healed = RULES[0].successor(&state, 1, [1; 32]).ok_or("heal")?;
         assert_eq!(healed.health, max);
@@ -248,9 +259,12 @@ mod tests {
             .ok_or("full health")?;
         assert_eq!(healed, full);
         let hasted = RULES[1].successor(&healed, 3, [1; 32]).ok_or("haste")?;
-        assert_eq!(hasted.conditions.active_speed_delta(22_000_002), 90);
-        assert_eq!(hasted.conditions.active_speed_delta(60_000_002), 90);
-        assert_eq!(hasted.conditions.active_speed_delta(60_000_003), 0);
+        let base = i64::from(healed.owned_base_speed());
+        assert_eq!(
+            hasted.conditions.active_speed_delta(22_000_002),
+            (7 * (base - 40) - 560) / 10 - base
+        );
+        assert_eq!(hasted.conditions.active_speed_delta(22_000_003), 0);
         Ok(())
     }
 }

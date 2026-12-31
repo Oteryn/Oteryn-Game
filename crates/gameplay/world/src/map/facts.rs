@@ -63,9 +63,11 @@ pub use source_container_capacity::captured_source_capacity;
 mod source_containers;
 pub use source_containers::CapturedMapItem;
 
+mod creature_race;
 mod creature_visuals;
 mod feroxa_map_phases;
 mod flat_ground_push;
+pub use creature_race::CreatureRace;
 pub use creature_visuals::{CreatureMeleeDamage, CreatureVisualCue, CreatureVisualKind};
 mod quest_callbacks;
 mod world_change_phases;

@@ -1,7 +1,6 @@
 //! Core part of `gameplay_transport::chat_intent`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 pub mod cake_speech;
-mod dismissal;
 pub mod egress_acceptance;
 pub mod host;
 pub mod item_actions;
@@ -33,6 +32,8 @@ use crate::durability::character_authority::CharacterAuthorityError;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
+use crate::foundation::MovementFacing;
+use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::AdmissionOwners;
 use host::NpcTalkBook;
 use oteryn_protocol_oteryn::chat::ChatDisposition;
@@ -55,6 +56,22 @@ use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
+
+/// The way an NPC at `from` looks at a customer at `to`: a diagonal turns it north or south.
+fn facing_towards(from: MovementLocalPosition, to: MovementLocalPosition) -> MovementFacing {
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    if dx.abs() > dy.abs() {
+        if dx > 0 {
+            MovementFacing::East
+        } else {
+            MovementFacing::West
+        }
+    } else if dy < 0 {
+        MovementFacing::North
+    } else {
+        MovementFacing::South
+    }
+}
 
 /// The result of an intent that changes nothing.
 pub const fn result(disposition: ChatDisposition) -> ChatIntentResult {
@@ -120,7 +137,6 @@ pub struct ChatSession {
     /// When the session joined its NPC's customer queue: the newest customer has the highest
     /// (NPC-TALK-2, NPC-BEHAVIOUR-0 §7).
     pub joined: u64,
-    dismissal: Option<(u64, tokio::time::Instant)>,
     /// The walk-away lines of the conversations moves closed, oldest first, for the next domain 7
     /// payload.
     walked_away: Vec<String>,
@@ -291,7 +307,6 @@ impl ChatRuntime {
                 relay_wake: Arc::new(tokio::sync::Notify::new()),
                 engaged: None,
                 joined: 0,
-                dismissal: None,
                 walked_away: Vec::new(),
                 npc_service: false,
                 female_npc_speaker: false,
@@ -549,7 +564,7 @@ impl ChatRuntime {
         self.sessions
             .lock()
             .ok()
-            .and_then(|sessions| sessions.get(&session).and_then(ChatSession::focus))
+            .and_then(|sessions| sessions.get(&session).and_then(|entry| entry.engaged))
     }
 
     /// Ends the conversation of `session` when it is held with `npc`.
@@ -558,7 +573,7 @@ impl ChatRuntime {
             return false;
         };
         match sessions.get_mut(&session) {
-            Some(entry) if entry.focus() == Some(npc) => {
+            Some(entry) if entry.engaged == Some(npc) => {
                 entry.engaged = None;
                 true
             }
@@ -575,7 +590,6 @@ impl ChatRuntime {
     ) -> Option<R> {
         let mut sessions = self.sessions.lock().ok()?;
         let entry = sessions.get_mut(&session)?;
-        entry.engaged = entry.focus();
         let prior = entry.engaged;
         let result = step(&mut entry.engaged);
         if let Some(npc) = entry.engaged
@@ -595,15 +609,36 @@ impl ChatRuntime {
     }
 
     /// The newest customer of `npc`, the tail of its queue: the one the NPC faces
-    /// (NPC-BEHAVIOUR-0 §7; GAME-AI reads it to turn the NPC).
-    #[allow(dead_code, reason = "GAME-AI reads it to turn the NPC (NPC-ACTOR-1)")]
+    /// (NPC-BEHAVIOUR-0 §7).
     pub fn newest_customer(&self, npc: ExactActorRef) -> Option<GameSessionId> {
         let sessions = self.sessions.lock().ok()?;
         sessions
             .iter()
-            .filter(|(_, entry)| entry.focus() == Some(npc))
+            .filter(|(_, entry)| entry.engaged == Some(npc))
             .max_by_key(|(_, entry)| entry.joined)
             .map(|(session, _)| *session)
+    }
+
+    /// Turns the NPC towards `session` when that is its newest customer (NPC-BEHAVIOUR-0 §7).
+    /// Cosmetic: a house hireling or a stale position leaves the NPC as it stands.
+    pub fn face_newest_customer(&self, runtime: &mut ChannelRuntimeV1, session: GameSessionId) {
+        let Some(npc) = self.engaged(session) else {
+            return;
+        };
+        if self.newest_customer(npc) != Some(session) {
+            return;
+        }
+        let Ok(Some((_, customer))) = runtime.positioned_player_for_session(session) else {
+            return;
+        };
+        let mut positions = runtime.borrow_movement_position();
+        let Ok(standing) = positions.read(npc) else {
+            return;
+        };
+        let facing = facing_towards(standing.position(), customer.position());
+        if standing.facing() != Some(facing) {
+            let _ = positions.commit_turn(standing, facing);
+        }
     }
 
     /// Reads the actual customer queue while `consume` runs synchronously. `None` means
@@ -617,7 +652,7 @@ impl ChatRuntime {
     ) -> Option<R> {
         let sessions = self.sessions.lock().ok()?;
         Some(consume(
-            sessions.values().any(|entry| entry.focus() == Some(npc)),
+            sessions.values().any(|entry| entry.engaged == Some(npc)),
         ))
     }
 
@@ -630,7 +665,7 @@ impl ChatRuntime {
             .map(|sessions| {
                 sessions
                     .iter()
-                    .filter(|(_, entry)| entry.focus() == Some(npc))
+                    .filter(|(_, entry)| entry.engaged == Some(npc))
                     .map(|(session, _)| *session)
                     .collect::<Vec<_>>()
             })
@@ -709,7 +744,7 @@ impl ChatRuntime {
             return false;
         };
         match sessions.get_mut(&session) {
-            Some(entry) if entry.focus() == Some(npc) => {
+            Some(entry) if entry.engaged == Some(npc) => {
                 entry.engaged = None;
                 if let Some(line) = line.filter(|line| !line.is_empty()) {
                     let rendered = oteryn_gameplay_npc::quest_greetings::render_player_name(
@@ -942,7 +977,7 @@ pub fn crowded(
 ) -> bool {
     let others = sessions
         .iter()
-        .filter(|(id, entry)| **id != session && entry.focus() == Some(npc))
+        .filter(|(id, entry)| **id != session && entry.engaged == Some(npc))
         .count();
     others >= MAX_OPEN_CONVERSATIONS_PER_NPC as usize
 }

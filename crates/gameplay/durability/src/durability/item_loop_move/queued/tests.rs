@@ -348,28 +348,6 @@ fn an_item_with_a_running_clock_is_left_to_its_transaction() {
 }
 
 /// `item` as another player just left it on the cell of [`onto_the_ground`].
-#[test]
-fn an_item_that_can_break_is_left_to_its_transaction() {
-    for key in ["oteryn:item.tibia.i227", "oteryn:item.tibia.i21208"] {
-        let mut inventory = carried();
-        let backpack = inventory.backpack.as_mut().expect("backpack");
-        let entry = backpack
-            .entries
-            .iter_mut()
-            .find(|entry| entry.item.item_instance_id == id(4))
-            .expect("item");
-        entry.item.quantity = 1;
-        entry.item.definition.production_key = key.into();
-        entry.item.definition.revision_ref = "definition-r1".into();
-        for request in [into(4, None, 2), onto_the_ground(4, None)] {
-            assert!(
-                matches!(plan(&inventory, &request, None), CarriedMove::NotFromMemory),
-                "{key}"
-            );
-        }
-    }
-}
-
 fn lying(item: InventoryItem) -> Arc<LoopGroundItem> {
     let world = crate::foundation::WorldId::decode(&id(240)).expect("world");
     let scope = crate::foundation::RuntimeScopeRefV1::channel(

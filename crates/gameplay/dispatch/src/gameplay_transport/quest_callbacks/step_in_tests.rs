@@ -335,20 +335,12 @@ const GUARDED_TELEPORT_GATES: &[(&str, Position)] = &[
         position(33570, 31444, -10),
     ),
     (
-        "oteryn:quest-callback/grave-danger-zelos-lever-access",
-        position(32174, 31916, -8),
-    ),
-    (
         "oteryn:quest-callback/secret-library-main-descent",
         position(32672, 32736, -11),
     ),
     (
         "oteryn:quest-callback/secret-library/asura-gallery-return",
         position(32886, 32772, -9),
-    ),
-    (
-        "oteryn:quest-callback/secret-library/asura-lily",
-        position(32818, 32780, -11),
     ),
     (
         "oteryn:quest-callback/secret-library/museum-entry",

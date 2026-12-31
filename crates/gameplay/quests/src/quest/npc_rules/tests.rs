@@ -1179,13 +1179,9 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // Blood Brothers adds 5 absent and 26 zero defaults, Shadows of Yalahar 6 and 22.
     // Explorer Brooch, Markwin and Pits of Inferno add one absent default each.
     // Bounac Guard and Shattered Isles Tavern add two zeroes each, Bigfoot's Burden one.
-    // The joined quest lanes add two absent and five zero defaults.
     assert_eq!(
         defaults,
-        BTreeMap::from([
-            (-1, 220 + 5 + 2 + 1 + 14 + 2),
-            (0, 104 + 10 + 3 + 2 + 1 + 53 + 5)
-        ])
+        BTreeMap::from([(-1, 220 + 5 + 2 + 1 + 14), (0, 104 + 10 + 3 + 2 + 1 + 53)])
     );
     let postman = runtime
         .programs()
@@ -1646,13 +1642,9 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // Blood Brothers adds 5 absent and 26 zero defaults, Shadows of Yalahar 6 and 22.
     // Explorer Brooch, Markwin and Pits of Inferno add one absent default each.
     // Bounac Guard and Shattered Isles Tavern add two zeroes each, Bigfoot's Burden one.
-    // The joined quest lanes add two absent and five zero defaults.
     assert_eq!(
         defaults,
-        BTreeMap::from([
-            (-1, 220 + 5 + 2 + 1 + 14 + 2),
-            (0, 104 + 10 + 3 + 2 + 1 + 53 + 5)
-        ])
+        BTreeMap::from([(-1, 220 + 5 + 2 + 1 + 14), (0, 104 + 10 + 3 + 2 + 1 + 53)])
     );
     for program in NpcRuleCatalog::embedded()
         .map_err(|e| e.to_string())?

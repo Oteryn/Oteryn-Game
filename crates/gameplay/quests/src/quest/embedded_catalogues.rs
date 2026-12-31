@@ -51,10 +51,7 @@ pub(super) fn check() -> Result<(), String> {
     )?;
     present(
         "threatened-dreams.json",
-        threatened_dreams::reply(
-            threatened_dreams::ALKESTIOS,
-            threatened_dreams::dialogue::ALKESTIOS_BOOK,
-        ),
+        threatened_dreams::reply(threatened_dreams::ALKESTIOS, 63),
     )?;
     // Built in code and from a plain list: only read here before play needs them.
     task_board::full::master_creatures();

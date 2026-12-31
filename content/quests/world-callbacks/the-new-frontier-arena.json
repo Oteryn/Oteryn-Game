@@ -26,23 +26,16 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-          "minimum": 25,
+          "minimum": 15,
           "maximum": 25,
-          "set": 25,
+          "set": 15,
           "preserve": true
         },
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission09_1",
-          "minimum": 1,
+          "minimum": -1,
           "maximum": 1,
           "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission09/arena_door",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
         }
       ],
       "offerings": [],
@@ -313,9 +306,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-          "minimum": 24,
+          "minimum": 15,
           "maximum": 27,
-          "set": 24,
+          "set": 15,
           "preserve": true
         }
       ],
@@ -360,9 +353,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-          "minimum": 24,
+          "minimum": 15,
           "maximum": 27,
-          "set": 24,
+          "set": 15,
           "preserve": true
         }
       ],

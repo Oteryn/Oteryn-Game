@@ -25,12 +25,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         command: UseCommand,
         map: &BundleMap,
         target: &MapObjectTarget<()>,
-        tool: Option<([u8; 16], &str)>,
+        selected_item: Option<[u8; 16]>,
     ) -> Option<UseOutcome> {
         let at = target.pos;
         let z = u16::from(at.floor.unsigned_abs());
-        let mould = vintage::mould(at.x, at.y, z);
-        if !mould && !vintage::vat(at.x, at.y, z) {
+        if !vintage::mould(at.x, at.y, z) {
             return None;
         }
         let tile = map.overlay.base().tile(at.x, at.y, at.floor)?;
@@ -41,43 +40,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .filter(|(_, depth)| **depth == 0)
             .nth(usize::from(target.ordinal))?
             .0;
-        let appearance = map.facts.base_entry(at, target.ordinal, *id)?.appearance_id;
-        let (selected_item, definition) = tool?;
-        let cell = [at.x, at.y, z];
-        let placement = target.placement_key;
-        let (action, source) = if mould {
-            if appearance != CELLAR_GATES.mould || definition != vintage::BERRIES {
-                return None;
-            }
-            (
-                Action::Deposit,
-                Source::Mould {
-                    cell,
-                    placement,
-                    selected_item: Some(selected_item),
-                },
-            )
-        } else {
-            (
-                vintage::supply_action(appearance, definition)?,
-                Source::Supply {
-                    cell,
-                    placement,
-                    appearance,
-                    selected_item,
-                },
-            )
-        };
+        if map.facts.base_entry(at, target.ordinal, *id)?.appearance_id != CELLAR_GATES.mould {
+            return None;
+        }
         // A character outside this year's world event may still work the mould for the quest.
         // A busy holder is not an answer: both reads wait for it within the command window.
         let budget =
             oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget::for_command(
                 self.root,
             );
-        if mould
-            && let Ok(Some(fence)) = self
-                .current_quest_fence_within(&budget, command.game_session_id)
-                .await
+        if let Ok(Some(fence)) = self
+            .current_quest_fence_within(&budget, command.game_session_id)
+            .await
             && matches!(
                 budget
                     .retry_durability("vintage_cellar_admitted", || self
@@ -97,13 +71,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             if from.floor != at.floor || from.x.abs_diff(at.x) > 1 || from.y.abs_diff(at.y) > 1 {
                 return Some(UseDisposition::TooFar);
             }
+            let source = Source::Mould {
+                cell: [at.x, at.y, z],
+                placement: target.placement_key,
+                selected_item,
+            };
             let request = CommandRef::new(session, CommandId::new(command.command_id).ok()?);
             let committed = self
                 .work_vintage(
                     &permit,
                     actor,
                     expected,
-                    (request, action, source),
+                    (request, Action::Deposit, source),
                     command.item_fence,
                 )
                 .await;
@@ -225,7 +204,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 return false;
             };
             if runtime.read_actor_position(actor) != Ok(expected)
-                || (action == Action::Tread && !vintage::clear_for_treading(&runtime))
                 || states.is_dead(actor)
                 || !states.spell_idle(&runtime, actor, session)
                 || !self.states.player_trades.physical_service(session)

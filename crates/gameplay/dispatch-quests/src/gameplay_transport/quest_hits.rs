@@ -4,7 +4,6 @@ use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::quest_state::QuestTransitionOutcome;
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use std::sync::Arc;
-mod phase_hits;
 
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     pub async fn drain_native_quest_hits(&self) -> bool {
@@ -14,9 +13,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     pub async fn drain_native_quest_hits_typed(
         &self,
     ) -> Result<bool, crate::durability::HolderBusy> {
-        if !self.drain_phase_hits().await? {
-            return Ok(false);
-        }
         let pending = {
             let attack = self.states.attack.lock().await;
             let Ok(cache) = attack.kills().1.lock() else {

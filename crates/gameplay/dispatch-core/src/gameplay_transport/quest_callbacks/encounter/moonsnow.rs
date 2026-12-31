@@ -1,7 +1,5 @@
 //! Core part of `gameplay_transport::quest_callbacks::encounter::moonsnow`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-mod portals;
-
 use super::*;
 
 #[test]
@@ -14,7 +12,6 @@ fn fiddle_area_is_ordered() {
 pub struct MoonsnowContent {
     #[serde(rename = "source")]
     _source: &'static str,
-    pub portal: u16,
     pub flock_cells: [(i32, i32); 8],
     pub jaracal: &'static str,
     pub corridor_x: (i32, i32),
@@ -57,7 +54,6 @@ pub struct Attempt {
     pub boss: ExactActorRef,
     initial_birds: [ExactActorRef; 2],
     birds_due: u64,
-    wave: portals::Wave,
     pub escape_open: bool,
 }
 
@@ -88,7 +84,6 @@ impl Attempt {
             boss,
             initial_birds: [first, second],
             birds_due: now.saturating_add(FLOCK.flock_delay_us),
-            wave: portals::Wave::default(),
             escape_open: false,
         })
     }
@@ -111,11 +106,11 @@ impl Attempt {
         runtime: &mut ChannelRuntimeV1,
         creatures: &mut Vec<ExactActorRef>,
         now: u64,
-        map: &BundleMap,
     ) -> bool {
-        if !runtime.moonsnow_first_life(self.boss) {
+        if self.birds_due > now || !runtime.moonsnow_first_life(self.boss) {
             return false;
         }
+        self.birds_due = now.saturating_add(FLOCK.flock_delay_us);
         creatures.retain(|actor| runtime.contains_live_creature(*actor));
         let living = creatures
             .iter()
@@ -124,12 +119,6 @@ impl Attempt {
             })
             .count();
         let capacity = FLOCK.flock_limit.saturating_sub(living);
-        if now < self.birds_due {
-            self.wave.open(map, runtime, capacity);
-            return false;
-        }
-        self.birds_due = now.saturating_add(FLOCK.flock_delay_us);
-        let unsealed = self.wave.resolve(map);
         let Ok(policy) = runtime.companion_policy(FLOCK.jaracal) else {
             return false;
         };
@@ -138,10 +127,7 @@ impl Attempt {
             return false;
         }
         let before = creatures.len();
-        for ((x, y), open) in FLOCK.flock_cells.into_iter().zip(unsealed) {
-            if !open {
-                continue;
-            }
+        for (x, y) in FLOCK.flock_cells {
             if creatures.len() - before == capacity {
                 break;
             }

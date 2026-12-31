@@ -181,7 +181,6 @@ pub(super) enum Case {
     FullNoCollectRetry,
     Forgemaster,
     ForgemasterChoices { policy: ForgemasterAccessPolicy },
-    MinimumCapacity,
     Weight,
     DemonBoots,
     DemonHelmet,
@@ -239,21 +238,6 @@ pub(super) fn catalogue_scenario(
         None,
         false,
         None,
-    )
-}
-
-pub(super) fn check_minimum_capacity(
-    chest: &super::quest_catalogue_chests_fixtures::CatalogueChest,
-    activation: &super::quest_catalogue_chests_fixtures::CatalogueActivation,
-    world: &crate::map::boot::BundleWorld,
-) -> TestResult {
-    scenario_case(
-        Case::MinimumCapacity,
-        Some(chest),
-        Some(activation),
-        None,
-        false,
-        Some(world),
     )
 }
 
@@ -328,7 +312,7 @@ fn scenario_case(
     retained: Option<&crate::map::boot::BundleWorld>,
 ) -> TestResult {
     let (claim, chest, unique, root_key, expected) = match case {
-        Case::Catalogue | Case::MinimumCapacity => {
+        Case::Catalogue => {
             let chest = catalogue.ok_or("catalogue chest")?;
             (
                 chest.claim.as_str(),
@@ -1281,7 +1265,7 @@ fn scenario_case(
             owner.clock_origin
         };
         let full = matches!(case, Case::Full | Case::FullNoCollectRetry);
-        if full || matches!(case, Case::Weight | Case::MinimumCapacity) {
+        if full || matches!(case, Case::Weight) {
             // Establish real durable before-state through the existing leaf
             // owner. The tested action remains the literal native chest USE.
             let backpack = generation_item_facts(native, &template.definition).map_err(debug)?;
@@ -1322,11 +1306,8 @@ fn scenario_case(
                 let coin_weight = u64::from(coin.weight.ok_or("native coin weight")?);
                 assert!(plate_weight > 0 && helmet_weight > 0 && platinum_weight > 0);
                 assert!(coin_weight > 0 && child_weight > 0);
-                let minimum_only = matches!(case, Case::MinimumCapacity);
                 let budget = capacity
-                    .checked_sub(
-                        backpack_weight + root_weight + if minimum_only { child_weight } else { 0 },
-                    )
+                    .checked_sub(backpack_weight + root_weight)
                     .ok_or("capacity for root")?;
                 let plates = budget / plate_weight;
                 let budget = budget % plate_weight;
@@ -1343,14 +1324,10 @@ fn scenario_case(
                     + coins * coin_weight;
                 assert!(carried <= capacity, "the before-state itself must fit");
                 assert!(carried + root_weight <= capacity, "the empty root must fit");
-                if minimum_only {
-                    assert_eq!(carried + root_weight + child_weight, capacity);
-                } else {
-                    assert!(
-                        carried + root_weight + child_weight > capacity,
-                        "only including the actual source children must cause refusal"
-                    );
-                }
+                assert!(
+                    carried + root_weight + child_weight > capacity,
+                    "only including the actual source children must cause refusal"
+                );
                 let maximum = match coin.stack {
                     crate::durability::item_transfer::ItemStackClass::Stackable {
                         proven_maximum: Some(maximum),

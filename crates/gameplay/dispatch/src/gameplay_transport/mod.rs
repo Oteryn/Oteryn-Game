@@ -302,7 +302,6 @@ mod vocation_choice;
 mod weapon_charge;
 pub mod weapon_proficiency;
 mod wire_position;
-pub mod world_change_reward;
 mod world_event;
 mod world_login_info;
 mod world_map;

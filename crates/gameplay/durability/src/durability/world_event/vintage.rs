@@ -1,8 +1,4 @@
 //! Annual Autumn Vintage bindings for the shared production owner.
-mod participation;
-mod pests;
-pub use pests::clear_for_treading;
-mod supplies;
 use super::production::{Action as ProductionAction, Phase, Production, Rules, Supply};
 use super::*;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
@@ -16,8 +12,6 @@ use oteryn_gameplay_quests::quest::npc_rules::{NpcRuleEffect, NpcRulePlan};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
-pub(crate) use supplies::can_collect;
-pub use supplies::{supply_action, tools};
 
 oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/npcs/vintage.json"),
     event: Key,
@@ -57,17 +51,11 @@ struct Vintage {
     floor: u16,
     vat_x: [u16; 2],
     vat_y: [u16; 2],
-    vat_appearances: Vec<u16>,
-    pest: String,
-    sugar: oteryn_gameplay_quests::quest::world_callbacks::ItemOnTarget,
-    water: oteryn_gameplay_quests::quest::world_callbacks::ItemOnTarget,
     month: i32,
     cycles: [(i32, i32, i32); 2],
     bonus_days: i64,
     daily_limit: i64,
     admission_berries: i64,
-    participation_years: u16,
-    participation_achievement: String,
     load: u16,
     treads: u16,
     interruptions: [(u16, Supply); 2],
@@ -141,7 +129,6 @@ impl Action {
     fn debit(self) -> Option<&'static str> {
         match self {
             Self::Deposit => Some(BERRIES),
-            Self::Sugar => Some(&VINTAGE.sugar.item),
             _ => None,
         }
     }
@@ -168,12 +155,6 @@ pub enum Source {
         cell: [u16; 3],
         placement: u64,
         selected_item: Option<[u8; 16]>,
-    },
-    Supply {
-        cell: [u16; 3],
-        placement: u64,
-        appearance: u16,
-        selected_item: [u8; 16],
     },
     Vat {
         cell: [u16; 3],
@@ -202,7 +183,6 @@ impl Handover {
 
     pub(crate) fn cause(&self) -> QuestCause {
         match self.source {
-            Source::Supply { .. } => QuestCause::Use(self.command),
             Source::Vat { .. } => QuestCause::Step(self.command),
             _ => QuestCause::Command(self.command),
         }
@@ -216,24 +196,13 @@ impl Handover {
             } => {
                 identity != [0; 16]
                     && generation > 0
-                    && matches!(self.action, Action::Join | Action::Ship | Action::Claim)
+                    && !matches!(self.action, Action::Tread | Action::Deposit)
             }
             Source::Mould {
                 cell: [x, y, z],
                 placement,
                 ..
             } => placement > 0 && mould(x, y, z) && self.action == Action::Deposit,
-            Source::Supply {
-                cell: [x, y, z],
-                placement,
-                appearance,
-                ..
-            } => {
-                placement > 0
-                    && vat(x, y, z)
-                    && VINTAGE.vat_appearances.contains(&appearance)
-                    && matches!(self.action, Action::Sugar | Action::Water)
-            }
             Source::Vat { cell: [x, y, z] } => vat(x, y, z) && self.action == Action::Tread,
         }
     }
@@ -406,9 +375,6 @@ pub(crate) async fn apply(
         state
     };
 
-    if action == Action::Water && !supplies::pour(tx, fence, input).await? {
-        return Ok(false);
-    }
     if let Some(key) = action.debit() {
         let plan = NpcRulePlan {
             quest: QUEST.into(),
@@ -429,10 +395,8 @@ pub(crate) async fn apply(
                 optional: false,
             }],
         };
-        let selected_item = match input.source {
-            Source::Mould { selected_item, .. } => selected_item,
-            Source::Supply { selected_item, .. } => Some(selected_item),
-            _ => return Ok(false),
+        let Source::Mould { selected_item, .. } = input.source else {
+            return Ok(false);
         };
         if !quest_world_callback::consume_npc_inputs(
             tx,
@@ -456,9 +420,6 @@ pub(crate) async fn apply(
         .bind(&request.transition_key).bind(epoch.to_string())
         .bind(i32::try_from(state.batch_number).map_err(|_| DurabilityError::InvalidStoredState)?)
         .bind(action.name()).execute(&mut **tx).await?;
-    if action == Action::Deposit {
-        participation::credit(tx, fence, input.command).await?;
-    }
     sqlx::query("UPDATE game_world_production SET state=$4 WHERE world_id=encode($1,'hex')::uuid AND event_key=$2 AND cycle=$3")
         .bind(id).bind(EVENT).bind(cycle).bind(sqlx::types::Json(next)).execute(&mut **tx).await?;
     Ok(true)

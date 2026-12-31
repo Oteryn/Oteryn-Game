@@ -19,7 +19,6 @@ use sqlx::Row;
 use std::collections::BTreeSet;
 
 mod milestones;
-mod notice;
 pub(super) mod discovery;
 mod respawn;
 mod raid_warnings;
@@ -57,7 +56,6 @@ pub struct CyclopediaCommit {
     pub bytes: Vec<u8>,
     /// True only when this invocation committed a newly discovered subarea.
     pub discovered_now: bool,
-    pub area_notice: Option<&'static str>,
 }
 
 pub trait CyclopediaPremiumGate: Sync {
@@ -75,7 +73,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         request: MapRequest,
         gate: &G,
-    ) -> Result<(u64, Vec<u8>, bool, Option<&'static str>), CharacterProgressionError> {
+    ) -> Result<(u64, Vec<u8>, bool), CharacterProgressionError> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
@@ -115,7 +113,7 @@ impl DurabilityRoot {
             }
             if let Some(row) = receipt {
                 if row.try_get::<Vec<u8>,_>("binding")? != request.binding { return Ok(Err(CharacterProgressionError::ConflictingOccurrence)); }
-                return Ok(Ok((root.revision,row.try_get("result")?,false,None)));
+                return Ok(Ok((root.revision,row.try_get("result")?,false)));
             }
             // A pending reset holds admission's relation fence; active epoch and bundle must
             // still match this boot. No client value chooses either.
@@ -134,14 +132,13 @@ impl DurabilityRoot {
             let was_discovered=current.discovered;
             let outcome=area.apply(current,request.action,&request.pool,request.at,false,&request.occurrence);
             let current=progress.subareas.get(&subarea).ok_or(DurabilityError::InvalidStoredState)?;
-            let completion = progress.completion(&request.milestone_subareas);
-            let percent = completion.area(request.area).percent();
+            let percent=progress.completion(&request.milestone_subareas).area(request.area).percent();
             let changed = match outcome {
                 Ok(changed)=>changed,
                 Err(reason)=> {
                     let code=match reason { MapRefusal::Invalid=>1, MapRefusal::PremiumRequired=>2, MapRefusal::AlreadyDiscovered=>3, MapRefusal::NoExploration=>4, MapRefusal::InsufficientPool=>5 };
                     let pool=storage::pool(&mut tx,world,request.bundle,request.area).await?;
-                    return Ok(Ok((root.revision,projection(code,root.revision,current,pool,improved,&request,percent)?,false,None)));
+                    return Ok(Ok((root.revision,projection(code,root.revision,current,pool,improved,&request,percent)?,false)));
                 }
             };
             // On prepared days, the gold owner locks root, coins and bank before the area pool.
@@ -152,7 +149,7 @@ impl DurabilityRoot {
                     let bytes=projection(7,root.revision,current,pool,improved,&request,percent)?;
                     storage::save(&mut tx,&fence,&request,&progress,false,0,pool,pool,&bytes).await?;
                     tx.commit(deadline).await?;
-                    return Ok(Ok((root.revision,bytes,false,None)));
+                    return Ok(Ok((root.revision,bytes,false)));
                 }
                 let Some(change)=request.fee.clone() else { return Ok(Err(CharacterProgressionError::InvalidInput)); };
                 let fee=FeeBurnRequest { cause:FeeBurnCause::AreaDonation {world:fence.runtime_scope.world_id(),area:request.area,occurrence:request.occurrence},fee_gold_units:u64::from(amount),transaction_id:request.transaction,event_id:request.event,occurred_at_unix_ms:request.now,server_build_id:crate::durability::character_authority::SERVER_BUILD_ID.into(),change };
@@ -161,7 +158,7 @@ impl DurabilityRoot {
                     Ok(FeeBurnOutcome::AlreadyBurned(_))=>return Err(DurabilityError::InvalidStoredState),
                     Err(FeeBurnError::InsufficientFunds|FeeBurnError::ChangeDoesNotFit|FeeBurnError::CapacityExceeded)=> {
                         let pool=storage::pool(&mut tx,world,request.bundle,request.area).await?;
-                        return Ok(Ok((root.revision,projection(6,root.revision,current,pool,improved,&request,percent)?,false,None)));
+                        return Ok(Ok((root.revision,projection(6,root.revision,current,pool,improved,&request,percent)?,false)));
                     }
                     Err(FeeBurnError::Unavailable(e))=>return Err(e),
                     Err(_)=>return Ok(Err(CharacterProgressionError::InvalidInput)),
@@ -186,12 +183,7 @@ impl DurabilityRoot {
             }
             tx.commit(deadline).await?;
             let discovered_now=request.action == MapAction::Find && !was_discovered && current.discovered;
-            let area_notice = if discovered_now && request.milestone_subareas.contains(&(request.area,subarea)) {
-                notice::for_area(&completion, request.area)
-            } else {
-                None
-            };
-            Ok(Ok((revision,bytes,discovered_now,area_notice)))
+            Ok(Ok((revision,bytes,discovered_now)))
         })).await?
     }
 }

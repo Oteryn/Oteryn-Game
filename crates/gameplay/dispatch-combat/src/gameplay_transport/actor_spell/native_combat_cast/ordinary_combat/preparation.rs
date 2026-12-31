@@ -1039,7 +1039,6 @@ pub async fn prepare_inner(
     };
     world.tiles.extend(carnage);
     Ok(PreparedNativeCombatCast {
-        field_removal: None,
         shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),

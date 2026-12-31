@@ -71,10 +71,6 @@ fn katana_scene_closes_with_source_doorway_evacuation() -> Result<(), String> {
         .find(|callback| callback.key == "oteryn:quest-callback/katana-hidden-lever")
         .ok_or("Katana lever")?;
     let scene = callback.effects.scene.as_ref().ok_or("Katana scene")?;
-    assert!(scene.direct_close);
-    let mut broken = scene.clone();
-    broken.close[0].passable = Some(true);
-    assert!(!super::scene::valid_scene(callback, &broken));
     let doorway = Position {
         x: 32177,
         y: 32148,
@@ -288,26 +284,6 @@ fn beregar_fenced_scenes_load_with_material_debits_and_exact_native_selectors() 
         unfenced.requires_world_admission = false;
         assert!(!effects::valid(&unfenced));
     }
-    for key in ["/load", "/unload", "/ignite"] {
-        let tool = find(key)?;
-        assert!(tool.requires_world_admission && tool.requires_durable_commit());
-        assert!(gated_binding(tool)?.is_some());
-    }
-    let mut pump = find("/pump")?.clone();
-    let machine = pump
-        .effects
-        .scene
-        .as_mut()
-        .and_then(|s| s.machine.as_mut())
-        .ok_or("pump")?;
-    let stage = machine
-        .targets
-        .iter_mut()
-        .find(|t| !t.actions.is_empty())
-        .ok_or("engine")?;
-    // No stage may have two successors, even on a repeated footstep.
-    stage.actions.push(stage.actions[0]);
-    assert!(!effects::valid(&pump));
     let collapse = find("bridge-crossing")?;
     let evacuation = &collapse
         .effects
@@ -396,14 +372,6 @@ fn outlaw_camp_power_scenes_require_distinct_cells_and_a_guarded_conversion() ->
     let movement = scene.ground_move.as_mut().ok_or("missing ring movement")?;
     assert_ne!(movement.from.floor, movement.to.floor);
     let landing = movement.to;
-    assert_eq!(
-        transfer
-            .effects
-            .magic
-            .as_ref()
-            .and_then(|magic| magic.position),
-        Some(movement.from)
-    );
     movement.to = movement.from;
     assert!(!super::scene::valid_scene(transfer, &scene));
 
@@ -430,7 +398,6 @@ fn outlaw_camp_power_scenes_require_distinct_cells_and_a_guarded_conversion() ->
     assert!(loaded.catalogue().transition(&burn.key).is_some());
     let scene = burn.effects.scene.as_ref().ok_or("missing burn scene")?;
     assert!(scene.ground_conversion);
-    assert!(scene.idle_turn);
     assert_eq!(burn.offerings[0].position, landing);
     assert!(
         scene

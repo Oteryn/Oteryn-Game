@@ -523,8 +523,6 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
     if railway:
         beregar = json.loads((root / "content/quests/world-callbacks/beregar-railway.json").read_bytes())
         beregar_inputs = {key for callback in beregar["callbacks"] for key in callback_items(callback)}
-        # The Writing provider already qualifies the document of the tunnelling guide.
-        beregar_inputs.discard("oteryn:item.tibia.i2832")
         keys.update(beregar_inputs)
         authored_keys.update(beregar_inputs)
     # Executable authored callbacks use the same exact canonical/native Item
@@ -822,9 +820,6 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
     authored_keys.discard("oteryn:item.tibia.i3208")
     # world_change_profiles.py owns the Heart of the Sea made by the Deepling vortex.
     keys.discard("oteryn:item.tibia.i14018")
-    # It also owns the ham (3583), whose record boss_reward_yield_profiles.py reuses.
-    keys.discard("oteryn:item.tibia.i3583")
-    authored_keys.discard("oteryn:item.tibia.i3583")
     if not native_profile_admission:
         # Header lowering leaves the ITEMCAP cohort to its own registrar.
         # Native callbacks still need their source-qualified custody profiles.
@@ -841,16 +836,6 @@ def canonical_source_inputs(root):
     return raw, source_items
 
 
-def complete_ordinary_numbered_keys(root, document):
-    # The portable item provider admits the bone key after `admit`.
-    _, source_items = canonical_source_inputs(root)
-    for record in document["records"]:
-        key = record["production_definition"]["production_key"]
-        numbered = key.removeprefix("oteryn:item.tibia.i")
-        if numbered in NUMBERED_KEYS:
-            complete_numbered_key(record, numbered, source_items)
-
-
 def explorer_sample_definition(definition):
     key = definition["identity"]["key"]
     accepted, donor = EXPLORER_SAMPLE_WEIGHTS[key]
@@ -862,25 +847,15 @@ def explorer_sample_definition(definition):
     return source
 
 
-# Rewards that mint an instance with an authored key number: Alawar and Outlaw (2970),
-# the Secret Library tower (2972) and Krailos (22682). The goblin bone key has only the
-# "keys" primary type in Crystal; the older two also carry the engine key type.
-NUMBERED_KEYS = {
-    "2970": ("type", "key"),
-    "2972": ("type", "key"),
-    "22682": ("primarytype", "keys"),
-}
-
-
-def complete_numbered_key(record, item_id, source_items):
-    attribute, expected = NUMBERED_KEYS[item_id]
-    source = [item for item in source_items if item.get("id") == item_id]
+def complete_numbered_copper_key(record, source_items):
+    # Alawar and Outlaw quest rewards mint an instance with an authored key number.
+    source = [item for item in source_items if item.get("id") == "2970"]
     if len(source) != 1 or [
-        attr.get("value") for attr in source[0].findall(f"attribute[@key='{attribute}']")
-    ] != [expected]:
-        raise ValueError("QUEST_CALLBACK_NUMBERED_KEY_SOURCE")
+        attr.get("value") for attr in source[0].findall("attribute[@key='type']")
+    ] != ["key"]:
+        raise ValueError("QUEST_CALLBACK_COPPER_KEY_SOURCE")
     semantics = record["semantics"]
-    classification = semantics.get("classification", {"state": "UNKNOWN"})
+    classification = semantics["classification"]
     if classification == {"state": "UNKNOWN"}:
         semantics["classification"] = writing.known(
             {
@@ -888,12 +863,8 @@ def complete_numbered_key(record, item_id, source_items):
                 "capabilities": {"state": "UNKNOWN"},
             }
         )
-        return
-    item_type = classification.get("value", {}).get("item_type")
-    if item_type == {"state": "NOT_APPLICABLE"}:
-        classification["value"]["item_type"] = writing.known("KEY")
-    elif item_type != writing.known("KEY"):
-        raise ValueError("QUEST_CALLBACK_NUMBERED_KEY_CLASSIFICATION")
+    elif classification.get("value", {}).get("item_type") != writing.known("KEY"):
+        raise ValueError("QUEST_CALLBACK_COPPER_KEY_CLASSIFICATION")
 
 
 def complete_feyrist_light_equip(document, source_items):
@@ -1215,7 +1186,8 @@ def admit(
                 document["records"].append(profile)
                 continue
         if (
-            key == text_carrier
+            key in authored_keys
+            and key == text_carrier
             and key in present
             and not present[key]["admission"]["materializable"]
         ):
@@ -1228,7 +1200,7 @@ def admit(
                 existing["semantics"][group] = profile["semantics"][group]
             continue
         if (
-            (key in authored_keys or key == text_carrier)
+            key in authored_keys
             and not definition["materializable"]
             and definition["stack_class"] == "Unknown"
         ):
@@ -1402,11 +1374,8 @@ def admit(
                         "capabilities": {"state": "UNKNOWN"},
                     },
                 }
-    for record in document["records"]:
-        key = record["production_definition"]["production_key"]
-        numbered = key.removeprefix("oteryn:item.tibia.i")
-        if numbered in NUMBERED_KEYS:
-            complete_numbered_key(record, numbered, source_items)
+        if key == "oteryn:item.tibia.i2970":
+            complete_numbered_copper_key(record, source_items)
     complete_feyrist_light_equip(document, source_items)
     write_provider(generated, profile_path, manifest_path, order, canonical, document)
 

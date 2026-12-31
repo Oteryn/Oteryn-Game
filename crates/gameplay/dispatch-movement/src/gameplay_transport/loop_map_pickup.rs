@@ -141,13 +141,9 @@ pub async fn move_map_item(
             },
         );
     }
-    let seal = placement_key == oteryn_gameplay_items::map_pickup::PARCHMENT_SEAL_PLACEMENT;
-    let source_text = oteryn_gameplay_items::map_pickup::written_item(
-        placement_key,
-        &mint.item.definition.production_key,
-    )
-    .then(|| at.map.facts.base_text(placement_key))
-    .flatten();
+    let seal_text = (placement_key == oteryn_gameplay_items::map_pickup::PARCHMENT_SEAL_PLACEMENT)
+        .then(|| at.map.facts.base_text(placement_key))
+        .flatten();
     // Redispatch classifies the durable MINT before any fallible preflight or Ground read.
     // Once committed, this command must resume that write rather than be terminalized as a
     // precommit rejection because a later read happens to fail.
@@ -237,6 +233,18 @@ pub async fn move_map_item(
     if !pickup::within_reach(door_origin.unwrap_or(player), pos) {
         return LoopMoveResult::TooFar;
     }
+    if let (LoopTarget::Ground(to), None, None) = (request.target, source_origin, &committed_mint) {
+        let definition = &mint.item.definition;
+        if is_heavy(native, &definition.production_key, &definition.revision_ref)
+            && !within_heavy_throw(actor_at, to)
+        {
+            return LoopMoveResult::TooFar;
+        }
+        let from = (i32::from(pos.x), i32::from(pos.y), i16::from(pos.floor));
+        if !throw_clear(&ground, at.map, from, to) {
+            return refused(LoopMoveRefusal::Blocked);
+        }
+    }
     let weights = NativeItemWeights(native).for_pickup(&admission.0, fence.game_session_id);
     if committed_mint.is_none() {
         match admission
@@ -321,7 +329,7 @@ pub async fn move_map_item(
         _ => None,
     };
     if let LoopTarget::Ground(entry) = request.target
-        && source_text.is_none()
+        && seal_text.is_none()
         && basin_target.is_none()
     {
         let proof = ground_teleport::GroundDropProof {
@@ -332,7 +340,11 @@ pub async fn move_map_item(
             hops: teleport_hops.as_deref(),
             script: source_origin,
             control_lost: source.map(|(_, lost, _)| lost),
-            corpse_source: None,
+            source: Some(ground_teleport::DropSource {
+                from: (i32::from(pos.x), i32::from(pos.y), i16::from(pos.floor)),
+                scene: &ground,
+                floor_only_corpse: false,
+            }),
             bundle: base.digest(),
             frame: placement_context,
         };
@@ -434,13 +446,13 @@ pub async fn move_map_item(
             .await
             .checkout_outcome()
     } else {
-        let commit = admission.root.commit_map_item_mint_with_source_text(
+        let commit = admission.root.commit_map_item_mint_with_seal_text(
             permit,
             admission.character,
             admission.holder,
             fence,
             &mut candidate,
-            source_text,
+            seal_text,
         );
         #[cfg(not(any(test, feature = "test-support")))]
         let result = commit.await;
@@ -671,7 +683,10 @@ pub async fn move_map_item(
         .lock()
         .await
         .forget_weapon(actor, command.game_session_id);
-    if seal && matches!(result, Ok(Ok(_))) && !parchment::publish(admission, fence).await {
+    if seal_text.is_some()
+        && matches!(result, Ok(Ok(_)))
+        && !parchment::publish(admission, fence).await
+    {
         return LoopMoveResult::Unknown;
     }
     match result {
@@ -763,7 +778,6 @@ pub fn prepare_map_item_mint(
         };
         let Some(EntryFacts {
             definition: MapDefinition::Item(reference),
-            bound,
             ..
         }) = map.facts.base_entry(pos, ordinal, id)
         else {
@@ -792,19 +806,6 @@ pub fn prepare_map_item_mint(
             });
             match entry {
                 Ok(entry) => (reference, entry.quantity, None, false),
-                // Assembly removed the binding only after checking the complete
-                // source attributes. Ordinary pickup still refuses text.
-                Err(pickup::Ineligible::Text)
-                    if !bound
-                        && door_origin.is_none()
-                        && !matches!(destination, LoopDestination::Ground(_))
-                        && oteryn_gameplay_items::map_pickup::written_item(
-                            placement_key,
-                            &definition.production_key,
-                        ) =>
-                {
-                    (reference, 1, None, false)
-                }
                 Err(_) => {
                     if door_origin.is_some() {
                         return Err(stale);

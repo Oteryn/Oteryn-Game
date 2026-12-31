@@ -1,9 +1,5 @@
 //! Core part of `gameplay_transport::encounter_phases::boss_room`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-mod cast_hits;
-mod step_hit;
-
-mod annex;
 use super::grave_danger::Hit;
 use super::grave_danger::mix;
 use super::grave_danger::relocate;
@@ -132,7 +128,6 @@ pub struct LostItem {
 #[derive(Debug)]
 pub struct Timed {
     until_us: u64,
-    step_hit: Option<(PlayerHitKind, u32)>,
     pub at: Position,
     pub item: u16,
     /// The object that stood there before; `None` for an object that the fight dropped.
@@ -224,7 +219,6 @@ pub enum Event {
 
 #[derive(Debug, Default)]
 pub struct RuleState {
-    cast_hits: Vec<(ExactActorRef, u64)>,
     fired: bool,
     deaths: u16,
     pub lost: i64,
@@ -277,7 +271,6 @@ pub enum Arrival {
 
 #[derive(Debug)]
 pub struct RoomFight {
-    seals: annex::Seals,
     pub room: BossRoom,
     pub rules: Vec<BossRule>,
     scope: (
@@ -305,7 +298,6 @@ pub struct RoomFight {
     hall: [Position; 2],
     born: u64,
     timed: Vec<Timed>,
-    last_step_hit: BTreeMap<GameSessionId, u64>,
     /// Players on a door that still wait for their answer, and until when.
     asked: Vec<(GameSessionId, u64)>,
     pub calls: Vec<DoorCall>,
@@ -313,9 +305,6 @@ pub struct RoomFight {
     deadline: u64,
     empty_since: Option<u64>,
     pub won: bool,
-    /// Only the lethal turn that completed the win list can supply room credit.
-    pub source: String,
-    pub(super) victory: Option<crate::foundation::CreatureDeathOccurrenceKey>,
     /// The tile of the open portal.
     portal_open: Option<MovementLocalPosition>,
     /// Where the creature fell whose death won the fight.
@@ -375,7 +364,6 @@ impl RoomFight {
             encounter.areas().map(centre).collect()
         };
         Ok(Self {
-            seals: annex::Seals::default(),
             rules: fight.rules.clone(),
             states: fight.rules.iter().map(|_| RuleState::default()).collect(),
             room: room.clone(),
@@ -396,15 +384,12 @@ impl RoomFight {
             hall: [encounter.room_min, encounter.room_max],
             born: now_us,
             timed: Vec::new(),
-            last_step_hit: BTreeMap::new(),
             asked: Vec::new(),
             calls: Vec::new(),
             lost_items: Vec::new(),
             deadline: now_us.saturating_add(u64::from(room.limit_ms) * 1_000),
             empty_since: None,
             won: false,
-            source: String::new(),
-            victory: None,
             portal_open: None,
             won_at: None,
             swapped: Vec::new(),
@@ -448,21 +433,6 @@ impl RoomFight {
             return Err(CarrierError::ContentPinWorldMismatch);
         }
         Ok(self.won.then_some(self.players.as_slice()))
-    }
-
-    pub(super) fn record_death(
-        &mut self,
-        actor: ExactActorRef,
-        at: MovementLocalPosition,
-        now_us: u64,
-        death: crate::foundation::CreatureDeathOccurrenceKey,
-    ) -> bool {
-        let eligible = !self.won && now_us < self.deadline;
-        let won = self.projected_death(actor, at, now_us);
-        if eligible && won {
-            self.victory = Some(death);
-        }
-        won
     }
 
     /// Record one death of the fight; `true` once the fight is won.
@@ -889,7 +859,6 @@ impl RoomFight {
             self.ask_at_doors(runtime, stage, (&players, now_us), feedback)?;
         }
         self.fade_marks(now_us);
-        self.update_seals(&players);
         self.schedule(stage, now_us);
         if over {
             // Only the paid effects keep this fight open, so they do not wait for their time.
@@ -899,7 +868,7 @@ impl RoomFight {
         }
         self.bring_late(runtime, stage, &players, now_us, feedback);
         self.run_due(runtime, stage, &players, now_us, feedback);
-        self.watch_presence(&players);
+        self.watch_presence();
         Ok(true)
     }
 
@@ -1193,7 +1162,7 @@ impl RoomFight {
         });
     }
 
-    fn watch_presence(&mut self, players: &[Player]) {
+    fn watch_presence(&mut self) {
         for (index, (rule, state)) in self.rules.iter().zip(&mut self.states).enumerate() {
             let (creatures, wanted) = match &rule.when {
                 BossWhen::Cleared { creatures } => (creatures, false),
@@ -1202,18 +1171,7 @@ impl RoomFight {
             };
             // A creature that waits for a tile is not there yet, and is not gone either.
             let named = |creature: &'static str| creatures.iter().any(|name| name == creature);
-            // A cleared annex wave starts its return timer once the party regroups.
-            let occupied = !wanted
-                && self.room.current().is_some_and(|fight| {
-                    fight.annexes.iter().any(|room| {
-                        creatures.contains(&room.guardian)
-                            && players
-                                .iter()
-                                .any(|(_, at, _)| between(at.position(), room.min, room.max))
-                    })
-                });
-            let living = occupied
-                || self.members.iter().any(|member| named(member.creature))
+            let living = self.members.iter().any(|member| named(member.creature))
                 || (!wanted && self.late.iter().filter_map(Late::creature).any(named));
             if state.present != living && living == wanted {
                 self.events.push(Event::Presence(index));
@@ -1408,7 +1366,7 @@ impl RoomFight {
             return;
         };
         let waited = self.rules.iter().any(|rule| {
-            matches!(&rule.when, BossWhen::Cast { creature, spell: wanted, .. }
+            matches!(&rule.when, BossWhen::Cast { creature, spell: wanted }
                 if creature == member.creature && wanted == spell)
         });
         if !waited
@@ -1607,19 +1565,9 @@ impl RoomFight {
                         }
                         Some(*at)
                     }
-                    (
-                        BossWhen::Cast {
-                            creature,
-                            spell,
-                            unless_all_hit,
-                        },
-                        Event::Cast(caster, cast, at),
-                    ) if creature == caster && spell == cast => {
-                        if !unless_all_hit.is_empty()
-                            && state.all_hit(&self.members, unless_all_hit)
-                        {
-                            continue;
-                        }
+                    (BossWhen::Cast { creature, spell }, Event::Cast(caster, cast, at))
+                        if creature == caster && spell == cast =>
+                    {
                         Some(*at)
                     }
                     _ => continue,
@@ -2183,7 +2131,6 @@ impl RoomFight {
                         at,
                         item: *item,
                         before: None,
-                        step_hit: None,
                     });
                 }
             }
@@ -2192,7 +2139,6 @@ impl RoomFight {
                 from,
                 to,
                 for_ms,
-                step_hit,
             } => {
                 for at in self.places(turn, at, 1).into_iter().filter_map(tile_of) {
                     if !self.stands(turn.stage, at, *from) {
@@ -2205,9 +2151,6 @@ impl RoomFight {
                         at,
                         item: *to,
                         before: Some(*from),
-                        step_hit: step_hit
-                            .as_ref()
-                            .map(|hit| (PlayerHitKind::from_element(Some(&hit.kind)), hit.amount)),
                     });
                 }
             }

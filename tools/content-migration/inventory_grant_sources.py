@@ -25,13 +25,13 @@ SCHEMA = "OTERYN_NATIVE_INVENTORY_GRANT_PROFILES/v1"
 # have native profiles from their owners (52759: Crystal equipment slice 4).
 # 18933-19158: the Gravedigger of Drefia rewards.
 # 9042: the magical torch, a quest Item worn in the Extra slot.
-# Dangerous Depths pesticides, Secret Library fire stone, bony rod, secret map and mystic book page, the Cults
-# rubbish amulets, the Krailos gourds and rattle, the Roshamuul mouthpiece, the Dream Courts ornamented key, magical paint and enchanted bottle, and the Kilmaresh masks.
+# Dangerous Depths pesticides, Secret Library fire stone and secret map, the Cults
+# rubbish amulets, the Krailos gourds and rattle, the Roshamuul mouthpiece, the Dream Courts ornamented key and the Kilmaresh masks.
 # 31372: the mirror mask, a quest Item its appearance places in the Head slot.
 # 25297: the glowing amulet turns back into 25296 after the five minutes of its Global client capture
 # (item-cyclopedia-capture-1); the canonical Item definition holds that decay, items.xml has none.
 UNSCRIPTED_WEAR = {9042: "EXTRA", 31372: "HEAD"}
-IDS = frozenset({8822, 9042, 9171, 12669, 12672, 12724, 12784, 16277, 18933, 18934, 19077, 19078, 19086, 19148, 19158, 20057, 22190, 22650, 22651, 25296, 25297, 27498, 28461, 28483, 28708, 28709, 28908, 29351, 29994, 30006, 31306, 31370, 31372})
+IDS = frozenset({8822, 9042, 9171, 12669, 12672, 12724, 12784, 16277, 18933, 18934, 19077, 19078, 19086, 19148, 19158, 20057, 22190, 22650, 22651, 25296, 25297, 27498, 28483, 28709, 28908, 29351, 31306, 31370, 31372})
 
 
 def read_pinned(path, expected):

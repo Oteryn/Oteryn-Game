@@ -372,9 +372,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 5,
-          "set": 0,
+          "set": 1,
           "at_least": true
         }
       ],
@@ -383,8 +383,7 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4441-4444",
-        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4441-4444"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -432,9 +431,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 5,
-          "set": 0,
+          "set": 1,
           "at_least": true
         }
       ],
@@ -443,8 +442,7 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4445-4448",
-        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4445-4448"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -492,9 +490,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 5,
-          "set": 0,
+          "set": 1,
           "at_least": true
         }
       ],
@@ -503,8 +501,7 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4449-4452",
-        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4449-4452"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -552,9 +549,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 0,
+          "minimum": 2,
           "maximum": 5,
-          "set": 0,
+          "set": 2,
           "at_least": true
         }
       ],
@@ -563,8 +560,7 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4453-4456",
-        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4453-4456"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -612,9 +608,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 0,
+          "minimum": 2,
           "maximum": 5,
-          "set": 0,
+          "set": 2,
           "at_least": true
         }
       ],
@@ -623,8 +619,7 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4457-4460",
-        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4457-4460"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -672,9 +667,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 0,
+          "minimum": 2,
           "maximum": 5,
-          "set": 0,
+          "set": 2,
           "at_least": true
         }
       ],
@@ -683,8 +678,7 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4461-4464",
-        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4461-4464"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -743,8 +737,7 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:8-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
-        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -803,8 +796,7 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:8-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
-        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -863,8 +855,7 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:8-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
-        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -911,9 +902,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 4,
+          "minimum": 2,
           "maximum": 5,
-          "set": 4,
+          "set": 2,
           "preserve": true
         },
         {
@@ -939,9 +930,7 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:1-18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:19-36",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
-        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Creating_Documents",
-        "https://tibia.fandom.com/wiki/Document_of_the_Follower"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
       ],
       "track_initials": {
         "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/lever_3045_claim": 0
@@ -965,12 +954,11 @@
                 "y": 32222,
                 "floor": -14
               },
-              "create": 768,
+              "create": 7844,
               "passable": true
             }
           ],
-          "close": [],
-          "portable_output": true
+          "close": []
         }
       }
     },
@@ -1007,9 +995,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 4,
+          "minimum": 3,
           "maximum": 5,
-          "set": 4,
+          "set": 3,
           "preserve": true
         },
         {
@@ -1035,9 +1023,7 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:1-18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:37-54",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
-        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Creating_Documents",
-        "https://tibia.fandom.com/wiki/Document_of_the_Leader"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
       ],
       "track_initials": {
         "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/lever_3046_claim": 0
@@ -1061,12 +1047,11 @@
                 "y": 32230,
                 "floor": -14
               },
-              "create": 770,
+              "create": 7846,
               "passable": true
             }
           ],
-          "close": [],
-          "portable_output": true
+          "close": []
         }
       }
     },
@@ -1130,9 +1115,7 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:55-71",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
-        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Creating_Documents",
-        "https://tibia.fandom.com/wiki/Document_of_the_Officer"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
       ],
       "track_initials": {
         "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/dread_lord_scroll_claim": 0
@@ -1156,60 +1139,11 @@
                 "y": 32226,
                 "floor": -14
               },
-              "create": 769,
+              "create": 7845,
               "passable": true
             }
           ],
-          "close": [],
-          "portable_output": true
-        }
-      }
-    },
-    {
-      "key": "oteryn:quest-callback/dreamers-challenge/brotherhood-passage",
-      "quest": "oteryn:quest.brotherhood_outfits_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": null,
-        "unique": null,
-        "action": null,
-        "appearance": null,
-        "native": {
-          "position": {
-            "x": 32788,
-            "y": 32227,
-            "floor": -14
-          },
-          "ordinal": 1,
-          "appearance": 1949
-        }
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": {
-        "x": 32790,
-        "y": 32227,
-        "floor": -14
-      },
-      "storage": [],
-      "offerings": [],
-      "item_on_target": null,
-      "return_on_failure": true,
-      "failure_message": null,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_sacrifice_teleport.lua:1-32"
-      ],
-      "effects": {
-        "teleport_effect": 3,
-        "rank_destination": {
-          "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 2,
-          "position": {
-            "x": 32784,
-            "y": 32226,
-            "floor": -14
-          }
+          "close": []
         }
       }
     }

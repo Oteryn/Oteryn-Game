@@ -150,7 +150,7 @@ def reuse_existing(definition, record, bindings):
     if (not admission['materializable']
             or admission['legal_destinations'] != ['CharacterInventory', 'Ground']
             or admission['stack_class'] not in ('NonStackable', 'StackCapable')):
-        raise ValueError("AUTHORED_CUSTODY_EXISTING_ADMISSION: " + identity['key'])
+        raise ValueError('AUTHORED_CUSTODY_EXISTING_ADMISSION')
     semantics = record['semantics']
     physical = semantics['physical'].get('value', {})
     weight = physical.get('weight', {})

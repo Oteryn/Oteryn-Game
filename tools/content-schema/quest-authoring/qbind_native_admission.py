@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 
 from native_talk_binding_evidence import canonical_definitions, verify_talk_binding
-from qbind_confirmations import opening_chain
 from quest_completion_import import (
     EVENTS, EVENTS_SHA, EVENT_CORRECTIONS, EVENT_CORRECTIONS_SHA, NPC, NPC_SHA,
     OUTPUT, PLAN, RECEIPT, SOURCE_EVENTS, SOURCE_EVENTS_SHA, encode, pinned, sha,
@@ -97,8 +96,7 @@ def _load_control(root, record, candidate):
                  and selected["next"] == ([] if terminal else [stages[i + 1]["key"]]),
                  "stale chosen transition, definition or terminal graph")
         trigger = stage["trigger"]
-        _require(trigger["kind"] == "npc_dialogue" and (not trigger.get("alternatives")
-                 or (i == 0 and opening_chain(trigger, track["key"]))),
+        _require(trigger["kind"] == "npc_dialogue" and not trigger.get("alternatives"),
                  "ambiguous terminal journey NPC selector")
         callback = trigger["callback"]
         _require(stage["completes"] is terminal and callback["completes"] is terminal
@@ -114,8 +112,7 @@ def _load_control(root, record, candidate):
             ref = row["native_dispatch_binding"]
             _require(row["runtime_enabled"] is True and ref is not None
                      and ref["document"] == document, "missing qualified TALK reference")
-            _require(verify_talk_binding(root, definition, key, ref)
-                     == [callback, *trigger.get("alternatives", [])],
+            _require(verify_talk_binding(root, definition, key, ref) == [callback],
                      "stale TALK callback")
             _require(callback["give"] is None, "unexpected pre-terminal item reward")
         _require(not callback["take"] and callback["outfit"] is None

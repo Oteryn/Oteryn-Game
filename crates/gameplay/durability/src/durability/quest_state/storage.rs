@@ -2,9 +2,6 @@ use super::super::db::commit_semantic_read;
 use super::*;
 use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 
-/// The names one memorial shows. They fill at most half of the chat lines a session holds.
-const MEMORIAL_NAMES: i64 = 200;
-
 pub(super) fn bind_world_context(
     binding: &mut [u8; 33],
     context: &super::super::quest_world_callback::QuestWorldToolContext,
@@ -60,8 +57,7 @@ pub(super) async fn restore_spike_visits(
 }
 
 impl DurabilityRoot {
-    /// A memorial lists the newest [`MEMORIAL_NAMES`] characters who earned the base outfit in
-    /// this world.
+    /// A memorial reads durable quest completions in its own world.
     pub async fn quest_memorial_names(
         &self,
         node: &NodeIncarnationProof,
@@ -78,31 +74,15 @@ impl DurabilityRoot {
                     return Err(DurabilityError::Unavailable);
                 }
                 let world = fence.runtime_scope.world_id();
-                let grants: Vec<&str> = oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()
-                    .map_err(|_| DurabilityError::InvalidStoredState)?
-                    .iter()
-                    .filter(|row| row.quest == quest && row.outfit.as_ref().is_some_and(|grant| grant.addons == 0))
-                    .map(|row| row.key.as_str())
-                    .collect();
                 let names = sqlx::query_scalar(
-                    "SELECT name FROM (SELECT c.name, q.character_id FROM game_character_quest_states q
+                    "SELECT c.name FROM game_character_quest_states q
                          JOIN game_character_roots c USING (character_id)
                          WHERE c.world_id=encode($1,'hex')::uuid AND c.lifecycle=1
-                           AND q.quest_key=$2
-                           AND (q.completed_character_revision IS NOT NULL OR EXISTS (
-                               SELECT 1 FROM game_character_quest_receipts r
-                               WHERE r.character_id=q.character_id AND r.quest_key=q.quest_key
-                                 AND r.transition_key=ANY($3::text[])))
-                         ORDER BY (SELECT max(r.committed_at) FROM game_character_quest_receipts r
-                                    WHERE r.character_id=q.character_id AND r.quest_key=q.quest_key
-                                      AND (r.completes OR r.transition_key=ANY($3::text[]))) DESC NULLS LAST,
-                                  q.character_id
-                         LIMIT $4) newest ORDER BY character_id",
+                           AND q.quest_key=$2 AND q.completed_character_revision IS NOT NULL
+                         ORDER BY q.character_id LIMIT 21",
                 )
                 .bind(world.as_bytes().as_slice())
                 .bind(quest)
-                .bind(grants)
-                .bind(MEMORIAL_NAMES)
                 .fetch_all(&mut **tx)
                 .await?;
                 Ok(names)

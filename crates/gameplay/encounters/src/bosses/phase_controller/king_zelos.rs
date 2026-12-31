@@ -40,16 +40,7 @@ oteryn_gameplay_world::map::content_constants! {
     soldier_cap: usize,
     soldier_radius: i32,
     late_damage_percent: u8,
-    unleashed_hex: Key,
-    hex_interval_ms: u64,
-    hex_chance: u8,
-    hex_duration_ms: u64,
-    hex_range: u32,
-    hex_percent: u8,
-    hex_spawn_radius: i32,
 }
-
-mod hex;
 
 use super::{NativePhaseOwner, Plan, Role, gates};
 use oteryn_gameplay_entities::{
@@ -97,7 +88,7 @@ const REWAR_POST: MovementLocalPosition = {
     let (x, y, floor) = FACTS.rewar_post;
     MovementLocalPosition { x, y, floor }
 };
-pub const KING_POST: MovementLocalPosition = {
+const KING_POST: MovementLocalPosition = {
     let (x, y, floor) = FACTS.king_post;
     MovementLocalPosition { x, y, floor }
 };
@@ -173,7 +164,6 @@ pub struct KingZelosEncounter {
     fetters: Vec<ExactActorRef>,
     blood: Vec<ExactActorRef>,
     soldiers: Vec<ExactActorRef>,
-    hex: hex::Beam,
     next_fetters_ms: u64,
     rewar_shielded: bool,
     next_blood_ms: u64,
@@ -230,7 +220,6 @@ impl KingZelosEncounter {
             fetters: Vec::new(),
             blood: Vec::new(),
             soldiers,
-            hex: hex::Beam::default(),
             next_fetters_ms: now_ms,
             rewar_shielded: false,
             next_blood_ms: now_ms.saturating_add(FACTS.blood_ms),
@@ -611,7 +600,6 @@ impl KingZelosEncounter {
             .chain(
                 self.soldiers
                     .iter()
-                    .chain(&self.hex.summons)
                     .chain(&self.fetters)
                     .chain(&self.blood)
                     .copied(),

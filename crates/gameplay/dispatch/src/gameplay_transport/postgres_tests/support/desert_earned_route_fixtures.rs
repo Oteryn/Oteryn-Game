@@ -318,8 +318,7 @@ pub(super) async fn step(
     assert_eq!(
         result.disposition,
         StepDisposition::Moved,
-        "literal source STEP must move from {:?} toward {direction:?}: {result:?}",
-        before.position()
+        "literal source STEP must move"
     );
     if direction.is_diagonal() {
         assert!(

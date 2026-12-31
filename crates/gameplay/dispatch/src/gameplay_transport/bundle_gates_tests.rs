@@ -1160,10 +1160,6 @@ impl<'ast> Visit<'ast> for Constructions<'ast> {
 /// owners in `mod.rs`, its one production construction in `serve.rs`, the shared test
 /// constructor and explicit fixture room overrides.
 const CONSTRUCTIONS: &[(&str, usize)] = &[
-    (
-        "gameplay_transport/postgres_tests/quest_full_authored_20_years_a_cook_quest.rs",
-        1,
-    ),
     // The endgame entry Bundle fixture supplies only the combat view, as production does.
     ("gameplay_transport/postgres_tests/endgame_entry.rs", 1),
     ("gameplay_transport/postgres_tests/cwarlock.rs", 1),
@@ -1770,23 +1766,6 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/quest_full_warmaster_outfits_quest.rs",
         1,
     ),
-    (
-        "gameplay_transport/postgres_tests/dreamers_challenge_journey.rs",
-        1,
-    ),
-    (
-        "gameplay_transport/postgres_tests/quest_full_brotherhood_outfits_quest.rs",
-        1,
-    ),
-    (
-        "gameplay_transport/postgres_tests/quest_full_dreamer_s_challenge_quest.rs",
-        1,
-    ),
-    (
-        "gameplay_transport/postgres_tests/quest_full_nightmare_outfits_quest.rs",
-        1,
-    ),
-    ("gameplay_transport/postgres_tests/zzaion_access.rs", 1),
 ];
 
 #[test]

@@ -592,20 +592,6 @@ pub(super) async fn exercise(
         expected,
         "the level door opens without an amulet"
     );
-    // The durable step refuses this visitor; the empty tomb must stay empty.
-    move_to(owner, admitted, STAGING).await?;
-    let early = target(owner, TOMB_STATUE, 1)?;
-    assert_ne!(
-        use_next(owner, admitted, &early).await?,
-        UseDisposition::Committed
-    );
-    assert_eq!(State::read(h).await?, expected);
-    assert!(
-        owner.runtime.lock().await.spawn_point_creatures()[0]
-            .2
-            .is_none(),
-        "a refused visit leaves no defender"
-    );
     let fragment_chests = [
         (at(33194, 32458, -7), 0),
         (at(33305, 32277, -10), 1),
@@ -672,7 +658,7 @@ pub(super) async fn exercise(
     assert_eq!(State::read(h).await?, expected);
 
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
-    {
+    let native_boss = {
         let mut runtime = owner.runtime.lock().await;
         let sources = world
             .activation_spawns(|key| {
@@ -691,11 +677,12 @@ pub(super) async fn exercise(
         );
         let progress = runtime.realize_activation_spawn_window(0).map_err(debug)?;
         assert_eq!((progress.realized, progress.remaining), (1, 0));
-        assert!(matches!(
-            runtime.spawn_point_creatures().as_slice(),
-            [(_, _, None)]
-        ));
-    }
+        let points = runtime.spawn_point_creatures();
+        let [(_, _, Some(boss))] = points.as_slice() else {
+            return Err("one live Koshei from the shipped spawn table".into());
+        };
+        *boss
+    };
     let potion_fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -764,15 +751,11 @@ pub(super) async fn exercise(
             .interrupt_after_commit
             .store(true, std::sync::atomic::Ordering::Release);
         assert!(use_next(owner, admitted, &gate).await.is_err());
-        let native_boss = {
+        {
             let runtime = owner.runtime.lock().await;
-            let native_boss = runtime.spawn_point_creatures()[0]
-                .2
-                .ok_or("unoccupied native point")?;
             assert!(runtime.actor_spell_reserved(actor));
             assert!(runtime.actor_spell_reserved(native_boss));
-            native_boss
-        };
+        }
         let transport = admitted.controller.ok_or("gate controller")?.transport;
         assert_eq!(
             owner
@@ -800,9 +783,6 @@ pub(super) async fn exercise(
         result = use_next(owner, admitted, &gate) => return Err(format!("gate returned before interruption: {result:?}").into()),
         () = interrupted.0.notified() => {}
     }
-    let native_boss = owner.runtime.lock().await.spawn_point_creatures()[0]
-        .2
-        .ok_or("reserved native point")?;
     if name == LOSS {
         use crate::gameplay_transport::connection::{ControlLossResult, GraceExpiryResult};
         assert_eq!(
@@ -1087,13 +1067,6 @@ pub(super) async fn exercise(
             Some(UseDisposition::Rejected)
         );
     }
-    owner.drain_corpse_deadlines().await;
-    assert!(
-        owner.runtime.lock().await.spawn_point_creatures()[0]
-            .2
-            .is_none(),
-        "a sealed corpse must stay silent"
-    );
     expected.mission[4] = 1;
     expected.items[4] = 0;
     assert_eq!(State::read(h).await?, expected);

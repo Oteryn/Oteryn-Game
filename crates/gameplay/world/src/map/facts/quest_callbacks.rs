@@ -76,11 +76,6 @@ pub use elemental_arrival::ElementalArrivalReservation;
 #[path = "quest_item_batch.rs"]
 mod item_batch;
 pub use item_batch::QuestMapItemMove;
-
-#[path = "scene_deliveries.rs"]
-mod scene_deliveries;
-#[path = "offering_fields.rs"]
-mod offering_fields;
 #[path = "quest_timed_passages.rs"]
 mod timed_passages;
 pub use timed_passages::QuestTimedPassage;
@@ -260,8 +255,6 @@ pub(super) struct CallbackStates {
     pub(super) reserved: BTreeSet<u64>,
     pub(super) reserved_positions: BTreeSet<TilePos>,
     scene_reserved_capacity: usize,
-    deliveries: BTreeMap<TilePos, BTreeSet<[u8; 16]>>,
-    spent_conversions: BTreeSet<u64>,
     pub(super) changed: BTreeMap<u64, (u64, EntryFacts)>,
     pub(super) actions: BTreeMap<u64, Option<u16>>,
     pub(super) hidden: BTreeSet<u64>,
@@ -346,7 +339,7 @@ impl BundleFacts {
             return false;
         };
         let (wall, barrier) = mummy::walls(state, now_ms);
-        let stamp = (state.broken(), wall, barrier);
+        let stamp = (state.completed, wall, barrier);
         let Ok(mut guard) = self.callbacks.lock() else {
             return false;
         };
@@ -375,7 +368,7 @@ impl BundleFacts {
             let Some(native) = self.exact_mummy_entry(base, at, jar.ordinal, mummy::JAR) else {
                 return false;
             };
-            let after = if state.broken() & (1 << index) != 0 {
+            let after = if index < usize::from(state.completed) {
                 let Some(mut facts) = self.movement_item_facts(mummy::BROKEN) else {
                     return false;
                 };
@@ -492,17 +485,9 @@ impl CallbackStates {
     }
 
     fn readset_matches(&self, entries: impl IntoIterator<Item = (u64, u64)>) -> bool {
-        self.bounded_readset_matches(entries, 8)
-    }
-
-    fn bounded_readset_matches(
-        &self,
-        entries: impl IntoIterator<Item = (u64, u64)>,
-        limit: usize,
-    ) -> bool {
         let mut keys = BTreeSet::new();
         for (key, revision) in entries {
-            if keys.len() == limit
+            if keys.len() == 8
                 || !keys.insert(key)
                 || revision == u64::MAX
                 || self.hidden.contains(&key)
@@ -629,11 +614,8 @@ impl CallbackStates {
             }
             QuestCallbackProjection::ReadsetTransforms { entries, reset } => {
                 if entries.iter().any(|(key, _, _)| *key == owner)
-                    // A column puzzle fences all 5 × 5 cells, including unchanged ones.
-                    || !self.bounded_readset_matches(
-                        entries.iter().map(|(key, revision, _)| (*key, *revision)),
-                        25,
-                    )
+                    || !self
+                        .readset_matches(entries.iter().map(|(key, revision, _)| (*key, *revision)))
                 {
                     return false;
                 }
@@ -1181,7 +1163,6 @@ impl Drop for PreparedTimedPlacement<'_> {
 }
 
 /// An unpublished scene holds its exact keys, new entry ids and overlay capacity.
-#[derive(Debug)]
 pub struct PreparedSceneClose {
     callbacks: Arc<Mutex<Arc<CallbackStates>>>,
     keys: BTreeSet<u64>,
@@ -1204,28 +1185,18 @@ impl PreparedSceneClose {
         states.scene_reserved_capacity -= self.capacity;
     }
 
-    pub fn publish(self) {
-        self.publish_with_delivery(None);
-    }
-
-    pub fn publish_with_delivery(mut self, delivery: Option<(TilePos, [u8; 16])>) {
+    pub fn publish(mut self) {
         let mut states = self
             .callbacks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let states = Arc::make_mut(&mut states);
         self.release(states);
-        if let Some((cell, item)) = delivery {
-            states.deliveries.entry(cell).or_default().insert(item);
-        }
         // Presentations and unrelated map facts can change while custody commits.
         // Publish just the fields owned by the staged scene.
         for key in &self.keys {
             if let Some(changed) = self.staged.changed.get(key) {
                 states.changed.insert(*key, *changed);
-            }
-            if let Some(action) = self.staged.actions.get(key) {
-                states.actions.insert(*key, *action);
             }
             if self.staged.hidden.contains(key) {
                 states.hidden.insert(*key);
@@ -1915,7 +1886,6 @@ impl BundleFacts {
         }
         let edit = if remove {
             QuestSceneMutation::RemoveCreated {
-                alternate: None,
                 position,
                 appearance,
                 allow_missing: true,
@@ -3644,11 +3614,6 @@ impl BundleFacts {
                     .saturating_mul(3)
                     .saturating_add(1 + usize::from(source_timer.is_some()))
             }
-            Some(QuestCallbackProjection::ReadsetTransforms { entries, reset }) => entries
-                .iter()
-                .filter(|(_, _, after)| after.is_some())
-                .count()
-                .saturating_add(1 + usize::from(reset.is_some())),
             Some(QuestCallbackProjection::Scene {
                 mutations,
                 source_reset,
@@ -4219,7 +4184,6 @@ impl BundleFacts {
 #[derive(Clone, Debug)]
 pub enum QuestSceneMutation {
     RemoveCreated {
-        alternate: Option<u64>,
         position: TilePos,
         appearance: u16,
         allow_missing: bool,
@@ -4235,7 +4199,6 @@ pub enum QuestSceneMutation {
         revision: u64,
     },
     Replace {
-        action: Option<Option<u16>>,
         key: u64,
         revision: u64,
         facts: EntryFacts,
@@ -4307,11 +4270,7 @@ fn project_scene(
                 revision,
                 facts,
                 passable,
-                action,
             } => {
-                if let Some(next) = action {
-                    states.actions.insert(*key, *next);
-                }
                 states.changed.insert(*key, (revision + 1, *facts));
                 states.passable.insert(*key, *passable);
             }
@@ -4319,14 +4278,8 @@ fn project_scene(
                 position,
                 appearance,
                 allow_missing,
-                alternate,
             } => {
-                let mut identity = (*position, owner, *appearance);
-                if let Some(other) = alternate
-                    && !states.scene_items.contains_key(&identity)
-                {
-                    identity.1 = *other;
-                }
+                let identity = (*position, owner, *appearance);
                 let Some((id, _)) = states.scene_items.remove(&identity) else {
                     if *allow_missing {
                         continue;
@@ -4529,7 +4482,6 @@ mod primal_pod_removal_tests {
             reuse_existing: false,
         };
         let remove = QuestSceneMutation::RemoveCreated {
-            alternate: None,
             position,
             appearance: facts.appearance_id,
             allow_missing: false,
@@ -5549,26 +5501,6 @@ mod readset_tests {
         assert_eq!(facts.object_revision(1), 2);
         assert_eq!(facts.object_revision(10), 1);
         assert_eq!(facts.object_revision(11), 1);
-        let board = |size: u64| QuestCallbackProjection::ReadsetTransforms {
-            entries: (20..20 + size)
-                .map(|key| (key, 0, (key == 20).then_some(after)))
-                .collect(),
-            reset: None,
-        };
-        assert!(!facts.apply_quest_callback(2, 0, after, &[], &[], false, Some(&board(26))));
-        assert_eq!(facts.object_revision(20), 0);
-        assert!(facts.apply_quest_callback(2, 0, after, &[], &[], false, Some(&board(25))));
-        assert_eq!(facts.object_revision(20), 1);
-        assert_eq!(facts.object_revision(44), 0);
-        assert!(facts.apply_quest_callback(44, 0, after, &[], &[], false, None));
-        let stale_board = QuestCallbackProjection::ReadsetTransforms {
-            entries: (20..45)
-                .map(|key| (key, u64::from(key == 20), (key == 20).then_some(before)))
-                .collect(),
-            reset: None,
-        };
-        assert!(!facts.apply_quest_callback(2, 1, after, &[], &[], false, Some(&stale_board)));
-        assert_eq!(facts.object_revision(20), 1);
         assert_eq!(facts.next_movement_decay_time(), None);
     }
 }

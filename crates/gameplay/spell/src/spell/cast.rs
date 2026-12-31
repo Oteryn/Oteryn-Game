@@ -104,7 +104,6 @@ pub struct PlayerSpellState {
     pub facts: CharacterCastFacts,
     /// Character-owner maxima before temporary Wheel dedication is projected.
     pub(crate) base_max_health: u32,
-    health_limit: Option<(u32, u8)>,
     pub(crate) base_max_mana: u32,
     pub(super) learned: std::collections::BTreeSet<String>,
     pub(super) premium_current: bool,
@@ -238,7 +237,6 @@ impl PlayerSpellState {
                 drome_practice: false,
                 facts,
                 base_max_health: facts.max_health,
-                health_limit: None,
                 base_max_mana: facts.max_mana,
                 health: facts.max_health,
                 mana: facts.max_mana,
@@ -308,7 +306,6 @@ mod equipped_invisibility;
 pub use equipped_invisibility::EquippedWear;
 mod equipped_regeneration;
 mod gate;
-mod health_limit;
 mod held_time;
 mod level_up_vitals;
 mod live_skill;
@@ -324,7 +321,7 @@ pub use wheel_attack::{PreparedWheelAttackHit, WheelAttackActor, WheelAttackComp
 pub use gate::{
     CastContext, admit_condition_gates, cast, condition_gate, disposition, store_condition_gate,
 };
-pub use live_skill::SwingSkills;
+pub use live_skill::{SwingSkills, TrainedLevels};
 pub use prepare::{
     OwnerCastRefusal, PaidFocusOwnerCast, PaidNativeCallbackCast, PaidNativeCast, PaidOrdinaryCast,
     PaidSourceSelfCast, admit_cast_in_protection_zone, prepare_conjure_owner_cast_with_caster,

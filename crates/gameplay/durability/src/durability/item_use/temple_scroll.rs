@@ -9,7 +9,6 @@
 //! the row and admits the scroll's schedule. English TibiaWiki "Temple Teleport Scroll"; Winter
 //! Update 2026 thread 565.
 use super::*;
-use crate::durability::quest_world_callback::transport;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -30,11 +29,6 @@ pub const TEMPLE_SCROLL_REVISION: &str = "definition-r1";
 /// The Channel owner's move of the holder to its temple landing, run inside the burn's
 /// transaction after the use row is stamped before the deadline and before COMMIT.
 pub trait TempleLanding: Send + Sync {
-    /// The resolved home temple, independent of nearby occupied landing tiles.
-    fn temple(&self) -> Option<[i32; 3]> {
-        None
-    }
-
     /// Move the holder to the free landing closest to its temple; `false` when none exists,
     /// which rolls the burn back.
     fn land(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
@@ -107,12 +101,6 @@ impl DurabilityRoot {
                         Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
                         Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
                     }
-                    if transport::blocked(
-                        &mut tx, fence.character_id.as_bytes(), fence.runtime_scope.world_id().as_bytes(),
-                        transport::Route::TempleScroll,
-                    ).await? {
-                        return Ok(Err(ItemUseError::AuthorityRejected));
-                    }
                     let tuple = tx.tuple();
                     match write(&mut tx, &fence, &request, tuple).await {
                         Ok(ItemUseOutcome::Written { .. }) => {}
@@ -133,7 +121,7 @@ impl DurabilityRoot {
                         Err(ItemUseError::Unavailable(error)) => return Err(error),
                         Err(error) => return Ok(Err(error)),
                     }
-                    match pair(&mut tx, &fence, &request, landing.temple()).await {
+                    match pair(&mut tx, &fence, &request).await {
                         Ok(true) => {}
                         // The deadline passed between the read above and the use row's stamp.
                         Ok(false) => {
@@ -176,16 +164,14 @@ async fn pair(
     connection: &mut PgConnection,
     fence: &CurrentCharacterItemFence,
     request: &ItemUseRequest,
-    temple: Option<[i32; 3]>,
 ) -> Result<bool> {
     match sqlx::query(
-        "INSERT INTO game_temple_scroll_uses(transaction_id,item_instance_id,character_id,temple) \
-         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4)",
+        "INSERT INTO game_temple_scroll_uses(transaction_id,item_instance_id,character_id) \
+         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid)",
     )
     .bind(request.transaction_id.as_slice())
     .bind(request.source_item_instance_id.as_slice())
     .bind(fence.character_id.as_bytes().as_slice())
-    .bind(temple.as_ref().map(|cell| cell.as_slice()))
     .execute(&mut *connection)
     .await
     {

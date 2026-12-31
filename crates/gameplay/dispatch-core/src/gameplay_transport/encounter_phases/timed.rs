@@ -525,10 +525,6 @@ impl Registry {
             .iter_mut()
             .filter(|p| p.participants.contains(&(actor, session)))
         {
-            if let Fight::BossRoom(fight) = &mut phase.fight {
-                fight.step_hit(runtime, actor, session, at, now_ms);
-                continue;
-            }
             let (Fight::Timed(fight), Some(config)) = (&mut phase.fight, config(&phase.room))
             else {
                 continue;

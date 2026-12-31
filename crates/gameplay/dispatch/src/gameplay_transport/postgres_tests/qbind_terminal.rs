@@ -83,9 +83,7 @@ async fn exercise(h: &Harness, level: i64, replay: bool) -> TestResult {
             Trigger::NpcDialogue {
                 callback,
                 alternatives,
-            } if alternatives.is_empty() || (stage.key == "s1" && alternatives.len() == 2) => {
-                Ok(callback)
-            }
+            } if alternatives.is_empty() => Ok(callback),
             _ => Err("expected unambiguous NPC dialogue"),
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -231,28 +229,14 @@ async fn exercise(h: &Harness, level: i64, replay: bool) -> TestResult {
     for (visit, (callback, npc)) in visits.iter().zip(actors).enumerate() {
         let command = 1100 + u64::try_from(visit)? * 10;
         talk(&mut owner, &admitted, npc, command, "hi").await?;
-        let opening = if visit == 0 {
-            let offer = talk(&mut owner, &admitted, npc, command + 1, "mission").await?;
-            assert!(offer[0].contains("guided Pilgrimage of Ashes"));
-            let terms = talk(&mut owner, &admitted, npc, command + 2, "yes").await?;
-            assert!(terms[1].contains("are you still interested?"));
-            assert_eq!(
-                outcome(h, character, &quest.quest, &track.key, &reward.item)
-                    .await?
-                    .0,
-                0
-            );
-            talk(&mut owner, &admitted, npc, command + 3, "yes").await?
-        } else {
-            talk(
-                &mut owner,
-                &admitted,
-                npc,
-                command + 1,
-                &callback.keywords[0],
-            )
-            .await?
-        };
+        let opening = talk(
+            &mut owner,
+            &admitted,
+            npc,
+            command + 1,
+            &callback.keywords[0],
+        )
+        .await?;
         if let Some(terms) = &callback.blessing_purchase {
             if visit == 1 {
                 let before = outcome(h, character, &quest.quest, &track.key, &reward.item).await?;
@@ -345,7 +329,7 @@ async fn exercise(h: &Harness, level: i64, replay: bool) -> TestResult {
         (
             track.maximum - 1,
             None,
-            i64::try_from(visits.len())? + 2,
+            i64::try_from(visits.len())?,
             0,
             initial.4
         )

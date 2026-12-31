@@ -83,7 +83,6 @@ type CustomCase = for<'a> fn(
 
 #[derive(Clone, Copy)]
 struct NpcCase {
-    crop: Option<[Position; 2]>,
     play: CustomCase,
     level: Option<u32>,
     premium: bool,
@@ -103,19 +102,8 @@ pub(crate) fn quest_npc_scenario(
     capacity: usize,
     play: CustomCase,
 ) -> TestResult {
-    let case = NpcCase { crop: None, play, level, premium, capacity };
+    let case = NpcCase { play, level, premium, capacity };
     scenario_case("conditional-quest-greetings", trigger, false, None, Some(case))
-}
-
-#[allow(dead_code, reason = "only retained-region cases use this fixture")]
-pub(crate) fn premium_crop_scenario(
-    start: Position,
-    bounds: [Position; 2],
-    level: u32,
-    play: CustomCase,
-) -> TestResult {
-    let case = NpcCase { crop: Some(bounds), play, level: Some(level), premium: true, capacity: 16 };
-    scenario_case("conditional-quest-greetings", start, false, None, Some(case))
 }
 
 #[allow(
@@ -124,7 +112,6 @@ pub(crate) fn premium_crop_scenario(
 )]
 pub(crate) fn museum_lever_scenario(trigger: Position, play: CustomCase) -> TestResult {
     let case = NpcCase {
-        crop: None,
         play,
         level: Some(100),
         premium: true,
@@ -136,7 +123,7 @@ pub(crate) fn museum_lever_scenario(trigger: Position, play: CustomCase) -> Test
 #[allow(dead_code, reason = "used only on the shard mounting acquisition_routes")]
 pub(crate) fn after_brainstealer(play: CustomCase) -> TestResult {
     use super::super::too_hot_finale_fixtures::{NAME, START};
-    let case = NpcCase { crop: None, play, level: None, premium: false, capacity: 16 };
+    let case = NpcCase { play, level: None, premium: false, capacity: 16 };
     scenario_case(NAME, START, false, None, Some(case))
 }
 
@@ -422,8 +409,7 @@ fn scenario_case(
     let spike_pad = name.starts_with("spike/transform-");
     use super::super::cartography_101_fixtures as cartography_case;
     let cartography = name == cartography_case::NAME;
-    let crop = custom.and_then(|case| case.crop);
-    let native_crop = crop.is_some() || crystal_journey
+    let native_crop = crystal_journey
         || venore_journey
         || beregar_journey
         || cartography
@@ -510,9 +496,7 @@ fn scenario_case(
         || paradox_journey
         || demon_access;
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
-    let start = if crop.is_some() {
-        trigger
-    } else if let Some(dive) = retained_dive {
+    let start = if let Some(dive) = retained_dive {
         dive.start
     } else if crystal_journey {
         crystal_warlord::START
@@ -940,8 +924,6 @@ fn scenario_case(
                 | "threatened-dreams-npc" | "threatened-dreams-npc-reconnect"
                 | "conditional-quest-greetings"
         );
-    let pool_entry = name == "rotten-blood-entrance";
-    let charge_station = name.starts_with("rotten-") && name.contains("-charge-");
     let rotten_purchase = name == "rotten-blood-access-purchase";
     let target_swap = name == "fish-napping-key-target-swap";
     let sewer = name.starts_with("devil-helmet-sewer");
@@ -1545,8 +1527,6 @@ fn scenario_case(
             }
         }
         objects.extend([
-            (Position { x: 32211, y: 31273, floor: -10 }, 4285),
-            (Position { x: 32211, y: 31274, floor: -10 }, 7063),
             (
                 Position {
                     x: 32154,
@@ -1603,11 +1583,6 @@ fn scenario_case(
             )],
             &[],
         )?
-    } else if charge_station || name.starts_with("rotten-putrefactory-") {
-        let source = callback.selector.native.as_ref().ok_or("sphere placement")?;
-        let mut physical = callback.clone();
-        physical.selector.action = None;
-        world_ordinal(&physical, trigger, source.appearance, source.ordinal)?
     } else if foolish_basket {
         let source = callback.selector.native.as_ref().ok_or("basket placement")?;
         world_ordinal(&callback, trigger, source.appearance, source.ordinal)?
@@ -1645,7 +1620,7 @@ fn scenario_case(
     run(async |admin| {
         let h = if lions_fountain
             || custom.is_some() || blood_brothers
-            || foolish_basket
+            || (foolish_basket && variant == "bozo")
             || twenty_miles
             || lantern_standard
             || shared_rewards
@@ -1675,7 +1650,7 @@ fn scenario_case(
             Harness::create_quest_reward(
                 admin,
                 "quest_rewards",
-                name != "qengine-rewards-l7-druid-story" && !name.ends_with("pirate") && !name.contains("-male-"),
+                !name.ends_with("pirate") && !name.contains("-male-"),
             )
             .await
         } else {
@@ -2535,7 +2510,6 @@ fn scenario_case(
         let initial_level: Option<u32> = match name {
             // Kesar checks the live level as well as the durable Stag prerequisite.
             "catalogue-npc" => Some(250),
-            "rotten-blood-entrance" => callback.minimum_level,
             // Ongulf's last report asks for level 77.
             "qengine-rewards-m39-tomes-new-horizons" => Some(77),
             _ if custom.is_some_and(|case| case.level.is_some()) => custom.and_then(|case| case.level),
@@ -2662,12 +2636,7 @@ fn scenario_case(
             tx.commit().await?;
         }
 
-        let world = if let Some([min, max]) = crop {
-            let tile = |p: Position| crate::map::overlay::TilePos { x: p.x, y: p.y, floor: p.floor };
-            super::super::source_world_crop::compiled_region(
-                tile(min), tile(max), tile(start), generation.native_gameplay().ok_or("native policies")?,
-            )?
-        } else if beregar_journey {
+        let world = if beregar_journey {
             beregar_railway::world(
                 generation
                     .native_gameplay()
@@ -2825,7 +2794,7 @@ fn scenario_case(
             if spirithunters {
                 16
             } else if beregar_journey {
-                11 // Player, nine contacts and Pythius.
+                9 // Player, seven contacts and Pythius.
             } else if explorer || demon_oak || document.is_some() {
                 8 // Player and the source contacts or arena defenders.
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
@@ -2840,8 +2809,8 @@ fn scenario_case(
             } else if name.starts_with("qengine-rewards-l12-") {
                 128
             } else if name == "qengine-rewards-grimvale-story" {
-                // Player, two retained afflicted guardians, five contacts, one active hunt.
-                9
+                // Player, two retained afflicted guardians, two contacts, one active hunt.
+                6
             } else if name == "qengine-rewards-heart-story" {
                 // Player, six guardians, Anomaly's five waves of four Sparks and a gate, and Yana.
                 33
@@ -2862,8 +2831,6 @@ fn scenario_case(
             } else if name == "questpc7-friends" {
                 // Thirteen selected vendors/priests and one player; charge every actor slot.
                 14
-            } else if name == "questpc7-hero-shared" {
-                256 // Player, Pipes, wave corpses and the overlapping Horror generations.
             } else if paradox_journey {
                 8 // Pilgrim, six contacts, and the lever's timed Ghoul.
             } else if iceberg_journey {
@@ -2887,7 +2854,7 @@ fn scenario_case(
             } else if name == "authored-treasure-island" || curos {
                 3
             } else if frontier {
-                19 + 4 + 5 + 1 // Retain the three tree encounters alongside the player, NPCs and boss.
+                12
             } else if name == "authored-secret-library" {
                 // The completed-objective case captures two additional damage contributors.
                 // Player, four NPCs and Oberon; the completed objective adds two peers.
@@ -2923,8 +2890,6 @@ fn scenario_case(
                 17 // Two players, Nilavarna, both naga waves, Timira and her peaceful NPC.
             } else if phosphorus_difficulty {
                 32 // High difficulty adds Augurs and recurring Protectors to the hall.
-            } else if full_shards {
-                super::super::magnolia_fixtures::full_journey_capacity()
             } else if full_asura
                 || full_bewitched
                 || annual_vintage
@@ -2953,8 +2918,6 @@ fn scenario_case(
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let premium = if custom.is_some_and(|case| case.premium)
-            || last_creep
-            || pool_entry
             || beregar_journey
             || beregar_foundation
             || foolish_basket
@@ -2995,7 +2958,6 @@ fn scenario_case(
             || name == "qengine-rewards-m01a-sven"
             || name == super::super::qd_world_fixtures::AHMET
             || (qm03 && name.ends_with("-premium"))
-            || name == "qengine-rewards-l7-druid-story"
             || name.contains("l7-knight-")
             || name.contains("l8-")
             || name.contains("l9-")
@@ -3085,7 +3047,6 @@ fn scenario_case(
             || name == "qengine-rewards-heart-story"
             || name == "qengine-rewards-grimvale-story"
             || name == super::super::s06_ripptor_fixtures::NAME
-            || twenty_miles
             || name == "questpc7-grave"
             || name == "questpc7-ferumbras"
             || matches!(name, "questpc7-hero" | "questpc7-hero-shared")
@@ -3380,7 +3341,7 @@ fn scenario_case(
                 .map_err(debug)?;
             super::super::annihilator_combat::prepare_supplies(&owner, &admitted, &build, false)
                 .await?;
-        } else if !(name == "authored-torch" && variant == "no-bag") {
+        } else {
             h.root
                 .grant_starter_items(
                     &authority,
@@ -3426,7 +3387,6 @@ fn scenario_case(
             );
         }
         if custom.is_some_and(|case| case.premium)
-            || pool_entry
             || thieves
             || barbarian
             || beregar_journey
@@ -3435,7 +3395,6 @@ fn scenario_case(
             || classic_ice
             || classic_native == Some("nightmare-teddy")
             || premium_classic_reward
-            || name == "qengine-rewards-l7-druid-story"
             || name.contains("l8-hunter-")
             || koshei
             || cook
@@ -4256,7 +4215,7 @@ fn scenario_case(
             ))
             .await?;
         } else if griffinclaw {
-            Box::pin(q115_druid_griffinclaw::exercise(&mut owner, &mut admitted, &h, &callback, fence)).await?;
+            Box::pin(q115_druid_griffinclaw::exercise(&owner, &mut admitted, &h, &callback, fence)).await?;
         } else if m44_flower {
             pin_scenario_future!(super::super::m44_flower_lifecycle_fixtures::exercise(
                 &owner,
@@ -4301,7 +4260,6 @@ fn scenario_case(
                 &mut owner,
                 &mut admitted,
                 &h,
-                &authority,
             ))
             .await?;
         } else if m44 {
@@ -5180,7 +5138,6 @@ fn scenario_case(
         } else if name == "authored-torch" {
             pin_scenario_future!(
                 super::super::questpc8_bridge_routes_fixtures::exercise_torch(
-                    variant,
                     &mut owner,
                     &mut admitted,
                     &h,
@@ -5825,27 +5782,7 @@ fn scenario_case(
                 name,
             ))
             .await?;
-        } else if charge_station {
-            pin_scenario_future!(super::rotten_blood::reservoir(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &authority,
-                fence,
-                &callback,
-            ))
-            .await?;
-        } else if name.starts_with("rotten-putrefactory-") {
-            pin_scenario_future!(super::rotten_blood::sphere(
-                &mut owner,
-                &mut admitted,
-                &callback,
-                trigger,
-            ))
-            .await?;
-        } else if pool_entry
-            || callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE
-        {
+        } else if callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {
             pin_scenario_future!(super::rotten_blood::exercise(
                 &mut owner,
                 &mut admitted,

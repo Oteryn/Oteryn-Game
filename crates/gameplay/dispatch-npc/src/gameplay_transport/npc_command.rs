@@ -239,13 +239,9 @@ mod dialogue_snapshot;
 pub use dialogue_snapshot::UnissuedTalkRefusal;
 mod endgame;
 mod fire_feathered;
-mod greeting_access;
-pub(super) mod greeting_dismissal;
 mod greeting_encounter;
-mod greeting_penalty;
 mod grizzly;
 mod grizzly_shop;
-mod guide_status;
 mod guild_bank;
 mod healing;
 mod hero_of_bounac;
@@ -266,7 +262,6 @@ mod npc_item_exchanges;
 mod planegazer_finale;
 mod premium_purchase;
 mod quest_dialogue;
-mod quest_reminders;
 mod quest_shop;
 pub(super) use quest_shop::refresh_conditional_prices;
 mod rathleton;
@@ -274,7 +269,6 @@ pub mod reward_callbacks;
 #[path = "npc_command/vintage.rs"]
 mod vintage;
 pub use reward_callbacks::validate_quest_reward_offers;
-mod reward_dismissal;
 mod reward_facts;
 mod seasonal;
 pub mod service_context;
@@ -284,7 +278,6 @@ mod stag_beaks;
 mod threatened_dreams;
 mod viola;
 mod world_contributions;
-mod world_news;
 mod wrath_sleeping_dragon;
 #[path = "yeo.rs"]
 mod yeo;
@@ -412,9 +405,6 @@ pub async fn npc_bank_talk<H: NpcHost>(
         bank_robbery::clear(admission, session);
         return refusal;
     }
-    if !greeting_access::allowed(admission, actor, session, &intent).await {
-        return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
-    }
     let amount_prompt = conversations.take_bank_amount(session);
     let yes = intent.text.trim_matches(' ').eq_ignore_ascii_case("yes");
     let unknown = || NpcTalkOutcome {
@@ -450,7 +440,6 @@ pub async fn npc_bank_talk<H: NpcHost>(
     let source_inventory = catalogue::inventory(admission, actor, command, &intent).await;
     let blank_scroll_available =
         quest_shop::blank_scroll_available(admission, actor, command, &intent).await;
-    let guide_reply = fire_feathered::guide::reply(admission, &intent).await;
     let hive_scent_open = hive_shared::scent_offer_open(admission, actor, command, &intent).await;
     let mut runtime = admission.runtime.lock().await;
     let points = admission
@@ -488,12 +477,6 @@ pub async fn npc_bank_talk<H: NpcHost>(
             quest_shop::eligible_items(admission, session, native, blank_scroll_available),
         );
     use oteryn_gameplay_quests::quest::reward_callbacks as rewards;
-    if service_context::npc_in_talk_range(&runtime, actor, session, intent.npc_actor)
-        .is_some_and(|npc| !quest_shop::service_open(admission, session, &npc.key, &intent.text))
-    {
-        conversations.cancel_bank(session);
-        return rejected();
-    }
     let parcel_site =
         service_context::npc_in_talk_range(&runtime, actor, session, intent.npc_actor)
             .filter(|npc| {
@@ -524,10 +507,6 @@ pub async fn npc_bank_talk<H: NpcHost>(
         if !eligible {
             return rejected();
         }
-    }
-    if greeting_penalty::matches(admission, &runtime, actor, command, &intent).is_some() {
-        drop(runtime);
-        return greeting_penalty::apply(admission, actor, command, &intent).await;
     }
     let mut ordinary = conversations.talk_admitted(
         admission.host.chat(),
@@ -624,30 +603,6 @@ pub async fn npc_bank_talk<H: NpcHost>(
         }
     } else {
         bank_robbery::clear(admission, session);
-    }
-    if let Some(context) =
-        conversations.current_npc(admission.host.chat(), &runtime, actor, session, &intent)
-        && let Some(question) = world_news::question(&context.2, &intent.text)
-    {
-        drop(runtime);
-        let reply = world_news::reply(admission, command, question).await;
-        runtime = admission.runtime.lock().await;
-        if conversations.current_npc(admission.host.chat(), &runtime, actor, session, &intent)
-            != Some(context)
-        {
-            return rejected();
-        }
-        match reply {
-            Ok(Some(lines)) => {
-                ordinary.conversation = Some(NpcConversation {
-                    open: Some((intent.npc_actor, NpcConversationState::Open)),
-                    lines,
-                });
-                return ordinary;
-            }
-            Ok(None) => {}
-            Err(()) => return rejected(),
-        }
     }
     // A live route quote owns its answer before any quest adapter runs.
     // The paid owner repeats this exact scope and expiry check.
@@ -778,11 +733,6 @@ pub async fn npc_bank_talk<H: NpcHost>(
             };
         }
     }
-    if let Some((_, _, npc)) = &context
-        && let Some(line) = quest_reminders::reply(admission, session, npc, &intent.text)
-    {
-        return NpcConversations::bank_reply(&intent, line);
-    }
     let alternate_opening = context
         .as_ref()
         .zip(admission.quest_catalogue.as_deref())
@@ -895,7 +845,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
     ) {
         drop(runtime);
         drop(_trade_permit);
-        return reward_dismissal::apply(admission, actor, command, intent, step).await;
+        return quest_dialogue::apply(admission, actor, command, intent, step).await;
     }
     if let Some(context) = grizzly::context(admission, &runtime, actor, session, &intent) {
         if ChatText::parse(&intent.text).is_ok_and(|text| asks_to_trade(&text))
@@ -907,9 +857,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
         drop(_trade_permit);
         return grizzly::talk(admission, actor, command, intent, context).await;
     }
-    if let Some(step) =
-        fire_feathered::prepare(admission, actor, command, &intent, &runtime, guide_reply)
-    {
+    if let Some(step) = fire_feathered::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);
         drop(_trade_permit);
         return quest_dialogue::apply(admission, actor, command, intent, step).await;
@@ -940,11 +888,6 @@ pub async fn npc_bank_talk<H: NpcHost>(
         drop(runtime);
         drop(_trade_permit);
         return quest_dialogue::apply(admission, actor, command, intent, step).await;
-    }
-    if let Some(step) = guide_status::prepare(admission, actor, command, &intent, &runtime) {
-        drop(runtime);
-        drop(_trade_permit);
-        return guide_status::answer(admission, actor, command, intent, step).await;
     }
     if let Some(step) = hive_shared::prepare(
         admission,
@@ -1076,7 +1019,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
     ) {
         drop(runtime);
         drop(_trade_permit);
-        return reward_dismissal::apply(admission, actor, command, intent, step).await;
+        return quest_dialogue::apply(admission, actor, command, intent, step).await;
     }
     if let Some(step) = viola::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);

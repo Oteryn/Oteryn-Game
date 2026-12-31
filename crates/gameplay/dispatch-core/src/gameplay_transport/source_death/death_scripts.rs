@@ -28,8 +28,6 @@ pub struct DeathScriptsContent {
     pub anomaly: &'static str,
     pub charging_outburst: &'static str,
     pub bone_capsule: &'static str,
-    pub split_count: usize,
-    pub split_speech: &'static str,
     pub disgusting_ooze: &'static str,
     pub possessed_tree: &'static str,
     pub mounted_thorn_knight: &'static str,
@@ -207,11 +205,12 @@ impl DeathScripts {
             }
             // math.random(20) < 3 splits the ooze in two.
             key if key == SCRIPTS.disgusting_ooze => {
-                if draw(runtime, dead, "ooze", 1, 20) < 3
-                    && let Ok(children) =
-                        runtime.split_dead_creature(dead, creature, SCRIPTS.split_count)
+                if let Some(at) = dead_at
+                    && draw(runtime, dead, "ooze", 1, 20) < 3
                 {
-                    born = children;
+                    for _ in 0..2 {
+                        born.extend(spawn(runtime, creature, at, |maximum| maximum));
+                    }
                 }
             }
             key if key == SCRIPTS.bone_capsule => {

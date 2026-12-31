@@ -328,12 +328,9 @@ pub(super) async fn record(
         counters::project(tx, world, &mut day).await?;
         return Ok(day);
     }
-    let (timestamp, month, day, next_save): (i64, i16, i16, i64) = sqlx::query_as(
+    let (timestamp, month, day): (i64, i16, i16) = sqlx::query_as(
         "SELECT floor(extract(epoch FROM activated_at)*1000)::bigint,
-                EXTRACT(MONTH FROM save_day)::smallint,EXTRACT(DAY FROM save_day)::smallint,
-                CASE WHEN game_server_save_next(activated_at,save_day) > clock_timestamp()
-                     THEN floor(extract(epoch FROM game_server_save_next(activated_at,save_day))*1000)::bigint
-                     ELSE 0 END
+                EXTRACT(MONTH FROM save_day)::smallint,EXTRACT(DAY FROM save_day)::smallint
          FROM game_world_reset_epochs
          CROSS JOIN LATERAL (
              SELECT game_server_save_day(activated_at,legacy_six_am) AS save_day
@@ -385,8 +382,6 @@ pub(super) async fn record(
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let previous: DailyWorldChanges =
             serde_json::from_value(decision).map_err(|_| DurabilityError::InvalidStoredState)?;
-        selected.after_ordered_boss =
-            counters::ordered_use::defeated_at_save(tx, world, previous_epoch).await?;
         selected.lake_state = previous
             .lake_state
             .at_save(tally(tx, world, previous_epoch, ContributionKind::Corpses).await?);
@@ -404,7 +399,6 @@ pub(super) async fn record(
         epoch,
         selected.fire_from_the_earth,
         timestamp.max(0) as u64,
-        new_reset.then_some(next_save.max(0) as u64),
     )
     .await?;
     if epoch != 0 {
@@ -436,36 +430,6 @@ pub async fn load(
         return Ok(None);
     }
     record(tx, world, epoch, false).await.map(Some)
-}
-
-/// The stored day as a look sees it: it settles, seals and writes nothing. A day that no
-/// writer has stored yet has no news.
-pub(super) async fn observe(
-    tx: &mut Transaction<'_, Postgres>,
-    world: WorldId,
-    epoch: u64,
-) -> Result<Option<DailyWorldChanges>, DurabilityError> {
-    if contributions::observe_epoch(tx, world).await? != Some(epoch) {
-        return Ok(None);
-    }
-    let stored: Option<serde_json::Value> = sqlx::query_scalar(
-        "SELECT decision FROM game_world_change_days
-         WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric",
-    )
-    .bind(world.as_bytes().as_slice())
-    .bind(epoch.to_string())
-    .fetch_optional(&mut **tx)
-    .await?;
-    let Some(stored) = stored else {
-        return Ok(None);
-    };
-    let mut day: DailyWorldChanges =
-        serde_json::from_value(stored).map_err(|_| DurabilityError::InvalidStoredState)?;
-    if day.reset_epoch != epoch || !day.recipes.validate() {
-        return Err(DurabilityError::InvalidStoredState);
-    }
-    counters::project(tx, world, &mut day).await?;
-    Ok(Some(day))
 }
 
 impl DurabilityRoot {

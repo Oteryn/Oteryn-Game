@@ -97,16 +97,6 @@ pub(super) fn eligible_items<H: NpcHost>(
         return Visible::new();
     };
     let mut visible = Visible::new();
-    for sale in quest_shops::sales::rules().unwrap_or_default() {
-        let track = &sale.requirement.track;
-        if sale.eligible(copy.tracks().get(track).copied()) {
-            visible.insert((
-                sale.npc.clone(),
-                track.clone(),
-                crate::content::ProjectV2ServiceOfferDirection::BuyFromPlayer,
-            ));
-        }
-    }
     if let Some(book) = admission.host.chat().npc_talk() {
         for (npc, _, track) in quest_shops::ORDINARY_REQUIREMENTS {
             if copy.tracks().get(track) != Some(&quest_shops::ORDINARY_UNLOCK_VALUE) {
@@ -159,35 +149,6 @@ pub(super) fn eligible_items<H: NpcHost>(
         }
     }
     visible
-}
-
-pub(super) fn service_open<H: NpcHost>(
-    admission: &NpcOwner<'_, '_, '_, '_, H>,
-    session: GameSessionId,
-    npc: &str,
-    text: &str,
-) -> bool {
-    use quest_shops::settlement::{Service, gate};
-    let rule = match gate(npc) {
-        Ok(Some(rule)) => rule,
-        Ok(None) => return true,
-        Err(_) => return false,
-    };
-    if rule.service == Service::Trade && !asks_to_trade_for(npc, text) {
-        return true;
-    }
-    admission
-        .host
-        .quest_sessions()
-        .lock()
-        .ok()
-        .is_some_and(|sessions| {
-            sessions
-                .get(&session)
-                .and_then(|s| s.copy.as_ref())
-                .and_then(|copy| copy.tracks().get(rule.track))
-                .is_some_and(|&value| value >= rule.minimum)
-        })
 }
 
 #[cfg(test)]
@@ -278,7 +239,6 @@ mod tests {
         };
         let npc = "oteryn:npc.fixture_postman";
         let source = quest_shops::Offer {
-            single_purchase: false,
             item: ProjectV2DefinitionRef {
                 family: crate::content::ProjectV2Family::Item,
                 key: "oteryn:item.tibia.i3503".into(),
@@ -295,7 +255,6 @@ mod tests {
             }],
         };
         let shops = [quest_shops::Shop {
-            native_stock: false,
             npc: npc.into(),
             service: "oteryn:service.quest_shop.fixture_postman".into(),
             offers: vec![source.clone()],
