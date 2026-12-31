@@ -65,7 +65,11 @@ impl Cache {
         ) else {
             return Vec::new();
         };
-        let quads = corners.chunks_exact(4).zip(colours.chunks_exact(4));
+        let quads = corners
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(colours.as_chunks::<4>().0);
         quads
             .map(|(corners, colours)| {
                 let (first, last) = (Vec3::from(corners[0]), Vec3::from(corners[3]));
