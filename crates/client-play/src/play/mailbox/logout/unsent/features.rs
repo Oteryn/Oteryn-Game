@@ -1,13 +1,20 @@
 //! The panels behind raw feature commands, one arm for each route.
 use super::{Fate, settle};
 use crate::play::{
-    feature_0014_container_tree, feature_0039_timed_item, feature_0115_mail,
+    feature_0014_container_tree, feature_0039_timed_item,
+    feature_0067_bestiary_charm_progression::input::catalogue::{
+        animus_experience_dropped, index_dropped,
+    },
+    feature_0115_mail,
     feature_0199_cyclopedia_character::{self, input::drop_queued_changes},
     feature_0605_actor_live_state,
     mailbox::Mailbox,
     session_loop::routes::{FeatureRoute, PropertyRoute},
 };
-use oteryn_client_runtime::raw_feature::{CommandStatus, FeatureCommand};
+use oteryn_client_runtime::{
+    imbuement_details::COMMAND_TYPE_IMBUEMENT_PROTECTION,
+    raw_feature::{CommandStatus, FeatureCommand},
+};
 use oteryn_client_ui::{item_inscription::Known, task_board::TaskBoardStatus};
 
 /// Settles the `pending` marker and the `feedback` line of one panel.
@@ -26,7 +33,7 @@ pub(super) fn settle_feature(
 ) {
     let route = FeatureRoute::of(command);
     match route {
-        FeatureRoute::Property(route) => settle_property(mailbox, route, text),
+        FeatureRoute::Property(route) => settle_property(mailbox, route, command, text, unanswered),
         FeatureRoute::Staff => {
             panel!(mailbox.properties.staff, text);
         }
@@ -102,10 +109,15 @@ pub(super) fn settle_feature(
             panel!(mailbox.daily_boost, text);
         }
         FeatureRoute::DailyRewardDetails => {
-            if std::mem::take(&mut mailbox.daily_reward.details_pending) {
+            let panel = &mut mailbox.daily_reward;
+            if std::mem::take(&mut panel.details_pending) {
                 // The wall waits for its details with the same marker as for a claim.
-                mailbox.daily_reward.pending = false;
-                mailbox.daily_reward.details_attempted = false;
+                panel.pending = false;
+                if unanswered {
+                    panel.feedback = Some(text);
+                } else {
+                    panel.details_attempted = false;
+                }
             }
         }
         FeatureRoute::Arena => {
@@ -163,7 +175,9 @@ pub(super) fn settle_feature(
             mailbox.tutorial_vocation.submitting = false;
         }
         FeatureRoute::Familiar => mailbox.familiar_appearance.request_dropped(text),
-        FeatureRoute::ImbueAffordability => imbue_details_dropped(mailbox),
+        FeatureRoute::ImbueAffordability => {
+            imbue_details_dropped(mailbox, command, text, unanswered);
+        }
         FeatureRoute::StashRow => {
             panel!(mailbox.stash, text);
             mailbox.stash.row_action = None;
@@ -179,9 +193,8 @@ pub(super) fn settle_feature(
             settle(&mut mailbox.animus.pending, &mut mailbox.animus.error, text);
         }
         FeatureRoute::BestiaryAnimusExperience => {
-            let catalogue = &mut mailbox.properties.charm_progression.catalogue;
-            catalogue.animus_pending = None;
-            catalogue.animus_list.pending = None;
+            let panel = &mut mailbox.properties.charm_progression;
+            animus_experience_dropped(panel, command);
         }
         FeatureRoute::RaidWarnings => {
             let warnings = &mut mailbox.properties.cyclopedia_map.raid_warnings;
@@ -210,7 +223,13 @@ pub(in crate::play::mailbox::logout) fn drop_waiting_clicks(mailbox: &mut Mailbo
     drop_queued_changes(mailbox, text);
 }
 
-fn settle_property(mailbox: &mut Mailbox, route: PropertyRoute, text: &'static str) {
+fn settle_property(
+    mailbox: &mut Mailbox,
+    route: PropertyRoute,
+    command: &FeatureCommand,
+    text: &'static str,
+    unanswered: bool,
+) {
     let properties = &mut mailbox.properties;
     match route {
         PropertyRoute::Appearance => {
@@ -235,6 +254,9 @@ fn settle_property(mailbox: &mut Mailbox, route: PropertyRoute, text: &'static s
         }
         PropertyRoute::Charms => {
             let panel = &mut properties.charm_progression;
+            if index_dropped(panel, command, unanswered) {
+                return;
+            }
             // The screenshot observer's own query precedes every request of the window.
             if std::mem::take(&mut panel.capture_pending) {
                 panel.discard_capture = false;
@@ -246,7 +268,6 @@ fn settle_property(mailbox: &mut Mailbox, route: PropertyRoute, text: &'static s
             }
             panel.selector.race_pending = None;
             panel.catalogue.pending = None;
-            panel.catalogue.index_pending = None;
             panel.charm_browser.pending = None;
         }
         PropertyRoute::PlayerReport => {
@@ -309,16 +330,30 @@ fn settle_property(mailbox: &mut Mailbox, route: PropertyRoute, text: &'static s
             panel!(properties.house_furniture_rotation, text);
             properties.house_furniture_rotation.pending_payload.clear();
         }
-        PropertyRoute::ImbueDetails => imbue_details_dropped(mailbox),
+        PropertyRoute::ImbueDetails => {
+            imbue_details_dropped(mailbox, command, text, unanswered);
+        }
     }
 }
 
-fn imbue_details_dropped(mailbox: &mut Mailbox) {
+fn imbue_details_dropped(
+    mailbox: &mut Mailbox,
+    command: &FeatureCommand,
+    text: &'static str,
+    unanswered: bool,
+) {
     let imbue = &mut mailbox.imbue;
-    if imbue.details_pending.take().is_some() {
-        imbue.details_attempted = false;
+    if command.kind == COMMAND_TYPE_IMBUEMENT_PROTECTION {
+        if imbue.protection_pending.take().is_some() {
+            settle(&mut imbue.pending, &mut imbue.feedback, text);
+        }
+    } else if imbue.details_pending.take().is_some() {
+        if unanswered {
+            imbue.details_feedback = Some(text);
+        } else {
+            imbue.details_attempted = false;
+        }
     }
-    imbue.protection_pending = None;
 }
 
 /// The Task Board can own the one book read that opens the Market.

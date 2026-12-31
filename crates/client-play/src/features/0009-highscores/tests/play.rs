@@ -493,3 +493,18 @@ fn loyalty_v1_retains_old_query_bytes() -> Result<(), String> {
     assert_eq!(command.payload, [0x08, 13, 0x18, 1, 0x30, 1]);
     Ok(())
 }
+
+#[test]
+fn an_unanswered_page_is_told_to_the_player() -> Result<(), String> {
+    use crate::play::mailbox::logout::{ExchangeSlot, unsent::Fate};
+    let (link, _commands, outbox) = play_channel();
+    outbox.highscores_initialize(true, false, false);
+    link.highscores_request(Action::Filter { category: 3, vocation: 0 });
+    let attempt = outbox.fixture_take_ordered_slot(ExchangeSlot::Highscores).ok_or("query")?;
+    let given_up = Err(SessionError::LogoutInterrupted { sent: true });
+    assert!(outbox.hold_exchange_reply(attempt.id, given_up).is_err());
+    let panel = link.highscores_panel();
+    assert!(!panel.pending);
+    assert_eq!(panel.feedback.as_deref(), Some(Fate::Unknown.text()));
+    Ok(())
+}

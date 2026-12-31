@@ -41,7 +41,7 @@ use crate::play::mailbox::{
     Mailbox,
     logout::{
         ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection, ExchangeReduction,
-        ExchangeReply, ExchangeRequest, ExchangeSlot, Release,
+        ExchangeReply, ExchangeRequest, ExchangeSlot, Release, unsent::Fate,
     },
 };
 use oteryn_client_runtime::{
@@ -131,6 +131,10 @@ impl ExchangeProjection for HighscoresExchange {
 
     fn current(&self, mailbox: &Mailbox, _: ExchangeId) -> bool {
         mailbox.highscores.selected && mailbox.highscores.pending
+    }
+
+    fn unanswered(&mut self, mailbox: &mut Mailbox) {
+        highscores::refuse_query(&mut mailbox.highscores, Fate::Unknown.text());
     }
 
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}

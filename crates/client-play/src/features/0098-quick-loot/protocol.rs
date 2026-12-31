@@ -120,6 +120,7 @@ impl Outbox {
                 if let Some(allow) = panel.permission_pending.take() {
                     use oteryn_session::CommandStatus;
                     panel.pending = false;
+                    panel.permission_tries = 0;
                     if matches!(
                         response.status,
                         CommandStatus::Accepted | CommandStatus::DuplicateReplay

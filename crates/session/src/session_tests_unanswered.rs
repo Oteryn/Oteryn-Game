@@ -201,3 +201,29 @@ fn a_wake_ends_the_idle_wait_at_once_but_never_cuts_a_frame() -> Result<(), BoxE
         Ok(())
     })?
 }
+
+/// A caller that keeps a confirmed result drops the error of the read behind it, so the cut must
+/// show again on the next call.
+#[test]
+fn a_lost_connection_is_reported_by_every_later_call() -> Result<(), BoxError> {
+    block_on(async {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let peer = tokio::spawn(async move {
+            join_peer(&mut server, &[13], &[], &[]).await?;
+            read_frame(&mut server).await?;
+            Ok::<_, BoxError>(())
+        });
+        let mut session = Session::admit(client, admission()?).await?;
+        assert!(matches!(
+            session.step(StepDirection::East).await,
+            Err(SessionError::Io(_))
+        ));
+        peer.await??;
+        assert!(!session.is_usable());
+        assert!(matches!(
+            session.service_liveness(Duration::ZERO).await,
+            Err(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof
+        ));
+        Ok(())
+    })?
+}

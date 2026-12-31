@@ -571,6 +571,23 @@ mod tests {
     }
 
     #[test]
+    fn a_connection_lost_before_the_carried_logout_leaves_is_no_reconnect() {
+        use crate::play::PlayEnd;
+        let (link, _commands, outbox) = crate::play::play_channel();
+        link.request_logout();
+        let session = pending(&link);
+        assert!(lock(&link.mailbox).commit_exchange_handoff(Some(session)));
+        assert!(!outbox.logout_pending());
+        outbox.end_with_error(&oteryn_session::SessionError::Io(
+            std::io::ErrorKind::ConnectionReset.into(),
+        ));
+        assert_eq!(
+            link.delivered_end(PlayEnd::LoggedOut),
+            PlayEnd::LogoutUnconfirmed
+        );
+    }
+
+    #[test]
     fn a_handoff_keeps_the_console_and_the_first_one_the_training_window() {
         let (link, _, _) = crate::play::play_channel();
         let mut mailbox = lock(&link.mailbox);

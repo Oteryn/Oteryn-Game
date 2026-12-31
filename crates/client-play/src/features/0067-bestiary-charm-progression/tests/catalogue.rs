@@ -413,3 +413,24 @@ fn every_part_of_the_loot_is_kept() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(names, ["Twig", "Leaf"]);
     Ok(())
 }
+
+#[test]
+fn an_unanswered_list_page_is_asked_for_once_more_and_then_told()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, mut receiver, outbox) = play_channel();
+    crate::play::mailbox::lock(&link.mailbox)
+        .properties
+        .charm_progression
+        .selected = true;
+    for _ in 0..2 {
+        assert!(link.bestiary_index_request());
+        outbox.settle_interrupted(receiver.try_recv()?, true);
+        assert_eq!(
+            link.charm_progression_panel().catalogue.index_pending,
+            None
+        );
+    }
+    assert!(!link.bestiary_index_request(), "the page is asked for again");
+    assert!(!link.charm_progression_panel().feedback.is_empty());
+    Ok(())
+}

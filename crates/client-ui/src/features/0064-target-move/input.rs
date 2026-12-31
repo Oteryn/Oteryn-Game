@@ -9,6 +9,8 @@ pub fn request(state: &mut WalkState, position: ActorPosition) -> Option<ActorPo
         return None;
     }
     state.pending = true;
+    // The answer of an earlier walk says nothing about this one.
+    state.response = None;
     state.feedback = Some(tr!("Walk request pending"));
     state.goal = Some(position);
     state.retries = 0;

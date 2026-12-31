@@ -34,8 +34,15 @@ pub(super) fn settle_mechanic(
         MechanicRoute::Inspection => {
             let panel = &mut mailbox.discovery.inspection;
             settle(&mut panel.pending, &mut panel.feedback, text);
-            panel.permission_pending = None;
-            if let Some(id) = panel.equipment_pending.take() {
+            if let Some(allow) = panel.permission_pending.take()
+                && unanswered
+            {
+                panel.permission_unanswered(allow, std::time::Instant::now());
+            }
+            // An unanswered item keeps its empty entry, as a refused one does.
+            if let Some(id) = panel.equipment_pending.take()
+                && !unanswered
+            {
                 panel.equipment_details.remove(&id);
             }
             mailbox.imbue.equipment.pending = None;

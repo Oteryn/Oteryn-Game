@@ -187,3 +187,24 @@ fn staying_here_or_using_an_item_ends_a_walk_that_waits() -> Result<(), Box<dyn 
     }
     Ok(())
 }
+
+#[test]
+fn an_unanswered_walk_is_told_and_ends() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use crate::play::mailbox::logout::unsent::Fate;
+    let mut view = PlayView::new(TileCoord::new(100, 200), 0, &[])?;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.target_walk_initialize(true);
+    view.click(TileCoord::new(104, 200))?;
+    assert_eq!(view.tick(&link), Ok(()));
+    let walk = commands.try_recv()?;
+    assert_eq!(walk, PlayCommand::TargetWalk(GOAL));
+    outbox.settle_interrupted(walk, true);
+    let state = link.target_walk_state();
+    assert!(!state.pending);
+    assert_eq!(state.goal, None, "a later blocked step would start it again");
+    assert_eq!(state.feedback, Some(Fate::Unknown.text()));
+    assert_eq!(view.tick(&link), Ok(()));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}

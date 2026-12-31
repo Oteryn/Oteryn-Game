@@ -320,6 +320,12 @@ impl ExchangeProjection for SpellbookExchange {
         mailbox.spellbook_details.filter == self.filter
     }
 
+    fn unanswered(&mut self, mailbox: &mut Mailbox) {
+        // With this line shown, the window asks again for the same search.
+        mailbox.spellbook_details.feedback =
+            "The spellbook query failed; the last confirmed page is retained.".into();
+    }
+
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
 
     fn reduce(
@@ -496,6 +502,29 @@ mod tests {
         outbox.logged_out();
         assert!(!link.spellbook_state().selected);
         assert!(link.spellbook_state().page.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn an_unanswered_search_is_told_and_can_be_repeated() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let (link, _commands, outbox) = crate::play::play_channel();
+        outbox.spellbook_details_initialize(true);
+        let filter = SpellbookFilter {
+            search: "mend".into(),
+            ..Default::default()
+        };
+        assert!(link.spellbook_request(filter.clone(), 0));
+        let attempt = outbox
+            .fixture_take_ordered_slot(ExchangeSlot::Spellbook)
+            .ok_or("query")?;
+        let given_up = Err(oteryn_session::SessionError::LogoutInterrupted { sent: true });
+        assert!(outbox.hold_exchange_reply(attempt.id, given_up).is_err());
+        let book = link.spellbook_state();
+        assert!(book.pending.is_none());
+        // Enter repeats an unchanged search only while this line is shown.
+        assert!(!book.feedback.is_empty(), "the player is not told");
+        assert!(link.spellbook_request(filter, 0));
         Ok(())
     }
 }

@@ -216,6 +216,7 @@ impl<S: SessionStream> Session<S> {
             world_object_overlay: snapshot.world_object_overlay.clone(),
             join_snapshot: snapshot,
             unusable: false,
+            transport_loss: None,
             command_result_pending: false,
             answer_wait: None,
             unanswered: Vec::new(),

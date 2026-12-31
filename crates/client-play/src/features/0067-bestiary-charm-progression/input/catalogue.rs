@@ -1,6 +1,9 @@
 use crate::{
     combat_input::PlayCommand,
-    play::{PlayLink, mailbox::Mailbox, mailbox::lock},
+    play::{
+        PlayLink,
+        mailbox::{Mailbox, lock, logout::unsent::Fate},
+    },
 };
 use oteryn_client_runtime::{
     charm_progression::{COMMAND_TYPE_CHARM_PROGRESSION, catalogue as wire},
@@ -165,6 +168,59 @@ pub(in crate::play) fn apply_index(
     catalogue.categories = page.categories;
     std::sync::Arc::make_mut(&mut catalogue.cards).extend(page.cards);
     true
+}
+
+/// Ends a page of the creature list that got no answer. An unanswered page counts as a try, so
+/// the open window cannot ask for it for ever. False for every other request.
+pub(in crate::play) fn index_dropped(
+    panel: &mut Panel,
+    command: &FeatureCommand,
+    unanswered: bool,
+) -> bool {
+    if command.kind != COMMAND_TYPE_CHARM_PROGRESSION
+        || command.payload.starts_with(&wire::quick_loot::PREFIX)
+    {
+        return false;
+    }
+    let Some(request) = wire::decode_request(&command.payload)
+        .ok()
+        .filter(|request| request.race == 0)
+    else {
+        return false;
+    };
+    let catalogue = &mut panel.catalogue;
+    if catalogue.index_pending == Some(request.after) {
+        catalogue.index_pending = None;
+        if unanswered {
+            catalogue.index_refusals += 1;
+            if catalogue.index_refusals >= INDEX_TRIES {
+                panel.feedback = Fate::Unknown.text().into();
+            }
+        }
+    }
+    true
+}
+
+/// Ends the Animus Mastery read of a category or of one creature that got no answer.
+pub(in crate::play) fn animus_experience_dropped(panel: &mut Panel, command: &FeatureCommand) {
+    let Ok(request) = wire::decode_request(&command.payload) else {
+        return;
+    };
+    let catalogue = &mut panel.catalogue;
+    if request.race == 0 {
+        if catalogue.animus_list.pending == Some(request) {
+            catalogue.animus_list.pending = None;
+        }
+        return;
+    }
+    if catalogue.animus_pending != Some(request) {
+        return;
+    }
+    catalogue.animus_pending = None;
+    if panel.pending && panel.pending_kind == wire::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY {
+        panel.pending = false;
+        panel.feedback = tr!("Animus XP bonus unavailable").into();
+    }
 }
 
 fn submit(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, race: u16, after: u16) {

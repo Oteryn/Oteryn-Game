@@ -381,7 +381,12 @@ impl Outbox {
                     None,
                     &progress,
                 )
-                .await?;
+                .await;
+            // The advice stands; the other receipts are still asked for.
+            if reply.as_ref().err().is_some_and(|error| self.receipt_unanswered(error)) {
+                continue;
+            }
+            let reply = reply?;
             if reply.status != CommandStatus::Accepted {
                 continue;
             }

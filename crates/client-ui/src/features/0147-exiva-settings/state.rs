@@ -22,6 +22,16 @@ impl ExivaPanel {
         }
         self.pending = !self.adding.is_empty();
     }
+    /// The oldest request ends without an answer; the names behind it still get theirs.
+    pub fn dropped(&mut self, text: &'static str) {
+        if self.pending {
+            self.error = Some(text);
+        }
+        if !self.adding.is_empty() {
+            self.adding.remove(0);
+        }
+        self.pending = !self.adding.is_empty();
+    }
     pub fn apply(&mut self, bytes: &[u8]) -> bool {
         if let Some(list) = PlayerList::decode(bytes) {
             self.list = Some(list);

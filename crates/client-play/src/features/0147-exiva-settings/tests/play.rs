@@ -11,6 +11,7 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 struct Peer {
     list: PlayerList,
     refuse_refresh: bool,
+    silent_refresh: bool,
     commands: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 impl Stepper for Peer {
@@ -30,6 +31,9 @@ impl Stepper for Peer {
             [2, rest @ ..] => {
                 assert_eq!(rest, &[3; 16]);
                 self.list.players.clear();
+            }
+            [5] if self.silent_refresh => {
+                return Err(SessionError::LogoutInterrupted { sent: true });
             }
             [5] => {}
             _ => return Err(SessionError::SessionUnusable),
@@ -98,6 +102,7 @@ fn exiva_native_input_runs_edits_and_server_refresh_through_the_session_queue() 
                     },
                     commands: Arc::clone(&commands),
                     refuse_refresh: false,
+                    silent_refresh: false,
                 };
                 let (link, incoming, outbox) = play_channel();
                 let task = tokio::spawn(run_session(peer, incoming, outbox));
@@ -158,6 +163,7 @@ fn exiva_edit_acknowledged_when_list_refresh_is_refused() -> Result<(), Error> {
             list: original.clone(),
             commands: Arc::default(),
             refuse_refresh: false,
+                    silent_refresh: false,
         };
         let (link, _incoming, outbox) = play_channel();
         outbox.exiva_initialize(true);
@@ -172,4 +178,51 @@ fn exiva_edit_acknowledged_when_list_refresh_is_refused() -> Result<(), Error> {
         assert_eq!(panel.error, Some("Exiva settings saved; refresh the list"));
         Ok(())
      })?
+}
+
+#[test]
+fn an_unanswered_refresh_keeps_the_confirmed_edit() -> Result<(), Error> {
+    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+    runtime.block_on(async {
+        let mut peer = Peer {
+            list: PlayerList {
+                modes: 2,
+                players: vec![],
+            },
+            commands: Arc::default(),
+            refuse_refresh: false,
+            silent_refresh: true,
+        };
+        let (link, _incoming, outbox) = play_channel();
+        outbox.exiva_initialize(true);
+        crate::play::mailbox::lock(&link.mailbox).exiva.pending = true;
+        outbox.exiva_run(&mut peer, &[6, b'A', b'l']).await?;
+        let panel = link.exiva_panel();
+        assert!(!panel.pending);
+        assert_eq!(panel.error, Some("Exiva settings saved; refresh the list"));
+        Ok(())
+    })?
+}
+
+#[test]
+fn an_unanswered_name_leaves_the_names_behind_it_waiting() {
+    let (link, _incoming, outbox) = play_channel();
+    outbox.exiva_initialize(true);
+    {
+        let panel = &mut crate::play::mailbox::lock(&link.mailbox).exiva;
+        panel.pending = true;
+        panel.adding = vec!["Al".into(), "Bo".into()];
+    }
+    let lost = |name: &[u8]| {
+        let payload = [&[6][..], name].concat();
+        outbox.settle_interrupted(crate::combat_input::PlayCommand::Exiva(payload), true);
+    };
+    lost(b"Al");
+    let panel = link.exiva_panel();
+    assert!(panel.pending, "the second name still waits for its answer");
+    assert_eq!(panel.adding, ["Bo"]);
+    assert!(panel.error.is_some(), "the player is not told");
+    lost(b"Bo");
+    let panel = link.exiva_panel();
+    assert!(!panel.pending && panel.adding.is_empty());
 }

@@ -19,7 +19,11 @@ impl Outbox {
                 panel.list = None;
                 panel.error = Some("Exiva settings saved; refresh the list");
             }
-            return refresh.map(|_| ());
+            // The edit is confirmed. A refresh left without an answer must not settle it again.
+            return match refresh {
+                Err(oteryn_session::SessionError::LogoutInterrupted { .. }) => Ok(()),
+                refresh => refresh.map(|_| ()),
+            };
         }
         self.exiva_result(&result);
         Ok(())
