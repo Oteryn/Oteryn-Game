@@ -41,18 +41,30 @@ impl Pixels {
     }
 
     pub fn save(&self, folder: &str) -> io::Result<PathBuf> {
-        self.save_to(&screenshot_directory(Path::new(folder))?)
+        self.save_to(&screenshot_directory(Path::new(folder))?, "")
     }
 
-    fn save_to(&self, folder: &Path) -> io::Result<PathBuf> {
+    /// `label` is the character and the event, as `onScreenShot` of OTClient's
+    /// `controllers/screenshot.lua` names a picture.
+    fn save_to(&self, folder: &Path, label: &str) -> io::Result<PathBuf> {
         static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-        let stamp = std::time::SystemTime::now()
+        let seconds = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(io::Error::other)?
-            .as_nanos();
+            .as_secs();
+        let label: String = label
+            .chars()
+            .filter(|&c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-' | '\''))
+            .collect();
+        let label = if label.is_empty() {
+            "oteryn"
+        } else {
+            label.as_str()
+        };
+        let stamp = file_stamp(seconds);
         let (path, file) = retry_capture_name(|| {
             let path = folder.join(format!(
-                "oteryn-{stamp}-{}-{}.bmp",
+                "{label}_{stamp}-{}-{}.bmp",
                 std::process::id(),
                 SEQUENCE.fetch_add(1, Ordering::Relaxed)
             ));
@@ -94,6 +106,33 @@ impl Pixels {
         }
         Ok(())
     }
+}
+
+/// Year, month, day, hour, minute and second in UTC, so that the names sort by time.
+fn file_stamp(seconds: u64) -> String {
+    // Howard Hinnant's civil_from_days for days since 1970.
+    let days = seconds / 86_400 + 719_468;
+    let era_day = days % 146_097;
+    let era_year = (era_day - era_day / 1_460 + era_day / 36_524 - era_day / 146_096) / 365;
+    let year_day = era_day - (365 * era_year + era_year / 4 - era_year / 100);
+    let shifted = (5 * year_day + 2) / 153;
+    let day = year_day - (153 * shifted + 2) / 5 + 1;
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
+    let year = days / 146_097 * 400 + era_year + u64::from(month <= 2);
+    let (hour, minute, second) = (seconds / 3_600 % 24, seconds / 60 % 60, seconds % 60);
+    format!("{year:04}{month:02}{day:02}{hour:02}{minute:02}{second:02}")
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[test]
+fn a_file_name_tells_the_date_and_the_time() {
+    assert_eq!(file_stamp(0), "19700101000000");
+    assert_eq!(file_stamp(951_827_696), "20000229123456");
+    assert_eq!(file_stamp(1_767_225_599), "20251231235959");
 }
 
 #[derive(Debug, Clone, Copy, Default)]

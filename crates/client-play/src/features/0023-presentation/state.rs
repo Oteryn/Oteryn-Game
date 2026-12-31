@@ -59,7 +59,8 @@ pub struct AudioSettings {
 impl Default for AudioSettings {
     fn default() -> Self {
         Self {
-            master_volume: 100,
+            // `soundMaster` of OTClient's `data_options.lua`: the first sounds are quiet.
+            master_volume: 25,
             battle_filters: [[true; 3]; 3],
             channel_volumes: [100; 4],
             ui_sounds: [true; 4],

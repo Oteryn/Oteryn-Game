@@ -36,7 +36,31 @@ pub(in super::super) struct ScreenshotRuntime {
     stages_at_request: Option<oteryn_client_ui::charm_progression::BestiaryStages>,
     automatic_pending: [bool; 18],
     game_only: Option<bool>,
+    /// The name and the level of the character, for the file names.
+    character: String,
 }
+
+/// The events by the index of their trigger, `AutoScreenshotEvents` of OTClient.
+const EVENTS: [&str; 18] = [
+    "BestiaryEntryUnlocked",
+    "BestiaryEntryCompleted",
+    "BossDefeated",
+    "PlayerAttacking",
+    "HighestDamageDealt",
+    "HighestHealingDone",
+    "ValuableLoot",
+    "LowHealth",
+    "SkillUp",
+    "LevelUp",
+    "Death",
+    "Achievement",
+    "TreasureFound",
+    "GiftofLifeTriggered",
+    "DeathPvE",
+    "DeathPvP",
+    "PlayerKill",
+    "PlayerKillAssist",
+];
 struct Signals {
     events: super::CaptureObservations,
     bestiary: Option<oteryn_client_ui::charm_progression::BestiaryStages>,
@@ -77,16 +101,21 @@ pub enum CaptureAction {
 pub struct SituationCapture {
     pub id: u64,
     directory: String,
+    label: String,
 }
 
 impl SituationCapture {
     pub fn save(&self, frame: &Pixels) -> io::Result<PathBuf> {
-        frame.save(&self.directory)
+        frame.save_to(
+            &screenshot_directory(Path::new(&self.directory))?,
+            &self.label,
+        )
     }
 }
 
 pub struct ScreenshotBatch {
     directory: String,
+    label: String,
     frames: VecDeque<(Instant, Arc<Pixels>)>,
 }
 
@@ -97,7 +126,7 @@ impl ScreenshotBatch {
             .iter()
             .map(|(_, frame)| frame.as_ref())
             .chain([current])
-            .map(|frame| frame.save_to(&folder))
+            .map(|frame| frame.save_to(&folder, &self.label))
             .collect()
     }
 }
@@ -114,6 +143,19 @@ impl ScreenshotRuntime {
             readback_epoch: self.readback_epoch.wrapping_add(1),
             ..Default::default()
         };
+    }
+
+    /// What the name of a picture tells before its date.
+    fn label(&self, events: [bool; 18]) -> String {
+        let event = EVENTS
+            .into_iter()
+            .zip(events)
+            .find_map(|(name, happened)| happened.then_some(name));
+        match event {
+            Some(event) if self.character.is_empty() => event.to_owned(),
+            Some(event) => format!("{}_{event}", self.character),
+            None => self.character.clone(),
+        }
     }
 }
 
@@ -214,7 +256,8 @@ impl SettingsState {
             }
             CaptureAction::Save => {
                 let current = source.capture(game_only)?;
-                let batch = self.take_screenshot_batch();
+                let events = self.screenshot_runtime.automatic_pending;
+                let batch = self.take_screenshot_batch(events);
                 match batch.save(&current) {
                     Ok(paths) => {
                         self.consume_screenshot(now, true);
@@ -275,6 +318,16 @@ impl SettingsState {
             runtime.game_only = Some(preferences.game_only);
             runtime.activity = activity;
         }
+        runtime.character = link
+            .map(|link| {
+                let level = signals.as_ref().and_then(|signals| signals.level);
+                let mut name = lock(&link.mailbox).party.own_character_name.clone();
+                if let Some(level) = level {
+                    name.push_str(&level.to_string());
+                }
+                name
+            })
+            .unwrap_or_default();
         let triggers = preferences.triggers();
         let previous = runtime.options.replace(triggers).unwrap_or(triggers);
         let enabled: [bool; 18] = std::array::from_fn(|i| previous[i] && triggers[i]);
@@ -475,6 +528,9 @@ impl SettingsState {
         Some(SituationCapture {
             id: self.screenshot_runtime.placed_pvp.pending()?,
             directory: self.preferences.screenshots.effective().directory,
+            label: self
+                .screenshot_runtime
+                .label(std::array::from_fn(|index| index == 3)),
         })
     }
 
@@ -482,9 +538,10 @@ impl SettingsState {
         self.screenshot_runtime.placed_pvp.complete(id);
     }
 
-    pub(crate) fn take_screenshot_batch(&mut self) -> ScreenshotBatch {
+    pub(crate) fn take_screenshot_batch(&mut self, events: [bool; 18]) -> ScreenshotBatch {
         ScreenshotBatch {
             directory: self.preferences.screenshots.effective().directory,
+            label: self.screenshot_runtime.label(events),
             frames: std::mem::take(&mut self.screenshot_runtime.frames),
         }
     }
@@ -527,7 +584,9 @@ impl SettingsState {
                 self.screenshot_runtime.automatic_pending[i] = true;
             }
         }
-        self.take_screenshot_batch()
+        self.take_screenshot_batch(std::array::from_fn(|i| {
+            captured[i].is_some() && captured[i] == pending[i]
+        }))
     }
 
     #[cfg(bevy_shell)]
@@ -544,7 +603,15 @@ impl SettingsState {
         } else {
             self.screenshot_runtime.frames.clone()
         };
-        (ScreenshotBatch { directory, frames }, consumed)
+        let label = self.screenshot_runtime.label([false; 18]);
+        (
+            ScreenshotBatch {
+                directory,
+                label,
+                frames,
+            },
+            consumed,
+        )
     }
 }
 

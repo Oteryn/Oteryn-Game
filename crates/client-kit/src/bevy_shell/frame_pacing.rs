@@ -83,6 +83,23 @@ fn anchor(
     }
 }
 
+/// `updatePing` of OTClient's `topmenu.lua`. The line holds the frame rate too, which has no colour
+/// of its own.
+fn ping_color(latency: Option<Duration>) -> Color {
+    match latency.map(|latency| latency.as_millis()) {
+        Some(0..250) => Color::srgb_u8(0, 255, 0),
+        Some(500..) => Color::srgb_u8(255, 0, 0),
+        _ => Color::srgb_u8(255, 255, 0),
+    }
+}
+
+type IndicatorParts = (
+    &'static mut Text,
+    &'static mut Node,
+    &'static mut TextColor,
+    Option<&'static bevy::ui::RelativeCursorPosition>,
+);
+
 /// Waits out the rest of the current frame interval, then counts the frame and projects the
 /// indicator text. A zero foreground limit never waits.
 pub fn pace(
@@ -90,14 +107,7 @@ pub fn pace(
     mut pacer: NonSendMut<PerformancePacer>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut previous: Local<Option<(u64, bool, bool)>>,
-    mut indicators: Query<
-        (
-            &mut Text,
-            &mut Node,
-            Option<&bevy::ui::RelativeCursorPosition>,
-        ),
-        With<Indicator>,
-    >,
+    mut indicators: Query<IndicatorParts, With<Indicator>>,
 ) {
     let settings = owner.settings.preferences.render_performance();
     let session = (
@@ -126,7 +136,15 @@ pub fn pace(
     pacer.presented(now);
     let latency = owner.play.as_ref().and_then(|play| play.link.ping());
     let label = pacer.indicator(now, settings, latency);
-    for (mut text, mut node, cursor) in &mut indicators {
+    let color = if settings.show_latency {
+        ping_color(latency.map(|(_, duration)| duration))
+    } else {
+        source::TEXT_COLOR
+    };
+    for (mut text, mut node, mut shown, cursor) in &mut indicators {
+        if shown.0 != color {
+            shown.0 = color;
+        }
         let display = if label.is_some() {
             Display::Flex
         } else {
@@ -251,7 +269,11 @@ fn pace_displays_lag_class_at_reference_thresholds() -> Result<(), Box<dyn std::
         .world_mut()
         .spawn((Indicator, Text::default(), Node::default()))
         .id();
-    for (ms, class) in [(249, "Low lag"), (250, "Medium lag"), (500, "High lag")] {
+    for (ms, class, color) in [
+        (249, "Low lag", Color::srgb_u8(0, 255, 0)),
+        (250, "Medium lag", Color::srgb_u8(255, 255, 0)),
+        (500, "High lag", Color::srgb_u8(255, 0, 0)),
+    ] {
         outbox.performance_command_result(Duration::from_millis(ms));
         app.update();
         assert!(
@@ -261,6 +283,8 @@ fn pace_displays_lag_class_at_reference_thresholds() -> Result<(), Box<dyn std::
                 .0
                 .contains(class)
         );
+        let shown = app.world().get::<TextColor>(indicator).ok_or("colour")?;
+        assert_eq!(shown.0, color, "{class}");
     }
     Ok(())
 }

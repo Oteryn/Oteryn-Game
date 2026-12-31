@@ -264,7 +264,7 @@ pub fn present(
             } else {
                 computed.size()
             };
-            place(&mut node, point, window_size, bound, total);
+            place(&mut node, point, window_size, (bound, state.fresh), total);
         }
     }
     for mut text in &mut labels {
@@ -274,10 +274,27 @@ pub fn present(
         }
     }
 }
-fn place(node: &mut Mut<Node>, pointer: Vec2, window: Vec2, size: Vec2, scale: f32) {
-    let point = (pointer + Vec2::new(16., 24.) * scale)
-        .max(Vec2::ZERO)
-        .min((window - size).max(Vec2::ZERO));
+/// `moveToolTip` of OTClient's `tooltip.lua`: a label without room on the right or below stands
+/// on the other side of the pointer. `size` also tells whether it is only the bound of a label
+/// that is not measured yet; that one keeps its side.
+fn place(
+    node: &mut Mut<Node>,
+    pointer: Vec2,
+    window: Vec2,
+    (size, bound): (Vec2, bool),
+    scale: f32,
+) {
+    let mut point = pointer + Vec2::new(16., 24.) * scale;
+    if !bound {
+        let other = pointer - size - Vec2::splat(3. * scale);
+        if point.x + size.x > window.x {
+            point.x = other.x;
+        }
+        if point.y + size.y > window.y {
+            point.y = other.y;
+        }
+    }
+    let point = point.max(Vec2::ZERO).min((window - size).max(Vec2::ZERO));
     let left = px(point.x / scale);
     if node.left != left {
         node.left = left;
@@ -305,7 +322,7 @@ pub(super) fn clamp(
                     window.physical_width() as f32,
                     window.physical_height() as f32,
                 ),
-                computed.size(),
+                (computed.size(), false),
                 window.scale_factor() * scale.0,
             );
         }
