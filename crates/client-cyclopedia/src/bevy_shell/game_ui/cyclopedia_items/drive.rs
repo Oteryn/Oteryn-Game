@@ -41,6 +41,7 @@ pub(super) fn drive(
     }
     let state = &mut *state;
     traced(state, &panel);
+    unlisted(state, &panel);
     if browse(state, &panel, link) || details(state, &panel, link) {
         return;
     }
@@ -130,6 +131,22 @@ fn browse(state: &mut State, panel: &Panel, link: &crate::play::PlayLink) -> boo
     true
 }
 
+/// An item opened from another window is in no list yet: without details, its refusal is the
+/// end. Read before the next request replaces the answer.
+fn unlisted(state: &mut State, panel: &Panel) {
+    let Some(chosen) = &mut state.chosen else {
+        return;
+    };
+    if chosen.asked
+        && chosen.item.is_none()
+        && panel.last_request == Some(Request::Catalogue(chosen.id))
+        && panel.reply.as_ref().is_none_or(|reply| reply.status != 1)
+    {
+        chosen.refused = Some(panel.feedback.clone());
+        refused(&mut state.notice, panel);
+    }
+}
+
 /// Asks for the statistics and the first drop sources of the chosen item.
 fn details(state: &mut State, panel: &Panel, link: &crate::play::PlayLink) -> bool {
     let Some(chosen) = &mut state.chosen else {
@@ -152,6 +169,9 @@ fn details(state: &mut State, panel: &Panel, link: &crate::play::PlayLink) -> bo
     if chosen.item.is_none() {
         if chosen.asked {
             refused(&mut state.notice, panel);
+            if chosen.refused.is_none() {
+                chosen.refused = Some(panel.feedback.clone());
+            }
             return false;
         }
         chosen.asked = true;
@@ -197,4 +217,32 @@ fn traced(state: &mut State, panel: &Panel) {
         .filter_map(|line| line.split_once(": "))
         .map(|(_, name)| name.to_owned());
     chosen.drops.extend(names);
+}
+
+#[cfg(test)]
+#[test]
+fn a_refused_item_from_another_window_stops_loading() -> Result<(), Box<dyn std::error::Error>> {
+    let mut panel = Panel {
+        selected: true,
+        ..default()
+    };
+    let mut state = State {
+        chosen: Some(Chosen {
+            id: 7,
+            asked: true,
+            ..default()
+        }),
+        ..default()
+    };
+    oteryn_client_ui::inspection::request(&mut panel, Request::Catalogue(7)).ok_or("not sent")?;
+    panel.pending = false;
+    panel.feedback = "Refused".into();
+    unlisted(&mut state, &panel);
+    // The categories asked for next answer well and say nothing about the item.
+    panel.last_request = None;
+    unlisted(&mut state, &panel);
+    let chosen = state.chosen.as_ref().ok_or("no item")?;
+    assert_eq!(show::status(chosen), "Refused");
+    assert_eq!(state.notice, "Refused");
+    Ok(())
 }

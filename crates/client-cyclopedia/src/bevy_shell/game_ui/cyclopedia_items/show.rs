@@ -11,6 +11,14 @@ use oteryn_client_ui::npc_shop::NpcTradeSide;
 /// OTClient's classes of an item; the first two are not numbered.
 pub const CLASSES: [&str; 6] = ["All", "None", "Class 1", "Class 2", "Class 3", "Class 4"];
 
+/// What stands in the place of the details that are not here.
+pub(super) fn status(chosen: &Chosen) -> &str {
+    match &chosen.refused {
+        Some(reason) => reason,
+        None => caption("Status: Loading, please wait..."),
+    }
+}
+
 /// Categories whose items are held in one hand or two (`hasHandedFilter`).
 fn weapons(category: &str) -> bool {
     let name = category.to_lowercase();
@@ -203,7 +211,7 @@ pub(super) fn values(
     mut state: ResMut<State>,
     mut widgets: Widgets,
     mut fields: Query<&mut EditableText>,
-    mut shown: Local<Option<(Entity, u32, usize, bool)>>,
+    mut shown: Local<Option<(Entity, u32, usize, bool, bool)>>,
 ) {
     let (Some(view), Some(play)) = (state.view, &owner.play) else {
         return;
@@ -222,13 +230,14 @@ pub(super) fn values(
         chosen.id,
         chosen.drops.len(),
         details.is_some(),
+        chosen.refused.is_some(),
     ));
     if *shown != wanted {
         let other =
             shown.is_none_or(|(overlay, id, ..)| overlay != view.overlay || id != chosen.id);
         *shown = wanted;
         let mut lines: Vec<String> = details.map_or_else(
-            || vec![caption("Status: Loading, please wait...").to_owned()],
+            || vec![status(&chosen).to_owned()],
             |item| {
                 let facts = item
                     .attributes
