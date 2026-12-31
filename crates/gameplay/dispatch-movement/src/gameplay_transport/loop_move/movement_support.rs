@@ -424,14 +424,79 @@ fn corpse_throw_clear(
     })
 }
 
-/// The 10-byte cell of a drop onto `to`: a base tile of the bundle in reach of the actor at
-/// `at`; otherwise the refusal.
+/// Whether an item lying on `from`, or carried by the player there, can be thrown onto `to`.
+fn throw_clear(
+    scene: &LoopGroundOverlay,
+    map: &crate::map::boot::BundleMap,
+    from: (i32, i32, i16),
+    to: WorldTilePosition,
+) -> bool {
+    use oteryn_gameplay_items::reach::ThrowTile;
+    let facts = scene.facts(&map.facts);
+    let closed = ThrowTile {
+        ground: true,
+        blocks_projectile: true,
+    };
+    oteryn_gameplay_items::reach::throw_clear(
+        (from.0, from.1, i32::from(from.2)),
+        (to.x, to.y, i32::from(to.floor)),
+        |(x, y, floor)| {
+            let (Ok(x), Ok(y), Ok(floor)) =
+                (u16::try_from(x), u16::try_from(y), i8::try_from(floor))
+            else {
+                return closed;
+            };
+            let Ok(tile) = view::compose_tile(scene.overlay(), &facts, TilePos { x, y, floor })
+            else {
+                return closed;
+            };
+            ThrowTile {
+                ground: tile.as_ref().is_some_and(|tile| {
+                    tile.entries.iter().any(|entry| {
+                        entry.facts.terrain_kind
+                            == Some(oteryn_world_bundle::bundle::TerrainKind::Ground)
+                    })
+                }),
+                blocks_projectile: !view::RoofFacts::of(tile.as_ref()).look_through,
+            }
+        },
+    )
+}
+
+/// Whether nobody can carry an item of this definition, which shortens its throw.
+fn is_heavy(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    key: &str,
+    revision: &str,
+) -> bool {
+    use crate::content::ReferenceItemField::Known;
+    native.item_policy(key, revision).is_some_and(|policy| {
+        matches!(&policy.record().semantics.physical, Known(physical)
+            if physical.pickupable == Known(false))
+    })
+}
+
+/// Whether a heavy item goes from the player at `at` onto `to`.
+fn within_heavy_throw(at: (i32, i32, i16), to: WorldTilePosition) -> bool {
+    oteryn_gameplay_items::reach::within_throw(
+        (at.0, at.1, i32::from(at.2)),
+        (to.x, to.y, i32::from(to.floor)),
+        oteryn_gameplay_items::reach::HEAVY_THROW_RANGE,
+    )
+}
+
+/// The 10-byte cell of a drop onto `to`: a base tile of the bundle within a throw of the actor
+/// at `at`; otherwise the refusal. `throw_clear` answers for the way there.
 fn drop_cell(
     base: &WorldBase,
     at: (i32, i32, i16),
     to: WorldTilePosition,
 ) -> Result<Vec<u8>, LoopMoveResult> {
-    if !in_reach(at, (to.x, to.y, to.floor)) {
+    if !oteryn_gameplay_items::reach::within_throw(
+        (at.0, at.1, i32::from(at.2)),
+        (to.x, to.y, i32::from(to.floor)),
+        oteryn_gameplay_items::reach::THROW_RANGE,
+    ) {
         return Err(LoopMoveResult::TooFar);
     }
     let tile = match (
@@ -658,7 +723,7 @@ async fn relocate_source_item_attempt(
                 hops: None,
                 script: Some(origin),
                 control_lost: Some(control_lost),
-                corpse_source: None,
+                source: None,
                 bundle: map.overlay.base().digest(),
                 frame,
             },
