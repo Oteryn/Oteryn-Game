@@ -165,8 +165,11 @@ impl PlayLink {
 
     pub fn boss_encounter_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if oteryn_client_ui::boss_encounter::cooldowns_key(events) {
-            self.boss_encounter_request(Intent::Refresh);
-            lock(&self.mailbox).boss_encounter.cooldowns_open = true;
+            let mut mailbox = lock(&self.mailbox);
+            let panel = &mut mailbox.boss_encounter;
+            panel.refresh_wished = panel.pending;
+            enqueue(&mut mailbox, &self.commands, Intent::Refresh);
+            mailbox.boss_encounter.cooldowns_open = true;
             return true;
         }
         if !oteryn_client_ui::boss_encounter::open_key(events) {
@@ -186,6 +189,17 @@ pub(in crate::play) fn cooldown_cursor(panel: &BossEncounterPanel) -> Option<&st
         .into_iter()
         .chain(page.progress_next.as_deref())
         .min()
+}
+
+/// Sends the read the open tracker still waits for once the request before it was answered.
+pub(in crate::play) fn cooldown_tick(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+) {
+    let panel = &mut mailbox.boss_encounter;
+    if !panel.pending && std::mem::take(&mut panel.refresh_wished) {
+        enqueue(mailbox, commands, Intent::Refresh);
+    }
 }
 
 pub(in crate::play) fn enqueue(

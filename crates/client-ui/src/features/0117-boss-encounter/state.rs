@@ -18,6 +18,10 @@ pub struct BossEncounterPanel {
     pub cooldowns_open: bool,
     pub cooldown_received_at: Option<std::time::Instant>,
     pub pending: bool,
+    /// The cooldown tracker opened while another request waited; its read follows that answer.
+    pub refresh_wished: bool,
+    /// The same for the reward list of the Boss Rewards window.
+    pub rewards_wished: bool,
     pub pending_kind: u32,
     pub slots: Option<oteryn_client_runtime::boss_encounter::bosstiary_slots::BossSlotReply>,
     pub boss_search: String,

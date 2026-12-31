@@ -103,7 +103,7 @@ const FORMS: &[FeatureForm] = &[
     ),
     entry(
         crate::play::feature_0117_boss_encounter::view::cooldown_form,
-        None,
+        Some(crate::play::feature_0117_boss_encounter::input::cooldown_tick),
     ),
     entry(crate::play::feature_0147_exiva_settings::view::form, None),
     entry(crate::play::feature_0149_raid_schedule::view::form, None).with_localized_captions(),
@@ -134,7 +134,10 @@ const FORMS: &[FeatureForm] = &[
         crate::play::feature_0207_house_furniture_wrap::view::form,
         None,
     ),
-    entry(crate::play::feature_0224_boss_rewards::view::form, None),
+    entry(
+        crate::play::feature_0224_boss_rewards::view::form,
+        Some(crate::play::feature_0224_boss_rewards::input::tick),
+    ),
     entry(crate::play::feature_0225_boss_difficulty::view::form, None),
     entry(crate::play::feature_0240_chat_party_room::view::form, None),
     entry(
