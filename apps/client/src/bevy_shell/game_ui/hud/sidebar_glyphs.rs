@@ -8,7 +8,13 @@ use bevy::{
 
 fn mask(key: &str) -> Option<[u16; 12]> {
     Some(match key {
-        "report-hunt" => [
+        "widget-container" => [
+            0x000, 0x0f0, 0x108, 0x3fc, 0x402, 0x7fe, 0x462, 0x7fe, 0x402, 0x402, 0x3fc, 0x000,
+        ],
+        "widget-skills" => [
+            0x000, 0x006, 0x006, 0x006, 0x036, 0x036, 0x036, 0x1b6, 0x1b6, 0x1b6, 0x7fe, 0x000,
+        ],
+        "widget-battle" | "report-hunt" => [
             0x402, 0x606, 0x30c, 0x198, 0x0f0, 0x060, 0x0f0, 0x198, 0x5aa, 0x204, 0x402, 0x000,
         ],
         "report-xp" => [
@@ -170,7 +176,10 @@ pub(super) fn draw(key: &str, rows: [u16; 12]) -> Image {
         (32, 32, 2)
     } else if key == "inventory-purse" {
         (34, 12, 1)
-    } else if key.starts_with("inventory-") || key == "combat-secure" || key.starts_with("report-")
+    } else if key.starts_with("inventory-")
+        || key == "combat-secure"
+        || key.starts_with("report-")
+        || key.starts_with("widget-")
     {
         (12, 12, 1)
     } else if key.starts_with("status-") {
@@ -180,6 +189,9 @@ pub(super) fn draw(key: &str, rows: [u16; 12]) -> Image {
     };
     let filter = key.starts_with("battle-filter-");
     let base: [u8; 3] = match key {
+        "widget-battle" => [205, 196, 159],
+        "widget-container" => [206, 145, 75],
+        "widget-skills" => [197, 182, 122],
         "report-coins" | "report-drop" => [222, 163, 45],
         "report-xp" | "report-hunt" => [123, 194, 77],
         "report-impact" | "report-boss" => [213, 91, 63],

@@ -181,11 +181,10 @@ pub(super) fn apply_window(
 // together and leave the user's saved zoom relative to this baseline.
 pub(super) fn responsive_scale(size: Vec2, zoom: f32) -> f32 {
     let fit = (size.x / 1270.).min(size.y / 900.);
-    let fit = if (0.95..=1.05).contains(&fit) {
-        1.
-    } else {
-        fit
-    };
+    // Keep native-sized icons near the reference resolution, but blend
+    // back to proportional sizing instead of jumping 5% on a one-pixel resize.
+    let blend = ((0.10 - (fit - 1.).abs()) / 0.05).clamp(0., 1.);
+    let fit = fit + (1. - fit) * blend;
     (fit.clamp(0.75, 2.5) * zoom * 100.).round() / 100.
 }
 
@@ -202,6 +201,16 @@ fn responsive_scale_tracks_both_axes_and_zoom() {
         (0., 0., 1., 0.75),
     ] {
         assert_eq!(responsive_scale(Vec2::new(width, height), zoom), expected);
+    }
+}
+
+#[test]
+fn resizing_through_native_scale_keeps_hud_steps_small() {
+    let mut previous = 0.8;
+    for height in 720..=1080 {
+        let scale = responsive_scale(Vec2::new(1920., height as f32), 1.);
+        assert!(scale >= previous && scale - previous < 0.011);
+        previous = scale;
     }
 }
 

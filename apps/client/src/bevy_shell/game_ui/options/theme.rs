@@ -196,6 +196,7 @@ type ThemedFrames<'w, 's> = Query<
         Entity,
         &'static ImageNode,
         Has<WidgetFrame>,
+        Has<super::super::install::OtuiDialog>,
         Has<source::ButtonImages>,
         Has<Pressed>,
         Has<Checked>,
@@ -231,7 +232,7 @@ fn frames(
     let Some(skins) = skins else { return };
     let theme = framed(active(&owner), local.as_deref());
     let sheet = palette.sheet();
-    for (entity, image, widget, button, pressed, checked, former, original) in &frames {
+    for (entity, image, widget, dialog, button, pressed, checked, former, original) in &frames {
         let image = original.map_or(&image.image, |original| &original.0);
         if theme == InterfaceTheme::Classic {
             // Only undo palettes owned by this theme. HUD controls such as the
@@ -243,7 +244,7 @@ fn frames(
         }
         let role = if button {
             Surface::Button
-        } else if widget || *image == skins.frame {
+        } else if widget || dialog || *image == skins.frame {
             Surface::Panel
         } else if *image == skins.inset {
             Surface::Inset
@@ -458,6 +459,9 @@ mod tests {
     fn classic_restores_private_frames_and_leaves_unrelated_frames_alone()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut app = app(Page::Interface, None)?;
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .edit_preferences(|p| p.miscellaneous.interface_theme = InterfaceTheme::Oteryn);
         let images = source::ButtonImages {
             up: default(),
             down: default(),
@@ -520,7 +524,7 @@ mod tests {
         let path = directory.path().join("prefs.json");
         let mut app = app(Page::Interface, Some(path.clone()))?;
         app.add_systems(Update, (surfaces, inks));
-        let base = BackgroundColor(rgb(0x263628));
+        let base = BackgroundColor(rgb(0x3e3e3b));
         let panel = app.world_mut().spawn((Surface::Panel, base)).id();
         let base_text = TextColor(rgb(0xece7da));
         let text = app.world_mut().spawn((Ink::Text, base_text)).id();
@@ -540,7 +544,12 @@ mod tests {
         );
         control(&mut app, Control::Cancel);
         assert_eq!(app.world().get::<BackgroundColor>(panel), Some(&base));
-        assert_eq!(app.world().get::<TextColor>(text), Some(&base_text));
+        assert_eq!(
+            app.world().get::<TextColor>(text),
+            Some(&TextColor(
+                Ink::Text.color(sheet::embedded(), InterfaceTheme::Classic)
+            ))
+        );
         app.world_mut().non_send_mut::<HostOwner>().open_graphics();
         let generation = app.world().non_send::<HostOwner>().generation();
         app.world_mut()

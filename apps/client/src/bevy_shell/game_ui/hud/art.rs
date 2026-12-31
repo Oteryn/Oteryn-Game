@@ -50,6 +50,7 @@ pub(in crate::bevy_shell) struct ArtFallback;
 pub(in crate::bevy_shell) const SLOTS: &[(&str, &str)] = &[
     ("battle-filter-monsters", "M"),
     ("battle-filter-players", "P"),
+    ("battle-fold", "v"),
     ("battle-sort", "≡"),
     ("chat-float", "Fl"),
     ("combat-balanced", "Ba"),
@@ -62,6 +63,8 @@ pub(in crate::bevy_shell) const SLOTS: &[(&str, &str)] = &[
     ("combat-pvp-yellowhand", "Yh"),
     ("combat-secure", "Sc"),
     ("combat-stand", "St"),
+    ("control-analysers", "A"),
+    ("control-vip", "V"),
     ("inventory-blessings", "Bless"),
     ("inventory-maximise", "+"),
     ("inventory-minimise", "−"),
@@ -90,13 +93,16 @@ pub(in crate::bevy_shell) const SLOTS: &[(&str, &str)] = &[
     ("status-health", "♥"),
     ("status-mana", "♦"),
     ("status-serene", "Sr"),
+    ("widget-battle", "B"),
     ("widget-close", "×"),
+    ("widget-container", "C"),
     ("widget-float", "^"),
     ("widget-lock", "L"),
     ("widget-maximise", "+"),
     ("widget-menu", "≡"),
     ("widget-minimise", "−"),
     ("widget-up", "▲"),
+    ("widget-skills", "S"),
 ];
 
 /// The text fallback of a fixed slot.
@@ -312,6 +318,15 @@ fn project(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dock_badges_have_native_glyphs_and_text_without_a_local_pack() -> Result<(), &'static str> {
+        for key in ["widget-battle", "widget-container", "widget-skills"] {
+            assert_ne!(fallback(key), "?");
+            let image = sidebar_glyphs::build(key).ok_or("missing dock badge")?;
+            assert_eq!(image.size(), UVec2::splat(12));
+        }
+        Ok(())
+    }
     #[test]
     fn fixed_art_slots_have_unique_sorted_keys_and_a_text_fallback() {
         assert!(SLOTS.windows(2).all(|pair| pair[0].0 < pair[1].0));

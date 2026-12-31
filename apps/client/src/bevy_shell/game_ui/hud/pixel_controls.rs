@@ -8,6 +8,39 @@ use bevy::{
 
 pub(super) fn symbol(key: &str) -> Option<[u8; 7]> {
     Some(match key {
+        "control-bestiary" => [54, 73, 93, 107, 93, 73, 54],
+        "control-change-channel" => [4, 126, 4, 0, 16, 63, 16],
+        "control-chat" => [62, 65, 85, 65, 62, 16, 32],
+        "control-cyclopedia-map" => [54, 73, 75, 93, 105, 73, 54],
+        "control-depot" => [8, 28, 62, 127, 65, 93, 93],
+        "control-houses" => [8, 28, 42, 73, 119, 85, 119],
+        "control-imbuing" => [8, 20, 54, 99, 65, 34, 28],
+        "control-inspection" => [60, 66, 90, 66, 62, 3, 1],
+        "control-inventory" => [28, 34, 127, 65, 93, 85, 127],
+        "control-loot-containers" => [8, 42, 28, 8, 119, 85, 119],
+        "control-map-overview" => [17, 107, 77, 89, 73, 107, 68],
+        "control-market" => [62, 85, 127, 85, 65, 93, 127],
+        "control-minimap" => [28, 35, 69, 89, 81, 98, 28],
+        "control-npc-trade" => [34, 119, 34, 0, 4, 127, 16],
+        "control-outfit" => [99, 85, 73, 99, 34, 34, 62],
+        "control-outfit-memorial" => [127, 73, 93, 73, 99, 127, 8],
+        "control-premium" => [8, 73, 107, 93, 127, 0, 62],
+        "control-private-channels" => [60, 66, 90, 90, 127, 23, 55],
+        "control-report-bug" => [34, 28, 42, 127, 42, 127, 28],
+        "control-report-player" => [36, 118, 39, 4, 116, 84, 84],
+        "control-rule-violation-record" => [127, 65, 73, 73, 65, 73, 127],
+        "control-stash" => [62, 99, 65, 127, 73, 65, 127],
+        "control-store-inbox" => [0, 127, 99, 85, 73, 65, 127],
+        "control-welcome-back" => [8, 24, 63, 25, 9, 1, 62],
+        "minimap-zoom-in" => [28, 42, 127, 42, 30, 3, 1],
+        "minimap-zoom-out" => [28, 34, 127, 34, 30, 3, 1],
+        "minimap-full-map" => [99, 65, 8, 28, 8, 65, 99],
+        "minimap-rose" => [8, 73, 28, 119, 28, 73, 8],
+        "widget-close" => [65, 34, 20, 8, 20, 34, 65],
+        "widget-maximise" => [0, 8, 8, 62, 8, 8, 0],
+        "widget-minimise" => [0, 0, 0, 62, 0, 0, 0],
+        "sidebar-add" => [8, 4, 2, 127, 2, 4, 8],
+        "sidebar-remove" => [8, 16, 32, 127, 32, 16, 8],
         "control-skills" => [127, 65, 125, 65, 119, 65, 127],
         "control-battle" => [65, 99, 54, 8, 42, 20, 34],
         "control-vip" => [8, 28, 8, 0, 62, 107, 107],
@@ -155,6 +188,17 @@ mod tests {
             .collect();
         assert_eq!(icons.len(), keys.len());
     }
+    #[test]
+    fn every_toolbar_entry_has_portable_art() {
+        use crate::bevy_shell::ui::toolbar::grid;
+        for (label, _, _) in grid::entries() {
+            assert!(
+                symbol(&grid::key(label)).is_some(),
+                "missing icon for {label}"
+            );
+        }
+    }
+
     #[test]
     fn relief_controls_are_distinct_and_leave_other_labels_intact() {
         let set = [

@@ -8,6 +8,8 @@ mod automation;
 mod click_harness;
 mod controls;
 mod creature_bars;
+#[cfg(feature = "dev-tools")]
+mod dev_tools;
 pub(crate) mod diagnostics;
 mod entry_footer;
 mod exit;
@@ -71,6 +73,41 @@ pub struct Options {
 }
 /// Overrides the packaged `ui-assets` directory beside the executable.
 const UI_ASSETS_ENV: &str = "OTERYN_UI_ASSETS";
+
+/// Cargo places a local build in target/{debug,release}. Prefer a packaged
+/// directory, even if incomplete: validation must report damaged installations.
+fn default_ui_root(directory: &std::path::Path) -> PathBuf {
+    let packaged = directory.join("ui-assets");
+    if !packaged.exists()
+        && matches!(
+            directory.file_name().and_then(|s| s.to_str()),
+            Some("debug" | "release")
+        )
+        && let Some(target) = directory.parent()
+        && target.ends_with("target")
+        && let Some(workspace) = target.parent()
+        && workspace.join("apps/client/Cargo.toml").is_file()
+    {
+        return workspace.join("apps/client/installer/ui-assets");
+    }
+    packaged
+}
+
+#[test]
+fn cargo_build_uses_installer_assets_but_never_masks_a_broken_package() {
+    let root = tempfile::tempdir().unwrap();
+    let client = root.path().join("apps/client");
+    std::fs::create_dir_all(&client).unwrap();
+    std::fs::write(client.join("Cargo.toml"), "").unwrap();
+    let exe_dir = root.path().join("target/release");
+    assert_eq!(
+        default_ui_root(&exe_dir),
+        client.join("installer/ui-assets")
+    );
+    let packaged = exe_dir.join("ui-assets");
+    std::fs::create_dir_all(&packaged).unwrap();
+    assert_eq!(default_ui_root(&exe_dir), packaged);
+}
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StartupScreen {
     Login,
@@ -145,7 +182,7 @@ impl Options {
             .or_else(|| {
                 std::env::current_exe()
                     .ok()
-                    .and_then(|exe| exe.parent().map(|directory| directory.join("ui-assets")))
+                    .and_then(|exe| exe.parent().map(default_ui_root))
             })
             .ok_or("Pass --ui-assets <directory>; no packaged UI root was found")?;
         // A packaging smoke run starts without the external skins when none are installed.
