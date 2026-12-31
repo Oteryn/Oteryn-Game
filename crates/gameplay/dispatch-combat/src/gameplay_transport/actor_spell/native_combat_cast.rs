@@ -3327,7 +3327,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                         if let (Some(rune),Some(legacy))=(rune.as_ref(),legacy.as_ref()) {
                             let refused=crate::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::use_refusal::use_refusal(&mut tx,&authority,runtime,states,room,objects,spell,actor,rune,legacy,disposition,now,
                                 animate_read.as_ref().and_then(|read| read.tiles.as_ref())).await;
-                            if crate::gameplay_transport::actor_spell::native_combat_cast::native_companion_item_cast::direct_applicable(spell) {
+                            if animate || crate::gameplay_transport::actor_spell::native_combat_cast::native_companion_item_cast::direct_applicable(spell) {
                                 crate::gameplay_transport::actor_spell::native_combat_cast::native_companion_item_cast::note_refused("answer",&(disposition,refused));
                             } else if refused==oteryn_protocol_oteryn::world_object::UseDisposition::Rejected {
                                 oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(

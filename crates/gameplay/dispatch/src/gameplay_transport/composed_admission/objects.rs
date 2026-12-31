@@ -121,9 +121,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(refused) => return refused.map(|outcome| *outcome),
         };
         match (quest_fence, opening, prepared) {
-            (Some(fence), Some(_), Ok(Some(receipt))) => {
+            (Some(fence), Some(opening), Ok(Some(receipt))) => {
                 let disposition =
                     quest_door_uses::after_opening(self, fence, command, &receipt).await;
+                if disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+                    let (runtime, mut states) = self.runtime_with_spell_states().await;
+                    map_door::play_key_opening(&mut states, &runtime, actor, &map.facts, opening);
+                }
                 drop(permit);
                 return Some(UseOutcome {
                     disposition,

@@ -143,6 +143,22 @@ pub fn play_door_sound(
         .record(runtime, actor, at, door_sound(open), 0);
 }
 
+/// Plays the sound of a door that a key opened. A door that still waits for its quest write is
+/// silent. Closing by key makes no sound (key_door.lua:54-63).
+pub fn play_key_opening(
+    states: &mut ChannelSpellStates,
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    facts: &BundleFacts,
+    opening: KeyDoorOpening,
+) {
+    if facts.doors().open_at(opening.placement_key())
+        && let Some((door, _)) = crate::map::view::placement_of(opening.placement_key())
+    {
+        play_door_sound(states, runtime, actor, door, true);
+    }
+}
+
 /// Gated-door USE moves the authorized player onto the newly open doorway in
 /// the same owner turn. If the relocation or door CAS fails, neither commits.
 #[allow(

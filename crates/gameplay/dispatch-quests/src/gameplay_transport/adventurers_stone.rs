@@ -111,7 +111,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let at = expected.position();
             let source = tile(at).ok_or_else(|| self.refuse_stone(session))?;
             let refuse = || {
-                let _ = map.facts.emit_movement_effect(source, REFUSED_EFFECT);
+                // Hidden staff leave no trace.
+                let ghost = runtime.actor_staff_visibility(actor);
+                if !ghost.is_ok_and(|(ghost, _, _)| ghost) {
+                    let _ = map.facts.emit_movement_effect(source, REFUSED_EFFECT);
+                }
                 self.refuse_stone(session)
             };
             let zones = self.movement_cells().spell_tiles().lookup(

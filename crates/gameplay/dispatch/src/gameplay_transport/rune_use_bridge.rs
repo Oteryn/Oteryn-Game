@@ -393,6 +393,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (x, y) = (at.x.to_be_bytes(), at.y.to_be_bytes());
             let cell = [&x[..], &y[..], &at.floor.to_be_bytes()].concat();
             self.states.corpses_on_are_stored(&cell).await;
+            // Its row may still have the first look of the body, which nobody can move. The clock
+            // of the store gives it the look that players see.
+            (self.states.spell_states.lock().await).next_item_deadline_pass_us = 0;
+            Box::pin(self.drain_source_item_deadlines()).await;
         }
         // Like a spoken cast, the rune waits for a busy holder before its access is decided.
         let access_budget = super::AdmissionRetryBudget::for_command(self.root);
