@@ -39,6 +39,7 @@ use oteryn_client_ui::{
 };
 use oteryn_client_ui_bevy as source;
 use rows::{Act, Card, Date, Filter, House, Line, Terms};
+use std::time::Instant;
 use widgets::View;
 
 /// What the open form holds.
@@ -117,6 +118,10 @@ pub struct HouseWindow {
     pub question: Option<Entity>,
     sent: Option<Sent>,
     notice: String,
+    /// The server's time of the last list of own houses and when it came.
+    received: Option<(i64, Instant)>,
+    /// The minute the shown auctions were drawn in.
+    minute: i64,
     pub shown: show::Shown,
 }
 impl HouseWindow {
@@ -154,13 +159,11 @@ impl HouseWindow {
             _ => None,
         })
     }
-    /// The time of the server's last list; its dates are compared with this one.
+    /// The server's time now, by its last list; its dates are compared with this one.
     fn now(&self) -> i64 {
-        self.panel
-            .ownership
-            .model
-            .data()
-            .map_or_else(clock, |data| data.now_unix_ms)
+        self.received
+            .filter(|_| self.panel.ownership.model.data().is_some())
+            .map_or_else(clock, |received| server_time(received, Instant::now()))
     }
     fn open_form(&mut self, act: Act, door: String) {
         let limit = self.house().and_then(|house| house.limit).unwrap_or(0);
@@ -186,6 +189,12 @@ impl HouseWindow {
         self.read_list = false;
         self.list_loaded = false;
     }
+}
+
+/// What the server's clock shows at `at`, by a time it sent and when that came.
+fn server_time((sent, came): (i64, Instant), at: Instant) -> i64 {
+    let passed = at.saturating_duration_since(came).as_millis();
+    sent.saturating_add(i64::try_from(passed).unwrap_or(i64::MAX))
 }
 
 fn clock() -> i64 {
@@ -503,4 +512,13 @@ impl HouseWindow {
             self.sent = Some(Sent::Save(command));
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_time_of_the_server_goes_on_while_the_window_is_open() {
+    let came = Instant::now();
+    let later = came + std::time::Duration::from_mins(90);
+    assert_eq!(server_time((1_000, came), later), 5_401_000);
+    assert_eq!(server_time((1_000, later), came), 1_000);
 }

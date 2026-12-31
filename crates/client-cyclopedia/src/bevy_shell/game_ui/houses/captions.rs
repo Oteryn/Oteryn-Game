@@ -100,6 +100,9 @@ pub fn caption(en: &'static str) -> &'static str {
         "Players on this list:" => "Gracze na liście:",
         "Character IDs, one per line" => "Identyfikatory postaci, po jednym w wierszu",
         "Enter one character ID per line" => "Wpisz w każdym wierszu jeden identyfikator postaci",
+        "Enter one @Guild or Rank@Guild selector per line" => {
+            "Wpisz w każdym wierszu jeden wpis: @Gildia lub Ranga@Gildia"
+        }
         "Guilds and ranks, one per line: @Guild or Rank@Guild" => {
             "Gildie i rangi, po jednej w wierszu: @Gildia lub Ranga@Gildia"
         }

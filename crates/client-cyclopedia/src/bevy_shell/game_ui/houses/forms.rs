@@ -485,6 +485,15 @@ impl HouseWindow {
             self.notice = caption("Enter one character ID per line").into();
             return;
         };
+        // Both halves must be good before the first one is sent.
+        if self.draft.list < 2
+            && let Some(ranks) = &ranks
+            && rules(ranks) != rules(&self.loaded[1])
+            && let Some(problem) = link.house_guild_rules_problem(ranks)
+        {
+            self.notice = caption(problem).into();
+            return;
+        }
         let changed = members(&self.loaded[0]).as_ref() != Some(&typed);
         let typed = typed.join("\n");
         let list = self.draft.list;

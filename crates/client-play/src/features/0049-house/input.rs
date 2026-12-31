@@ -161,7 +161,7 @@ pub(in crate::play) fn prepare(
     }
     result
 }
-fn guild_rules(text: &str) -> Result<Vec<&str>, String> {
+fn guild_rules(text: &str) -> Result<Vec<&str>, &'static str> {
     let rules: Vec<_> = text
         .lines()
         .map(str::trim)
@@ -172,7 +172,7 @@ fn guild_rules(text: &str) -> Result<Vec<&str>, String> {
             .split_once('@')
             .is_some_and(|(_, guild)| !guild.trim().is_empty() && !guild.contains('@'))
     }) {
-        return Err("Enter one @Guild or Rank@Guild selector per line".into());
+        return Err("Enter one @Guild or Rank@Guild selector per line");
     }
     Ok(rules)
 }
@@ -240,6 +240,25 @@ impl PlayLink {
         true
     }
 
+    /// Why the server would never take these guild rules for the chosen house.
+    #[cfg(bevy_shell)]
+    pub fn house_guild_rules_problem(&self, text: &str) -> Option<&'static str> {
+        let rules = match guild_rules(text) {
+            Ok(rules) => rules,
+            Err(problem) => return Some(problem),
+        };
+        let mailbox = lock(&self.mailbox);
+        let model = &mailbox.properties.house.model;
+        let row = model.page.rows.get(model.index)?;
+        oteryn_client_runtime::house::guild_acl(
+            model.world,
+            &row.house,
+            row.acl_revision,
+            false,
+            &rules,
+        )
+        .err()
+    }
     #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
     fn probe_house_handoff(&self) {
         SUBMIT_HANDOFF.with(|hook| {

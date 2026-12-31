@@ -166,7 +166,10 @@ impl HouseWindow {
         if self.query || model.collecting || matches!(self.sent, Some(Sent::Town)) {
             caption("Waiting for the server")
         } else if self.filter.town == 0 {
-            if ownership.data().is_some() {
+            if ownership.data().is_some_and(|data| !data.rows.is_empty()) {
+                // The boxes above the list leave the houses out.
+                caption("No houses found.")
+            } else if ownership.data().is_some() {
                 caption("You do not own a house.")
             } else if ownership.pending() || self.own {
                 caption("Waiting for the server")
