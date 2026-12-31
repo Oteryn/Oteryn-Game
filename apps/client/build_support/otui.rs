@@ -575,7 +575,7 @@ fn action_layout(source: &str, side: bool) -> Result<String, String> {
 fn action_styles() -> Result<String, String> {
     let mut output = String::new();
     for (side, file) in [(false, "actionbar.otui"), (true, "sideactionbar.otui")] {
-        let local = std::path::Path::new("build_support/otclient").join(file);
+        let local = std::path::Path::new("../../apps/client/build_support/otclient").join(file);
         let path = std::env::var_os("OTERYN_OTUI_ROOT")
             .map(|r| {
                 std::path::PathBuf::from(r)
