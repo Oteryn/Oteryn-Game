@@ -83,6 +83,9 @@ enum State {
 #[derive(Clone, Serialize)]
 struct Row {
     name: &'static str,
+    /// The Channel that ran this step last, when several boot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    channel_id: Option<String>,
     status: Status,
     started_at_ms: Option<u64>,
     duration_ms: Option<u64>,
@@ -96,6 +99,8 @@ struct Row {
 #[derive(Clone, Serialize)]
 struct Failure {
     step: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    channel_id: Option<String>,
     at_ms: u64,
     code: String,
 }
@@ -110,6 +115,9 @@ pub(super) struct Report {
     error_code: Option<String>,
     steps: Vec<Row>,
     failures: VecDeque<Failure>,
+    /// The Channel that boots now, when the node has several.
+    #[serde(skip)]
+    channel_id: Option<String>,
 }
 
 impl Report {
@@ -120,10 +128,12 @@ impl Report {
             content_revision: None,
             error_code: None,
             failures: VecDeque::with_capacity(MAX_FAILURES),
+            channel_id: None,
             steps: NAMES
                 .iter()
                 .map(|&name| Row {
                     name,
+                    channel_id: None,
                     status: Status::Pending,
                     started_at_ms: None,
                     duration_ms: None,
@@ -136,8 +146,16 @@ impl Report {
         }
     }
 
+    fn channel_text(&self) -> Option<String> {
+        self.channel_id.as_ref().map(|id| format!("channel={id}"))
+    }
+
     fn start(&mut self, step: Step) {
         let row = &mut self.steps[step as usize];
+        if row.channel_id != self.channel_id {
+            row.channel_id.clone_from(&self.channel_id);
+            row.timer = None;
+        }
         row.started_at_ms.get_or_insert_with(unix_ms);
         row.timer.get_or_insert_with(Instant::now);
         row.status = Status::Running;
@@ -167,6 +185,7 @@ impl Report {
         }
         self.failures.push_back(Failure {
             step,
+            channel_id: self.channel_id.clone(),
             at_ms: unix_ms(),
             code: code_text(code),
         });
@@ -234,6 +253,11 @@ pub(super) fn start(step: Step) {
     report().start(step);
 }
 
+/// Names the Channel of the steps that follow. A node with one Channel never calls this.
+pub(super) fn channel(channel_id: Option<String>) {
+    report().channel_id = channel_id;
+}
+
 pub(super) fn revision(revision: &str) {
     report().content_revision = Some(revision.to_owned());
 }
@@ -247,16 +271,20 @@ pub(super) fn ok(step: Step) {
 }
 
 fn completed(step: Step, loaded: Option<u64>) {
-    let duration = {
+    let (duration, channel) = {
         let mut report = report();
         report.update(step, Status::Ok, None, loaded);
-        report.steps[step as usize].duration_ms
+        (
+            report.steps[step as usize].duration_ms,
+            report.channel_text(),
+        )
     };
     if let Some(ms) = duration {
         let mut line = Line::new(Level::Info, "node", "boot_stage")
             .field("stage", FieldValue::Token(step.name()))
             .field("ms", FieldValue::U64(ms));
         line.trace = BOOT_TRACE.get().map(String::as_str);
+        line.detail = channel.as_deref();
         emit(PROCESS, &line);
     }
 }
@@ -340,11 +368,12 @@ pub(super) fn retry_detail(step: Step, code: ErrorCode, detail: Option<&str>) {
 }
 
 fn log(step: &'static str, event: &'static str, code: ErrorCode, detail: Option<&str>) {
+    let channel = report().channel_text();
     let mut line = Line::new(Level::Warn, "node", event)
         .code(code)
         .field("step", FieldValue::Token(step));
     line.trace = BOOT_TRACE.get().map(String::as_str);
-    line.detail = detail;
+    line.detail = detail.or(channel.as_deref());
     emit(PROCESS, &line);
 }
 
@@ -419,5 +448,31 @@ mod tests {
             report.steps[Step::Readiness as usize].error_code.as_deref(),
             Some("E2008")
         );
+    }
+
+    #[test]
+    fn boot_report_names_a_channel_only_when_several_boot() -> serde_json::Result<()> {
+        let mut report = Report::new();
+        report.start(Step::Maps);
+        report.update(Step::Maps, Status::Ok, None, Some(1));
+        let one = serde_json::to_string(&report)?;
+        assert!(!one.contains("channel_id"), "{one}");
+
+        report.channel_id = Some("second".into());
+        report.start(Step::Maps);
+        let code = BootErrorKind::ReadinessFailed.code();
+        report.update(Step::Maps, Status::Failed, Some(code), None);
+        let several = serde_json::to_value(&report)?;
+        assert_eq!(
+            several["steps"][Step::Maps as usize]["channel_id"],
+            "second"
+        );
+        assert_eq!(several["failures"][0]["channel_id"], "second");
+        assert!(
+            several["steps"][Step::Bind as usize]
+                .get("channel_id")
+                .is_none()
+        );
+        Ok(())
     }
 }

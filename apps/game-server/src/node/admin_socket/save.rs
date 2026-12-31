@@ -1,9 +1,11 @@
-//! `world.save_now`: make everything that happened in this node's Channel durable, and for a
+//! `world.save_now`: make everything that happened in this node's Channels durable, and for a
 //! drained World issue the host drain receipt of ADM-03.
 //!
 //! The save runs before the write connection is taken, because the saver needs that connection.
-//! The receipt is written only after the whole save is known to be durable. One node runs one
-//! Channel, so a World with several Channels takes one command for each node.
+//! The receipt is written only after the whole save is known to be durable. A node saves
+//! all its Channels with one command, so a World on several nodes takes one for each node. The host
+//! drain receipt names the first Channel: it is given only for an empty World whose every Channel
+//! here is saved.
 use super::{
     Attempt, CheckoutOutcome, DurabilityRoot, PgConnection, Reply, Request, Scope, Validated,
     Value, attempt_error, begin_semantic_transaction, check_custody, check_expiry,
@@ -12,7 +14,7 @@ use super::{
 use crate::gameplay_transport::channel_journal::SavedAll;
 use oteryn_admin_contracts::{ErrorCode as E, NodeResult, Operation, ReadParams, SaveReceipt};
 use oteryn_gameplay_durability::admin_effects::authorize_effect;
-use std::time::Duration;
+use std::{future::Future, time::Duration};
 use tokio::time::Instant;
 
 /// The most time that the save may take. The usual one takes some milliseconds.
@@ -77,7 +79,46 @@ pub(super) async fn flush(scope: &Scope<'_>, request: &Request) -> Result<Flushe
         return Err(E::AdmPreconditionFailed);
     }
     let saves = scope.saves.as_ref().ok_or(E::AdmTargetUnavailable)?;
-    match saves.save_all(Instant::now() + SAVED_WITHIN).await {
+    let deadline = Instant::now() + SAVED_WITHIN;
+    // The Channels save at once and share the one time.
+    let mut pending: Vec<_> = saves
+        .iter()
+        .map(|channel| Box::pin(channel.save_all(deadline)))
+        .collect();
+    let mut saved = Vec::with_capacity(pending.len());
+    std::future::poll_fn(|context| {
+        pending.retain_mut(|save| match save.as_mut().poll(context) {
+            std::task::Poll::Ready(result) => {
+                saved.push(flushed(result));
+                false
+            }
+            std::task::Poll::Pending => true,
+        });
+        if pending.is_empty() {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await;
+    together(saved)
+}
+
+/// What the saves of all Channels prove together: every one of them has to be complete.
+fn together(saved: Vec<Result<Flushed, E>>) -> Result<Flushed, E> {
+    saved
+        .into_iter()
+        .reduce(|all, one| {
+            Ok(match (all?, one?) {
+                (Flushed::UpTo(all), Flushed::UpTo(one)) => Flushed::UpTo(all.min(one)),
+                _ => Flushed::WrittenAtOnce,
+            })
+        })
+        .unwrap_or(Err(E::AdmTargetUnavailable))
+}
+
+fn flushed(saved: Option<SavedAll>) -> Result<Flushed, E> {
+    match saved {
         Some(SavedAll::Saved { at }) => Ok(Flushed::UpTo(at)),
         Some(SavedAll::Off) => Ok(Flushed::WrittenAtOnce),
         Some(SavedAll::Unsaved(entries)) => {
@@ -232,6 +273,32 @@ pub(super) async fn issue(
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_save_of_two_channels_is_as_old_as_the_older_and_needs_both() {
+        let older = Instant::now();
+        let newer = older + Duration::from_secs(1);
+        assert!(matches!(
+            together(vec![Ok(Flushed::UpTo(newer)), Ok(Flushed::UpTo(older))]),
+            Ok(Flushed::UpTo(at)) if at == older
+        ));
+        assert!(matches!(
+            together(vec![Ok(Flushed::UpTo(older)), Ok(Flushed::WrittenAtOnce)]),
+            Ok(Flushed::WrittenAtOnce)
+        ));
+        for saved in [
+            vec![Ok(Flushed::UpTo(older)), Err(E::AdmBusy)],
+            vec![Err(E::AdmBusy), Ok(Flushed::UpTo(older))],
+        ] {
+            assert!(matches!(together(saved), Err(E::AdmBusy)));
+        }
+        assert!(matches!(together(Vec::new()), Err(E::AdmTargetUnavailable)));
+    }
+}
+
 /// The save of a test Channel whose journal is `saves`.
 #[cfg(test)]
 pub(crate) async fn dispatch_save_fixture(
@@ -251,7 +318,7 @@ pub(crate) async fn dispatch_save_fixture(
         staff_rename_recovery: None,
         value_changes: None,
         messages: None,
-        saves: Some(saves.clone()),
+        saves: Some(vec![saves.clone()]),
     };
     h.root.await_ready().await?;
     Ok(super::execute(&h.root, &scope, envelope).await)

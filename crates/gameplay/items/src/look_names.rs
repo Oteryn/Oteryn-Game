@@ -32,6 +32,11 @@ static NAMES: LazyLock<(Vec<Row>, HashMap<u16, usize>)> = LazyLock::new(|| {
     (rows, ids)
 });
 
+/// Parses the large embedded content of this module before the node serves.
+pub fn preload_content() {
+    LazyLock::force(&NAMES);
+}
+
 /// The article and the name of `id`, for one of it.
 fn named(id: u16) -> Option<(&'static str, &'static str)> {
     let (rows, ids) = &*NAMES;

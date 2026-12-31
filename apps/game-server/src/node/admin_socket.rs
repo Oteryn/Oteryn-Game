@@ -45,6 +45,7 @@ pub(super) mod adm_g10;
 mod adm_g12_test;
 #[cfg(test)]
 pub(crate) use adm_g12_test::execute_adm_g12_case;
+pub(in crate::node) mod channels;
 mod character_rescue;
 #[cfg(test)]
 pub(crate) mod conformance_socket;
@@ -82,8 +83,8 @@ pub(super) struct Scope<'a> {
     pub staff_rename_recovery: Option<staff_rename::StaffRenameRecovery>,
     pub value_changes: Option<adm_g10::Owner<'a>>,
     pub messages: Option<messages::Context<'a>>,
-    /// The background save of the Channel. Absent outside the running node.
-    pub saves: Option<crate::gameplay_transport::gameplay_drain::ChannelSaves>,
+    /// The background save of every Channel of this node. Absent outside the running node.
+    pub saves: Option<Vec<crate::gameplay_transport::gameplay_drain::ChannelSaves>>,
 }
 
 struct Socket {
@@ -157,11 +158,7 @@ fn peer_allowed(node_uid: u32, agent_uid: u32, peer: u32) -> bool {
 pub(super) async fn serve(
     config: Option<&AdminConfig>,
     root: &DurabilityRoot,
-    scope: Scope<'_>,
-    rescue_map: RescuePlacementMap<'_>,
-    outfit_correction: Option<
-        &super::admin_outfit_correction::OutfitCorrectionExecutor<'_, '_, '_>,
-    >,
+    channels: Vec<channels::ChannelAdmin<'_, '_, '_>>,
     stop: &CancellationToken,
 ) -> io::Result<()> {
     let Some(config) = config else {
@@ -199,28 +196,36 @@ pub(super) async fn serve(
         };
         // After issuance the operation runs to its own bounded conclusion even
         // if the client closes the socket. A retry consults the durable receipt.
-        let reply = if socket_operation(&request.request.operation) {
-            let within = if request.request.operation == Operation::WorldSaveNow.name() {
-                save::COMMAND_WITHIN
-            } else {
-                COMMAND_TIMEOUT
-            };
-            timeout(within, async {
-                match Operation::parse(&request.request.operation) {
-                    Some(Operation::CharacterOutfitCorrect) => match outfit_correction {
-                        Some(executor) => executor.execute_socket(&request).await,
-                        None => refused(E::AdmUnknownOperation),
-                    },
-                    Some(Operation::CharacterRescueTeleport) => {
-                        execute_character_rescue(root, &rescue_map, request).await
-                    }
-                    _ => execute(root, &scope, request).await,
-                }
-            })
-            .await
-            .unwrap_or(Reply::IssuedUnknown)
-        } else {
+        let reply = if !socket_operation(&request.request.operation) {
             refused(E::AdmUnknownOperation)
+        } else {
+            match channels::route(root, &request.request, &channels).await {
+                Err(reply) => reply,
+                Ok(None) => refused(E::AdmTargetUnavailable),
+                Ok(Some(channel)) => {
+                    let within = if request.request.operation == Operation::WorldSaveNow.name() {
+                        save::COMMAND_WITHIN
+                    } else {
+                        COMMAND_TIMEOUT
+                    };
+                    timeout(within, async {
+                        match Operation::parse(&request.request.operation) {
+                            Some(Operation::CharacterOutfitCorrect) => {
+                                match &channel.outfit_correction {
+                                    Some(executor) => executor.execute_socket(&request).await,
+                                    None => refused(E::AdmUnknownOperation),
+                                }
+                            }
+                            Some(Operation::CharacterRescueTeleport) => {
+                                execute_character_rescue(root, &channel.rescue_map, request).await
+                            }
+                            _ => execute(root, &channel.scope, request).await,
+                        }
+                    })
+                    .await
+                    .unwrap_or(Reply::IssuedUnknown)
+                }
+            }
         };
         if let Ok(bytes) = serde_json::to_vec(&reply)
             && let Ok(length) = u32::try_from(bytes.len())
@@ -1207,16 +1212,26 @@ fn match_node_receipt(
 }
 
 async fn check_custody(tx: &mut PgConnection, scope: &Scope<'_>) -> Result<(), Reply> {
+    check_channel_custody(tx, scope, &scope.channel, scope.generation).await
+}
+
+/// Whether this node still holds this Channel of its World.
+async fn check_channel_custody(
+    tx: &mut PgConnection,
+    scope: &Scope<'_>,
+    channel: &str,
+    generation: u64,
+) -> Result<(), Reply> {
     let owned: Option<bool> = sqlx::query_scalar(
         "SELECT true FROM game_admin_lock_ready_channel($1::text::uuid,$2::text::uuid,false)
          WHERE holder_node_id=$3::text::uuid AND holder_registration_revision=$4::text::numeric
            AND ownership_generation=$5::text::numeric",
     )
     .bind(&scope.world)
-    .bind(&scope.channel)
+    .bind(channel)
     .bind(uuid_text(scope.registration.node_id().as_bytes()))
     .bind(scope.registration.registration_revision().to_string())
-    .bind(scope.generation.to_string())
+    .bind(generation.to_string())
     .fetch_optional(tx)
     .await
     .map_err(read_error)?;

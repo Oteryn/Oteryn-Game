@@ -565,6 +565,15 @@ impl Harness {
             .await
             .and(remove_fence(&self.retained))
     }
+
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "only a case that boots a whole node opens it again"
+    )]
+    pub(crate) fn recovery_directory(&self) -> &std::path::Path {
+        &self.retained
+    }
 }
 
 fn bootstrap_binding(birth_vocation: Option<&str>) -> Vec<u8> {

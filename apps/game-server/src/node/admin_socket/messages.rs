@@ -1,12 +1,13 @@
-//! Operator notices to the live connections of this node's Channel.
+//! Operator notices to the live connections of this node's Channels. A message to one player goes
+//! to the Channel that holds the session; a broadcast goes to every Channel of the node.
 //!
 //! The receipt, ledger entry and attempt are written before the notice is
 //! enqueued, and the transaction that holds the custody, session and authority
 //! fences commits right after it. A refused publication shows nothing and
 //! rolls back. A failed commit after a publication is an unknown outcome.
 use super::{
-    CURRENT_KICK_SESSIONS, Scope, authority_deadline_elapsed, raid::auth_error, read_error,
-    refused, write_error,
+    CURRENT_KICK_SESSIONS, Scope, authority_deadline_elapsed, check_channel_custody,
+    raid::auth_error, read_error, refused, write_error,
 };
 use crate::foundation::{
     ChannelRuntimeV1, GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration,
@@ -32,6 +33,8 @@ pub(in crate::node) struct Context<'a> {
     owner: ChannelMessages,
     scope: RuntimeScopeRefV1,
     generation: ScopeOwnershipGeneration,
+    /// The other Channels of this node. Only the one that serves World commands has them.
+    others: Vec<Context<'a>>,
 }
 
 impl<'a> Context<'a> {
@@ -46,8 +49,58 @@ impl<'a> Context<'a> {
             owner: drain.messages().clone(),
             scope: RuntimeScopeRefV1::channel(scheduler.world, scheduler.channel),
             generation: ScopeOwnershipGeneration::new(scheduler.generation).ok()?,
+            others: Vec::new(),
         })
     }
+
+    /// Whether the connection of this session is in this Channel now.
+    pub(super) fn holds(&self, session: GameSessionId, generation: u64) -> bool {
+        self.owner
+            .recipients(&ChannelNotice {
+                scope: self.scope,
+                generation: self.generation,
+                publication_id: [0; 16],
+                target: Some((session, generation)),
+                text: "",
+            })
+            .is_ok_and(|connections| connections == 1)
+    }
+
+    fn channel_id(&self) -> Option<String> {
+        self.scope.channel_id().map(|id| uuid_text(id.as_bytes()))
+    }
+
+    fn each(&self) -> impl Iterator<Item = &Self> {
+        std::iter::once(self).chain(&self.others)
+    }
+}
+
+/// Gives the first Channel the message owners of the others, so that it serves a broadcast for the
+/// whole node.
+pub(in crate::node) fn join(channels: &mut [super::channels::ChannelAdmin<'_, '_, '_>]) {
+    let Some((first, others)) = channels.split_first_mut() else {
+        return;
+    };
+    let others: Option<Vec<_>> = others
+        .iter()
+        .map(|channel| {
+            let context = channel.scope.messages.as_ref()?;
+            Some(Context {
+                runtime: context.runtime,
+                owner: context.owner.clone(),
+                scope: context.scope,
+                generation: context.generation,
+                others: Vec::new(),
+            })
+        })
+        .collect();
+    // A Channel without an owner cannot be reached, so then no broadcast is served.
+    first.scope.messages = first
+        .scope
+        .messages
+        .take()
+        .zip(others)
+        .map(|(context, others)| Context { others, ..context });
 }
 
 /// A planned notice, published only after its receipt is written.
@@ -55,7 +108,9 @@ pub(super) struct Planned {
     publication_id: [u8; 16],
     target: Option<(GameSessionId, u64)>,
     text: String,
-    recipients: u32,
+    /// The connections that the notice reaches in each Channel, in the order of
+    /// [`Context::each`]. A notice to one player has only the Channel of that player.
+    recipients: Vec<u32>,
 }
 
 impl Planned {
@@ -113,7 +168,7 @@ pub(super) async fn plan_player(
         .ok_or(Reply::ReadFailed)?;
     let generation: u64 = generation.parse().map_err(|_| Reply::ReadFailed)?;
     let planned = plan(context, request, params, Some((session, generation)))?;
-    if planned.recipients != 1 {
+    if planned.recipients != [1] {
         return Err(refused(E::AdmTargetUnavailable));
     }
     Ok((
@@ -135,16 +190,24 @@ pub(super) async fn plan_world(
     authorize_effect(tx, request_json, &[target])
         .await
         .map_err(auth_error)?;
-    // This node owns one Channel. Without a selected node the target is the
-    // whole World, which a part of its Channels cannot satisfy.
-    if request.target.node_id.is_none() && other_channels(tx, scope).await? {
+    for other in &context.others {
+        let channel = other.channel_id().ok_or_else(|| refused(E::AdmInternal))?;
+        check_channel_custody(tx, scope, &channel, other.generation.get()).await?;
+    }
+    // Without a selected node the target is the whole World, which a part of its Channels
+    // cannot satisfy.
+    let held: Vec<_> = context.each().filter_map(Context::channel_id).collect();
+    if request.target.node_id.is_none() && channels_beside(tx, &scope.world, &held).await? {
         return Err(refused(E::AdmTargetUnavailable));
     }
     let planned = plan(context, request, params, None)?;
+    let recipients = planned
+        .recipients
+        .iter()
+        .try_fold(0_u32, |sum, reached| sum.checked_add(*reached))
+        .ok_or_else(|| refused(E::AdmInternal))?;
     Ok((
-        NodeResult::WorldBroadcast(BroadcastResult {
-            recipients: planned.recipients,
-        }),
+        NodeResult::WorldBroadcast(BroadcastResult { recipients }),
         planned,
     ))
 }
@@ -154,13 +217,22 @@ pub(super) async fn other_channels(
     tx: &mut PgConnection,
     scope: &Scope<'_>,
 ) -> Result<bool, Reply> {
+    channels_beside(tx, &scope.world, std::slice::from_ref(&scope.channel)).await
+}
+
+/// Whether a Channel of the World runs that is none of these.
+async fn channels_beside(
+    tx: &mut PgConnection,
+    world: &str,
+    channels: &[String],
+) -> Result<bool, Reply> {
     sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_runtime_scope_assignments
           WHERE scope_kind=1 AND state=1 AND world_id=$1::text::uuid
-            AND channel_id<>$2::text::uuid)",
+            AND channel_id<>ALL($2::text[]::uuid[]))",
     )
-    .bind(&scope.world)
-    .bind(&scope.channel)
+    .bind(world)
+    .bind(channels)
     .fetch_one(tx)
     .await
     .map_err(read_error)
@@ -206,11 +278,14 @@ fn plan(
             .ok_or_else(|| refused(E::AdmInvalidParams))?,
         target,
         text: params.text.as_str().to_owned(),
-        recipients: 0,
+        recipients: Vec::new(),
     };
+    let channels = if target.is_some() { 1 } else { usize::MAX };
     planned.recipients = context
-        .owner
-        .recipients(&planned.notice(context))
+        .each()
+        .take(channels)
+        .map(|context| context.owner.recipients(&planned.notice(context)))
+        .collect::<Result<_, _>>()
         .map_err(publication_error)?;
     Ok(planned)
 }
@@ -236,13 +311,35 @@ pub(super) async fn publish(
                 write_error(error)
             }
         })?;
-    publish_channel_broadcast(
-        &context.owner,
-        context.runtime,
-        &planned.notice(context),
-        planned.recipients,
-    )
-    .map_err(publication_error)
+    enqueue(context, planned)
+}
+
+/// Shows the notice in every Channel of the plan. Nothing is shown when the first Channel
+/// refuses. A later refusal follows a notice that players see already, so its outcome is unknown:
+/// nothing is recorded, and the same operation sent again reaches only the Channels still missing.
+fn enqueue(context: &Context<'_>, planned: &Planned) -> Result<(), Reply> {
+    // A busy Channel is the usual refusal, so the others are asked before anything is shown.
+    if planned.recipients.len() > 1
+        && context
+            .others
+            .iter()
+            .any(|other| other.runtime.try_lock().is_err())
+    {
+        return Err(refused(E::AdmBusy));
+    }
+    for (index, (context, recipients)) in context.each().zip(&planned.recipients).enumerate() {
+        publish_channel_broadcast(
+            &context.owner,
+            context.runtime,
+            &planned.notice(context),
+            *recipients,
+        )
+        .map_err(|error| match index {
+            0 => publication_error(error),
+            _ => Reply::IssuedUnknown,
+        })?;
+    }
+    Ok(())
 }
 
 fn publication_error(error: ChannelBroadcastRefusal) -> Reply {
@@ -268,7 +365,9 @@ pub(super) fn settle(scope: &Scope<'_>, receipt: &NodeReceipt) {
         && let Some(context) = &scope.messages
         && let Some(publication_id) = uuid_bytes(&receipt.operation_id)
     {
-        context.owner.forget(publication_id);
+        for context in context.each() {
+            context.owner.forget(publication_id);
+        }
     }
 }
 
@@ -295,6 +394,7 @@ pub(crate) async fn dispatch_messages_fixture(
             owner: owner.clone(),
             scope: assignment,
             generation: ScopeOwnershipGeneration::new(1)?,
+            others: Vec::new(),
         }),
         saves: None,
     };
