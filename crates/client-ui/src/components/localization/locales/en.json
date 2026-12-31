@@ -1842,5 +1842,15 @@
   "{} items": "{} items",
  " Be warned! The dust will be consumed even if the fusion fails.": " Be warned! The dust will be consumed even if the fusion fails.",
  "The code does not match the vocation of your character.": "The code does not match the vocation of your character.",
+ "Resilient Melee Fighter": "Resilient Melee Fighter",
+ "Sword, Axe and Club": "Sword, Axe and Club",
+ "Destructive Magic User": "Destructive Magic User",
+ "Fire, Energy and Death Magic": "Fire, Energy and Death Magic",
+ "Supportive Magic User": "Supportive Magic User",
+ "Ice, Earth and Healing Magic": "Ice, Earth and Healing Magic",
+ "Ranged All-Rounder": "Ranged All-Rounder",
+ "Bow, Crossbow and Holy Magic": "Bow, Crossbow and Holy Magic",
+ "Melee All-Rounder": "Melee All-Rounder",
+ "Fist Fighting and Healing Magic": "Fist Fighting and Healing Magic",
   "Press Write to save the text before posting": "Press Write to save the text before posting"
 }

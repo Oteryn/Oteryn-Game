@@ -1842,5 +1842,15 @@
   "{} items": "{} itens",
  " Be warned! The dust will be consumed even if the fusion fails.": " Atenção! O pó será consumido mesmo que a fusão falhe.",
  "The code does not match the vocation of your character.": "O código não corresponde à vocação do seu personagem.",
+ "Resilient Melee Fighter": "Lutador corpo a corpo resistente",
+ "Sword, Axe and Club": "Espada, machado e clava",
+ "Destructive Magic User": "Mago destrutivo",
+ "Fire, Energy and Death Magic": "Magia de fogo, energia e morte",
+ "Supportive Magic User": "Mago de suporte",
+ "Ice, Earth and Healing Magic": "Magia de gelo, terra e cura",
+ "Ranged All-Rounder": "Combatente à distância versátil",
+ "Bow, Crossbow and Holy Magic": "Arco, besta e magia sagrada",
+ "Melee All-Rounder": "Combatente corpo a corpo versátil",
+ "Fist Fighting and Healing Magic": "Luta desarmada e magia de cura",
   "Press Write to save the text before posting": "Pressione Escrever para salvar o texto antes de enviar"
 }

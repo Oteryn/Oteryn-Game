@@ -1842,5 +1842,15 @@
   "{} items": "Przedmioty: {}",
  " Be warned! The dust will be consumed even if the fusion fails.": " Uwaga! Pył zostanie zużyty, nawet jeśli fuzja się nie powiedzie.",
  "The code does not match the vocation of your character.": "Kod nie pasuje do profesji twojej postaci.",
+ "Resilient Melee Fighter": "Wytrzymały wojownik walczący wręcz",
+ "Sword, Axe and Club": "Miecz, topór i maczuga",
+ "Destructive Magic User": "Mag niszczący czarami",
+ "Fire, Energy and Death Magic": "Magia ognia, energii i śmierci",
+ "Supportive Magic User": "Mag wspierający drużynę",
+ "Ice, Earth and Healing Magic": "Magia lodu, ziemi i leczenia",
+ "Ranged All-Rounder": "Wszechstronny strzelec",
+ "Bow, Crossbow and Holy Magic": "Łuk, kusza i magia święta",
+ "Melee All-Rounder": "Wszechstronny wojownik walczący wręcz",
+ "Fist Fighting and Healing Magic": "Walka wręcz i magia lecznicza",
   "Press Write to save the text before posting": "Naciśnij Zapisz, aby zapisać tekst przed wysłaniem"
 }

@@ -53,6 +53,14 @@ fn a_vocation_is_chosen_only_after_the_player_confirms_it() -> TestResult {
             live.server.accept(1, &offer.encode().ok_or("offer")?)?;
             live.client.wait("the five cards", |app| cards(app) == 5)?;
 
+            for told in [
+                "Resilient Melee Fighter",
+                "Sword, Axe and Club",
+                "Ice, Earth and Healing Magic",
+            ] {
+                live.shows(told)?;
+            }
+
             // Another card first: a change of mind sends nothing either.
             for card in ["Select Druid", "Select Knight"] {
                 live.client.click(card, |app| button_captioned(app, card))?;

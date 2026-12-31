@@ -2,7 +2,10 @@
 use super::super::{GameModal, modal::ModalGuard};
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};
 use bevy::{prelude::*, ui_widgets::Activate};
-use oteryn_client_ui::tutorial_vocation::{VocationPanel, choices};
+use oteryn_client_ui::{
+    tr,
+    tutorial_vocation::{VocationPanel, choices},
+};
 use oteryn_client_ui_bevy as source;
 use std::time::Duration;
 
@@ -183,13 +186,22 @@ fn project(
             .id();
         commands.entity(button).add_child(caption);
         commands.entity(row).add_child(button);
-        let spell_names = commands
-            .spawn(source::text(
-                spells,
-                source::font(skins.font.clone(), false),
-            ))
+        let about = commands
+            .spawn(Node {
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 1.,
+                min_width: px(0.),
+                ..default()
+            })
             .id();
-        commands.entity(row).add_child(spell_names);
+        commands.entity(row).add_child(about);
+        let (role, trained) = role_of(id);
+        for line in [role, trained, &spells] {
+            commands.spawn((
+                source::text(line, source::font(skins.font.clone(), false)),
+                ChildOf(about),
+            ));
+        }
     }
     if let Some(feedback) = panel.feedback {
         let feedback = commands
@@ -226,6 +238,30 @@ fn project(
     }
     state.panel = Some(root);
 }
+/// What the vocation is in a fight and what it fights with.
+fn role_of(vocation: u8) -> (&'static str, &'static str) {
+    match vocation {
+        1 => (tr!("Resilient Melee Fighter"), tr!("Sword, Axe and Club")),
+        2 => (
+            tr!("Destructive Magic User"),
+            tr!("Fire, Energy and Death Magic"),
+        ),
+        3 => (
+            tr!("Supportive Magic User"),
+            tr!("Ice, Earth and Healing Magic"),
+        ),
+        4 => (
+            tr!("Ranged All-Rounder"),
+            tr!("Bow, Crossbow and Holy Magic"),
+        ),
+        5 => (
+            tr!("Melee All-Rounder"),
+            tr!("Fist Fighting and Healing Magic"),
+        ),
+        _ => ("", ""),
+    }
+}
+
 fn can_retry_offer(panel: &VocationPanel) -> bool {
     panel.selected
         && !panel.pending
