@@ -77,3 +77,35 @@ fn s17c_caster_receives_live_text_at_delay_300_and_sends_moderation()
     assert!(!link.cast_chat_panel().selected);
     Ok(())
 }
+
+#[test]
+fn a_room_answer_leaves_the_waiting_settings_request_alone()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, _rx, outbox) = play_channel();
+    outbox.cast_control_initialize(true);
+    outbox.cast_chat_initialize(true);
+    let state = ServerMechanicResponse {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 1,
+        payload: Message::CasterState {
+            cast_id: [1; 16],
+            revision: 9,
+            epoch: 1,
+            delay: 0,
+            count: 1,
+        }
+        .encode()
+        .map_err(|e| format!("{e:?}"))?,
+    };
+    outbox.cast_control_result(&state);
+    link.cast_chat_request("hello", "", 0);
+    link.cast_control_request(5);
+    assert!(link.cast_control_panel().pending);
+    outbox.cast_chat_result(&state);
+    assert!(!link.cast_chat_panel().pending);
+    assert!(link.cast_control_panel().pending);
+    outbox.cast_control_result(&state);
+    assert!(!link.cast_control_panel().pending);
+    Ok(())
+}

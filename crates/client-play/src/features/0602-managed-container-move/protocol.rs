@@ -134,7 +134,7 @@ impl PlayLink {
             previous: mailbox.managed_move.active,
             phase: next,
         };
-        mailbox
+        let sent = mailbox
             .register_ordered_exchange(
                 &self.commands,
                 ExchangeRequest {
@@ -149,7 +149,12 @@ impl PlayLink {
                     projection: Box::new(projection),
                 },
             )
-            .is_some()
+            .is_some();
+        if !sent {
+            // A step is still unanswered: the window closes, so the screen says why.
+            mailbox.containers.feedback = Some(tr!("Not sent. Try again."));
+        }
+        sent
     }
 }
 

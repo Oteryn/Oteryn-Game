@@ -242,12 +242,17 @@ impl PresetBook {
             .map_err(|_| tr!("Cannot encode presets"))
     }
 
+    /// Whether a further name is refused.
+    pub fn is_full(&self) -> bool {
+        self.0.len() >= MAX_PRESETS
+    }
+
     pub fn insert(&mut self, name: &str, code: &str) -> Result<(), &'static str> {
         let name = name.trim();
         if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
             return Err(tr!("Use a preset name of 1 to 64 bytes"));
         }
-        if self.0.len() >= MAX_PRESETS && !self.0.contains_key(name) {
+        if self.is_full() && !self.0.contains_key(name) {
             return Err(tr!("At most 32 presets"));
         }
         decode(named_parts(code)?.0)?;

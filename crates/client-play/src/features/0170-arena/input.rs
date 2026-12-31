@@ -48,6 +48,10 @@ impl PlayLink {
         {
             return;
         }
+        if !mailbox.take_quiet_read() {
+            return;
+        }
+        let panel = &mut mailbox.arena;
         panel.refreshed_at = Some(now);
         let command = request(
             panel,

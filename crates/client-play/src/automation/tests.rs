@@ -286,6 +286,24 @@ fn automation_move_passes_only_on_a_new_accepted_server_reply() {
 }
 
 #[test]
+fn automation_move_goes_on_after_a_press_that_was_never_sent() {
+    let start = Instant::now();
+    let mut driver = move_driver(start);
+    let none = replies(0, false);
+    assert_eq!(driver.advance(start, &none), Transition::Move(0));
+    driver.moved(StepPress::Held);
+    assert_eq!(driver.advance(start, &none), Transition::Move(0));
+    driver.moved(StepPress::Blocked);
+    assert_eq!(driver.advance(start, &none), Transition::Move(1));
+    driver.moved(StepPress::Sent);
+    assert_eq!(driver.advance(start, &none), Transition::Wait);
+    assert_eq!(
+        driver.advance(start, &replies(1, false)),
+        Transition::Move(2)
+    );
+}
+
+#[test]
 fn automation_move_tries_each_direction_after_a_reply_then_fails() {
     let start = Instant::now();
     let mut driver = move_driver(start);

@@ -24,7 +24,12 @@ impl Outbox {
             )
         {
             if let Ok(message) = message {
-                let _ = shared.cast_control.apply(message);
+                // The settings window keeps waiting for the answer to its own request.
+                let control = &mut shared.cast_control;
+                let (pending, feedback) = (control.pending, std::mem::take(&mut control.feedback));
+                let _ = control.apply(message);
+                control.pending = pending;
+                control.feedback = feedback;
             }
             shared.cast_chat.feedback = tr!("Cast action applied").into();
         } else {

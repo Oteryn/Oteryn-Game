@@ -21,6 +21,8 @@ pub(super) struct StepInput {
     pub held: oteryn_client_ui::diagonal_movement::ArrowChord,
     /// The step to send when the last one has ended; a newer key press replaces it.
     pub wanted: Option<StepDir>,
+    /// `wanted` repeats a key or joystick that is still held, so it never outlives the hold.
+    pub repeated: bool,
     locked_until: Option<Instant>,
     /// How long after the last step the next one may go. A diagonal step waits longer than it
     /// is drawn.

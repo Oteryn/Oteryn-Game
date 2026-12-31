@@ -997,3 +997,34 @@ fn disabled_private_tabs_consume_sequences_without_replaying_them() {
     panel.apply_extras("", None, extras);
     assert!(panel.console.channels.is_empty());
 }
+
+#[test]
+fn a_confirmed_room_leaves_the_player_on_the_tab_chosen_meanwhile() {
+    use oteryn_client_runtime::chat_public_channels::{ChatRoom, ChatRoomSet};
+    let help = ChannelTab::Room(ChatRoom::Help);
+    let ada = ChannelTab::Conversation("Ada".into());
+    let mut rooms = ChatRoomSet::default();
+    rooms.insert(ChatRoom::Help);
+    for (chosen, background, selected) in [
+        (false, false, Some(help.clone())),
+        (true, false, Some(ada.clone())),
+        (false, true, None),
+    ] {
+        let mut chat = ChatPanel {
+            selected: true,
+            ..Default::default()
+        };
+        let mut public = chat.clone();
+        assert!(open_help(&mut chat, &mut public).is_some());
+        if background {
+            chat.console.await_in_background();
+        }
+        if chosen {
+            assert!(open_conversation(&mut chat, "Ada"));
+        }
+        chat.console.sync_rooms(rooms);
+        assert_eq!(chat.console.current, selected);
+        assert!(chat.console.channels.contains(&help));
+        assert!(chat.console.focus.is_none());
+    }
+}

@@ -51,14 +51,18 @@ impl PlayLink {
                 };
                 if !*repeat {
                     panel.item_definition = definition.get();
-                    if let Some(command) = oteryn_client_ui::hotkey_equip::control_request(panel)
-                        && self
+                    if let Some(command) = oteryn_client_ui::hotkey_equip::control_request(panel) {
+                        if self
                             .commands
                             .send(PlayCommand::ServerMechanic(command))
                             .is_err()
-                    {
-                        panel.pending = false;
-                        panel.feedback = Some(tr!("The session has ended").into());
+                        {
+                            panel.pending = false;
+                            panel.feedback = Some(tr!("The session has ended").into());
+                        } else {
+                            // The configuration window is closed here: a refusal shows on screen.
+                            mailbox.bar_actions.equip_pending = true;
+                        }
                     }
                 }
                 return true;

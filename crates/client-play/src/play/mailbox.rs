@@ -79,8 +79,29 @@ pub(super) struct LegacyQuestLookup {
     pub(super) detail_complete: bool,
 }
 
+/// What the session handed over last. A pass that finds the same publishes nothing: the
+/// windows read this state under one lock and the session passes here many times a second.
+#[derive(Debug, Default)]
+pub(super) struct Published {
+    /// The tracker window's choice and the tracker domain.
+    pub(super) tracker: Option<(bool, Vec<u8>)>,
+    pub(super) battle: Option<(
+        super::wire_frame::WireFrame,
+        Option<i16>,
+        Vec<oteryn_session::WorldSpatialEntity>,
+    )>,
+    /// The stamp of the chat log, the own name and the private channels.
+    pub(super) chat: Option<PublishedChat>,
+}
+pub(super) type PublishedChat = (
+    (u64, usize),
+    String,
+    Option<oteryn_session::ChatChannelList>,
+);
+
 #[derive(Debug, Default)]
 pub(super) struct Mailbox {
+    pub(super) published: Published,
     pub(super) capture_player_hits: crate::screenshots::PlayerHits,
     /// Armed at enable, with eligibility recorded when a status request is sent.
     pub(super) capture_pvp_reports: Option<crate::screenshots::PvpCaptureReports>,
@@ -131,6 +152,8 @@ pub(super) struct Mailbox {
     pub(super) support_pending: std::collections::BTreeSet<std::path::PathBuf>,
     pub(super) support_settlements: Vec<crate::support_delivery::Settlement>,
     pub(super) command_receiver: std::sync::Weak<Mutex<UnboundedReceiver<PlayCommand>>>,
+    /// The command that ended an idle wait; it goes before those still in the receiver.
+    pub(super) early_command: Option<PlayCommand>,
     pub(super) diagonal_selected: bool,
     pub(super) target_move_selected: bool,
     pub(super) movement_turn: Option<StepDir>,
@@ -165,6 +188,8 @@ pub(super) struct Mailbox {
     /// Tibia Global's Manual Sort Mode of this session (capability 510).
     pub(super) container_manual_sort: oteryn_client_ui::container_manual_sort::ManualSort,
     pub(super) equipment_selected: bool,
+    /// While the player walks, follow and shield are read in turn, one in each gap.
+    pub(super) live_state_shield_turn: bool,
     pub(super) actor_live_state: oteryn_client_ui::actor_live_state::state::ActorLiveState,
     pub(super) battle: oteryn_client_ui::battle::BattlePanel,
     // Preserve the original translation when a target is removed after an attack reply.
@@ -382,6 +407,7 @@ impl Mailbox {
             } else {
                 std::mem::take(&mut self.party_notice_refresh)
             },
+            analyser: self.analyser.take_preferences(),
             cyclopedia_requests: std::mem::take(&mut self.cyclopedia_requests),
             cyclopedia_request_id: self.cyclopedia_request_id,
             cyclopedia_panel_read_id: self.cyclopedia_panel_read_id,
@@ -407,7 +433,10 @@ impl Mailbox {
         destination.market.scope = self.market.scope.wrapping_add(1);
         // The shell opened the console for this admission and will not open it again.
         destination.chat.open = self.chat.open;
-        destination.chat.follow_handoff(&self.chat);
+        destination.chat.follow_handoff(
+            &self.chat,
+            self.dialogue.open && self.dialogue.target.is_some(),
+        );
         if self.scope_session.is_none() {
             // An entry made for training opened its window before the first scope arrived.
             destination.properties.training.open = self.properties.training.open;

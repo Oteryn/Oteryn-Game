@@ -147,7 +147,7 @@ impl Outbox {
         mailbox.analyser = oteryn_client_ui::analyser::Panel {
             selected,
             capabilities,
-            ..Default::default()
+            ..mailbox.analyser.take_preferences()
         };
         #[cfg(bevy_shell)]
         mailbox.bind_analyser_dismissals();

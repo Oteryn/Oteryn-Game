@@ -117,6 +117,7 @@ pub fn request_action(panel: &mut Panel, action: Action) -> Option<FeatureComman
         panel.feedback = None;
     }
     panel.party_pending = true;
+    panel.party_import_newer = false;
     panel.party_pending_revision = panel.party_revision;
     panel.party_feedback = Some(tr!("Reading confirmed current-party measurements"));
     Some(FeatureCommand {
@@ -200,8 +201,10 @@ fn apply_result(panel: &mut Panel, reply: &GatedCommandResult, shared: bool) {
                     .retain(|name, _| rows.iter().any(|row| &row.name == name));
             }
             panel.party_interval = interval;
-            panel.party_import = None;
-            panel.party_split_error = None;
+            if !std::mem::take(&mut panel.party_import_newer) {
+                panel.party_import = None;
+                panel.party_split_error = None;
+            }
             panel.party = rows;
             panel.party_feedback = None;
         }

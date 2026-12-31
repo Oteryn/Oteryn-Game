@@ -269,7 +269,73 @@ fn no_step_goes_out_while_the_server_asks_something() -> TestResult {
     while let Ok(command) = commands.try_recv() {
         assert_eq!(link.fixture_step_command(command), None);
     }
-    assert_eq!(view.steps.wanted, None, "the press does not wait for the answer");
+    assert_eq!(
+        view.steps.wanted, None,
+        "the press does not wait for the answer"
+    );
     drop(dialog);
+    Ok(())
+}
+
+/// The repeat of a held key fails while container contents move; letting the key go ends it.
+#[test]
+fn a_key_released_during_a_transfer_walks_no_further() -> TestResult {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
+    use oteryn_session::container_tree::{ContainerView, ContainerViews};
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    let container = |view_id, handle: u64, entries| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(ContainerView {
+            view_id,
+            container_handle: handle.try_into()?,
+            parent_handle: None,
+            capacity: 20,
+            entries,
+            browse: None,
+        })
+    };
+    let item = oteryn_session::ItemEntry {
+        appearance_id: 0,
+        handle: 11.try_into()?,
+        item_definition_ref: 42.try_into()?,
+        count: 7.try_into()?,
+        sub_type: 0,
+    };
+    outbox.container_initialize(Some(ContainerViews {
+        views: vec![container(0, 10, vec![item])?, container(1, 20, vec![])?],
+    }));
+    let mut view = standing([100; 8], &[])?;
+    let key = |view: &mut PlayView, state| {
+        let events = [NormalizedInputEvent::Key {
+            code: KeyCode::ARROW_RIGHT,
+            modifiers: Modifiers::NONE,
+            state,
+            repeat: false,
+        }];
+        view.observe_arrow_releases(&events);
+        view.walk_input(&link, &events);
+    };
+    key(&mut view, ButtonState::Pressed);
+    view.tick(&link).map_err(|_| "tick")?;
+    let step = commands.try_recv()?;
+    assert_eq!(link.fixture_step_command(step), Some(StepDir::East));
+    outbox.stepped(moved_to(101, 200, 7));
+    assert!(link.container_activate(0));
+    assert!(link.container_move_all_to(1));
+    // Long enough for the walk to end and the held key to repeat.
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    for _ in 0..3 {
+        view.tick(&link).map_err(|_| "tick")?;
+    }
+    key(&mut view, ButtonState::Released);
+    outbox.item_move_result(Some(oteryn_client_runtime::inventory::MoveResponse {
+        outcome: oteryn_client_runtime::inventory::ItemMoveOutcome::Moved,
+        detail: None,
+    }));
+    for _ in 0..3 {
+        view.tick(&link).map_err(|_| "tick")?;
+    }
+    while let Ok(command) = commands.try_recv() {
+        assert_eq!(link.fixture_step_command(command), None);
+    }
     Ok(())
 }

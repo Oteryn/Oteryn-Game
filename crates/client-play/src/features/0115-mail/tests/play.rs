@@ -591,3 +591,49 @@ fn inscription_read_opened_for_an_item_keeps_typed_text_and_prompts_write() -> R
     assert!(incoming.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn a_changed_address_is_written_before_the_letter_is_posted() -> Result<(), Error> {
+    let (link, mut incoming, outbox) = writing_window(true);
+    link.mail_write_item(7.try_into()?);
+    let read = sent_feature(&mut incoming)?;
+    outbox.properties_result(&read, &inscription_reply("Alice\nThais")?);
+    link.mail_edit(1, "9".into());
+    link.mail_edit(2, "Bob\nThais".into());
+    link.mail_request(Intent::Post);
+    assert!(incoming.try_recv().is_err(), "nothing goes to Alice");
+    assert_eq!(link.mail_panel().feedback, "Press Write to save the text before posting");
+    link.mail_request(Intent::Write);
+    let write = sent_feature(&mut incoming)?;
+    outbox.properties_result(
+        &write,
+        &GatedCommandResult { command_id: 2, server_sequence: 2, status: CommandStatus::Accepted, payload: vec![2] },
+    );
+    link.mail_request(Intent::Post);
+    assert_eq!(
+        wire::decode_intent(&sent_feature(&mut incoming)?.payload).checked()?,
+        wire::MailIntent::Post { item_handle: 7, mailbox_handle: 9 }
+    );
+    Ok(())
+}
+
+#[test]
+fn an_item_picked_in_the_window_brings_its_own_text() -> Result<(), Error> {
+    let (link, mut incoming, outbox) = writing_window(true);
+    link.mail_pick(0, "7", "typed first".into());
+    let read = sent_feature(&mut incoming)?;
+    outbox.properties_result(&read, &inscription_reply("")?);
+    assert_eq!(link.mail_panel().fields[2], "typed first");
+    link.mail_pick(1, "9", "typed first".into());
+    link.mail_pick(0, "8", "typed first".into());
+    assert!(link.mail_panel().fields[2].is_empty());
+    let read = sent_feature(&mut incoming)?;
+    outbox.properties_result(&read, &inscription_reply("item eight")?);
+    assert_eq!(link.mail_panel().fields, ["8", "9", "item eight"]);
+    link.mail_request(Intent::Write);
+    assert_eq!(
+        wire::decode_intent(&sent_feature(&mut incoming)?.payload).checked()?,
+        wire::MailIntent::WriteText { item_handle: 8, text: "item eight".into() }
+    );
+    Ok(())
+}

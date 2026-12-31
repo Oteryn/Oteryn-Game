@@ -477,6 +477,7 @@ pub(in crate::play) fn submit_shared(
     }
     if imported {
         mailbox.analyser.party_import = panel.party_import;
+        mailbox.analyser.party_import_newer = mailbox.analyser.party_pending;
         mailbox.analyser.tool = panel.tool;
     }
     mailbox.analyser.export_path = panel.export_path;

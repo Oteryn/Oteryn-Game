@@ -229,3 +229,56 @@ fn boss_catalogue_next_rejects_changed_filters() -> Result<(), Error> {
     assert_eq!(query.search, "old");
     Ok(())
 }
+
+/// A background read of another boss window must not cost the opened window its own read.
+#[test]
+fn a_boss_window_opened_during_another_boss_request_reads_after_its_answer() -> Result<(), Error> {
+    use crate::play::FeatureForm;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.boss_encounter_initialize(true);
+    let mut sent = || match commands.try_recv() {
+        Ok(crate::combat_input::PlayCommand::Feature(command)) => Some(command.kind),
+        _ => None,
+    };
+    let key = |code, modifiers| -> Result<_, Error> {
+        Ok(NormalizedInputEvent::Key {
+            code: KeyCode::new(code)?,
+            state: ButtonState::Pressed,
+            modifiers,
+            repeat: false,
+        })
+    };
+    let tick = || {
+        for form in FeatureForm::all() {
+            link.feature_form_tick(*form);
+        }
+    };
+    crate::play::mailbox::lock(&link.mailbox)
+        .boss_encounter
+        .pending = true;
+    let all = Modifiers::NONE
+        .with(Modifier::Control)
+        .with(Modifier::Alt)
+        .with(Modifier::Shift);
+    assert!(link.boss_encounter_input(&[key(13, all)?]));
+    assert!(link.boss_rewards_input(&[key(
+        30,
+        Modifiers::one(Modifier::Control).with(Modifier::Shift)
+    )?]));
+    tick();
+    assert_eq!(sent(), None, "the other request still waits");
+
+    let answer = || {
+        crate::play::mailbox::lock(&link.mailbox)
+            .boss_encounter
+            .pending = false
+    };
+    let mut kinds = Vec::new();
+    for _ in 0..3 {
+        answer();
+        tick();
+        kinds.extend(sent());
+    }
+    assert_eq!(kinds, [133, 340], "each window reads once");
+    Ok(())
+}

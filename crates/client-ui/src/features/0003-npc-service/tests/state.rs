@@ -200,3 +200,23 @@ fn w05d_seasonal_npc_topics_decode_and_render_in_usable_native_dialogue()
     }
     Ok(())
 }
+
+#[test]
+fn a_refused_greeting_returns_to_the_conversation_before_it() {
+    let npc = |id| EntityRef {
+        identity: [id; 16],
+        generation: 1,
+    };
+    let mut panel = DialoguePanel {
+        selected: true,
+        open: true,
+        target: Some(npc(1)),
+        lines: vec!["Welcome.".into()],
+        ..DialoguePanel::default()
+    };
+    assert!(panel.request(npc(2), "hi").is_some());
+    panel.result(NpcIntentDisposition::RateLimited);
+    assert!(panel.open && !panel.pending && panel.feedback.is_some());
+    assert_eq!(panel.target, Some(npc(1)));
+    assert_eq!(panel.lines, ["Welcome."]);
+}

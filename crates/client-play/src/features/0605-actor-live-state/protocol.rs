@@ -90,12 +90,16 @@ impl PlayLink {
         if mailbox.world_input_blocked() || !mailbox.actor_live_state.selected {
             return false;
         }
-        if !mailbox.actor_live_state.follow_pending {
+        // The caller's gap in the walk takes one read; a standing player leaves room for both.
+        let both = mailbox.take_quiet_read();
+        let shield_turn = mailbox.live_state_shield_turn;
+        mailbox.live_state_shield_turn = !both && !shield_turn;
+        if !mailbox.actor_live_state.follow_pending && (both || !shield_turn) {
             self.queue_follow_state(&mut mailbox);
         }
         let state = &mut mailbox.actor_live_state;
         let request = |command| self.commands.send(PlayCommand::Feature(command)).is_ok();
-        if !state.shield_pending {
+        if !state.shield_pending && (both || shield_turn) {
             state.shield_pending = request(actor_live_state::protocol::shield_request());
             if !state.shield_pending {
                 state.shield = Some(Err(QueryError::Unavailable));
@@ -374,6 +378,34 @@ mod audit_lane02 {
         }
         let view = PlayView::new(TileCoord::new(100, 100), 7, &[])?.with_entities(vec![actor])?;
         Ok((view, target))
+    }
+
+    #[test]
+    fn a_gap_in_the_walk_takes_one_live_state_read() -> Result<(), Box<dyn std::error::Error>> {
+        let (link, mut commands, _outbox) = play_channel();
+        lock(&link.mailbox).actor_live_state.selected = true;
+        let gap = || {
+            let now = std::time::Instant::now();
+            let mut mailbox = lock(&link.mailbox);
+            mailbox.quiet_reads.hold(true, true, now);
+            mailbox.quiet_reads.hold(true, false, now);
+        };
+        for kind in [
+            COMMAND_TYPE_FOLLOW_STATE,
+            COMMAND_TYPE_MANA_SHIELD_REMAINING,
+        ] {
+            gap();
+            assert!(link.quiet_read());
+            assert!(link.refresh_actor_live_state());
+            assert!(
+                matches!(commands.try_recv()?, PlayCommand::Feature(query) if query.kind == kind)
+            );
+            assert!(
+                commands.try_recv().is_err(),
+                "a second read delays the step"
+            );
+        }
+        Ok(())
     }
 
     #[test]

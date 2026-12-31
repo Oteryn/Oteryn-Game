@@ -107,6 +107,10 @@ pub fn project(
     if report.shown != key {
         report.shown = key;
     }
+    if key.is_none() && report.dismissed.is_some() {
+        // The report is gone; a later one can carry the same number after an activity change.
+        report.dismissed = None;
+    }
     let display = if key.is_some() && key != report.dismissed {
         Display::Flex
     } else {
@@ -178,6 +182,28 @@ mod tests {
             .display)
     }
 
+    fn die_and_continue<E: std::error::Error + 'static>(
+        app: &mut App,
+        outbox: &crate::play::Outbox,
+        next_query: impl FnOnce(&crate::play::Outbox) -> Result<PlayCommand, E>,
+    ) -> TestResult {
+        outbox.bevy_death_query_fixture(true);
+        publish(app, outbox, 1, 0)?;
+        publish(app, outbox, 2, 100)?;
+        let PlayCommand::Feature(query) = next_query(outbox)? else {
+            return Err("death report query".into());
+        };
+        outbox.bevy_death_query_reply(&query, vec![0]);
+        tick(app)?;
+        {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            let play = owner.play.as_mut().ok_or("play")?;
+            assert!(play.view.acknowledge_death(&play.link));
+        }
+        app.update();
+        Ok(())
+    }
+
     #[test]
     fn dismiss_hides_the_kept_death_report() -> TestResult {
         let (link, mut receiver, outbox) = crate::play::play_channel();
@@ -204,20 +230,9 @@ mod tests {
             )
             .add_systems(Update, project);
         app.update();
-        outbox.bevy_death_query_fixture(true);
-        publish(&mut app, &outbox, 1, 0)?;
-        publish(&mut app, &outbox, 2, 100)?;
-        let PlayCommand::Feature(query) = outbox.bevy_next_death_query(&mut receiver)? else {
-            return Err("death report query".into());
-        };
-        outbox.bevy_death_query_reply(&query, vec![0]);
-        tick(&mut app)?;
-        {
-            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-            let play = owner.play.as_mut().ok_or("play")?;
-            assert!(play.view.acknowledge_death(&play.link));
-        }
-        app.update();
+        die_and_continue(&mut app, &outbox, |outbox| {
+            outbox.bevy_next_death_query(&mut receiver)
+        })?;
         assert_eq!(display(&mut app)?, Display::Flex);
         let dismiss = app
             .world_mut()
@@ -238,6 +253,18 @@ mod tests {
             .resource::<bevy::input_focus::InputFocus>()
             .get();
         assert_eq!(focused, None);
+
+        // An activity starts the character's stream anew, so its next death is again the first.
+        let (link, mut receiver, outbox) = crate::play::play_channel();
+        app.world_mut().non_send_mut::<HostOwner>().play = Some(ActivePlay {
+            view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 0, &[])?,
+            link,
+        });
+        app.update();
+        die_and_continue(&mut app, &outbox, |outbox| {
+            outbox.bevy_next_death_query(&mut receiver)
+        })?;
+        assert_eq!(display(&mut app)?, Display::Flex);
         Ok(())
     }
 }

@@ -582,3 +582,36 @@ fn a_refused_leave_or_room_close_reaches_the_chat_feedback() {
         Some("The server rejected the chat command")
     );
 }
+
+/// "Create/Open own" with an own channel joins it: the server refuses a second one.
+#[test]
+fn the_own_channel_is_opened_instead_of_created_again() -> Result<(), Error> {
+    use crate::play::{feature_0080_chat_private_channel::view::form, mailbox::lock};
+    for (own, expected) in [
+        (Some(100), PrivateChannelIntent::Join { channel_id: 100 }),
+        (None, PrivateChannelIntent::Create),
+    ] {
+        let (link, mut commands, _outbox) = play_channel();
+        let submit = form(&link).submit;
+        {
+            let mut mailbox = lock(&link.mailbox);
+            mailbox.chat_private.selected = true;
+            mailbox.chat_private.list = Some(ChatChannelList {
+                public_rooms: ChatRoomSet::default(),
+                own_channel: own,
+                invited: Vec::new(),
+            });
+            submit(&mut mailbox, &link.commands, 0, Vec::new());
+        }
+        let sent = commands.try_recv()?;
+        assert!(
+            matches!(
+                &sent,
+                crate::combat_input::PlayCommand::ChatPublic(ChatIntent::PrivateChannel(intent))
+                    if *intent == expected
+            ),
+            "{sent:?}"
+        );
+    }
+    Ok(())
+}

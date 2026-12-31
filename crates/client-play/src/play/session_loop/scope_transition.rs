@@ -13,7 +13,7 @@ pub(super) fn publish_scope_transition<T: Stepper>(
         oteryn_session::SessionError::LogoutInterrupted { .. }
     ) {
         if outbox.scope_publish(session) {
-            held.clear();
+            *held = session.entities_changed(&[]).unwrap_or_default();
         } else {
             outbox.push(session.drain());
         }

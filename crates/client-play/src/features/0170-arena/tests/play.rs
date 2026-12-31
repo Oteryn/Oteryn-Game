@@ -284,6 +284,11 @@ fn a_click_during_the_automatic_drome_poll_is_sent_after_it() -> Result<(), &'st
             .map_err(|_| "arena request")
     };
     let now = std::time::Instant::now();
+    let walk = |hold| crate::play::mailbox::lock(&link.mailbox).quiet_reads.hold(hold, hold, now);
+    walk(true);
+    link.arena_refresh(now);
+    assert!(commands.try_recv().is_err(), "the next step goes first");
+    walk(false);
     link.arena_refresh(now);
     assert_eq!(sent(&mut commands)?, wire(DromeAction::Status)?);
     assert!(

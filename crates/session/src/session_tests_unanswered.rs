@@ -153,3 +153,51 @@ fn a_silent_server_still_ends_the_session() -> Result<(), BoxError> {
         Ok(())
     })?
 }
+
+#[test]
+fn a_wake_ends_the_idle_wait_at_once_but_never_cuts_a_frame() -> Result<(), BoxError> {
+    block_on(async {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let peer = tokio::spawn(async move {
+            join_peer(&mut server, &[13], &[], &[]).await?;
+            Ok::<_, BoxError>(server)
+        });
+        let mut session = Session::admit(client, admission()?).await?;
+        let mut server = peer.await??;
+        let started = tokio::time::Instant::now();
+        session
+            .service_liveness_until_woken(
+                Duration::from_secs(10),
+                tokio::time::sleep(Duration::from_millis(5)),
+            )
+            .await?;
+        assert!(started.elapsed() < Duration::from_secs(5));
+
+        let mut probe = Vec::new();
+        write_frame(
+            &mut probe,
+            &oteryn_protocol_oteryn::encode_liveness_probe(1, 1)?,
+        )
+        .await?;
+        let tail = probe.split_off(3);
+        server.write_all(&probe).await?;
+        let sending = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            server.write_all(&tail).await.map(|()| server)
+        });
+        session
+            .service_liveness_until_woken(
+                Duration::from_secs(10),
+                tokio::time::sleep(Duration::from_millis(5)),
+            )
+            .await?;
+        let mut server = sending.await??;
+        let answer = read_frame(&mut server).await?;
+        assert_eq!(
+            decode_wire_envelope(&answer)?.message_type(),
+            MessageType::LivenessAck,
+            "the frame that had started was read to its end"
+        );
+        Ok(())
+    })?
+}

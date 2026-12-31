@@ -406,3 +406,38 @@ fn cp02_target_handle_reply_routes_to_quick_loot_result() -> Result<(), Box<dyn 
     assert!(link.quick_loot_panel().pending.is_none());
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn a_refused_loot_run_shows_the_reason_on_screen() {
+    use oteryn_client_ui::quick_loot::{Action, QuickLootFilterMode};
+    let refuse = |action: Action, reason: u8| {
+        let (link, _rx, outbox) = crate::play::play_channel();
+        outbox.discovery_initialize(&Selected);
+        assert!(link.quick_loot_action(action));
+        outbox.discovery_result(
+            98,
+            &oteryn_session::GatedCommandResult {
+                command_id: 1,
+                status: oteryn_session::CommandStatus::Rejected,
+                server_sequence: 1,
+                payload: vec![8, reason],
+            },
+        );
+        crate::play::mailbox::lock(&link.mailbox)
+            .window_notices
+            .iter()
+            .map(|notice| notice.text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        refuse(Action::Corpse([1; 16]), 1),
+        ["Item is no longer available"]
+    );
+    assert_eq!(
+        refuse(Action::LootAll, 9),
+        ["The server is busy. Try again."]
+    );
+    // The filter window shows its own refusals.
+    assert!(refuse(Action::Clear(QuickLootFilterMode::Skip), 9).is_empty());
+}

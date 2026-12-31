@@ -7,7 +7,7 @@ mod state;
 mod view;
 pub use input::{nearby_key, open_key};
 pub use notice::result_notice;
-pub use protocol::{Action, apply_result, request};
+pub use protocol::{Action, apply_result, refusal_notice, request};
 #[path = "protocol/destinations.rs"]
 mod destinations;
 pub use destinations::{

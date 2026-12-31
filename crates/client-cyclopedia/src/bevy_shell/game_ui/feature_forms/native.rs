@@ -460,6 +460,8 @@ fn pick_row(
     event: On<ValueChange<usize>>,
     lists: Query<&Rows>,
     guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    window: Res<FormWindow>,
     mut state: ResMut<State>,
     mut fields: Query<(&Field, &mut EditableText)>,
 ) {
@@ -476,6 +478,20 @@ fn pick_row(
     let Some(row) = row else {
         return;
     };
+    if window
+        .shown
+        .as_ref()
+        .is_some_and(|shown| shown.layout.title == "Writing and mail")
+        && let Some(play) = &owner.play
+        && let Some((field, handle)) = row.values.first()
+    {
+        // The writing window reads the text of the item that is picked now.
+        let typed = fields
+            .iter()
+            .find_map(|(at, text)| (at.0 == 2).then(|| text.value().to_string()))
+            .unwrap_or_default();
+        play.link.mail_pick(*field, handle, typed);
+    }
     for (field, value) in &row.values {
         // A later pick replaces an earlier choice of the same value.
         state.held.drafts.remove(field);

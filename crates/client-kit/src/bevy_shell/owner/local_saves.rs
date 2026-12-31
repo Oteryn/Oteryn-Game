@@ -25,6 +25,7 @@ impl HostOwner {
 
     pub(super) fn flush_local_saves(&mut self) {
         self.retire_play();
+        self.remembered.retry();
         let deadline = Instant::now() + SAVE_FLUSH_TIMEOUT;
         loop {
             self.poll_retired_minimaps();

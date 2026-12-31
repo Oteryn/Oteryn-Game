@@ -67,7 +67,8 @@ fn activate(
     let Ok(control) = controls.get(event.entity) else {
         return;
     };
-    if control.generation != owner.generation() || owner.input_locked() {
+    // The guard already fences what lies above; a dialog under the death window locks nothing.
+    if control.generation != owner.generation() {
         return;
     }
     let Some(play) = &mut owner.play else {

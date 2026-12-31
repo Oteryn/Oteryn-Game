@@ -168,7 +168,19 @@ fn begin_for(
     {
         return false;
     }
-    exchange::BulkAttempt::first(requests, exchange::Feedback::Item)
+    mailbox.send_bulk_in_order(commands, requests)
+}
+
+pub(in crate::play) fn register(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    requests: Vec<MoveRequest>,
+) -> bool {
+    let sent = exchange::BulkAttempt::first(requests, exchange::Feedback::Item)
         .and_then(|request| mailbox.register_ordered_exchange(commands, request))
-        .is_some()
+        .is_some();
+    if !sent && !commands.is_closed() {
+        mailbox.item_movement.feedback = Some(tr!("Not sent. Try again."));
+    }
+    sent
 }

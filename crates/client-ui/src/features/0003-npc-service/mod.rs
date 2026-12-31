@@ -10,6 +10,9 @@ pub struct DialoguePanel {
     pub pending: bool,
     pub lines: Vec<String>,
     pub feedback: Option<String>,
+    /// The conversation before a greeting to another NPC, which a refused greeting leaves as
+    /// it was: the target, whether it was open, and its lines.
+    pub before_greeting: Option<(Option<EntityRef>, bool, Vec<String>)>,
 }
 /// Player-facing feedback shared by the conversation and live shop windows.
 pub fn intent_feedback(result: NpcIntentDisposition) -> &'static str {
@@ -36,7 +39,7 @@ impl DialoguePanel {
         };
         npc_service::encode_npc_talk_intent(&intent).ok()?;
         if self.target != Some(npc) {
-            self.lines.clear();
+            self.before_greeting = Some((self.target, self.open, std::mem::take(&mut self.lines)));
         }
         self.target = Some(npc);
         self.open = true;
@@ -45,6 +48,7 @@ impl DialoguePanel {
         Some(intent)
     }
     pub fn apply(&mut self, conversation: npc_service::NpcConversation) {
+        self.before_greeting = None;
         self.pending = false;
         if conversation.open.is_some() {
             self.feedback = None;
@@ -59,9 +63,12 @@ impl DialoguePanel {
     }
     pub fn result(&mut self, result: NpcIntentDisposition) {
         self.pending = false;
+        let before = self.before_greeting.take();
         if result != NpcIntentDisposition::Ok {
             self.feedback = Some(lfmt!("Talk refused: {}", intent_feedback(result)));
-            if matches!(
+            if let Some((target, open, lines)) = before {
+                (self.target, self.open, self.lines) = (target, open, lines);
+            } else if matches!(
                 result,
                 NpcIntentDisposition::NotInRange
                     | NpcIntentDisposition::NoConversation

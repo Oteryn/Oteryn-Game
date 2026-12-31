@@ -152,6 +152,7 @@ impl SettingsState {
             guild_channel =
                 self.restore_guild_channel || console.channels.contains(&ChannelTab::Guild);
             if ready {
+                // A barred room keeps its saved choice: the character may be let in another time.
                 for (index, room) in ChatRoom::ALL.into_iter().enumerate() {
                     let Some(desired) = self.unconfirmed_rooms[index] else {
                         continue;
@@ -159,7 +160,8 @@ impl SettingsState {
                     if desired == rooms.contains(room) {
                         self.unconfirmed_rooms[index] = None;
                         self.room_retry[index] = None;
-                    } else if (public || !room.requires_public_channels())
+                    } else if !(desired && console.barred_rooms.contains(room))
+                        && (public || !room.requires_public_channels())
                         && self.room_retry[index]
                             .is_none_or(|last| last.elapsed() >= std::time::Duration::from_secs(5))
                     {
@@ -217,6 +219,10 @@ impl SettingsState {
         if let Some((room, open)) = room_change {
             if open {
                 link.chat_open_entry(&oteryn_client_ui::chat::ChannelEntry::Room(room));
+                crate::play::mailbox::lock(&link.mailbox)
+                    .chat
+                    .console
+                    .await_in_background();
             } else {
                 link.chat_close_room(room);
             }

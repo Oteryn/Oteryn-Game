@@ -1,11 +1,13 @@
 //! One player action of the Wheel window is one call here: the choice, its checks and its
 //! command share one lock, so an answer of the server cannot fall between them.
+use super::super::view::presets::{Load, submit_named};
 use super::shared::{Change, adjust, editable};
 use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
 use oteryn_client_ui::wheel_allocation::{Intent, WheelPanel, gems, reshape_position};
+use std::sync::MutexGuard;
 
 /// The points of a new preset: none, those of a saved preset, or a build code.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -196,7 +198,12 @@ impl PlayLink {
         })
     }
 
-    /// Saves a new preset and loads its points into the draft.
+    /// Whether a preset is on its way to the file.
+    pub fn wheel_presets_saving(&self) -> bool {
+        lock(&self.mailbox).wheel_preset_writes.is_some()
+    }
+
+    /// Saves a new preset and, once it is in the file, loads its points into the draft.
     pub fn wheel_new_preset(&self, name: &str, source: &NewPreset) -> bool {
         let name = name.trim().to_owned();
         let mut m = lock(&self.mailbox);
@@ -224,20 +231,31 @@ impl PlayLink {
                 .ok_or(tr!("Select a saved preset name")),
             NewPreset::Code(code) => super::super::view::presets::points_code(&m.wheel, code),
         };
-        let loaded = code.and_then(|code| m.wheel.load_named_build(&code).map(|()| code));
-        match loaded {
-            Ok(code) => {
-                m.wheel.diagram.reset_requested = false;
-                m.wheel.feedback = None;
-                m.wheel.preset_fields = [name, code];
-                super::super::view::presets::submit_named(&self.mailbox, m, 8, String::new());
-                true
-            }
+        let loadable = code.and_then(|code| m.wheel.clone().load_named_build(&code).map(|()| code));
+        match loadable {
+            Ok(code) => self.save_then_load(m, 8, [name.clone(), code.clone()], (name, code)),
             Err(reason) => {
                 m.wheel.preset_feedback = reason.into();
                 false
             }
         }
+    }
+
+    /// Writes the preset `written` and loads the other one, a name and a code, after that.
+    fn save_then_load(
+        &self,
+        m: MutexGuard<'_, Mailbox>,
+        action: usize,
+        written: [String; 2],
+        (name, code): (String, String),
+    ) -> bool {
+        let load = Load {
+            name,
+            code,
+            written,
+            draft: m.wheel.points,
+        };
+        submit_named(&self.mailbox, m, action, String::new(), Some(load))
     }
 
     /// Whether the text is a build code this Wheel can take.
@@ -262,6 +280,12 @@ impl PlayLink {
             return false;
         };
         let draft = m.wheel.named_build_code();
+        if let Some(save) = &save
+            && m.wheel.clone().load_named_build(&code).is_ok()
+        {
+            let load = (name.to_owned(), code);
+            return self.save_then_load(m, 9, [save.clone(), draft], load);
+        }
         let loaded = m.wheel.load_named_build(&code);
         match loaded {
             Ok(()) => {
@@ -277,7 +301,7 @@ impl PlayLink {
         }
         if let Some(save) = save {
             m.wheel.preset_fields = [save, draft];
-            super::super::view::presets::submit_named(&self.mailbox, m, 9, String::new());
+            submit_named(&self.mailbox, m, 9, String::new(), None);
             // The write keeps its own copy of the fields.
             m = lock(&self.mailbox);
         }

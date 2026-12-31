@@ -314,3 +314,46 @@ fn scenario(refuse_second: bool) -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "bulk movement test thread failed")?
         .map_err(Into::into)
 }
+
+/// The transfer waits behind the step that is still unanswered instead of getting lost.
+#[test]
+fn move_contents_during_a_step_goes_out_after_its_answer() -> Result<(), Box<dyn std::error::Error>>
+{
+    use oteryn_session::container_tree::{ContainerView, ContainerViews};
+    let (link, mut commands, outbox) = play_channel();
+    let view = |view_id, handle: u64, entries| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(ContainerView {
+            view_id,
+            container_handle: handle.try_into()?,
+            parent_handle: None,
+            capacity: 20,
+            entries,
+            browse: None,
+        })
+    };
+    let item = oteryn_session::ItemEntry {
+        appearance_id: 0,
+        handle: 11.try_into()?,
+        item_definition_ref: 42.try_into()?,
+        count: 7.try_into()?,
+        sub_type: 0,
+    };
+    outbox.container_initialize(Some(ContainerViews {
+        views: vec![view(0, 10, vec![item])?, view(1, 20, vec![])?],
+    }));
+    assert!(link.container_activate(0));
+    assert!(link.try_ordered_step(StepDir::East));
+    let step = commands.try_recv()?;
+    assert_eq!(link.fixture_step_command(step), Some(StepDir::East));
+    assert!(link.container_move_all_to(1));
+    let _ = link.poll();
+    assert!(commands.try_recv().is_err(), "the step is unanswered");
+    outbox.stepped(moved_to(101, 200, 0));
+    let _ = link.poll();
+    let requests = outbox
+        .fixture_bulk_requests(commands.try_recv()?)
+        .ok_or("the transfer was lost")?;
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].source, item.handle);
+    Ok(())
+}

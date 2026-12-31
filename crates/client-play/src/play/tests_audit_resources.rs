@@ -273,3 +273,26 @@ fn logout_terminal_reason_transitions_once_and_old_generation_end_is_rejected() 
     old_outbox.end(PublicClass::SessionUnavailable);
     assert!(new.poll().is_none());
 }
+
+#[test]
+fn battle_instinct_is_read_by_the_shared_status_icons_alone()
+-> Result<(), Box<dyn std::error::Error>> {
+    for shared in [false, true] {
+        let (link, mut commands, outbox) = play_channel();
+        outbox.battle_instinct_status_initialize(true);
+        let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+        if shared {
+            view.use_shared_frontend();
+        }
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        let asked = std::iter::from_fn(|| commands.try_recv().ok())
+            .filter(|command| {
+                matches!(command, PlayCommand::Feature(query)
+                    if query.capability
+                        == oteryn_session::battle_instinct_status::CAPABILITY_BATTLE_INSTINCT_STATUS_V1)
+            })
+            .count();
+        assert_eq!(asked, usize::from(!shared));
+    }
+    Ok(())
+}

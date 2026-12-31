@@ -91,6 +91,22 @@ fn status(panel: &BossRewardsPanel) -> String {
     lines.join("\n")
 }
 
+/// Whether the list of the waiting bosses is still on its way or was refused.
+fn list_status(bosses: &oteryn_client_ui::boss_encounter::BossEncounterPanel) -> &'static str {
+    use oteryn_client_runtime::boss_encounter::COMMAND_TYPE_BOSS_REWARD_OPEN;
+    if bosses.rewards_wished {
+        return tr!("Waiting for the server");
+    }
+    if bosses.pending_kind != COMMAND_TYPE_BOSS_REWARD_OPEN {
+        return "";
+    }
+    if bosses.pending {
+        tr!("Waiting for the server")
+    } else {
+        bosses.feedback.unwrap_or_default()
+    }
+}
+
 pub(super) fn content(link: &PlayLink) -> Content {
     let panel = link.boss_rewards_panel();
     let bosses = link.boss_encounter_panel();
@@ -127,7 +143,13 @@ pub(super) fn content(link: &PlayLink) -> Content {
         }
     });
     Content {
-        lines: vec![shown, status(&panel)],
+        lines: vec![
+            shown,
+            [list_status(&bosses), &status(&panel)]
+                .join("\n")
+                .trim()
+                .to_owned(),
+        ],
         lists: vec![
             Rows {
                 usage: Usage::Fills(DEATH),

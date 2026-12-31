@@ -53,6 +53,8 @@ pub struct Chosen {
     item: Option<InspectedItem>,
     /// The details, the market average and the first drop sources are asked for once.
     asked: bool,
+    /// Why the server gave no details.
+    refused: Option<String>,
     priced: bool,
     traced: bool,
     /// The creatures that drop it, and the cursor of the page on its way.

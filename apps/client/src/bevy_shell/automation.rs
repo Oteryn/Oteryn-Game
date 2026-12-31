@@ -373,7 +373,8 @@ impl Runner {
                     _ => StepDir::West,
                 };
                 if let Some(play) = owner.play.as_mut() {
-                    play.view.arrow(direction);
+                    let press = play.view.press_step(direction);
+                    self.driver.moved(press);
                 }
                 Ok(None)
             }

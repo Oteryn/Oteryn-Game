@@ -236,6 +236,7 @@ pub fn reset(panel: &mut Panel) {
         party_adjustments: std::mem::take(&mut panel.party_adjustments),
         party_split_error: panel.party_split_error,
         party_import: panel.party_import.take(),
+        party_import_newer: panel.party_import_newer,
         party_pending: panel.party_pending,
         party_feedback: panel.party_feedback,
         party_revision: panel.party_revision,
@@ -275,6 +276,7 @@ pub fn reset(panel: &mut Panel) {
 /// A replaced server snapshot cannot establish that old item references still name the same definitions.
 pub fn recover(panel: &mut Panel) {
     panel.pending_drop_alerts.clear();
+    let preferences = panel.take_preferences();
     *panel = Panel {
         tool: panel.tool,
         open_tools: panel.open_tools.clone(),
@@ -285,11 +287,10 @@ pub fn recover(panel: &mut Panel) {
         high_revision: panel.high_revision,
         tracked_loot_receipts: panel.tracked_loot_receipts,
         pending_drop_alerts: std::mem::take(&mut panel.pending_drop_alerts),
-        display: std::mem::take(&mut panel.display),
         feedback: Some(tr!(
             "Server state replaced; a fresh measurement interval and item settings were started"
         )),
-        ..Panel::default()
+        ..preferences
     };
 }
 

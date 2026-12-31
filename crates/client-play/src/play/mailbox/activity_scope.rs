@@ -365,6 +365,7 @@ impl Mailbox {
         }
         // Destination ChatLog sequences and notices start over at the handoff.
         self.chat.console.reset_extensions();
+        self.published.chat = None;
         self.activity_reset_commands |= newly_retired;
         self.map = None;
         self.action_feedback = Some(Some(match receipt.scope {

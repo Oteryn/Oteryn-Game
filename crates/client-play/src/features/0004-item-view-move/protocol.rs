@@ -6,7 +6,7 @@ use crate::{combat_input::PlayCommand, play::mailbox::{
         ExchangeReduction, ExchangeReply, ExchangeRequest, ExchangeSlot, Release},
     outcome_notices::Family,
 }};
-use oteryn_client_runtime::inventory::{self, MoveRequest};
+use oteryn_client_runtime::inventory::{self, ItemMoveOutcome, MoveRequest};
 use tokio::sync::mpsc::UnboundedSender;
 
 #[derive(Debug)]
@@ -90,7 +90,13 @@ impl ExchangeProjection for Move {
         if current {
             match self.feedback {
                 Feedback::Item => {
-                    mailbox.item_movement.feedback = Some(feedback);
+                    // The next drag clears the line; until then a success keeps the refusal of
+                    // the move that this one waited behind.
+                    if response.outcome != ItemMoveOutcome::Moved
+                        || mailbox.item_movement.feedback.is_none()
+                    {
+                        mailbox.item_movement.feedback = Some(feedback);
+                    }
                 }
                 Feedback::Browse => crate::play::feature_0230_browse_field::protocol::apply_move(&mut mailbox.browse_field, Some(response)),
             }

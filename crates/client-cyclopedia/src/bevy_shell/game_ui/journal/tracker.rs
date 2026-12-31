@@ -39,7 +39,8 @@ pub fn install(app: &mut App) {
 /// The generation and, once the tracker was restored, its settings.
 type Kept = Option<(u64, Option<(bool, bool, bool)>)>;
 
-/// The tracker opens again with its settings at the next login of the character.
+/// The tracker gets its settings back at the next login of the character, and opens again
+/// when it was open.
 fn remember(owner: NonSend<HostOwner>, mut last: Local<Kept>) {
     let Some(play) = &owner.play else {
         *last = None;
@@ -47,8 +48,8 @@ fn remember(owner: NonSend<HostOwner>, mut last: Local<Kept>) {
     };
     let generation = owner.generation();
     if last.is_none_or(|(old, _)| old != generation) {
-        if let Some((true, auto_add, auto_remove)) = owner.recall("quest_tracker") {
-            play.link.quest_restore_tracker(auto_add, auto_remove);
+        if let Some((open, auto_add, auto_remove)) = owner.recall("quest_tracker") {
+            play.link.quest_restore_tracker(open, auto_add, auto_remove);
         }
         *last = Some((generation, Some(play.link.quest_tracker_settings())));
         return;
@@ -524,4 +525,25 @@ fn activate(
             play.link.quest_open_tracked_mission(q, m);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_closed_tracker_gets_its_settings_back_and_stays_closed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, _commands, _outbox) = crate::play::play_channel();
+    link.use_shared_frontend();
+    let mut owner = HostOwner::new(None)?;
+    owner.enter_character(Some([1; 16]));
+    owner.remember("quest_tracker", &Some((false, true, true)));
+    let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    view.use_shared_frontend();
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
+    let mut app = App::new();
+    app.insert_non_send(owner).add_systems(Update, remember);
+    app.update();
+    let owner = app.world().non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("no play")?;
+    assert_eq!(play.link.quest_tracker_settings(), (false, true, true));
+    Ok(())
 }

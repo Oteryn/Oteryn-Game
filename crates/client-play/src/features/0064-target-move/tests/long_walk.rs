@@ -264,7 +264,8 @@ fn two_steps(x: i32, revision: u64, ms: u32) -> crate::play::Pushed {
 fn two_steps_in_one_update_keep_the_long_walk_and_a_teleport_ends_it() -> TestResult {
     for (ms, goes_on) in [(200, true), (0, false)] {
         let mut walk = Walk::new(100..=140)?;
-        walk.view.set_own_identity(own_stepping(100, 0).entity.identity);
+        walk.view
+            .set_own_identity(own_stepping(100, 0).entity.identity);
         walk.view.apply_pushed(&two_steps(100, 1, 200))?;
         walk.view.click(TileCoord::new(140, 200))?;
         assert_eq!(walk.sent()?, [(112, 200)]);
@@ -272,5 +273,19 @@ fn two_steps_in_one_update_keep_the_long_walk_and_a_teleport_ends_it() -> TestRe
         assert_eq!(walk.view.own(), TileCoord::new(102, 200));
         assert_eq!(walk.view.steps.long_walk.is_some(), goes_on, "{ms} ms");
     }
+    Ok(())
+}
+
+/// The refusal of the logout can come before the next frame.
+#[test]
+fn a_logout_ends_a_long_walk_that_still_looks_for_its_way() -> TestResult {
+    let mut walk = Walk::new(100..=140)?;
+    walk.view.click(TileCoord::new(140, 200))?;
+    assert!(walk.view.steps.long_walk.is_some());
+    walk.view.logout(&walk.link);
+    walk.outbox
+        .logout_refused(Some(oteryn_session::LogoutResult::Busy));
+    assert_eq!(walk.sent()?, []);
+    assert!(walk.view.steps.long_walk.is_none());
     Ok(())
 }

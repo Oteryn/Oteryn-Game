@@ -13,7 +13,7 @@ pub mod trace;
 
 #[cfg(any(test, feature = "test-support"))]
 use driver::MOVE_DIRECTIONS;
-pub use driver::{Driver, Input, MoveReplies, Observation, Transition};
+pub use driver::{Driver, Input, MoveReplies, Observation, StepPress, Transition};
 
 /// The diagnostic mode of the desktop client: scenarios, with or without `--no-gui`. Set this to
 /// `false` to take it out of the players' builds; a build with `e2e-automation` keeps it.

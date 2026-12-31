@@ -34,11 +34,7 @@ impl ExchangeRegistry {
         if paced
             && (request.kind != ExchangeKind::ActionContinuation
                 || request.recovery.is_some()
-                || mailbox
-                    .exchanges
-                    .entries
-                    .values()
-                    .any(|entry| entry.order.as_ref().is_some_and(|route| route.paced)))
+                || mailbox.paced_in_flight())
             || blocked
             || !Self::can_register(mailbox, request.kind)
         {
@@ -210,6 +206,14 @@ fn world_fifo(slot: Option<ExchangeSlot>) -> bool {
 }
 
 impl Mailbox {
+    /// A step, a bulk transfer or a managed move is unanswered; the next of them has to wait.
+    pub(in crate::play) fn paced_in_flight(&self) -> bool {
+        self.exchanges
+            .entries
+            .values()
+            .any(|entry| entry.order.as_ref().is_some_and(|route| route.paced))
+    }
+
     pub(in crate::play) fn discard_blocked_world_exchange(
         &mut self,
         command: &PlayCommand,

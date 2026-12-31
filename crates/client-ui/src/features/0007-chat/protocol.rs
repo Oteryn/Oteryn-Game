@@ -177,6 +177,7 @@ fn open_room(chat: &mut ChatPanel, public: &mut ChatPanel, room: ChatRoom) -> Op
     let command = room_request(chat, public, Intent::Open(room), room);
     if command.is_some() {
         chat.console.focus = Some(PendingFocus::Tab(tab));
+        chat.console.await_channel();
     } else {
         chat.feedback = public.feedback.clone();
     }
@@ -214,10 +215,13 @@ pub fn open_entry(
         private.channel = id;
     }
     let command = request(private, intent).map(ChatIntent::PrivateChannel);
-    if command.is_some() && id.is_none() {
-        chat.console.focus = Some(PendingFocus::OwnChannel);
-    } else if command.is_none() {
+    if command.is_none() {
         chat.feedback = private.feedback.clone();
+        return None;
+    }
+    chat.console.await_channel();
+    if id.is_none() {
+        chat.console.focus = Some(PendingFocus::OwnChannel);
     }
     command
 }
@@ -315,11 +319,13 @@ pub fn private_result(
     use crate::chat_private_channel::Intent;
     use oteryn_client_runtime::chat_private_channel::ChatDisposition;
     if outcome.disposition != ChatDisposition::Ok {
-        chat.console.focus = None;
+        chat.console.forget_awaited();
         return;
     }
     match (intent, channel) {
-        (Some(Intent::Join), Some(id)) => chat.console.open_channel(ChannelTab::Private(id)),
+        (Some(Intent::Join), Some(id)) => {
+            chat.console.channel_confirmed(ChannelTab::Private(id));
+        }
         (Some(Intent::Leave), Some(id)) => chat.console.drop_channel(&ChannelTab::Private(id)),
         _ => {}
     }

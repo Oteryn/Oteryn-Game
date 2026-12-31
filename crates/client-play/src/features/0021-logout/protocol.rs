@@ -27,6 +27,7 @@ impl PlayView {
     pub fn apply_logout_refusal(&mut self, result: Option<LogoutResult>) -> Result<(), BatchError> {
         self.inputs.clear();
         self.steps.wanted = None;
+        self.steps.long_walk = None;
         self.cancel_touch_controls();
         self.cursor_spell = None;
         self.logout_line = Some(logout_refusal_text(result));

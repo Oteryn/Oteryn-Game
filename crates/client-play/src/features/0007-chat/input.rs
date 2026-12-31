@@ -145,7 +145,15 @@ fn enqueue_message(
         );
     }
     // A selected channel tab receives the composer text; the fixed tabs use the speech modes.
-    let intent = if mailbox.chat.console.current.is_some() {
+    let current = mailbox.chat.console.current.as_ref();
+    let intent = if current.is_some_and(oteryn_client_ui::chat::ChannelTab::receive_only) {
+        // These tabs send to Local Chat, in the voice the player chose.
+        let voice = match mode {
+            Mode::Whisper | Mode::Yell => mode,
+            Mode::Say | Mode::Private | Mode::Guild => Mode::Say,
+        };
+        request(&mut mailbox.chat, voice, "")
+    } else if current.is_some() {
         oteryn_client_ui::chat::channel_request(&mut mailbox.chat)
     } else {
         request(&mut mailbox.chat, mode, recipient)

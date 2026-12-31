@@ -1,6 +1,6 @@
 //! Native keypad diagonals; the caller gates these bindings on the negotiated profile.
 use oteryn_client_domain::movement::StepDir;
-use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
 use std::time::{Duration, Instant};
 
 #[path = "view.rs"]
@@ -25,19 +25,15 @@ pub fn keypad_step(events: &[NormalizedInputEvent], selected: bool) -> Option<St
 const REPEAT_DELAY: Duration = Duration::from_millis(200);
 /// The first of the eight modifier keys: Control, Shift, Alt, Super on the left, then the right.
 const FIRST_MODIFIER_KEY: u16 = 224;
-const MODIFIERS: [Modifier; 4] = [
-    Modifier::Control,
-    Modifier::Shift,
-    Modifier::Alt,
-    Modifier::Super,
-];
 
 /// The direction keys held now, newest first, as OTClient's game_walk keeps them.
 #[derive(Debug, Clone, Default)]
 pub struct ArrowChord {
     held: Vec<(KeyCode, StepDir, Instant)>,
-    /// One bit for each held modifier of `MODIFIERS`; a direction key walks without any.
-    modifiers: u8,
+    /// One bit for each held modifier key, left and right apart.
+    modifier_keys: u8,
+    /// Whether a modifier holds the walk; a direction key walks without any.
+    modified: bool,
 }
 
 /// The arrow or keypad direction of one key press.
@@ -62,16 +58,17 @@ impl ArrowChord {
                     repeat,
                 } => {
                     let pressed = *state == ButtonState::Pressed;
-                    let bits = (0u8..)
-                        .zip(MODIFIERS)
-                        .filter(|(_, modifier)| modifiers.contains(*modifier))
-                        .fold(0, |bits, (index, _)| bits | (1 << index));
+                    // A release or a repeat can carry the modifiers of the first press.
                     if let Some(key @ 0..=7) = code.get().checked_sub(FIRST_MODIFIER_KEY) {
-                        let own = 1 << (key % 4);
-                        self.modifiers = if pressed { bits | own } else { bits & !own };
+                        let own = 1 << key;
+                        if pressed {
+                            self.modifier_keys |= own;
+                        } else {
+                            self.modifier_keys &= !own;
+                        }
+                        self.modified = self.modifier_keys != 0;
                     } else if pressed && !repeat {
-                        // A release or a repeat can carry the modifiers of the first press.
-                        self.modifiers = bits;
+                        self.modified = *modifiers != Modifiers::NONE;
                     }
                     if !pressed {
                         self.held.retain(|(held, ..)| held != code);
@@ -103,7 +100,7 @@ impl ArrowChord {
     /// newest perpendicular one. `diagonals` is the negotiated diagonal movement.
     #[must_use]
     pub fn direction(&self, smart: bool, diagonals: bool) -> Option<StepDir> {
-        if self.modifiers != 0 {
+        if self.modified {
             return None;
         }
         let mut held = self

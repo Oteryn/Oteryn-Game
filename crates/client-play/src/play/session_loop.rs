@@ -580,7 +580,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             },
-            Err(tokio::sync::mpsc::error::TryRecvError::Empty) => match session.serve(IDLE_SLICE).await {
+            Err(tokio::sync::mpsc::error::TryRecvError::Empty) => match session.serve_until_woken(IDLE_SLICE, outbox.next_request(&commands)).await {
                 Ok(()) => {
                     publish(&mut session, &outbox, &mut held);
                     continue;
@@ -751,6 +751,8 @@ pub(super) async fn registered_exchange(
     }
 }
 
+#[cfg(test)]
+mod idle_wake_tests;
 #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
 pub mod lane01_activity_tests;
 #[cfg(any(test, feature = "test-support"))]

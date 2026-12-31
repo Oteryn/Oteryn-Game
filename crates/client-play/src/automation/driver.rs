@@ -78,6 +78,16 @@ pub enum Transition {
     Finished,
 }
 
+/// What the play view does with one pressed direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepPress {
+    Sent,
+    /// The client sees a wall or a creature there and sends nothing.
+    Blocked,
+    /// A lock, a turn or the death window loses the press; it has to be repeated.
+    Held,
+}
+
 pub struct Driver {
     scenario: Scenario,
     next: usize,
@@ -87,6 +97,8 @@ pub struct Driver {
     pressed: Option<Instant>,
     move_baseline: Option<u64>,
     moves_sent: u8,
+    /// Of those, the ones that the client itself dropped at a wall: no reply comes for them.
+    moves_blocked: u8,
     first_direction: u8,
 }
 
@@ -100,6 +112,7 @@ impl Driver {
             pressed: None,
             move_baseline: None,
             moves_sent: 0,
+            moves_blocked: 0,
             first_direction: 0,
         }
     }
@@ -124,6 +137,15 @@ impl Driver {
     pub fn surveying(&self) -> bool {
         let step = self.scenario.steps.get(self.next);
         step.is_some_and(|step| step.kind == StepKind::Survey)
+    }
+
+    /// What became of the last [`Transition::Move`]; only a sent step gets a server reply.
+    pub fn moved(&mut self, press: StepPress) {
+        match press {
+            StepPress::Sent => {}
+            StepPress::Blocked => self.moves_blocked = self.moves_blocked.saturating_add(1),
+            StepPress::Held => self.moves_sent = self.moves_sent.saturating_sub(1),
+        }
     }
 
     pub fn advance(&mut self, now: Instant, observation: &Observation) -> Transition {
@@ -180,6 +202,7 @@ impl Driver {
             if kind == StepKind::MoveOneTile {
                 self.move_baseline = None;
                 self.moves_sent = 0;
+                self.moves_blocked = 0;
                 self.first_direction = (self.first_direction + 1) % MOVE_DIRECTIONS;
             }
             self.next += 1;
@@ -205,7 +228,7 @@ impl Driver {
                     .move_replies
                     .count
                     .saturating_sub(self.move_baseline.unwrap_or_default());
-                if replied < u64::from(self.moves_sent) {
+                if replied < u64::from(self.moves_sent.saturating_sub(self.moves_blocked)) {
                     return Transition::Wait;
                 }
                 if self.moves_sent >= MOVE_DIRECTIONS {

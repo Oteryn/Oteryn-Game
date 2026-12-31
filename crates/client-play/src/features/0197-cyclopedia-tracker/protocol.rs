@@ -2,10 +2,15 @@ use crate::play::{Outbox, mailbox::lock};
 use oteryn_client_runtime::raw_feature::GatedCommandResult;
 impl Outbox {
     pub(in crate::play) fn cyclopedia_tracker_initialize(&self, selected: bool) {
-        lock(&self.0).cyclopedia_tracker.selected = selected;
+        let mut mailbox = lock(&self.0);
+        mailbox.cyclopedia_tracker.selected = selected;
+        mailbox.published.tracker = None;
     }
     pub(in crate::play) fn cyclopedia_tracker_result(&self, result: &GatedCommandResult) {
-        let panel = &mut lock(&self.0).cyclopedia_tracker;
+        let mut mailbox = lock(&self.0);
+        // The domain replaces the trackers of this answer again.
+        mailbox.published.tracker = None;
+        let panel = &mut mailbox.cyclopedia_tracker;
         // The answered request is the one sent last, for the tracker `boss` names.
         let slot = usize::from(panel.boss);
         oteryn_client_ui::cyclopedia_tracker::apply_result(panel, result);
@@ -13,12 +18,22 @@ impl Outbox {
     }
     pub(in crate::play) fn cyclopedia_tracker_push(&self, payload: Vec<u8>) {
         let mut mailbox = lock(&self.0);
+        let boss = mailbox.cyclopedia_tracker.boss;
+        if mailbox
+            .published
+            .tracker
+            .as_ref()
+            .is_some_and(|(shown, last)| *shown == boss && *last == payload)
+        {
+            return;
+        }
         let old_bosses = mailbox.capture_boss_tracker.take();
         let panel = &mut mailbox.cyclopedia_tracker;
         let old_bestiary = panel.bestiary_snapshot.clone();
         if !oteryn_client_ui::cyclopedia_tracker::apply_snapshot(panel, &payload) {
             panel.widget_feedback = [panel.feedback; 2];
             mailbox.capture_boss_tracker = old_bosses;
+            mailbox.published.tracker = Some((boss, payload));
             return;
         }
         let mut events = [false; 3];
@@ -56,6 +71,7 @@ impl Outbox {
             *counter = counter.wrapping_add(u64::from(event));
         }
         mailbox.capture_boss_tracker = latest;
+        mailbox.published.tracker = Some((boss, payload));
     }
 }
 

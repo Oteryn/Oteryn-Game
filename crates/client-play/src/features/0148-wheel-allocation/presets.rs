@@ -32,10 +32,52 @@ pub(in crate::play) fn submit_named(
     mut mailbox: MutexGuard<'_, Mailbox>,
     action: usize,
     selected: String,
-) {
+    load: Option<Load>,
+) -> bool {
     match path() {
-        Ok(path) => submit_shared(shared, mailbox, action, selected, path, true),
-        Err(message) => mailbox.wheel.preset_feedback = message,
+        Ok(path) => {
+            let mut write = PresetWrite::new(&mailbox, action, selected, path);
+            if let Some(load) = &load {
+                write.snapshot.preset_fields.clone_from(&load.written);
+            }
+            write.load = load;
+            submit_shared(shared, mailbox, write, true);
+            true
+        }
+        Err(message) => {
+            mailbox.wheel.preset_feedback = message;
+            false
+        }
+    }
+}
+
+/// The preset that becomes the draft once the write before it succeeded; until then, and when
+/// the write fails, the draft stays as it is.
+#[cfg(bevy_shell)]
+#[derive(Debug)]
+pub(in crate::play) struct Load {
+    pub name: String,
+    pub code: String,
+    /// The name and the code the write takes; the fields of the window stay.
+    pub written: [String; 2],
+    /// The draft the player gave up. One changed since then stays.
+    pub draft: [u16; 36],
+}
+
+#[cfg(bevy_shell)]
+impl Load {
+    fn apply(self, panel: &mut oteryn_client_ui::wheel_allocation::WheelPanel) {
+        if panel.points != self.draft {
+            return;
+        }
+        match panel.load_named_build(&self.code) {
+            Ok(()) => {
+                panel.diagram.reset_requested = false;
+                panel.feedback = None;
+                panel.preset_fields[0] = self.name;
+            }
+            Err(reason) => panel.preset_feedback = reason.into(),
+        }
     }
 }
 
@@ -199,26 +241,33 @@ pub(in crate::play) struct PresetWrite {
     action: usize,
     selected: String,
     path: std::path::PathBuf,
+    #[cfg(bevy_shell)]
+    load: Option<Load>,
+}
+
+impl PresetWrite {
+    fn new(mailbox: &Mailbox, action: usize, selected: String, path: std::path::PathBuf) -> Self {
+        Self {
+            snapshot: mailbox.wheel.clone(),
+            action,
+            selected,
+            path,
+            #[cfg(bevy_shell)]
+            load: None,
+        }
+    }
 }
 
 fn submit_shared(
     shared: &Arc<Mutex<Mailbox>>,
     mut mailbox: MutexGuard<'_, Mailbox>,
-    action: usize,
-    selected: String,
-    path: std::path::PathBuf,
+    mut write: PresetWrite,
     background: bool,
 ) {
-    if !matches!(action, 0 | 2 | 6 | 8 | 9) {
-        submit_at(&mut mailbox, action, &selected, &path);
+    if !matches!(write.action, 0 | 2 | 6 | 8 | 9) {
+        submit_at(&mut mailbox, write.action, &write.selected, &write.path);
         return;
     }
-    let mut write = PresetWrite {
-        snapshot: mailbox.wheel.clone(),
-        action,
-        selected,
-        path,
-    };
     if let Some(queue) = &mut mailbox.wheel_preset_writes {
         queue.push_back(write);
         return;
@@ -245,6 +294,10 @@ fn submit_shared(
         mailbox.wheel.preset_feedback = write.snapshot.preset_feedback;
         if mailbox.wheel.preset_fields[0] == field {
             mailbox.wheel.preset_fields[0] = write.snapshot.preset_fields[0].clone();
+        }
+        #[cfg(bevy_shell)]
+        if success && let Some(load) = write.load.take() {
+            load.apply(&mut mailbox.wheel);
         }
         match mailbox
             .wheel_preset_writes
@@ -275,14 +328,11 @@ fn submit_shared(
 impl PlayLink {
     pub fn wheel_presets_request(&self, action: usize) {
         match path() {
-            Ok(path) => submit_shared(
-                &self.mailbox,
-                lock(&self.mailbox),
-                action,
-                String::new(),
-                path,
-                cfg!(bevy_shell),
-            ),
+            Ok(path) => {
+                let mailbox = lock(&self.mailbox);
+                let write = PresetWrite::new(&mailbox, action, String::new(), path);
+                submit_shared(&self.mailbox, mailbox, write, cfg!(bevy_shell));
+            }
             Err(message) => lock(&self.mailbox).wheel.preset_feedback = message,
         }
     }

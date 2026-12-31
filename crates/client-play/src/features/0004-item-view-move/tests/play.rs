@@ -139,3 +139,44 @@ fn drag_projection_requires_live_handle_and_follows_map_removals() -> Result<(),
     assert_eq!(view.item_drag_source(tile), None);
     Ok(())
 }
+
+/// Two drags before the first answer: the first is refused, the second succeeds.
+#[cfg(bevy_shell)]
+#[test]
+fn a_refused_move_stays_told_while_and_after_the_next_one_goes_through() {
+    use oteryn_client_runtime::inventory::{
+        ItemHandle, ItemMoveDestination, ItemMoveOutcome, MoveRequest, MoveResponse,
+    };
+    let (link, _commands, outbox) = play_channel();
+    let drag = || {
+        crate::play::mailbox::lock(&link.mailbox).send_move_in_order(
+            &link.commands,
+            MoveRequest {
+                source: ItemHandle::MIN,
+                destination: ItemMoveDestination::MainBackpack,
+                count: None,
+            },
+        );
+    };
+    let answer = |outcome| {
+        outbox.item_move_result(Some(MoveResponse {
+            outcome,
+            detail: None,
+        }));
+        let _ = link.poll();
+        link.item_notices()[1].clone()
+    };
+    drag();
+    drag();
+    let refusal = answer(ItemMoveOutcome::NoRoom);
+    assert!(refusal.is_some());
+    assert!(
+        link.item_movement().pending,
+        "the second move is on its way"
+    );
+    assert_eq!(answer(ItemMoveOutcome::Moved), refusal);
+    // The next drag is a new matter.
+    drag();
+    assert_eq!(link.item_notices()[1], None);
+    assert_eq!(answer(ItemMoveOutcome::Moved), None);
+}

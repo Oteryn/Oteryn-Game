@@ -181,6 +181,14 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         self.service_liveness(duration)
     }
 
+    fn serve_until_woken(
+        &mut self,
+        duration: Duration,
+        wake: impl Future<Output = ()> + Send,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.service_liveness_until_woken(duration, wake)
+    }
+
     fn drain(&mut self) -> Vec<SessionEvent> {
         self.take_events()
     }
@@ -496,6 +504,9 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     fn chat_state(&self) -> Option<(oteryn_session::ChatRoomSet, Vec<oteryn_session::ChatLine>)> {
         self.chat_log()
             .map(|log| (log.rooms(), log.lines().cloned().collect()))
+    }
+    fn chat_stamp(&self) -> Option<(u64, usize)> {
+        Session::chat_stamp(self)
     }
     fn chat_clear_oldest(&mut self) {
         self.clear_oldest_chat_line();

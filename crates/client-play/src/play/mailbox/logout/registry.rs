@@ -28,6 +28,7 @@ impl ExchangeRegistry {
             },
         );
         self.queue.push_back(id);
+        self.queued.notify_one();
     }
 
     pub(super) fn request_logout(

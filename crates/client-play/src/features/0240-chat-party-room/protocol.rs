@@ -21,7 +21,15 @@ impl Outbox {
         completion: &crate::combat_input::ChatCompletion,
         outcome: &oteryn_session::ChatOutcome,
     ) {
-        self.chat_result(intent, outcome);
+        // The composer keeps its own draft and may have several lines on their way, so an answer
+        // touches no channel window, and a refusal shows whatever was answered before it.
+        let mut mailbox = lock(&self.0);
+        let earlier = mailbox.chat.feedback.clone();
+        oteryn_client_ui::chat::apply_result(&mut mailbox.chat, outcome);
+        if chat_accepted(outcome) {
+            mailbox.chat.feedback = earlier;
+        }
+        drop(mailbox);
         completion.finish(chat_accepted(outcome));
     }
 

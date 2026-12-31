@@ -118,6 +118,26 @@ fn death_ok_and_cancel_are_mouse_accessible() -> Result {
 }
 
 #[test]
+fn death_ok_answers_above_an_open_owner_dialog() -> Result {
+    let (mut app, _, _receiver) = fixture()?;
+    let button = death_button(&mut app, "death.ok", "Ok")?;
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let generation = owner.generation();
+        owner.dialogs.open(
+            generation,
+            crate::bevy_shell::gameplay_dialogs::Content::ChannelSwitch,
+        );
+        assert!(owner.input_locked());
+    }
+    app.world_mut().trigger(Activate { entity: button });
+    let owner = app.world().non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("play")?;
+    assert!(play.view.death_window_text().is_none());
+    Ok(())
+}
+
+#[test]
 fn death_cancel_and_escape_use_safe_logout_and_keypad_enter_acknowledges() -> Result {
     for key in [None, Some(KeyCode::Escape), Some(KeyCode::NumpadEnter)] {
         let (mut app, _, mut receiver) = fixture()?;

@@ -20,6 +20,10 @@ impl PlayLink {
     }
 }
 
+#[cfg(test)]
+#[path = "answer_tests.rs"]
+mod answer_tests;
+
 #[cfg(any(test, feature = "test-support"))]
 #[path = "console_tests.rs"]
 mod console_tests;

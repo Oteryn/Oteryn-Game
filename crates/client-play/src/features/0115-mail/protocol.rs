@@ -25,6 +25,8 @@ pub(in crate::play) struct Panels {
     pub mail_deferred: Option<oteryn_session::ItemHandle>,
     /// The item of the last answered Post or Write: the window keeps showing that answer.
     pub mail_answered: Option<u64>,
+    /// The item and its text as the server is known to store it; Post delivers that text.
+    pub mail_stored: Option<(u64, String)>,
     /// The writing window item's current inscription as read from the server (511 or 596).
     pub mail_inscription: oteryn_client_ui::item_inscription::Inscription,
     pub house_furniture_rotation: oteryn_client_ui::house_furniture_rotation::Panel,
@@ -151,6 +153,7 @@ impl Outbox {
             ..Default::default()
         };
         shared.properties.mail_answered = None;
+        shared.properties.mail_stored = None;
         shared.properties.mail_inscription = oteryn_client_ui::item_inscription::Inscription {
             selected: session.feature_selected(
                 oteryn_client_ui::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
@@ -336,6 +339,15 @@ impl Outbox {
                     {
                         // The writer and date describe the prior server text until another read.
                         *attribution = None;
+                    }
+                    if properties.mail.pending
+                        && properties.mail.pending_kind == command.kind
+                        && accepted(result)
+                        && result.payload == [2]
+                        && let Ok(MailIntent::WriteText { item_handle, text }) =
+                            mail::decode_intent(&command.payload)
+                    {
+                        properties.mail_stored = Some((item_handle, text));
                     }
                     if properties.mail.pending && properties.mail.pending_kind == command.kind {
                         properties.mail_answered = handle(&properties.mail.fields[0])

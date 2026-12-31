@@ -49,7 +49,10 @@ pub(in crate::play) enum ExchangeKind {
 impl ExchangeKind {
     /// Asks for state and changes none, so it can wait for a gap in the player's walk.
     fn is_read(self) -> bool {
-        matches!(self, Self::Read | Self::ReadContinuation)
+        matches!(
+            self,
+            Self::Read | Self::ReadContinuation | Self::AdmissionRead
+        )
     }
 
     fn can_retry(self) -> bool {
@@ -547,6 +550,8 @@ pub(super) struct ExchangeRegistry {
     registration_closed: bool,
     /// A scope handoff dropped the queued logout, which the destination still owes the player.
     logout_carried: bool,
+    /// Ends the idle wait of the session task when an exchange is queued.
+    queued: std::sync::Arc<tokio::sync::Notify>,
     #[cfg(bevy_shell)]
     logout_generation: u64,
     #[cfg(bevy_shell)]
@@ -700,6 +705,10 @@ impl Mailbox {
         self.exchanges.gate.fence().is_closed()
     }
 
+    pub(in crate::play) fn exchange_queued(&self) -> std::sync::Arc<tokio::sync::Notify> {
+        std::sync::Arc::clone(&self.exchanges.queued)
+    }
+
     /// The logout that a scope handoff overtook, to be sent now on the destination.
     pub(in crate::play) fn receive_carried_logout(&mut self) -> Option<PlayCommand> {
         ExchangeRegistry::resume_logout(self).then_some(PlayCommand::Logout)
@@ -710,7 +719,7 @@ impl Mailbox {
         commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     ) -> Result<PlayCommand, tokio::sync::mpsc::error::TryRecvError> {
         loop {
-            match commands.try_recv()? {
+            match self.next_command(commands)? {
                 PlayCommand::Logout => return Ok(PlayCommand::Logout),
                 command => self.settle_unsent(command, unsent::Fate::NotSent),
             }
