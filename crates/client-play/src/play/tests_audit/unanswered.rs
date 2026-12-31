@@ -4,8 +4,9 @@ use super::*;
 use crate::combat_input::PlayCommand;
 use crate::play::mailbox::{lock, logout::unsent::Fate};
 use oteryn_client_runtime::{
-    charm_progression::catalogue as bestiary, daily_reward::CAPABILITY_DAILY_REWARD_V2,
-    imbuement_details as imbue, inventory::ItemHandle, raw_feature::FeatureCommand,
+    charm_progression::catalogue as bestiary,
+    daily_reward::daily_reward::CAPABILITY_DAILY_REWARD_V2, imbuement_details as imbue,
+    inventory::ItemHandle, raw_feature::FeatureCommand,
 };
 use oteryn_client_ui::inspection::{Request, decode_request};
 use std::time::Instant;
