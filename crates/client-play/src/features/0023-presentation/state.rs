@@ -325,6 +325,8 @@ impl SoundCatalog {
 mod output;
 #[cfg(bevy_shell)]
 pub use output::{AudioOutput, audio_device_names};
+#[cfg(all(bevy_shell, any(test, feature = "test-support")))]
+pub use output::AudioDeviceError;
 
 pub const MAX_VISUAL_CUES: usize = 64;
 pub const VISUAL_LIFETIME: std::time::Duration = std::time::Duration::from_millis(30_000);

@@ -2,7 +2,7 @@
 use super::survey::distance;
 use oteryn_client_runtime::spell_catalog::SpellCatalogEntry;
 use oteryn_client_ui::npc_shop::{NpcTradeSide, Quote};
-use oteryn_session::ActorPosition;
+use oteryn_session::{ActorPosition, ItemEntry};
 #[cfg(bevy_shell)]
 use oteryn_session::{EntityKind, EntityRef, WorldSpatialEntity};
 
@@ -35,6 +35,66 @@ pub fn cheapest(quotes: &[Quote]) -> Option<Quote> {
         .filter(|quote| quote.side == NpcTradeSide::Buy)
         .min_by_key(|quote| quote.price)
         .copied()
+}
+
+/// What the character uses from its own things. Each use is judged by what the server changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Using {
+    Potion,
+    Food,
+    Torch,
+}
+
+impl Using {
+    pub const ALL: [Self; 3] = [Self::Potion, Self::Food, Self::Torch];
+    const LIT_TORCH: u16 = 2921;
+
+    pub const fn check(self) -> &'static str {
+        match self {
+            Self::Potion => "potion_drunk",
+            Self::Food => "food_eaten",
+            Self::Torch => "torch_switched",
+        }
+    }
+
+    /// The common items of the kind, by their Tibia numbers.
+    const fn items(self) -> &'static [u16] {
+        match self {
+            Self::Potion => &[236, 237, 238, 239, 266, 268, 7642, 7643, 7876],
+            Self::Food => &[
+                3577, 3578, 3579, 3580, 3582, 3583, 3584, 3585, 3586, 3587, 3600, 3601, 3602, 3606,
+                3607, 3723, 3724, 3725,
+            ],
+            Self::Torch => &[2920, Self::LIT_TORCH],
+        }
+    }
+
+    /// The first carried item of the kind; `carried` has the Tibia number of every item.
+    pub fn pick(self, carried: &[(u16, ItemEntry)]) -> Option<ItemEntry> {
+        carried
+            .iter()
+            .find(|(number, _)| self.items().contains(number))
+            .map(|(_, item)| *item)
+    }
+
+    /// The pieces left, or the lit torches.
+    pub fn amount(self, carried: &[(u16, ItemEntry)]) -> u32 {
+        carried
+            .iter()
+            .filter(|(number, _)| match self {
+                Self::Torch => *number == Self::LIT_TORCH,
+                _ => self.items().contains(number),
+            })
+            .map(|(_, item)| item.count.get())
+            .sum()
+    }
+
+    pub const fn worked(self, before: u32, after: u32) -> bool {
+        match self {
+            Self::Torch => after != before,
+            Self::Potion | Self::Food => after < before,
+        }
+    }
 }
 
 /// The NPCs on the character's floor, the nearest first.
@@ -126,6 +186,31 @@ mod tests {
         ];
         assert_eq!(cheapest(&quotes), Some(quotes[2]));
         assert_eq!(cheapest(&quotes[..1]), None);
+    }
+
+    #[test]
+    fn a_use_is_judged_by_what_it_left_behind() -> Result<(), Box<dyn std::error::Error>> {
+        let carried = |number: u16, count: u32| -> Result<_, std::num::TryFromIntError> {
+            let item = ItemEntry {
+                appearance_id: number,
+                handle: u64::from(number).try_into()?,
+                item_definition_ref: u32::from(number).try_into()?,
+                count: count.try_into()?,
+                sub_type: 0,
+            };
+            Ok((number, item))
+        };
+        let before = [carried(3031, 9)?, carried(266, 3)?, carried(2920, 1)?];
+        let after = [carried(3031, 9)?, carried(266, 2)?, carried(2921, 1)?];
+        assert_eq!(Using::Potion.pick(&before), Some(before[1].1));
+        assert_eq!(Using::Torch.pick(&before), Some(before[2].1));
+        assert_eq!(Using::Food.pick(&before), None);
+        for using in [Using::Potion, Using::Torch] {
+            let left = (using.amount(&before), using.amount(&after));
+            assert!(using.worked(left.0, left.1), "{using:?} {left:?}");
+            assert!(!using.worked(left.0, left.0), "{using:?} did nothing");
+        }
+        Ok(())
     }
 
     #[test]

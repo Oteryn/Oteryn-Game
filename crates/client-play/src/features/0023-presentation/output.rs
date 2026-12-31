@@ -4,6 +4,9 @@ use super::{
 };
 use oteryn_session::PresentationSource;
 use rodio::cpal::traits::{DeviceTrait, HostTrait};
+/// How the device reports that it stopped, for tests of what the player reads then.
+#[cfg(any(test, feature = "test-support"))]
+pub use rodio::cpal::StreamError as AudioDeviceError;
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink, Source};
 use std::io::Cursor;
 use std::path::Path;

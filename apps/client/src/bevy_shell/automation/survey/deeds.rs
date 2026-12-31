@@ -1,19 +1,23 @@
-//! What a player does besides fighting: speaks, casts a spell, moves an item, talks to an NPC and
-//! buys from it. Every deed asks the server and waits for the state that the server sends back.
+//! What a player does besides fighting: speaks, casts a spell, uses and moves items, talks to an
+//! NPC and buys from it. Every deed asks the server and waits for the state that it sends back.
 use crate::{
     automation::{
-        deeds::{TALK_RANGE, cheapest, npcs, own_spell, talk_tiles},
+        deeds::{TALK_RANGE, Using, cheapest, npcs, own_spell, talk_tiles},
         survey::{Finding, Verdict, distance},
     },
     bevy_shell::owner::ActivePlay,
     combat_input::CombatCommand,
+    play::PlayLink,
 };
+use oteryn_client_runtime::world_interaction::Action;
 use oteryn_client_ui::{
     chat::{ComposerMode, ConsoleTab, Mode},
     equipment::Slot,
     inventory::movement::DragItem,
     npc_shop::Quote,
+    world_interaction::menu::{Menu, Target},
 };
+use oteryn_renderer::TileCoord;
 use oteryn_session::{ActorPosition, ChatLine, EntityRef, ItemEntry, ItemMoveDestination};
 use std::{
     num::NonZeroU32,
@@ -27,9 +31,12 @@ const STUCK: Duration = Duration::from_secs(4);
 const TILES_PER_NPC: usize = 4;
 const SPEECH: &str = "Live check";
 /// Every check of this module, in the order of the deeds.
-const CHECKS: [&str; 7] = [
+const CHECKS: [&str; 10] = [
     "chat_say",
     "spell_cast",
+    Using::Potion.check(),
+    Using::Food.check(),
+    Using::Torch.check(),
     "item_take_off",
     "item_put_on",
     "npc_answers",
@@ -40,12 +47,19 @@ const CHECKS: [&str; 7] = [
 enum Stage {
     Say,
     Cast,
+    /// The next of `Using::ALL`.
+    Use(usize),
     TakeOff,
     NextNpc,
     Said,
     Casting {
         name: String,
         mana: u32,
+    },
+    Using {
+        step: usize,
+        using: Using,
+        before: u32,
     },
     TakingOff {
         slot: Slot,
@@ -127,6 +141,17 @@ fn move_item(
     begun
 }
 
+/// Everything the character carries, each with the Tibia number of the item.
+fn carried(play: &ActivePlay) -> Vec<(u16, ItemEntry)> {
+    play.link
+        .carried_shortcut_items()
+        .into_iter()
+        .filter_map(|item| {
+            PlayLink::definition_appearance(item.item_definition_ref.get()).map(|of| (of, item))
+        })
+        .collect()
+}
+
 impl Deeds {
     fn found(&mut self, check: &str, result: Verdict, detail: impl Into<String>) {
         self.findings.push(Finding::new(check, result, detail));
@@ -181,10 +206,32 @@ impl Deeds {
                 );
                 if left.is_some_and(|left| left < *mana) {
                     self.found("spell_cast", Verdict::Works, detail);
-                    self.stage = Stage::TakeOff;
+                    self.stage = Stage::Use(0);
                 } else if late {
                     self.found("spell_cast", Verdict::Broken, detail);
-                    self.stage = Stage::TakeOff;
+                    self.stage = Stage::Use(0);
+                }
+            }
+            &Stage::Use(step) => self.use_item(now, play, step),
+            &Stage::Using {
+                step,
+                using,
+                before,
+            } => {
+                let after = using.amount(&carried(play));
+                let worked = using.worked(before, after);
+                if worked || late {
+                    let said = play.link.world_context_feedback().unwrap_or_default();
+                    self.found(
+                        using.check(),
+                        if worked {
+                            Verdict::Works
+                        } else {
+                            Verdict::Broken
+                        },
+                        format!("{before} -> {after}; {said}"),
+                    );
+                    self.stage = Stage::Use(step + 1);
                 }
             }
             Stage::TakeOff => self.take_off(now, play),
@@ -297,7 +344,7 @@ impl Deeds {
     }
 
     fn cast(&mut self, now: Instant, play: &ActivePlay) {
-        self.stage = Stage::TakeOff;
+        self.stage = Stage::Use(0);
         let Some(mana) = play.link.actor_vitals().map(|vitals| vitals.mana) else {
             self.found("spell_cast", Verdict::Broken, "the server sent no mana");
             return;
@@ -321,6 +368,46 @@ impl Deeds {
                 entries.len()
             );
             self.found("spell_cast", Verdict::NotTested, detail);
+        }
+    }
+
+    /// Uses an item from its menu, as the player does; a potion is then aimed at the character.
+    fn use_item(&mut self, now: Instant, play: &ActivePlay, step: usize) {
+        let Some(&using) = Using::ALL.get(step) else {
+            self.stage = Stage::TakeOff;
+            return;
+        };
+        self.stage = Stage::Use(step + 1);
+        let things = carried(play);
+        let Some(item) = using.pick(&things) else {
+            self.found(using.check(), Verdict::NotTested, "the character has none");
+            return;
+        };
+        let menu = Menu::new(Target::Item(item.handle), true, false).with_targeting(true);
+        let action = if using == Using::Potion {
+            Action::UseWith
+        } else {
+            Action::Use
+        };
+        let mut sent = play.view.world_context_choose(&play.link, &menu, action);
+        if sent && using == Using::Potion {
+            let own = play.view.own_position();
+            sent = play
+                .view
+                .use_with_click(TileCoord::new(own.x, own.y), &play.link);
+        }
+        if sent {
+            let before = using.amount(&things);
+            self.enter(
+                now,
+                Stage::Using {
+                    step,
+                    using,
+                    before,
+                },
+            );
+        } else {
+            self.found(using.check(), Verdict::Broken, "the client did not use it");
         }
     }
 

@@ -51,7 +51,6 @@ oteryn-client-play = { version = "=0.1.0", path = "../client-play", features = [
 oteryn-platform-contracts = { version = "=0.1.0", path = "../platform-contracts" }
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../protocol-oteryn" }
 rcgen.workspace = true
-rodio = { version = "=0.21.1", default-features = false, features = ["playback", "vorbis", "wav"] }
 
 [build-dependencies]
 serde_json.workspace = true

@@ -147,7 +147,7 @@ mod tests {
                 }
             }))
         });
-        let failure = rodio::cpal::StreamError::DeviceNotAvailable;
+        let failure = crate::play::AudioDeviceError::DeviceNotAvailable;
         let message = failure.to_string();
         running.recv_timeout(std::time::Duration::from_secs(5))?(failure);
         title.poll(Phase::Offline, true, &prefs);
