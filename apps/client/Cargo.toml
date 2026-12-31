@@ -26,6 +26,8 @@ required-features = ["bevy-shell"]
 
 [features]
 live-ui = ["bevy-shell", "oteryn-client-play/live-ui"]
+# Developer builds only, a trial: `dx serve --hot-patch` replaces code of the running client.
+dev-hotpatch = ["live-ui", "bevy/hotpatching"]
 # Developer builds only: the running client answers Bevy Remote Protocol requests about its
 # interface on 127.0.0.1 when OTERYN_DEV_REMOTE_PORT is set. See HUD_PREVIEW.md.
 dev-remote = ["live-ui", "bevy/bevy_remote"]
