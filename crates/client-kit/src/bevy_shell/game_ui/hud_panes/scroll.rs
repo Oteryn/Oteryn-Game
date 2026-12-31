@@ -185,7 +185,7 @@ fn activate(
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
 ) {
-    if !guard.allows(event.entity) || owner.modal_active() {
+    if !guard.allows(event.entity) || owner.input_locked() {
         return;
     }
     if let Ok((step, false)) = steps.get(event.entity) {
@@ -200,7 +200,7 @@ fn press(
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
 ) {
-    if event.button != PointerButton::Primary || !guard.allows(event.entity) || owner.modal_active()
+    if event.button != PointerButton::Primary || !guard.allows(event.entity) || owner.input_locked()
     {
         return;
     }
@@ -221,7 +221,7 @@ pub fn repeat(
         let Some(next) = step.next else {
             continue;
         };
-        if !pressed || !guard.allows(entity) || owner.modal_active() {
+        if !pressed || !guard.allows(entity) || owner.input_locked() {
             step.next = None;
         } else if next <= now {
             scroll(&step, &mut bodies);

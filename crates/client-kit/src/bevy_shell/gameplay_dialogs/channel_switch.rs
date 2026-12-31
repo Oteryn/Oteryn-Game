@@ -19,6 +19,8 @@ impl HostOwner {
                 play.link.channel_switch_back();
                 true
             }
+            // The server already has the request: its answer closes the window or shows why not.
+            _ if play.link.channel_switch_panel().switching.is_some() => false,
             _ => {
                 play.link.channel_switch_close();
                 return matches!(choice, Choice::Cancel);
@@ -96,7 +98,7 @@ pub(super) fn channel_switch_body(
                 .entity(text)
                 .insert((TableRow(index), row_color(*greyed)));
             if let Some(row) = index.checked_sub(1).and_then(|row| panel.rows.get(row)) {
-                button(
+                let choose = button(
                     commands,
                     skin,
                     window,
@@ -104,6 +106,11 @@ pub(super) fn channel_switch_body(
                     &row.name,
                     Choice::SwitchRow(row.channel),
                 );
+                if panel.pending {
+                    commands
+                        .entity(choose)
+                        .insert(bevy::ui::InteractionDisabled);
+                }
             }
         }
         if panel.pending {
@@ -115,6 +122,8 @@ pub(super) fn channel_switch_body(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::input_focus::InputFocus;
+    use oteryn_client_ui::channel_switch::{ChannelRow, ChannelSwitchPanel};
 
     #[test]
     fn current_channel_row_renders_disabled_text() {
@@ -152,38 +161,27 @@ mod tests {
                     && color.0 == source::DISABLED_TEXT_COLOR)
         );
     }
-    #[test]
-    fn channel_switch_cooldown_refresh_preserves_scroll_and_focus()
-    -> Result<(), Box<dyn std::error::Error>> {
-        use super::super::{Content, Overlay, project};
-        use bevy::input_focus::{FocusCause, InputFocus};
-        use oteryn_client_runtime::channel_switch::{SwitchLock, SwitchStatus};
-        use oteryn_client_ui::channel_switch::{ChannelRow, ChannelSwitchPanel};
+    fn destination() -> ChannelRow {
+        ChannelRow {
+            channel: [2; 16],
+            name: "Destination".into(),
+            pvp: None,
+            ping_ms: None,
+            online: None,
+            full: false,
+        }
+    }
 
+    /// The open channel dialog over `panel`.
+    fn app(panel: ChannelSwitchPanel) -> Result<App, Box<dyn std::error::Error>> {
+        use super::super::{Content, Overlay, project};
         let mut app = App::new();
         let mut host = HostOwner::new(None)?;
         let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
         let (link, _commands, _outbox) = crate::play::play_channel();
-        link.set_channel_switch_fixture(ChannelSwitchPanel {
-            open: true,
-            selected: true,
-            current: Some([1; 16]),
-            rows: vec![ChannelRow {
-                channel: [2; 16],
-                name: "Destination".into(),
-                pvp: None,
-                ping_ms: None,
-                online: None,
-                full: false,
-            }],
-            status: Some(SwitchStatus {
-                lock: SwitchLock::Cooldown,
-                cooldown_left_ms: 1_500,
-            }),
-            status_at_ms: crate::play::feature_0512_channel_switch::view::now_ms(),
-            ..default()
-        });
+        link.set_channel_switch_fixture(panel);
         host.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
+        host.phase = crate::bevy_shell::owner::Phase::Playing;
         host.dialogs.open(host.generation(), Content::ChannelSwitch);
         app.insert_non_send(host)
             .init_resource::<InputFocus>()
@@ -200,6 +198,101 @@ mod tests {
             .add_systems(Update, project);
         app.world_mut()
             .spawn((Overlay, Node::default(), BackgroundColor::default()));
+        Ok(app)
+    }
+
+    fn choices(app: &mut App) -> Vec<Choice> {
+        let world = app.world_mut();
+        world
+            .query::<&super::super::Reply>()
+            .iter(world)
+            .map(|reply| reply.choice)
+            .collect()
+    }
+
+    #[test]
+    fn a_sent_channel_change_cannot_be_cancelled_and_its_refusal_is_shown()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let panel = ChannelSwitchPanel {
+            open: true,
+            selected: true,
+            current: Some([1; 16]),
+            rows: vec![destination()],
+            pending: true,
+            switching: Some([2; 16]),
+            ..default()
+        };
+        let mut app = app(panel.clone())?;
+        app.update();
+        assert!(choices(&mut app).is_empty(), "no Cancel while it waits");
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        assert!(owner.cancel_channel_switch());
+        assert!(owner.dialogs.active(), "Escape keeps the waiting window");
+        let play = owner.play.as_ref().ok_or("play")?;
+        assert!(play.link.channel_switch_panel().open);
+        play.link.set_channel_switch_fixture(ChannelSwitchPanel {
+            pending: false,
+            switching: None,
+            error: Some("This channel is full.".into()),
+            ..panel
+        });
+        app.update();
+        let world = app.world_mut();
+        assert!(
+            world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| text.0 == "This channel is full.")
+        );
+        assert!(
+            choices(&mut app)
+                .iter()
+                .any(|choice| matches!(choice, Choice::Cancel))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn channel_rows_wait_for_the_status_answer() -> Result<(), Box<dyn std::error::Error>> {
+        for pending in [true, false] {
+            let mut app = app(ChannelSwitchPanel {
+                open: true,
+                selected: true,
+                rows: vec![destination()],
+                pending,
+                ..default()
+            })?;
+            app.update();
+            let world = app.world_mut();
+            let disabled: Vec<_> = world
+                .query::<(&super::super::Reply, Has<bevy::ui::InteractionDisabled>)>()
+                .iter(world)
+                .filter(|(reply, _)| matches!(reply.choice, Choice::SwitchRow(_)))
+                .map(|(_, disabled)| disabled)
+                .collect();
+            assert_eq!(disabled, [pending]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn channel_switch_cooldown_refresh_preserves_scroll_and_focus()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use bevy::input_focus::FocusCause;
+        use oteryn_client_runtime::channel_switch::{SwitchLock, SwitchStatus};
+
+        let mut app = app(ChannelSwitchPanel {
+            open: true,
+            selected: true,
+            current: Some([1; 16]),
+            rows: vec![destination()],
+            status: Some(SwitchStatus {
+                lock: SwitchLock::Cooldown,
+                cooldown_left_ms: 1_500,
+            }),
+            status_at_ms: crate::play::feature_0512_channel_switch::view::now_ms(),
+            ..default()
+        })?;
         app.update();
 
         let (row, first_text) = {

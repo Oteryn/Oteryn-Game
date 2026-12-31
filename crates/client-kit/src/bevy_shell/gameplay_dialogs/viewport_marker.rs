@@ -24,7 +24,7 @@ impl Target {
     }
 
     pub(super) fn open_editor(self, owner: &HostOwner) -> bool {
-        !owner.modal_active()
+        !owner.input_locked()
             && owner.play.as_ref().is_some_and(|play| {
                 !play.view.gameplay_input_blocked(&play.link)
                     && play.view.request_minimap_marker_edit(self.at, self.binding)

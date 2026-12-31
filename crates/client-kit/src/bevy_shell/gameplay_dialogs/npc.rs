@@ -15,7 +15,7 @@ pub fn target(host: &HostOwner, npc: EntityRef) -> Option<EntityRef> {
 
 /// Greets or requests trade with the NPC, wherever it walked while the menu was open.
 pub(super) fn talk(host: &HostOwner, npc: EntityRef, trade: bool) -> bool {
-    if host.modal_active() {
+    if host.input_locked() {
         return false;
     }
     host.play.as_ref().is_some_and(|play| {

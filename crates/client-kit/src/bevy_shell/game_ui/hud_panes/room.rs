@@ -151,6 +151,27 @@ impl Columns<'_, '_> {
         }
     }
 
+    /// The windows without a [`WidgetFrame`] of a hidden column go back to the right one, as
+    /// `SidebarWidgets::set_sidebar` moves the framed windows.
+    fn rescue(&self, commands: &mut Commands, state: &SidebarWidgets) {
+        let Some(sidebar) = self.sidebar.as_deref() else {
+            return;
+        };
+        for pane in [
+            (!state.extra).then_some(sidebar.extra_widgets),
+            (!state.left).then_some(sidebar.left_widgets),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for child in self.children.get(pane).into_iter().flatten().copied() {
+                if !self.fills.contains(child) && !self.frames.contains(child) {
+                    commands.entity(sidebar.right_widgets).add_child(child);
+                }
+            }
+        }
+    }
+
     /// Scrolls the column to a window that stays open without room for it.
     fn reveal(&mut self, pane: Entity, top: f32, height: f32) {
         if let Ok((node, mut position)) = self.scrolled.get_mut(pane) {
@@ -331,6 +352,7 @@ pub(super) fn fit(
     if generation.is_none() {
         return;
     }
+    columns.rescue(&mut commands, &state);
     let docks = columns.panes(&state);
     let mut shown: Vec<_> = docks
         .into_iter()

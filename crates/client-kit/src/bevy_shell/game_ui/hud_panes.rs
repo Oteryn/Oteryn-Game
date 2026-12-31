@@ -698,7 +698,7 @@ pub fn activate(
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<SidebarWidgets>,
 ) {
-    if !guard.allows(event.entity) || owner.modal_active() {
+    if !guard.allows(event.entity) || owner.input_locked() {
         return;
     }
     if let Ok(arrow) = arrows.get(event.entity) {

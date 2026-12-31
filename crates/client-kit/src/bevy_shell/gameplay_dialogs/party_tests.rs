@@ -176,7 +176,8 @@ fn viewport_marker_uses_visible_floor_projection() -> Result {
     use oteryn_input_actions::{Modifiers, MouseButton};
     use oteryn_session::world_map::{MapTile, MapViewHeader, WorldMapViewSnapshot};
 
-    let (mut app, _, _) = app()?;
+    let (mut app, _, events) = app()?;
+    events.bevy_browse_field_supported();
     let own = ActorPosition {
         x: 100,
         y: 200,
@@ -222,6 +223,13 @@ fn viewport_marker_uses_visible_floor_projection() -> Result {
             })?;
         click_viewport(&mut app, projected, MouseButton::SECONDARY, Modifiers::NONE)?;
         app.update();
+        // The server opens a field of the own floor only.
+        let browse = app
+            .world_mut()
+            .query::<&Reply>()
+            .iter(app.world())
+            .any(|reply| matches!(reply.choice, Choice::Browse));
+        assert_eq!(browse, expected.floor == own.floor);
         choose(&mut app, "Add marker on this tile")?;
         let owner = app.world().non_send::<HostOwner>();
         assert_eq!(
@@ -748,6 +756,33 @@ fn world_browse_field_choice_asks_for_the_native_tile_at_once() -> Result {
             .is_none(),
         "no window comes between the menu and the request"
     );
+    Ok(())
+}
+
+#[test]
+fn browse_field_works_beside_the_options_and_waits_for_the_last_answer() -> Result {
+    let (mut app, mut commands, events) = app()?;
+    events.bevy_browse_field_supported();
+    let tile = TileCoord::new(101, 100);
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.play.as_mut().ok_or("play")?.view = PlayView::new(TileCoord::new(100, 100), 0, &[])?;
+        owner.open_graphics();
+        assert!(owner.preferences_draft().is_some());
+        owner.request_world_context(tile);
+    }
+    app.update();
+    choose(&mut app, "Browse Field")?;
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::ServerMechanic(_)
+    ));
+    // The answer is still on its way: a second request would be refused without a word.
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .request_world_context(tile);
+    app.update();
+    assert!(choose(&mut app, "Browse Field").is_err());
     Ok(())
 }
 

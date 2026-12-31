@@ -184,6 +184,9 @@ pub(super) fn project(
         .id();
     commands.entity(overlay).add_child(window);
     *panel = Some(window);
+    let switching = switch
+        .as_ref()
+        .is_some_and(|((panel, _), _)| panel.switching.is_some());
     if let Some(((panel, _), now_ms)) = switch {
         source::dialog_caption(
             &mut commands,
@@ -221,6 +224,11 @@ pub(super) fn project(
                 Choice::Logout
             },
         ));
+    }
+    // A request on its way to the server cannot be cancelled.
+    if switching {
+        focus.clear();
+        return;
     }
     let cancel = button(
         &mut commands,
