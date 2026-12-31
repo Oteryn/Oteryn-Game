@@ -459,7 +459,9 @@ fn an_unanswered_request_is_settled_and_a_logout_still_leaves() -> Result<(), Te
         let (link, mut commands, outbox) = play_channel();
         let (mut request, settlements) = observed_step(None);
         request.kind = kind;
-        let id = register(&link, request).ok_or("reserve request")?;
+        let id = lock(&link.mailbox)
+            .register_fifo_exchange(&link.commands, request)
+            .ok_or("reserve request")?;
         take(&outbox, commands.try_recv()?).ok_or("dequeue request")?;
         assert!(matches!(
             outbox.hold_registered_reply(id, Err(SessionError::LogoutInterrupted { sent: true })),
