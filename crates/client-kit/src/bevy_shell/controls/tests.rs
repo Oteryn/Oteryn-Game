@@ -335,6 +335,34 @@ fn alt_arrows_on_visible_minimap_do_not_step_or_cancel_walking()
 }
 
 #[test]
+fn an_action_on_alt_arrow_runs_beside_the_visible_minimap() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::play::{CustomAction, UtilityAction};
+    use oteryn_input_actions::{KeyCode, Modifier};
+    let mut host = HostOwner::new(None)?;
+    assert!(host.settings.preferences.panel_visible("minimap"));
+    let view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    let (link, _commands, _outbox) = play_channel();
+    install(&mut host, view, link);
+    let action = UtilityAction::ToggleFpsLagIndicator;
+    host.settings
+        .preferences
+        .assign_custom_hotkey("ALT+ARROWLEFT", CustomAction::Utility { action })?;
+    let before = host.settings.preferences.performance.show_fps;
+    host.route_input(
+        &[NormalizedInputEvent::Key {
+            code: KeyCode::ARROW_LEFT,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::one(Modifier::Alt),
+            repeat: false,
+        }],
+        false,
+    );
+    assert_ne!(host.settings.preferences.performance.show_fps, before);
+    Ok(())
+}
+
+#[test]
 fn corpse_looting_schemes_route_the_selected_mouse_gesture()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_session::{ActorPosition, EntityDetail, EntityKind, EntityRef, WorldSpatialEntity};

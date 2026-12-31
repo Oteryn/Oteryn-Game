@@ -796,7 +796,12 @@ fn finish(
 pub fn install(app: &mut App) {
     app.add_systems(
         Update,
-        (keyboard, kinds::enter, capture::capture)
+        (
+            keyboard,
+            kinds::enter,
+            capture::capture,
+            capture::mark_capture,
+        )
             .chain()
             .before(project),
     );

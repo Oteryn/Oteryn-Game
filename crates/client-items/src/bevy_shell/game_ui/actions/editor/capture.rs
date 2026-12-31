@@ -1,7 +1,10 @@
 //! The "Edit Hotkey" window shows every chord the player presses (`logics/ActionHotkeys.lua`);
 //! Edit::Key saves the last one.
 use super::*;
-use crate::{bevy_shell::game_ui::shared::chord, play::ChordUse};
+use crate::{
+    bevy_shell::game_ui::{modal::CapturesKeys, shared::chord},
+    play::ChordUse,
+};
 
 pub fn reserved(chord: &str) -> bool {
     matches!(
@@ -35,6 +38,22 @@ fn warning(used: Option<ChordUse>) -> &'static str {
             "This hotkey is already in use in Hotkeys Manager and will be overwritten."
         }
         None => "",
+    }
+}
+
+/// While the key window waits, the pressed key does nothing else in the client.
+pub(super) fn mark_capture(
+    mut commands: Commands,
+    roots: Query<(Entity, Has<CapturesKeys>), With<EditorRoot>>,
+    state: Res<EditorState>,
+) {
+    let wanted = state.active() && state.kind == EditorKind::Hotkey;
+    for (root, marked) in &roots {
+        if wanted && !marked {
+            commands.entity(root).try_insert(CapturesKeys);
+        } else if marked && !wanted {
+            commands.entity(root).try_remove::<CapturesKeys>();
+        }
     }
 }
 

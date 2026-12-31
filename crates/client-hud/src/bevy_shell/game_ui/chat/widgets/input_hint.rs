@@ -2,7 +2,7 @@
 use super::*;
 
 /// Tab and Shift+Tab in the chat input switch channels, as in the game view, instead of
-/// moving the focus.
+/// moving the focus, while the player keeps these keys for it.
 pub fn tab_cycle(
     mut event: On<bevy::input_focus::FocusedInput<bevy::input::keyboard::KeyboardInput>>,
     owner: NonSend<HostOwner>,
@@ -17,9 +17,27 @@ pub fn tab_cycle(
     if owner.modal_active() {
         return;
     }
-    let back = keys.is_some_and(|keys| keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]));
-    if let Some(play) = &owner.play {
-        play.link.chat_channel_cycle(!back);
+    let held = |pair: [KeyCode; 2]| keys.as_ref().is_some_and(|keys| keys.any_pressed(pair));
+    // The game routes Tab with these keys itself.
+    if held([KeyCode::ControlLeft, KeyCode::ControlRight])
+        || held([KeyCode::AltLeft, KeyCode::AltRight])
+        || held([KeyCode::SuperLeft, KeyCode::SuperRight])
+    {
+        return;
+    }
+    let chord = if held([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
+        "SHIFT+TAB"
+    } else {
+        "TAB"
+    };
+    let Some(play) = &owner.play else {
+        return;
+    };
+    use crate::play::UtilityAction;
+    match owner.settings.preferences.utility_of_key(chord, true) {
+        Some(UtilityAction::NextChannel) => play.link.chat_channel_cycle(true),
+        Some(UtilityAction::PreviousChannel) => play.link.chat_channel_cycle(false),
+        _ => {}
     }
 }
 

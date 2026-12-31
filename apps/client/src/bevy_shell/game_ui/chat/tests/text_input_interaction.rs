@@ -520,5 +520,16 @@ fn focused_tab_cycles_once_across_bevy_and_native_input() -> TestResult {
         Some(true),
     );
     assert_eq!(tab_index(&owner)?, before + 1);
+    // A Tab that the player gave to something else changes no channel.
+    owner.settings.preferences.custom_hotkeys.insert(
+        "TAB".into(),
+        crate::play::CustomAction::Text {
+            text: "hi".into(),
+            send: false,
+        },
+    );
+    key(&mut app, KeyCode::Tab, Key::Tab, None);
+    app.update();
+    assert_eq!(tab_index(app.world().non_send::<HostOwner>())?, before + 1);
     Ok(())
 }

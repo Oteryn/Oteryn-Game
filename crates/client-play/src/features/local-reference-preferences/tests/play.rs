@@ -7,6 +7,8 @@ mod action_key_interfaces;
 
 #[path = "bar_hotkeys.rs"]
 mod bar_hotkeys;
+#[path = "chosen_keys.rs"]
+mod chosen_keys;
 
 #[path = "combat_modes.rs"]
 mod combat_modes;

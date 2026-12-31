@@ -385,7 +385,11 @@ impl SettingsState {
                 .keyboard_delay_ms
                 .max(self.preferences.keyboard_delay_ms)
         };
-        self.control_input.route(&controls, events, chat_open, now)
+        let preferences = &self.preferences;
+        self.control_input
+            .route(&controls, events, chat_open, now, |code, modifiers| {
+                preferences.chosen_chord(code, modifiers, chat_open)
+            })
     }
 
     pub fn input(&mut self, events: &[NormalizedInputEvent]) -> (Vec<NormalizedInputEvent>, bool) {

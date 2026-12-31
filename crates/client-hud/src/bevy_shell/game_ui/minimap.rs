@@ -589,20 +589,25 @@ fn shortcuts(
         return;
     }
     use crate::play::MinimapNavigation as Nav;
-    for (key, action) in [
-        (KeyCode::ArrowLeft, Nav::Pan(-5, 0)),
-        (KeyCode::ArrowRight, Nav::Pan(5, 0)),
-        (KeyCode::ArrowUp, Nav::Pan(0, -5)),
-        (KeyCode::ArrowDown, Nav::Pan(0, 5)),
-        (KeyCode::Home, Nav::ZoomOut),
-        (KeyCode::End, Nav::ZoomIn),
-        (KeyCode::PageUp, Nav::FloorUp),
-        (KeyCode::PageDown, Nav::FloorDown),
+    let chat = owner
+        .play
+        .as_ref()
+        .is_some_and(|play| play.link.preference_chat_open());
+    for (key, chord, action) in [
+        (KeyCode::ArrowLeft, "ALT+ARROWLEFT", Nav::Pan(-5, 0)),
+        (KeyCode::ArrowRight, "ALT+ARROWRIGHT", Nav::Pan(5, 0)),
+        (KeyCode::ArrowUp, "ALT+ARROWUP", Nav::Pan(0, -5)),
+        (KeyCode::ArrowDown, "ALT+ARROWDOWN", Nav::Pan(0, 5)),
+        (KeyCode::Home, "ALT+HOME", Nav::ZoomOut),
+        (KeyCode::End, "ALT+END", Nav::ZoomIn),
+        (KeyCode::PageUp, "ALT+PAGEUP", Nav::FloorUp),
+        (KeyCode::PageDown, "ALT+PAGEDOWN", Nav::FloorDown),
     ] {
         if matches!(action, Nav::Pan(..)) && owner.settings.preferences.rotation_modifier == "ALT" {
             continue;
         }
-        if keys.just_pressed(key) {
+        // A key that the player gave to an action runs that action alone.
+        if keys.just_pressed(key) && !owner.settings.preferences.chosen_key(chord, chat) {
             apply_navigation(&mut owner, action);
         }
     }

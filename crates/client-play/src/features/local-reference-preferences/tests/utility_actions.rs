@@ -779,7 +779,8 @@ fn every_utility_action_and_sound_key_takes_a_first_and_a_second_key()
     for (id, chord) in [
         ("audio-mute", "F10"),
         ("audio-down", "F11"),
-        ("audio-up", "F12"),
+        // F12 is the key of the screenshot.
+        ("audio-up", ""),
     ] {
         let row = row(id)?;
         let mut preferences = ReferencePreferences::default();

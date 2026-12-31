@@ -73,7 +73,8 @@ impl Controls {
             highscores_generation: None,
             mouse: MouseActions::new()?,
             plain: Default::default(),
-            spells: SpellHotkeys::with_repeat_policy(RepeatPolicy::Ignore)?,
+            // The preference input lets the repeats of a held bar key through at their own pace.
+            spells: SpellHotkeys::with_repeat_policy(RepeatPolicy::Allow)?,
             satellite: false,
             container_tool: None,
             house: None,
@@ -170,6 +171,7 @@ impl HostOwner {
                         && *modifiers == oteryn_input_actions::Modifiers::one(
                             oteryn_input_actions::Modifier::Alt,
                         )
+                        && !self.settings.preferences.chosen_chord(*code, *modifiers, chat)
             )
         {
             return;

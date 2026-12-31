@@ -3,6 +3,7 @@ use crate::play::PlayView;
 use oteryn_input_actions::{ButtonState, Modifiers, NormalizedInputEvent};
 
 /// Physical F10 toggles mute; F11/F12 change master volume by five percentage points.
+/// The settings hand F12 over only for the key the player chose: F12 itself takes a screenshot.
 pub fn audio_input(settings: &mut AudioSettings, events: &[NormalizedInputEvent]) -> bool {
     let mut handled = false;
     for event in events {

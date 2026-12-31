@@ -17,9 +17,14 @@ pub(super) fn validate_map(
             continue;
         }
         let chord = parse(value)?;
-        if RESERVED_CHORDS
+        // A reserved key still goes back to the feature it is the default key of.
+        let own = REGISTERED_BINDINGS
             .iter()
-            .any(|reserved| parse(reserved).is_ok_and(|r| r == chord))
+            .any(|(known, default)| known == id && parse(default).is_ok_and(|key| key == chord));
+        if !own
+            && RESERVED_CHORDS
+                .iter()
+                .any(|reserved| parse(reserved).is_ok_and(|r| r == chord))
         {
             return Err(PreferenceError);
         }

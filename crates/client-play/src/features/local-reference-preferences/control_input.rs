@@ -82,6 +82,7 @@ impl ControlInput {
         events: &[NormalizedInputEvent],
         chat: bool,
         now: Duration,
+        chosen: impl Fn(KeyCode, Modifiers) -> bool,
     ) -> Vec<NormalizedInputEvent> {
         let mut routed = Vec::with_capacity(events.len());
         for event in events {
@@ -93,6 +94,10 @@ impl ControlInput {
                     repeat,
                 } => {
                     let (mapped, mods, last) = self.held.get(code).copied().unwrap_or_else(|| {
+                        // A key that the player gave to an action stays that key.
+                        if chosen(*code, *modifiers) {
+                            return (*code, *modifiers, now);
+                        }
                         let rotation = Modifiers::one(prefs.rotation.modifier());
                         let movement_modifiers =
                             *modifiers == Modifiers::NONE || *modifiers == rotation;
