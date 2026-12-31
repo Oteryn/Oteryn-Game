@@ -58,7 +58,7 @@ pub fn follow(
         let mut words = String::new();
         if let Ok((line, children)) = lines.get(copy.of) {
             words.push_str(&line.0);
-            for span in spans.iter_many(children.into_iter().flatten()) {
+            for span in spans.iter_many(children.into_iter().flatten()).flatten() {
                 words.push_str(&span.0);
             }
         }
