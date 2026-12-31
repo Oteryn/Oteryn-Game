@@ -98,33 +98,48 @@ pub fn eta_seconds(remaining: u64, gained: u64, seconds: u64) -> Option<u64> {
 
 /// One bucket per second bounds memory even when the combat feed is busy.
 #[derive(Debug, Clone, Default)]
-pub struct Recent<const WINDOW: u64 = 10>(VecDeque<(u64, u64)>);
+pub struct Recent<const WINDOW: u64 = 10> {
+    buckets: VecDeque<(u64, u64)>,
+    /// The highest rate so far, in hundredths.
+    peak: u128,
+}
 impl<const WINDOW: u64> Recent<WINDOW> {
     pub(crate) fn add(&mut self, seconds: u64, value: u64) {
         while self
-            .0
+            .buckets
             .front()
             .is_some_and(|(at, _)| seconds.saturating_sub(*at) >= WINDOW)
         {
-            self.0.pop_front();
+            self.buckets.pop_front();
         }
-        if let Some((at, total)) = self.0.back_mut()
+        if let Some((at, total)) = self.buckets.back_mut()
             && *at == seconds
         {
             *total = total.saturating_add(value);
             return;
         }
-        if self.0.back().is_some_and(|(at, _)| *at > seconds) {
+        if self.buckets.back().is_some_and(|(at, _)| *at > seconds) {
             return;
         }
-        self.0.push_back((seconds, value));
+        self.buckets.push_back((seconds, value));
     }
 }
 impl Recent {
+    /// Adds a value whose rate over `window` can be the new peak.
+    pub(crate) fn measure(&mut self, seconds: u64, value: u64, window: u64) {
+        self.add(seconds, value);
+        self.peak = self.peak.max(self.hundredths(seconds, window));
+    }
+    pub(crate) fn peak(&self) -> String {
+        decimal(self.peak)
+    }
     pub(crate) fn rate(&self, seconds: u64, window: u64) -> String {
+        decimal(self.hundredths(seconds, window))
+    }
+    fn hundredths(&self, seconds: u64, window: u64) -> u128 {
         let mut first = seconds;
         let mut total = 0u128;
-        for (at, value) in &self.0 {
+        for (at, value) in &self.buckets {
             if *at <= seconds && seconds - at < window {
                 first = first.min(*at);
                 total += u128::from(*value);
@@ -132,14 +147,16 @@ impl Recent {
         }
         // Count each second from the oldest in-window bucket through now.
         let duration = seconds - first + 1;
-        let hundredths = total * 100 / u128::from(duration);
-        format!("{}.{:02}", hundredths / 100, hundredths % 100)
+        total * 100 / u128::from(duration)
     }
+}
+fn decimal(hundredths: u128) -> String {
+    format!("{}.{:02}", hundredths / 100, hundredths % 100)
 }
 
 impl LootWindow {
     pub(crate) fn total(&self, seconds: u64) -> u64 {
-        self.0
+        self.buckets
             .iter()
             .rev()
             .skip_while(|(at, _)| *at > seconds)

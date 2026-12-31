@@ -41,24 +41,24 @@ impl Goal {
     fn hint(self) -> &'static str {
         let (en, pl) = match self {
             Self::Rate(Rate::Dps) => (
-                "Set your damage per second target to compare with your current DPS.",
-                "Podaj cel obrażeń na sekundę, aby porównać go z bieżącym DPS.",
+                "Set your damage per second target to compare with your current DPS. Enter 0 to remove the target.",
+                "Podaj cel obrażeń na sekundę, aby porównać go z bieżącym DPS. Wpisz 0, aby usunąć cel.",
             ),
             Self::Rate(Rate::Hps) => (
-                "Set your healing per second target to compare with your current HPS.",
-                "Podaj cel leczenia na sekundę, aby porównać go z bieżącym HPS.",
+                "Set your healing per second target to compare with your current HPS. Enter 0 to remove the target.",
+                "Podaj cel leczenia na sekundę, aby porównać go z bieżącym HPS. Wpisz 0, aby usunąć cel.",
             ),
             Self::Rate(Rate::Loot) => (
-                "Enter your target loot value per hour in gold coins. Use a positive whole number.",
-                "Podaj wartość łupów na godzinę w złotych monetach. Wpisz dodatnią liczbę całkowitą.",
+                "Enter your target loot value per hour in gold coins. Enter 0 to remove the target.",
+                "Podaj wartość łupów na godzinę w złotych monetach. Wpisz 0, aby usunąć cel.",
             ),
             Self::Rate(Rate::Supply) => (
-                "Enter your target supply cost per hour in gold coins. Use a positive whole number.",
-                "Podaj koszt zapasów na godzinę w złotych monetach. Wpisz dodatnią liczbę całkowitą.",
+                "Enter your target supply cost per hour in gold coins. Enter 0 to remove the target.",
+                "Podaj koszt zapasów na godzinę w złotych monetach. Wpisz 0, aby usunąć cel.",
             ),
             Self::Rate(Rate::Xp) => (
-                "Enter your experience target per hour. Use a positive whole number.",
-                "Podaj liczbę punktów doświadczenia na godzinę. Wpisz dodatnią liczbę całkowitą.",
+                "Enter your experience target per hour. Enter 0 to remove the target.",
+                "Podaj liczbę punktów doświadczenia na godzinę. Wpisz 0, aby usunąć cel.",
             ),
             Self::Drops => (
                 "Enter a minimum item value in gold coins for automatic tracking.\n\nEnter 0 to turn off automatic tracking. Items can still be tracked manually.",
@@ -67,9 +67,8 @@ impl Goal {
         };
         if labels::polish() { pl } else { en }
     }
-    fn valid(self, s: &str) -> bool {
-        s.bytes().all(|c| c.is_ascii_digit())
-            && s.parse::<u64>().is_ok_and(|v| v > 0 || self == Self::Drops)
+    fn valid(s: &str) -> bool {
+        s.bytes().all(|c| c.is_ascii_digit()) && s.parse::<u64>().is_ok()
     }
 }
 
@@ -123,7 +122,7 @@ fn launch(
     }
     let goal = source.goal;
     let value = match goal {
-        Goal::Rate(rate) => panel.display.targets.get(&rate).copied().unwrap_or(1),
+        Goal::Rate(rate) => panel.display.targets.get(&rate).copied().unwrap_or(0),
         Goal::Drops => panel.auto_track_value,
     };
     let [w, h] = goal.size();
@@ -325,14 +324,13 @@ fn update(
                 continue;
             }
             let raw = field.value().to_string();
-            if !d.source.goal.valid(&raw) {
+            if !Goal::valid(&raw) {
                 d.submit = false;
                 if let Ok((mut hint, mut color)) = labels.get_mut(d.hint) {
-                    hint.0 = match (labels::polish(), d.source.goal) {
-                        (true, Goal::Drops) => "Wpisz liczbę całkowitą od 0.",
-                        (true, _) => "Wpisz dodatnią liczbę całkowitą.",
-                        (false, Goal::Drops) => "Enter a nonnegative whole number.",
-                        (false, _) => "Enter a positive whole number.",
+                    hint.0 = if labels::polish() {
+                        "Wpisz liczbę całkowitą od 0."
+                    } else {
+                        "Enter a nonnegative whole number."
                     }
                     .into();
                     color.0 = Color::srgb_u8(255, 155, 125);
@@ -362,14 +360,11 @@ pub fn install(app: &mut App) {
 mod tests {
     use super::*;
     #[test]
-    fn zero_only_disables_auto_tracking() {
-        for (_, r, _) in Rate::CONTROLS {
-            assert!(!Goal::Rate(*r).valid("0"));
-            assert!(Goal::Rate(*r).valid("1000"));
-        }
-        assert!(Goal::Drops.valid("0"));
+    fn zero_removes_a_target_and_only_whole_numbers_set_one() {
+        assert!(Goal::valid("0"));
+        assert!(Goal::valid("1000"));
         for bad in ["", "-2", "+3", " 5", "5.5", "18446744073709551616"] {
-            assert!(!Goal::Drops.valid(bad));
+            assert!(!Goal::valid(bad));
         }
     }
 }

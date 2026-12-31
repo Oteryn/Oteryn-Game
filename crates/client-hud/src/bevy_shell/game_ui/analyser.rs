@@ -261,7 +261,7 @@ fn finish_configuration(
             ConfigKind::BossOrder(name) => play.link.analyser_boss_order(name),
             ConfigKind::Copy => {
                 let text = if tool == Tool::Hunting {
-                    oteryn_client_ui::analyser::session_text(&panel)
+                    output::session_report(&panel)
                 } else if tool == Tool::Party {
                     party_log().unwrap_or_else(|| play.link.analyser_text_for(tool))
                 } else {
@@ -600,7 +600,10 @@ fn project(
             for ((text, shown), deadline) in window.boss_times.iter_mut().zip(deadlines) {
                 let left = oteryn_client_ui::analyser::bosses::cooldown(&bosses, deadline);
                 if *shown != left {
-                    commands.entity(*text).try_insert(Text::new(&left));
+                    let ready = left == oteryn_client_ui::analyser::bosses::cooldown(&bosses, 0);
+                    commands
+                        .entity(*text)
+                        .try_insert((Text::new(&left), TextColor(boss_rows::time_colour(ready))));
                     *shown = left;
                 }
             }
@@ -610,8 +613,13 @@ fn project(
                 .boss_encounter_request(oteryn_client_ui::boss_encounter::Intent::Refresh);
             window.needs_cooldowns = false;
         }
-        if let Some(caption) = window.tracker_filter {
+        if matches!(
+            tool,
+            Tool::LootTracker | Tool::Input | Tool::Hunting | Tool::Session | Tool::Kills
+        ) {
             play.link.charm_race_names_request();
+        }
+        if let Some(caption) = window.tracker_filter {
             commands
                 .entity(caption)
                 .try_insert(Text::new(if panel.loot_only_tracked {

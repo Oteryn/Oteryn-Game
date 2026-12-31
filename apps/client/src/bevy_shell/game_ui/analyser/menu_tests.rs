@@ -63,6 +63,8 @@ fn each_analyser_offers_reset_first_and_its_own_entries() -> TestResult {
             texts(&[
                 "Start New Session",
                 "-",
+                "Show Raw XP",
+                "-",
                 "Copy to Clipboard",
                 "Save to File",
                 "Export to Json",

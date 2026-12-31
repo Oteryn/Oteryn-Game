@@ -119,6 +119,12 @@ impl Summary {
         });
         let tool = panel.tool;
         let impact = tool == Tool::Impact;
+        // The hunt with raw experience has two more rows above its hourly ones.
+        let hourly = if tool == Tool::Hunting && panel.display.visible(Section::HuntingRawXp) {
+            3
+        } else {
+            2
+        };
         let chart = match tool {
             Tool::Loot => Some((
                 Some((Rate::Loot, Section::LootGauge)),
@@ -174,17 +180,18 @@ impl Summary {
                 currency_target.map_or_else(|| "-".into(), |v| format!("{v} gp")),
             ));
         }
-        let rates = [1, 4].map(|i| {
+        let rates = [1, 5].map(|i| {
             data.get(i)
                 .and_then(|(_, v)| v.parse::<f64>().ok())
                 .unwrap_or_default()
         });
         // A high is a single confirmed hit/heal, not a sampled maximum DPS.
         // Show the actual target next to each rate without changing the meter data.
-        if impact && data.len() == 6 {
+        // Each half becomes total, peak, highest hit, target and rate.
+        if impact && data.len() == 8 {
             for i in [1, 0] {
-                let base = i * 3;
-                data.swap(base + 1, base + 2);
+                let base = i * 4;
+                data[base + 1..base + 4].rotate_left(1);
                 let label = match (i, polish) {
                     (0, true) => "Cel DPS",
                     (0, false) => "Target DPS",
@@ -192,7 +199,7 @@ impl Summary {
                     (_, false) => "Target HPS",
                 };
                 let goal = targets[i].map_or_else(|| "-".into(), |v| v.to_string());
-                data.insert(base + 2, (label, goal));
+                data.insert(base + 3, (label, goal));
             }
         }
         if self.polish != Some(polish) || self.rows.len() != data.len() {
@@ -203,7 +210,7 @@ impl Summary {
             self.level_bar = None;
             commands.entity(self.root).despawn_children();
             for (index, (mut label, value)) in data.into_iter().enumerate() {
-                if (impact && index % 4 == 0) || (tool == Tool::Input && index == 0) {
+                if (impact && index % 5 == 0) || (tool == Tool::Input && index == 0) {
                     let heading = if tool == Tool::Input {
                         if polish {
                             "Przyjęte obrażenia"
@@ -224,8 +231,8 @@ impl Summary {
                 }
                 match (tool, index) {
                     (Tool::Loot | Tool::Supply, 2) => summary::divider(commands, self.root, 10.),
-                    (Tool::Impact, 2 | 6) => summary::divider(commands, self.root, 4.),
-                    (Tool::Hunting | Tool::Session, 1 | 2) => {
+                    (Tool::Impact, 3 | 8) => summary::divider(commands, self.root, 4.),
+                    (Tool::Hunting | Tool::Session, i) if i == 1 || i == hourly => {
                         summary::divider(commands, self.root, 17.)
                     }
                     _ => {}
@@ -263,7 +270,7 @@ impl Summary {
                     .id();
                 commands
                     .entity(number)
-                    .try_insert(TextColor(Color::srgb_u8(198, 198, 198)));
+                    .try_insert(TextColor(summary::value_colour(label, &value)));
                 commands.entity(row).add_children(&[key, number]);
                 self.rows.push((number, value));
                 if impact && matches!(label, "DPS" | "HPS") {
@@ -285,9 +292,12 @@ impl Summary {
                 }
             }
         } else {
-            for ((entity, old), (_, next)) in self.rows.iter_mut().zip(data) {
+            for ((entity, old), (label, next)) in self.rows.iter_mut().zip(data) {
                 if *old != next {
-                    commands.entity(*entity).try_insert(Text::new(&next));
+                    commands.entity(*entity).try_insert((
+                        Text::new(&next),
+                        TextColor(summary::value_colour(label, &next)),
+                    ));
                     *old = next;
                 }
             }
@@ -649,6 +659,24 @@ pub(super) fn build(
                 ))
                 .id();
             commands.entity(group).add_children(&[label, field]);
+            if index == 8 {
+                let clear = art::fixed(commands, &skins.font, "widget-close", Vec2::splat(12.));
+                commands
+                    .entity(clear)
+                    .try_insert((
+                        bevy::ui_widgets::Button,
+                        bevy::input_focus::tab_navigation::TabIndex(0),
+                        boss_rows::ClearSearch(field),
+                    ))
+                    .observe(boss_rows::clear_search)
+                    .entry::<Node>()
+                    .and_modify(|mut node| {
+                        node.position_type = PositionType::Absolute;
+                        node.right = px(4.);
+                        node.bottom = px(6.);
+                    });
+                commands.entity(group).add_child(clear);
+            }
             commands.entity(inputs).add_child(group);
         }
         if tool == Tool::Bosses {

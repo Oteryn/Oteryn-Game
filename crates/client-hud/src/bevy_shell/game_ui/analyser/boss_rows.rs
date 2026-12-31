@@ -23,6 +23,35 @@ pub fn search(
     }
 }
 
+/// The X of the search field.
+#[derive(Component)]
+pub struct ClearSearch(pub Entity);
+
+pub(super) fn clear_search(
+    event: On<Activate>,
+    buttons: Query<&ClearSearch>,
+    guard: ModalGuard,
+    mut fields: Query<&mut bevy::text::EditableText>,
+) {
+    if guard.allows(event.entity)
+        && let Ok(button) = buttons.get(event.entity)
+        && let Ok(mut field) = fields.get_mut(button.0)
+    {
+        let mut empty = bevy::text::EditableText::new("");
+        empty.max_characters = field.max_characters;
+        *field = empty;
+    }
+}
+
+/// A boss that is ready is grey, the others count in orange.
+pub(super) fn time_colour(ready: bool) -> Color {
+    if ready {
+        Color::srgb_u8(0xc0, 0xc0, 0xc0)
+    } else {
+        Color::srgb_u8(0xff, 0x98, 0x54)
+    }
+}
+
 pub(super) fn replace(
     commands: &mut Commands,
     root: Entity,
@@ -37,6 +66,7 @@ pub(super) fn replace(
             .spawn((
                 source::button(skins.buttons.clone(), 150.),
                 BossLink(generation, key.clone()),
+                crate::bevy_shell::hints::Hint(label.clone()),
             ))
             .observe(open)
             .id();

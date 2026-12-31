@@ -180,7 +180,10 @@ fn hunting_exports_measured_text_and_json_to_chosen_files() -> TestResult {
         // file let the next click land while the task was still held, and that click was
         // refused as "A hunt report is being saved".
         let feedback = |app: &App| {
-            app.world().non_send::<HostOwner>().play.as_ref()
+            app.world()
+                .non_send::<HostOwner>()
+                .play
+                .as_ref()
                 .and_then(|play| play.link.analyser_panel().feedback)
         };
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -222,11 +225,17 @@ fn report_copy_uses_the_activated_window() -> TestResult {
         click_caption(&mut app, "Copy report")?;
         assert!(app.world().resource::<Captured>().0.contains(expected));
         let feedback = |app: &App| {
-            app.world().non_send::<HostOwner>().play.as_ref()
+            app.world()
+                .non_send::<HostOwner>()
+                .play
+                .as_ref()
                 .and_then(|play| play.link.analyser_panel().feedback)
         };
         let completed = |status| matches!(status, Some("Report copied" | "Clipboard unavailable"));
-        assert!(!completed(feedback(&app)), "clipboard finished inside the input frame");
+        assert!(
+            !completed(feedback(&app)),
+            "clipboard finished inside the input frame"
+        );
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !completed(feedback(&app)) {
             if std::time::Instant::now() >= deadline {
@@ -261,18 +270,24 @@ fn boss_cooldown_controls_filter_sort_and_open_the_selected_boss() -> TestResult
         )
         .map_err(|error| format!("{error:?}"))?,
     });
-    let names = |app: &mut App| -> Vec<String> {
-        bosses(app).into_iter().map(|(name, _)| name).collect()
-    };
+    let names =
+        |app: &mut App| -> Vec<String> { bosses(app).into_iter().map(|(name, _)| name).collect() };
     app.update();
     choose_from_menu(&mut app, "sort by name")?;
     app.update();
     assert_eq!(names(&mut app), ["A", "Boar", "C"]);
     let times = bosses(&mut app).into_iter().map(|(_, time)| time);
-    assert_eq!(times.collect::<Vec<_>>(), ["1d 01h 00min", "01h 00min", "No Cooldown"]);
+    assert_eq!(
+        times.collect::<Vec<_>>(),
+        ["1d 01h 00min", "01h 00min", "No Cooldown"]
+    );
     choose_from_menu(&mut app, "sort by cooldown")?;
     app.update();
-    assert_eq!(names(&mut app), ["Boar", "A", "C"], "a boss without a cooldown stands last");
+    assert_eq!(
+        names(&mut app),
+        ["Boar", "A", "C"],
+        "a boss without a cooldown stands last"
+    );
     tracker_item(&mut app, "B:")?;
     for _ in 0..2 {
         app.update();
@@ -446,7 +461,7 @@ fn confirmed_party_handoff_populates_log_and_copies_transfers() -> TestResult {
     click_caption(&mut app, "Copy settlement instructions")?;
     assert_eq!(
         app.world().resource::<Captured>().0.trim(),
-        "Alice pays Bob: 100 gold"
+        "Total profit: 100 gp (50 gp each)\r\nAlice pays Bob: 100 gold"
     );
     click_caption(&mut app, "Copy report")?;
     assert!(

@@ -44,11 +44,17 @@ impl PlayLink {
     }
     pub fn analyser_target(&self, rate: oteryn_client_ui::analyser::display::Rate, value: &str) {
         let panel = &mut lock(&self.mailbox).analyser;
-        if let Ok(target) = value.trim().parse::<std::num::NonZeroU64>() {
-            panel.display.targets.insert(rate, target.get());
-            panel.feedback = None;
-        } else {
-            panel.feedback = Some("Enter a positive whole-number rate target");
+        // Zero removes the target, as in `LootAnalyser:setTarget`.
+        match value.trim().parse::<u64>() {
+            Ok(0) => {
+                panel.display.targets.remove(&rate);
+                panel.feedback = None;
+            }
+            Ok(target) => {
+                panel.display.targets.insert(rate, target);
+                panel.feedback = None;
+            }
+            Err(_) => panel.feedback = Some("Enter a nonnegative whole-number rate target"),
         }
     }
     pub fn analyser_rate_mode(&self, tool: oteryn_client_ui::analyser::Tool) {

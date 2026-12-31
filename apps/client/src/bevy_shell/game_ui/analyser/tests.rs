@@ -723,7 +723,7 @@ fn expanded_report_navigation_is_visible_only_when_expanded() -> TestResult {
 }
 
 #[test]
-fn target_dialog_applies_only_positive_rates_and_cancel_keeps_previous_value() -> TestResult {
+fn target_dialog_applies_whole_rates_zero_removes_and_cancel_keeps_previous_value() -> TestResult {
     let (mut app, _) = app()?;
     select(&mut app, Tool::Loot)?;
     let open = |app: &mut App| -> Result<Entity, Box<dyn std::error::Error>> {
@@ -793,7 +793,7 @@ fn target_dialog_applies_only_positive_rates_and_cancel_keeps_previous_value() -
     };
     let previous = read(&app);
     let input = open(&mut app)?;
-    app.world_mut().entity_mut(input).insert(entered("0"));
+    app.world_mut().entity_mut(input).insert(entered("x"));
     answer(&mut app, "OK")?;
     assert_eq!(read(&app), previous);
     assert!(app.world().get_entity(input).is_ok());
@@ -808,5 +808,10 @@ fn target_dialog_applies_only_positive_rates_and_cancel_keeps_previous_value() -
     app.update();
     assert_eq!(read(&app), Some(725));
     assert!(app.world().get_entity(input).is_err());
+    let input = open(&mut app)?;
+    app.world_mut().entity_mut(input).insert(entered("0"));
+    answer(&mut app, "OK")?;
+    app.update();
+    assert_eq!(read(&app), None);
     Ok(())
 }
