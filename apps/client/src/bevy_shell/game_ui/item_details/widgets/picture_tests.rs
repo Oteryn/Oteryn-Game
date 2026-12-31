@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::bevy_shell::local_art::tests::{TestResult, window_app, write};
 

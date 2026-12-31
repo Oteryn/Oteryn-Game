@@ -1,4 +1,3 @@
-
 use super::*;
 use oteryn_input_actions::{ButtonState, NormalizedInputEvent};
 type TestResult = Result<(), Box<dyn std::error::Error>>;

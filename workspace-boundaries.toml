@@ -156,6 +156,12 @@ oteryn-synthetic-client-harness = ["oteryn-client","oteryn-client-runtime","oter
 # C01 headless login scenario exercises the production client form.
 oteryn-gameplay-dispatch = ["oteryn-client-runtime","oteryn-client-ui","oteryn-dev-client","oteryn-session","oteryn-world-bundle-compiler"]
 oteryn-game-server = ["oteryn-admin-agent","oteryn-analytics-worker","oteryn-client","oteryn-dev-client","oteryn-game-server","oteryn-gameplay-content-promotion","oteryn-gameplay-dispatch-core","oteryn-gameplay-dispatch-progression","oteryn-world-bundle-compiler"]
+# Tests of the client windows read the session and wire types their code gets through the kit.
+oteryn-client-character = ["oteryn-foundation","oteryn-input-actions","oteryn-platform-client","oteryn-protocol-oteryn","oteryn-renderer"]
+oteryn-client-cyclopedia = ["oteryn-protocol-oteryn","oteryn-renderer"]
+oteryn-client-kit = ["oteryn-platform-contracts","oteryn-protocol-oteryn"]
+oteryn-client-options = ["oteryn-input-actions","oteryn-session"]
+oteryn-client-trade = ["oteryn-input-actions","oteryn-renderer"]
 oteryn-client-simulation = ["oteryn-foundation"]
 oteryn-gameplay-content = ["oteryn-world-bundle-compiler"]
 oteryn-gameplay-combat-rules = ["oteryn-protocol-oteryn","oteryn-test-support"]

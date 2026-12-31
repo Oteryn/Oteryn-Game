@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::play::{
     MinimapBinding, PlayView, PreferenceStore, ReferencePreferences, SettingsState, play_channel,

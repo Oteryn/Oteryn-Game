@@ -1,4 +1,3 @@
-
 use super::super::super::tests::{fixture, secondary_click, slot};
 use super::super::tests::{TestResult, captioned, control};
 use super::*;

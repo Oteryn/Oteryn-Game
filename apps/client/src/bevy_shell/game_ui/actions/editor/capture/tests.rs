@@ -1,4 +1,3 @@
-
 use super::*;
 #[test]
 fn modifier_alone_and_simultaneous_keys_never_pick_a_binding() {

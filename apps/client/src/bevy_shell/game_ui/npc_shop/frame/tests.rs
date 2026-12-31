@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::bevy_shell::{
     game_ui::parts::draw_pictures,

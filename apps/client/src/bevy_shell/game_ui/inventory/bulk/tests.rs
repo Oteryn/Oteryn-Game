@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::{
     combat_input::{CombatCommand, CombatReport},

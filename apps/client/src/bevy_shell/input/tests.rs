@@ -1,4 +1,3 @@
-
 use super::super::{game_ui::viewport::WorldViewport, input_route::map_pointer};
 use super::*;
 use oteryn_input_actions::{PointerCoordinate, PointerPosition};

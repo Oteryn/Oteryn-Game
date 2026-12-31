@@ -1,4 +1,3 @@
-
 use super::super::{ArtFallback, install, local_icons::clip, spawn};
 use super::*;
 use crate::bevy_shell::local_art::tests::{TestResult, write};

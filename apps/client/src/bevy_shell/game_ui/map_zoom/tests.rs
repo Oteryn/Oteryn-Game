@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::bevy_shell::click_harness::{Client, SIZES, TestResult, scenario};
 use bevy::input::keyboard::Key;

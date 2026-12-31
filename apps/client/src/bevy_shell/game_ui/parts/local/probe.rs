@@ -1,4 +1,3 @@
-
 use super::*;
 
 /// An app that draws the pictures of `root`.

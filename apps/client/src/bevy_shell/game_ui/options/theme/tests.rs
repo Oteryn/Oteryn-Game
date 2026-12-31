@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::bevy_shell::game_ui::options::{Control, Page, activate, tests::app};
 use bevy::ui_widgets::Activate;

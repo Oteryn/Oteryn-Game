@@ -202,7 +202,7 @@ fn skill_answers_set_value_bar_and_bonus_colour() -> TestResult {
         answer(&answers, SKILL_DISPLAY, display(21, 200, 21)?)?;
         // The panel reads every five seconds, as long as this test would wait.
         app.world()
-            .non_send_resource::<HostOwner>()
+            .non_send::<HostOwner>()
             .play
             .as_ref()
             .ok_or("play")?

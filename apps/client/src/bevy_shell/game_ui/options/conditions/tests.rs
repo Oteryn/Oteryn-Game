@@ -1,4 +1,3 @@
-
 use super::*;
 use oteryn_client_ui::condition_status::icon_key;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
