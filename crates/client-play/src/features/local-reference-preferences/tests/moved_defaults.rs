@@ -167,3 +167,12 @@ fn the_old_default_size_of_the_console_letters_becomes_the_new_one() -> Result {
     assert_eq!(size(5, 14)?, 14, "a size chosen since then stays");
     Ok(())
 }
+
+#[test]
+fn a_bar_slot_past_the_last_number_is_refused_and_does_not_end_the_client() {
+    let loaded = load(1, |file| {
+        file["action_keys"] = json!({(usize::MAX.to_string()): ANIMUS_KEY});
+        Ok(())
+    });
+    assert!(loaded.is_err());
+}

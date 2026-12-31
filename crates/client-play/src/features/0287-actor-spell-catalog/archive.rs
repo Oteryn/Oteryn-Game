@@ -185,6 +185,20 @@ impl PlayLink {
     pub fn archive_clear(&self, slot: usize) -> bool {
         clear(&self.mailbox, slot)
     }
+    /// Whether the session already has these saved bindings, so that nothing is copied.
+    pub(in crate::play) fn has_archive_bindings(
+        &self,
+        bindings: &ArchiveBindings,
+        edit: u64,
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        let state = &mailbox.spellbook_details;
+        if state.archive_edit != edit || state.archive != *bindings {
+            return false;
+        }
+        resolve(&mut mailbox);
+        true
+    }
     pub fn sync_archive_bindings(&self, bindings: &mut ArchiveBindings, edit: u64) -> Option<u64> {
         let mut mailbox = lock(&self.mailbox);
         let state = &mut mailbox.spellbook_details;

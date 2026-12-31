@@ -150,7 +150,7 @@
  "Major Updates": "Große Updates",
  "Client Features": "Clientfunktionen",
  "Compact Status Panel (not available yet)": "Kompakte Statusanzeige (noch nicht verfügbar)",
- "Could not load these options; defaults are in use: {error}": "Diese Optionen konnten nicht geladen werden; es gelten die Standardwerte: {error}",
+ "The options were not changed: {error}": "Die Optionen wurden nicht geändert: {error}", "Could not load these options; defaults are in use: {error}": "Diese Optionen konnten nicht geladen werden; es gelten die Standardwerte: {error}",
  "Useful Info": "Nützliche Infos",
  "Support": "Support",
  "Daily rewards": "Tägliche Belohnungen",

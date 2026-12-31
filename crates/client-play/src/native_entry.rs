@@ -448,8 +448,11 @@ impl AdmissionAttempt for NativeAttempt<'_> {
         let optimized = self
             .config
             .preference_path
-            .clone()
-            .and_then(|path| crate::play::PreferenceStore::load(path).ok())
+            .as_deref()
+            .and_then(|path| {
+                let character = *self.character_id.as_bytes();
+                crate::play::PreferenceStore::load_for_character(path, character).ok()
+            })
             .is_some_and(|store| store.preferences().optimise_connection);
         let Some(stream) = oteryn_session_tcp::connection::connect_routed(
             &self.grant.endpoint.host,

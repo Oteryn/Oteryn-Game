@@ -344,3 +344,96 @@ fn opt_out_survives_process_exit(settings: bool) -> TestResult {
     assert_eq!(persisted, restored);
     Ok(())
 }
+
+#[test]
+fn a_connection_uses_the_options_of_its_character() -> TestResult {
+    let temp = Temp::new()?;
+    let mut state = SettingsState::new(Some(temp.preferences()));
+    let mut base = state.preferences.clone();
+    base.optimise_connection = true;
+    state.apply(base);
+    let character = [7; 16];
+    let optimised = |character| -> std::io::Result<bool> {
+        let store = PreferenceStore::load_for_character(&temp.preferences(), character)?;
+        Ok(store.preferences().optimise_connection)
+    };
+    assert!(
+        optimised(character)?,
+        "a new character has the base options"
+    );
+    state.select_character(Some(character));
+    let mut own = state.preferences.clone();
+    own.optimise_connection = false;
+    state.apply(own);
+    assert!(!optimised(character)?);
+    assert!(optimised([8; 16])?);
+    Ok(())
+}
+
+/// The engine that the next start of the client uses.
+fn next_engine(temp: &Temp) -> oteryn_renderer::GraphicsEngine {
+    SettingsState::new(Some(temp.preferences()))
+        .preferences
+        .graphics
+        .engine
+}
+
+#[test]
+fn a_reset_and_a_restore_bring_their_rendering_engine_to_the_next_start() -> TestResult {
+    use oteryn_renderer::GraphicsEngine;
+    let temp = Temp::new()?;
+    let mut state = SettingsState::new(Some(temp.preferences()));
+    let mut edited = state.preferences.clone();
+    edited.graphics.engine = GraphicsEngine::Vulkan;
+    state.apply(edited);
+    assert_eq!(next_engine(&temp), GraphicsEngine::Vulkan);
+    state.reset_defaults()?;
+    assert_eq!(next_engine(&temp), GraphicsEngine::default());
+    state.restore_backup()?;
+    assert_eq!(next_engine(&temp), GraphicsEngine::Vulkan);
+    Ok(())
+}
+
+/// Waits for the writes of `state` and returns the last error the player was shown.
+#[cfg(bevy_shell)]
+fn finish_writes(state: &mut SettingsState) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let mut shown = None;
+    while state.local_preference_writes_pending() {
+        if std::time::Instant::now() >= deadline {
+            return Err("the writes did not finish".into());
+        }
+        shown = state.poll_background_save().error.or(shown);
+        std::thread::yield_now();
+    }
+    Ok(shown)
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn background_transfers_bring_their_engine_and_a_refused_one_changes_nothing() -> TestResult {
+    use oteryn_renderer::GraphicsEngine;
+    bevy_tasks::IoTaskPool::get_or_init(|| {
+        bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
+    });
+    let temp = Temp::new()?;
+    let mut state = SettingsState::new(Some(temp.preferences()));
+    state.use_background_preferences();
+    let mut edited = state.preferences.clone();
+    edited.graphics.engine = GraphicsEngine::Vulkan;
+    state.apply(edited);
+    assert_eq!(finish_writes(&mut state)?, None);
+    let broken = temp.join("broken.json");
+    std::fs::write(&broken, b"{")?;
+    state.import_from(&broken)?;
+    let shown = finish_writes(&mut state)?.ok_or("the refused import was silent")?;
+    assert!(shown.starts_with("The options were not changed"), "{shown}");
+    assert_eq!(state.preferences.graphics.engine, GraphicsEngine::Vulkan);
+    state.reset_defaults()?;
+    assert_eq!(finish_writes(&mut state)?, None);
+    assert_eq!(next_engine(&temp), GraphicsEngine::default());
+    state.restore_backup()?;
+    assert_eq!(finish_writes(&mut state)?, None);
+    assert_eq!(next_engine(&temp), GraphicsEngine::Vulkan);
+    Ok(())
+}

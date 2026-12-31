@@ -150,7 +150,7 @@
  "Major Updates": "Duże aktualizacje",
  "Client Features": "Funkcje klienta",
  "Compact Status Panel (not available yet)": "Zwarty panel stanu (jeszcze niedostępne)",
- "Could not load these options; defaults are in use: {error}": "Nie można wczytać tych opcji; używane są wartości domyślne: {error}",
+ "The options were not changed: {error}": "Opcje nie zostały zmienione: {error}", "Could not load these options; defaults are in use: {error}": "Nie można wczytać tych opcji; używane są wartości domyślne: {error}",
  "Useful Info": "Przydatne informacje",
  "Support": "Pomoc techniczna",
  "Daily rewards": "Codzienne nagrody",

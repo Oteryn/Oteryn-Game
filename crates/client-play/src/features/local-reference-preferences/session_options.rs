@@ -10,12 +10,16 @@ type SessionBaseline = Mutex<MiscellaneousPreferences>;
 impl SettingsState {
     #[cfg(bevy_shell)]
     pub fn record_device_opt_out(&self) -> impl FnOnce() -> Result<(), String> + use<> {
-        let path = self.base_path.as_ref().map(|p| p.with_extension("session-options.json"));
+        let path = self
+            .base_path
+            .as_ref()
+            .map(|p| p.with_extension("session-options.json"));
         let epoch = self.remember_epoch.clone();
         move || {
             epoch.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
             if let Some(path) = path {
-                MiscellaneousPreferences::record_opt_out(&path).map_err(|error| error.to_string())?;
+                MiscellaneousPreferences::record_opt_out(&path)
+                    .map_err(|error| error.to_string())?;
             }
             Ok(())
         }
@@ -82,30 +86,57 @@ impl SettingsState {
                     let _ = complete.send(success);
                 })
                 .map_err(|error| error.to_string())?;
-            let previous = self.session_save.take();
-            let baseline = self.session_baseline.clone();
-            let epoch = self.remember_epoch.clone();
-            let submitted = epoch.load(std::sync::atomic::Ordering::Acquire);
-            self.session_save = Some(bevy_tasks::IoTaskPool::get().spawn(async move {
-                let earlier = match previous {
-                    Some(previous) => previous.await,
-                    None => Ok(()),
-                };
-                let current = if saved.await == Ok(true) {
-                    save_options(&baseline, options, &path, || {
-                        submitted == epoch.load(std::sync::atomic::Ordering::Acquire)
-                    })
-                } else {
-                    Ok(())
-                };
-                earlier.and(current)
-            }));
+            self.queue_options(options, path, async move { saved.await == Ok(true) });
             return Ok(());
         }
         store
             .apply(preferences.clone())
             .map_err(|error| error.to_string())?;
         save_options(&self.session_baseline, options, &path, || true)
+    }
+
+    /// Saves the session options alone: the main file already has its new values.
+    pub(super) fn persist_session_options(&mut self) -> Result<(), String> {
+        let path = self
+            .base_path
+            .as_ref()
+            .ok_or_else(|| "Session options storage unavailable".to_owned())?
+            .with_extension("session-options.json");
+        let options = self.preferences.miscellaneous;
+        #[cfg(bevy_shell)]
+        if self.background_preferences || self.session_save.is_some() {
+            self.queue_options(options, path, std::future::ready(true));
+            return Ok(());
+        }
+        save_options(&self.session_baseline, options, &path, || true)
+    }
+
+    /// Writes the session options after the earlier ones, unless the main file was not saved.
+    #[cfg(bevy_shell)]
+    fn queue_options(
+        &mut self,
+        options: MiscellaneousPreferences,
+        path: std::path::PathBuf,
+        main_saved: impl Future<Output = bool> + Send + 'static,
+    ) {
+        let previous = self.session_save.take();
+        let baseline = self.session_baseline.clone();
+        let epoch = self.remember_epoch.clone();
+        let submitted = epoch.load(std::sync::atomic::Ordering::Acquire);
+        self.session_save = Some(bevy_tasks::IoTaskPool::get().spawn(async move {
+            let earlier = match previous {
+                Some(previous) => previous.await,
+                None => Ok(()),
+            };
+            let current = if main_saved.await {
+                save_options(&baseline, options, &path, || {
+                    submitted == epoch.load(std::sync::atomic::Ordering::Acquire)
+                })
+            } else {
+                Ok(())
+            };
+            earlier.and(current)
+        }));
     }
 }
 

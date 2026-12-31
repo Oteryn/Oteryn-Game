@@ -426,14 +426,15 @@ impl PlayLink {
         if mailbox.quest_shutdown || mailbox.custom_hotkeys_ended {
             return String::new();
         }
+        // A refused key press says so before the passive that an earlier press tracks.
+        if let Some(feedback) = &mailbox.custom_hotkey_feedback {
+            return feedback.clone();
+        }
         if let Some(ability) = mailbox.tracked_custom_passive {
             return crate::play::feature_local_spell_action_bar::view::action_label(
                 &mailbox,
                 &crate::play::BarAction::Passive { ability },
             );
-        }
-        if let Some(feedback) = &mailbox.custom_hotkey_feedback {
-            return feedback.clone();
         }
         let Some(index) = mailbox.tracked_custom_ability else {
             return String::new();

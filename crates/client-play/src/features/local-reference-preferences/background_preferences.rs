@@ -29,6 +29,8 @@ impl SettingsState {
         let mut saved = false;
         let loading = self.store.as_ref().is_some_and(PreferenceStore::loading);
         let mut load_failed = false;
+        let mut unchanged = false;
+        let replacing = self.preference_transfer_pending();
         if let Some(results) = self
             .store
             .as_mut()
@@ -40,16 +42,21 @@ impl SettingsState {
                 .find_map(|result| result.as_ref().ok()?.as_ref())
                 .cloned()
             {
-                restored.miscellaneous = self.preferences.miscellaneous;
-                if let Some(engine) = self.preferences.miscellaneous.startup_engine {
-                    restored.graphics.engine = engine;
-                }
                 completion.replaced = true;
-                self.accept_replaced(restored);
+                if loading {
+                    restored.miscellaneous = self.preferences.miscellaneous;
+                    if let Some(engine) = self.preferences.miscellaneous.startup_engine {
+                        restored.graphics.engine = engine;
+                    }
+                    self.accept_replaced(restored);
+                } else if let Err(error) = self.accept_transferred(restored) {
+                    failure = Some(io::Error::other(error));
+                }
             }
             // The load is the first result; the saves queued behind it follow.
             load_failed = loading && results.first().is_some_and(Result::is_err);
-            failure = results.into_iter().find_map(Result::err);
+            unchanged = replacing && !completion.replaced;
+            failure = failure.or_else(|| results.into_iter().find_map(Result::err));
             saved = self.session_save.is_none() && self.feedback == "Saving preferences…";
         }
         self.outgoing_stores.retain_mut(|store| {
@@ -81,6 +88,8 @@ impl SettingsState {
                     "Could not load these options; defaults are in use: {error}",
                     error = error
                 )
+            } else if unchanged {
+                lfmt!("The options were not changed: {error}", error = error)
             } else {
                 lfmt!(
                     "Applied for this session; could not save: {error}",

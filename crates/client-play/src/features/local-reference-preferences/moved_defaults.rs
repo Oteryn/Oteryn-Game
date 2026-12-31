@@ -43,7 +43,10 @@ fn keep_bar_key(
     else {
         return;
     };
-    if let Ok(slot) = u32::try_from(index + 1)
+    // The file is not checked yet: a damaged slot number stays for the check to refuse.
+    if let Some(slot) = index
+        .checked_add(1)
+        .and_then(|slot| u32::try_from(slot).ok())
         && custom.len() < MAX_CUSTOM
         && !custom.contains_key(chord)
     {

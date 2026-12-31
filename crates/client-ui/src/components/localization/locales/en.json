@@ -150,7 +150,7 @@
  "Major Updates": "Major Updates",
  "Client Features": "Client Features",
  "Compact Status Panel (not available yet)": "Compact Status Panel (not available yet)",
- "Could not load these options; defaults are in use: {error}": "Could not load these options; defaults are in use: {error}",
+ "The options were not changed: {error}": "The options were not changed: {error}", "Could not load these options; defaults are in use: {error}": "Could not load these options; defaults are in use: {error}",
  "Useful Info": "Useful Info",
  "Support": "Support",
  "Daily rewards": "Daily rewards",
