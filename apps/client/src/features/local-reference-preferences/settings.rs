@@ -501,7 +501,7 @@ impl Default for ReferencePreferences {
             condition_hud_hidden: Vec::new(),
             audio_device: String::new(),
             effect_opacity: default_opacity(),
-            optimise_connection: false,
+            optimise_connection: true,
             ambient_brightness: 0,
             foreground_fps: default_foreground_fps(),
             background_fps: default_background_fps(),

@@ -384,7 +384,8 @@ impl PlayView {
         if self
             .resource_hud
             .refreshed
-            .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(2))
+            .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(5))
+            && link.quiet_read()
         {
             let options = &self.preferences().resource_hud;
             if options.conditions && refresh_taints {
