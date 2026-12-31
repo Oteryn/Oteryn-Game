@@ -4,7 +4,7 @@ use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX};
 /// The longest way in tiles that a minimap click walks; OTClient `uiminimap.lua:289`.
 const WALK_RANGE: i64 = 250;
 /// The pixels of the red cross of a mark that the server keeps for the player.
-pub(in crate::play) const PERSONAL_MARK: [[i32; 2]; 5] = [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]];
+pub(crate) const PERSONAL_MARK: [[i32; 2]; 5] = [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]];
 
 impl PlayView {
     /// Intentionally captures every click in the overlay rectangle before world selection.
