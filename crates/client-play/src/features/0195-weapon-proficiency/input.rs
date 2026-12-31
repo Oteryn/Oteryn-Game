@@ -44,7 +44,7 @@ impl PlayLink {
             return;
         }
         // Behind a closed window its pages can wait for a gap in the walk.
-        if !mailbox.weapon_proficiency.open && !mailbox.reads_may_go() {
+        if !mailbox.weapon_proficiency.open && !mailbox.take_quiet_read() {
             return;
         }
         let mut prepared = mailbox.weapon_proficiency.clone();

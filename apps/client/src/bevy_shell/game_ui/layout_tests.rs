@@ -620,3 +620,15 @@ fn hud_preferences_hide_toolbar_and_move_compact_status_below_map() -> TestResul
     );
     Ok(())
 }
+
+/// The interface is drawn pixel for pixel on a desktop scaled to 125 %. The next start asks for
+/// the remembered size in units of the desktop, so the window keeps its size.
+#[test]
+fn a_window_on_a_scaled_desktop_keeps_its_size_at_the_next_start() {
+    let mut window = bevy::window::Window::default();
+    window.resolution.set_scale_factor(1.25);
+    window.resolution.set_physical_resolution(1600, 1000);
+    window.resolution.set_scale_factor_override(Some(1.));
+    let [x, y, width, height] = window_bounds(IVec2::new(7, 9), &window);
+    assert_eq!([x, y, width, height], [7, 9, 1280, 800]);
+}

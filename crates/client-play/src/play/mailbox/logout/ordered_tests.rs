@@ -846,7 +846,7 @@ fn a_registered_read_waits_for_the_walk() -> Result<(), TestError> {
     read.kind = ExchangeKind::Read;
     lock(&link.mailbox)
         .quiet_reads
-        .hold(true, std::time::Instant::now());
+        .hold(true, true, std::time::Instant::now());
     let id = link.register_exchange(read).ok_or("register the read")?;
     assert!(
         outbox.next_registered_exchange().is_none(),
@@ -854,7 +854,7 @@ fn a_registered_read_waits_for_the_walk() -> Result<(), TestError> {
     );
     lock(&link.mailbox)
         .quiet_reads
-        .hold(false, std::time::Instant::now());
+        .hold(false, false, std::time::Instant::now());
     assert_eq!(
         outbox.next_registered_exchange().map(|sent| sent.id),
         Some(id)

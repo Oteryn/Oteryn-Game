@@ -521,6 +521,9 @@ impl ExchangeRegistry {
                 }
                 continue;
             }
+            if only.is_none() && entry.request.kind.is_read() {
+                mailbox.take_quiet_read();
+            }
             let entry = mailbox.exchanges.entries.get_mut(&id)?;
             #[cfg(bevy_shell)]
             entry.trace.dispatched();

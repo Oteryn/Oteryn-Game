@@ -19,37 +19,54 @@ const PAUSE: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Default)]
 pub(in crate::play) struct QuietReads {
+    walking: bool,
+    /// Since when the walk needs the link for its next step.
     held_since: Option<Instant>,
+    /// The read of this gap between two steps is on its way: a second one would not fit in.
+    spent: bool,
 }
 
 impl QuietReads {
-    pub(in crate::play) fn hold(&mut self, hold: bool, now: Instant) {
+    pub(in crate::play) fn hold(&mut self, walking: bool, hold: bool, now: Instant) {
+        self.walking = walking;
         self.held_since = hold.then(|| self.held_since.unwrap_or(now));
+        if hold || !walking {
+            self.spent = false;
+        }
     }
 
-    fn allowed(&mut self, now: Instant) -> bool {
-        let Some(since) = self.held_since else {
-            return true;
-        };
-        let starved = now.saturating_duration_since(since) >= STARVED;
-        if starved {
-            self.held_since = Some(now);
+    fn open(&self, now: Instant) -> bool {
+        self.held_since.map_or(!self.spent, |since| {
+            now.saturating_duration_since(since) >= STARVED
+        })
+    }
+
+    fn take(&mut self, now: Instant) -> bool {
+        let open = self.open(now);
+        if open {
+            self.held_since = self.held_since.map(|_| now);
+            self.spent = self.walking;
         }
-        starved
+        open
     }
 }
 
 impl Mailbox {
-    /// Whether the session task may send a waiting read now, ahead of the player's next step.
-    pub(in crate::play) fn reads_may_go(&mut self) -> bool {
-        self.quiet_reads.allowed(Instant::now())
+    /// Whether a waiting read may go now, ahead of the player's next step.
+    pub(in crate::play) fn reads_may_go(&self) -> bool {
+        self.quiet_reads.open(Instant::now())
+    }
+
+    /// The same for a read that then goes.
+    pub(in crate::play) fn take_quiet_read(&mut self) -> bool {
+        self.quiet_reads.take(Instant::now())
     }
 }
 
 impl PlayLink {
     /// Whether a read nobody waits for may go now, ahead of the player's next step.
     pub fn quiet_read(&self) -> bool {
-        lock(&self.mailbox).quiet_reads.allowed(Instant::now())
+        lock(&self.mailbox).take_quiet_read()
     }
 }
 
@@ -57,11 +74,12 @@ impl PlayView {
     pub(crate) fn hold_quiet_reads(&self, link: &PlayLink, now: Instant) {
         let mut mailbox = lock(&link.mailbox);
         let answer = mailbox.command_latency.map_or(ANSWER, |(_, time)| time);
-        let hold = self.walk_needs_the_link(now, answer);
-        mailbox.quiet_reads.hold(hold, now);
+        let (walking, hold) = self.walk_needs_the_link(now, answer);
+        mailbox.quiet_reads.hold(walking, hold, now);
     }
 
-    fn walk_needs_the_link(&self, now: Instant, answer: Duration) -> bool {
+    /// Whether the player walks, and whether a read sent now would delay the next step.
+    fn walk_needs_the_link(&self, now: Instant, answer: Duration) -> (bool, bool) {
         let left = self.walk.map_or(Duration::ZERO, |(_, start)| {
             self.steps
                 .wait
@@ -74,7 +92,11 @@ impl PlayView {
         let stopped_now = self.walk.is_some_and(|(_, start)| {
             now.saturating_duration_since(start) < self.steps.wait + PAUSE
         });
-        (walking || stopped_now) && (self.in_flight || left < answer.saturating_mul(2))
+        let walking = walking || stopped_now;
+        (
+            walking,
+            walking && (self.in_flight || left < answer.saturating_mul(2)),
+        )
     }
 }
 
@@ -86,15 +108,30 @@ mod tests {
     fn a_read_waits_for_the_walk_but_not_for_ever() {
         let start = Instant::now();
         let mut reads = QuietReads::default();
-        assert!(reads.allowed(start));
-        reads.hold(true, start);
+        assert!(reads.take(start));
+        assert!(reads.take(start), "nobody walks");
+        reads.hold(true, true, start);
         let later = start + Duration::from_secs(5);
-        reads.hold(true, later);
-        assert!(!reads.allowed(later));
+        reads.hold(true, true, later);
+        assert!(!reads.take(later));
         let starved = start + STARVED;
-        assert!(reads.allowed(starved));
-        assert!(!reads.allowed(starved));
-        reads.hold(false, starved);
-        assert!(reads.allowed(starved));
+        assert!(reads.take(starved));
+        assert!(!reads.take(starved));
+        reads.hold(false, false, starved);
+        assert!(reads.take(starved));
+    }
+
+    #[test]
+    fn one_read_goes_between_two_steps() {
+        let now = Instant::now();
+        let mut reads = QuietReads::default();
+        reads.hold(true, false, now);
+        assert!(reads.take(now));
+        reads.hold(true, false, now);
+        assert!(!reads.take(now), "a second read delays the next step");
+        reads.hold(true, true, now);
+        assert!(!reads.take(now));
+        reads.hold(true, false, now);
+        assert!(reads.take(now), "the gap after the next step");
     }
 }

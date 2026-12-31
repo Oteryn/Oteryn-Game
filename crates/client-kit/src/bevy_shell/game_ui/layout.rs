@@ -198,6 +198,15 @@ fn restore(store: Res<LayoutStore>, splitters: Query<&Splitter>, mut nodes: Quer
         node.height = px((height as f32).clamp(90., 600.));
     }
 }
+/// The place and size to remember. A new window takes its size in units of the desktop scale,
+/// whatever scale the interface is drawn at.
+pub fn window_bounds(position: IVec2, window: &Window) -> [i32; 4] {
+    let scale = window.resolution.base_scale_factor();
+    let size = (window.physical_size().as_vec2() / scale)
+        .round()
+        .as_ivec2();
+    [position.x, position.y, size.x, size.y]
+}
 /// Writes the region sizes and the windowed main window geometry when they change; a drag
 /// in progress is written once it ends.
 pub fn remember(
@@ -238,15 +247,7 @@ pub fn remember(
         if maximized != Some(true)
             && let WindowPosition::At(position) = window.position
         {
-            store.remember_bounds(
-                WINDOW,
-                [
-                    position.x,
-                    position.y,
-                    window.width().round() as i32,
-                    window.height().round() as i32,
-                ],
-            );
+            store.remember_bounds(WINDOW, window_bounds(position, &window));
         }
     }
     if let Some(result) = store
