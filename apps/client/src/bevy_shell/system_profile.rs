@@ -125,7 +125,7 @@ pub(super) fn advance(focus: bool, game: bool) {
     {
         return;
     }
-    let playing = focus && (manual || game);
+    let playing = game || (focus && manual);
     if FRAME.load(Relaxed) > 270 {
         return;
     }

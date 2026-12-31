@@ -42,6 +42,8 @@ mod selection;
 mod speech_bubbles;
 mod text_messages;
 mod ui;
+#[cfg(feature = "system-profile")]
+mod ui_churn;
 pub(crate) use ui::{BuiltInFont, install_font_fallback, ui_font};
 mod updater;
 mod window_drag;

@@ -26,7 +26,7 @@ required-features = ["bevy-shell"]
 
 [features]
 live-ui = ["bevy-shell"]
-system-profile = ["bevy-shell", "bevy_ecs/trace", "dep:bevy_utils", "dep:tracing"]
+system-profile = ["bevy-shell", "bevy_ecs/trace", "bevy/track_location", "dep:bevy_utils", "dep:tracing"]
 parallel-ecs = ["bevy-shell", "bevy/multi_threaded"]
 bevy-shell = ["dep:bevy_ecs", "dep:bevy", "dep:bevy_tasks", "dep:oteryn-client-ui-bevy", "dep:rodio", "dep:winit", "oteryn-input-platform/native-winit"]
 e2e-automation = []
