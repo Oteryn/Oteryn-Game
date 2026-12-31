@@ -443,3 +443,16 @@ fn server_resources_reach_hud(
         .join()
         .map_err(|_| "HUD test thread failed")?
 }
+
+#[test]
+fn a_file_from_before_loses_the_line_that_repeats_soul_and_stamina() -> serde_json::Result<()> {
+    use crate::play::ResourceHudOptions;
+    let before = r#"{"combo":true,"values":true,"soul":true,"stamina":true,"rest":false}"#;
+    let mut options: ResourceHudOptions = serde_json::from_str(before)?;
+    assert!(options.combo && !options.rest && !options.soul && !options.stamina);
+    // The player's own choice from now on stays.
+    options.soul = true;
+    let written = serde_json::to_string(&options)?;
+    assert_eq!(serde_json::from_str::<ResourceHudOptions>(&written)?, options);
+    Ok(())
+}

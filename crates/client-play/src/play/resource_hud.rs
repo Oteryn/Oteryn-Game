@@ -27,12 +27,16 @@ pub struct ResourceHudOptions {
     pub stamina: bool,
     pub conditions: bool,
     pub rest: bool,
-    #[serde(rename = "soul", skip_serializing)]
+    #[serde(rename = "soul", skip_serializing, deserialize_with = "passed_over")]
     #[doc(hidden)]
-    pub earlier_soul: serde::de::IgnoredAny,
-    #[serde(rename = "stamina", skip_serializing)]
+    pub earlier_soul: (),
+    #[serde(rename = "stamina", skip_serializing, deserialize_with = "passed_over")]
     #[doc(hidden)]
-    pub earlier_stamina: serde::de::IgnoredAny,
+    pub earlier_stamina: (),
+}
+/// Reads any value and keeps nothing of it.
+fn passed_over<'de, D: serde::Deserializer<'de>>(from: D) -> Result<(), D::Error> {
+    serde::de::IgnoredAny::deserialize(from).map(|_| ())
 }
 impl Default for ResourceHudOptions {
     fn default() -> Self {
@@ -43,8 +47,8 @@ impl Default for ResourceHudOptions {
             stamina: false,
             conditions: true,
             rest: true,
-            earlier_soul: serde::de::IgnoredAny,
-            earlier_stamina: serde::de::IgnoredAny,
+            earlier_soul: (),
+            earlier_stamina: (),
         }
     }
 }
