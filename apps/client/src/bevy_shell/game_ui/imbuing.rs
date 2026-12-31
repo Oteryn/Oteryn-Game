@@ -128,7 +128,7 @@ struct State {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(
         Update,
-        (escape.after(crate::bevy_shell::input::route), project).chain(),
+        (escape.after(crate::bevy_shell::input::RouteInput), project).chain(),
     );
 }
 fn escape(

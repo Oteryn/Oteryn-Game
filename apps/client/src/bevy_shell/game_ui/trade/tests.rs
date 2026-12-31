@@ -281,7 +281,7 @@ fn picker_binds_exact_live_item_and_never_uses_a_reused_row() -> TestResult {
     app.update();
     let roles: Vec<_> = app
         .world_mut()
-        .query::<&crate::bevy_shell::game_ui::install::RememberScroll>()
+        .query::<&crate::bevy_shell::game_ui::dialog::RememberScroll>()
         .iter(app.world())
         .map(|key| (key.0, key.1))
         .collect();

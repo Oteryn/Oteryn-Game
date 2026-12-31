@@ -32,7 +32,7 @@ pub(super) fn frame(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
                 order: 3,
                 modal: true,
             },
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
             Node {
                 width: px(super::super::otui::HIGHSCORES[0]),
                 height: px(super::super::otui::HIGHSCORES[1]),
@@ -364,7 +364,7 @@ pub(super) fn body(
                 own.name,
                 local("level", "poziom"),
                 own.level,
-                super::super::hud::grouped(own.value)
+                super::super::shared::grouped(own.value)
             );
             let own = label(commands, skin, results, &summary);
             commands

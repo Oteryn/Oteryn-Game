@@ -345,7 +345,7 @@ fn assert_grid(
     page: &wire::HighscoresResult,
     expected_world: &str,
 ) -> Result<(), BoxError> {
-    use super::super::install::RememberScroll;
+    use super::super::dialog::RememberScroll;
     let world = app.world_mut();
     let mut grids = world.query::<(&RememberScroll, &Children)>();
     let mut grids = grids
@@ -383,7 +383,7 @@ fn assert_grid(
                 super::widgets::term(&row.vocation),
                 expected_world,
                 row.level.to_string().as_str(),
-                super::super::hud::grouped(row.value).as_str(),
+                super::super::shared::grouped(row.value).as_str(),
             ]
         );
     }

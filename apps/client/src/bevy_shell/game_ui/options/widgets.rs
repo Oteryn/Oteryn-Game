@@ -50,7 +50,7 @@ pub(super) fn setup(
                 order: 1,
                 modal: true,
             },
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(685.),
                 height: px(550.),

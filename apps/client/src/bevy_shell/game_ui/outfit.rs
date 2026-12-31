@@ -1,8 +1,9 @@
 //! Outfit editor over the session-owned appearance model.
 use super::{
     super::{owner::HostOwner, ui::Skins},
-    GameModal,
+    GameModal, cancel_outfit as cancel,
     modal::ModalGuard,
+    restore_outfit_draft as restore_draft,
 };
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::appearance::{Intent, Panel};
@@ -14,10 +15,6 @@ mod kept;
 mod layout;
 mod presets;
 mod search;
-/// Closes the editor as its Cancel button does; the edited look is dropped.
-pub(in crate::bevy_shell) fn cancel_outfit(link: &crate::play::PlayLink) {
-    cancel(link);
-}
 const PARTS: [&str; 4] = ["Head", "Primary", "Secondary", "Detail"];
 #[derive(Component)]
 struct Window;
@@ -69,7 +66,7 @@ struct State {
     image: Option<Handle<Image>>,
 }
 pub(super) fn install(app: &mut App) {
-    super::install::install_scroll_memory(app);
+    super::dialog::install_scroll_memory(app);
     app.init_resource::<bevy::input_focus::InputFocus>()
         .init_resource::<State>()
         .add_systems(
@@ -141,7 +138,7 @@ fn button(
 /// Puts the creature before the name of its row.
 fn picture(commands: &mut Commands, row: Entity, look: Option<u32>) {
     let Some(look) = look else { return };
-    super::prey::portraits::attach_look(commands, row, look, 36.);
+    super::portraits::attach_look(commands, row, look, 36.);
     commands.entity(row).entry::<Node>().and_modify(|mut node| {
         node.height = px(40.);
         node.justify_content = JustifyContent::FlexStart;
@@ -319,8 +316,8 @@ fn project(
                 ..default()
             },
             bevy::ui_widgets::ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("outfit", 0),
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("outfit", 0),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
         ))
         .id();
     let title = group(
@@ -476,7 +473,7 @@ fn project(
     commands.entity(catalogue_area).try_insert((
         bevy::ui_widgets::ScrollArea,
         ScrollPosition::default(),
-        super::install::RememberScroll(
+        super::dialog::RememberScroll(
             "outfit",
             if state.presets_tab {
                 5
@@ -924,15 +921,14 @@ fn project(
     state.playback.invalidate();
     state.rendered = Some((generation, panel));
 }
-#[path = "../../../../../crates/client-play/src/features/0025-appearance/preview.rs"]
-pub(super) mod preview;
+use super::outfit_preview as preview;
 #[cfg(test)]
 mod tests;
 
 mod actions;
 #[cfg(test)]
 use actions::intent;
-use actions::{activate, cancel, edit, restore_draft, send};
+use actions::{activate, edit, send};
 
 mod labels;
 use labels::{appearance_name, caption, outfit_labels};

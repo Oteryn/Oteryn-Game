@@ -53,7 +53,7 @@ pub(super) fn install(app: &mut App) {
             Update,
             (keyboard, leave, widgets::project)
                 .chain()
-                .before(super::input::route),
+                .before(super::input::RouteInput),
         );
 }
 fn close_requests(

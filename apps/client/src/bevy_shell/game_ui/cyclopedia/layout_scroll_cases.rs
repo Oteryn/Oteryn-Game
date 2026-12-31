@@ -1,6 +1,6 @@
 //! Footer fit, scroll memory and short history pages.
 use super::{cyclopedia::Group, *};
-use crate::bevy_shell::game_ui::install::{RememberScroll, install_scroll_memory};
+use crate::bevy_shell::game_ui::dialog::{RememberScroll, install_scroll_memory};
 
 fn scroll_fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     fixture_with(install_scroll_memory)

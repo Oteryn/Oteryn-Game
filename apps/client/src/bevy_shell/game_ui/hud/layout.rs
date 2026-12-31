@@ -279,7 +279,7 @@ pub(super) fn setup(
         );
         commands
             .entity(selector)
-            .try_insert(super::super::analyser::Selector(tool))
+            .try_insert(super::super::AnalyserSelector(tool))
             .entry::<Node>()
             .and_modify(move |mut node| {
                 node.width = percent(100.);

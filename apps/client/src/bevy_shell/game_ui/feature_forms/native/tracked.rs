@@ -1,7 +1,7 @@
 //! The creatures and bosses whose kills the character follows. The followed ones come first with
 //! their kills; every other one can be picked to be followed too.
 use super::*;
-use crate::bevy_shell::game_ui::{bestiary::model::title, prey};
+use crate::bevy_shell::game_ui::{bestiary::model::title, species};
 use oteryn_client_ui::{cyclopedia_tracker::tracker_rows, task_board::creature_name};
 use std::collections::BTreeSet;
 
@@ -19,7 +19,7 @@ fn model(link: &PlayLink, view: &FormView, held: &Held) -> Model {
     let names: BTreeMap<String, String> = if boss {
         link.boss_encounter_panel().boss_names
     } else {
-        prey::species_names()
+        species::species_names()
             .map(|(key, name)| (key.to_owned(), name.to_owned()))
             .collect()
     };

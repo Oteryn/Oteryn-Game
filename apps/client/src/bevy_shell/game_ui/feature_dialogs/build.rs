@@ -25,7 +25,7 @@ pub(super) fn panel(
                 order: 4,
                 modal: true,
             },
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
             Node {
                 width: px(520.),
                 max_width: percent(96.),

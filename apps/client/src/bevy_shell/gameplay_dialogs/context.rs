@@ -60,11 +60,11 @@ impl HostOwner {
         let rotation = tile
             .filter(|_| link.item_rotate_available())
             .and_then(|tile| Some((tile, view.world_rotate_target(tile)?)));
-        let party = party::context(self, player.clone()).map(Box::new);
-        let report = rule_violation::context(self, player.clone()).map(Box::new);
+        let party = party_target::context(self, player.clone()).map(Box::new);
+        let report = rule_violation_target::context(self, player.clone()).map(Box::new);
         let inspection = player
             .as_ref()
-            .and_then(|(entity, _)| item_details::player_context(self, *entity));
+            .and_then(|(entity, _)| inspect_player::player_context(self, *entity));
         let trade_panel = link.player_trade_panel();
         let trade = player.as_ref().map(|(entity, _)| *entity).filter(|_| {
             trade_panel.selected

@@ -17,21 +17,12 @@ use std::time::{Duration, Instant};
 mod catalogue;
 mod describe;
 mod hunted;
-pub(super) mod portraits;
 #[cfg(test)]
 mod tests;
 mod tracker;
-pub(in crate::bevy_shell) use tracker::Tracker as PreyTracker;
+use super::{portraits, shared::PreyTracker};
 mod view;
 use view::project;
-/// The name of a creature by its key in the shipped species list.
-pub(super) fn species_name(key: &str) -> Option<&'static str> {
-    catalogue::species(key).map(|species| species.name)
-}
-/// The key and the name of every creature that can be hunted.
-pub(super) fn species_names() -> impl Iterator<Item = (&'static str, &'static str)> {
-    catalogue::creatures()
-}
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Kind {
     Close,
@@ -130,26 +121,27 @@ impl State {
 }
 pub(super) fn install(app: &mut App) {
     portraits::install(app);
-    app.add_systems(
-        Update,
-        (catalogue::project, catalogue::mark).chain().after(project),
-    )
-    .init_resource::<tracker::Tracker>()
-    .add_systems(Update, tracker::project)
-    .init_resource::<State>()
-    .insert_resource(RerollClock(Box::new(Instant::now)))
-    .add_systems(
-        Update,
-        (
-            escape.after(crate::bevy_shell::input::route),
-            project,
-            refresh_rerolls,
-            describe::count_down,
-            describe::show_prices,
-            describe::follow_pointer,
+    app.add_systems(Update, portraits::project.after(project))
+        .add_systems(
+            Update,
+            (catalogue::project, catalogue::mark).chain().after(project),
         )
-            .chain(),
-    );
+        .init_resource::<PreyTracker>()
+        .add_systems(Update, tracker::project)
+        .init_resource::<State>()
+        .insert_resource(RerollClock(Box::new(Instant::now)))
+        .add_systems(
+            Update,
+            (
+                escape.after(crate::bevy_shell::input::RouteInput),
+                project,
+                refresh_rerolls,
+                describe::count_down,
+                describe::show_prices,
+                describe::follow_pointer,
+            )
+                .chain(),
+        );
 }
 fn escape(
     owner: NonSend<HostOwner>,
@@ -365,7 +357,7 @@ fn reroll_time(free_at: u64, server_time: Option<Duration>) -> String {
 fn activate(
     event: On<Activate>,
     actions: Query<&Action>,
-    mut tracker: ResMut<tracker::Tracker>,
+    mut tracker: ResMut<PreyTracker>,
     owner: NonSend<HostOwner>,
     (mut state, clock): (ResMut<State>, Res<RerollClock>),
     guard: ModalGuard,

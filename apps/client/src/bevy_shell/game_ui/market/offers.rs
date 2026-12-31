@@ -383,14 +383,14 @@ fn validate(
     });
     let hint = hint.or_else(|| none_owned.then(lacking));
     for (kind, mut text) in &mut preview {
-        let number = |value: Option<u64>| super::super::hud::grouped(value.unwrap_or(0));
+        let number = |value: Option<u64>| super::super::shared::grouped(value.unwrap_or(0));
         let next = match kind {
             Preview::Gross => number(gross),
             Preview::Fee => number(charge),
             Preview::Total => {
                 let sum = sum.unwrap_or(0);
                 let digits =
-                    super::super::hud::grouped(u64::try_from(sum.unsigned_abs()).unwrap_or(0));
+                    super::super::shared::grouped(u64::try_from(sum.unsigned_abs()).unwrap_or(0));
                 if sum < 0 {
                     format!("-{digits}")
                 } else {

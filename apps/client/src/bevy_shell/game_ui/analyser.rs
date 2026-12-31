@@ -12,7 +12,7 @@ use output::CopyReport;
 mod tests;
 mod tracker;
 mod widgets;
-use super::modal::ModalGuard;
+use super::{AnalyserSelector as Selector, dialog::ReportFrame, modal::ModalGuard};
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};
 use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::analyser::{
@@ -605,9 +605,6 @@ fn project(
     }
 }
 
-#[derive(Resource)]
-pub(super) struct ReportFrame(pub(super) Handle<Image>);
-
 fn report_frames(
     mut commands: Commands,
     frame: Option<Res<ReportFrame>>,
@@ -708,10 +705,6 @@ fn style_selectors(
         }
     }
 }
-
-#[derive(Component)]
-#[require(bevy::picking::hover::Hovered)]
-pub(super) struct Selector(pub Tool);
 
 pub(super) fn title(tool: Tool) -> &'static str {
     if !labels::polish() {

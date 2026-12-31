@@ -314,7 +314,7 @@ impl SidebarWidgets {
 
 fn read_revision(path: &Path) -> io::Result<Option<std::sync::Arc<[u8]>>> {
     let mut buffer = Vec::new();
-    match crate::bevy_shell::diagnostics::timed("dock_read", || {
+    match crate::play_trace::timed("dock_read", || {
         buffer = std::fs::read(path)?;
         Ok(buffer.len())
     })

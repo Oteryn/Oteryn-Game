@@ -117,7 +117,7 @@ pub(super) fn panel(
         .spawn((
             DraggableDialog,
             Name::new("cyclopedia.window"),
-            super::install::dialog_frame(skins.frame.clone()),
+            super::dialog::dialog_frame(skins.frame.clone()),
             window(
                 "cyclopedia",
                 Node {

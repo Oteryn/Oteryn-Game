@@ -1,5 +1,8 @@
 //! What the pages show, computed from the retained panel (OTClient tab/bestiary, tab/charms).
 use super::*;
+pub(in crate::bevy_shell::game_ui) use crate::bevy_shell::game_ui::shared::{
+    shorten, thousands, title,
+};
 use oteryn_client_runtime::charm_progression::{
     bestiary::BestiaryRaceProgress, catalogue::Card, charm::CharmKind,
 };
@@ -129,44 +132,6 @@ fn shadow(card: &Card) -> Picture {
         },
         None => Picture::Unknown,
     }
-}
-
-/// Each word starts with a capital letter, as `(%l)(%w*)` replaces it.
-pub(in crate::bevy_shell::game_ui) fn title(name: &str) -> String {
-    let mut inside = false;
-    name.chars()
-        .map(|letter| {
-            let first = !inside;
-            inside = letter.is_alphanumeric();
-            if first {
-                letter.to_ascii_uppercase()
-            } else {
-                letter
-            }
-        })
-        .collect()
-}
-
-/// A name of more than `max` letters keeps the first `max - 3` and gets three dots.
-pub(in crate::bevy_shell::game_ui) fn shorten(name: &str, max: usize) -> String {
-    if name.chars().count() <= max {
-        return name.into();
-    }
-    let kept: String = name.chars().take(max.saturating_sub(3)).collect();
-    format!("{kept}...")
-}
-
-/// `comma_value`.
-pub(in crate::bevy_shell::game_ui) fn thousands(value: u64) -> String {
-    let digits = value.to_string();
-    let mut text = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            text.push(',');
-        }
-        text.push(digit);
-    }
-    text
 }
 
 pub(super) fn progress_of(panel: &Panel, race: u16) -> Option<&BestiaryRaceProgress> {

@@ -228,7 +228,7 @@ fn fill(
                 .try_insert((TextLayout::default(), column(100., true)));
             commands.entity(event.cell).try_insert(HoverText(format!(
                 "{}x {}",
-                super::super::hud::grouped(ware.depot_units),
+                super::super::shared::grouped(ware.depot_units),
                 ware.name
             )));
         }
@@ -251,9 +251,9 @@ fn offer(commands: &mut Commands, skin: &Skins, state: &mut State, event: &FillC
     for (index, (column, _, width)) in columns(panel.view).iter().enumerate() {
         let value = match *column {
             NAME => state.name(row.definition).to_owned(),
-            AMOUNT => super::super::hud::grouped(u64::from(row.amount)),
-            PRICE => super::super::hud::grouped(row.price),
-            TOTAL => super::super::hud::grouped(total(row)),
+            AMOUNT => super::super::shared::grouped(u64::from(row.amount)),
+            PRICE => super::super::shared::grouped(row.price),
+            TOTAL => super::super::shared::grouped(total(row)),
             _ => widgets::term(status(row.state)).to_owned(),
         };
         let id = text(commands, skin, event.cell, &value, ink);

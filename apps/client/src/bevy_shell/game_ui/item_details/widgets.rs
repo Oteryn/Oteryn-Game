@@ -65,7 +65,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
             Name::new("inspect.window"),
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
             Node {
                 width: px(ITEM_WIDTH),
                 max_width: percent(95.),
@@ -236,7 +236,7 @@ pub(super) fn render(
     let scroll = commands
         .spawn((
             ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("item_details", 0),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("item_details", 0),
             Node {
                 width: percent(100.),
                 max_height: px(460.),
@@ -386,7 +386,7 @@ pub(super) fn render(
                 .spawn((
                     Name::new("inspect.text"),
                     ScrollArea,
-                    crate::bevy_shell::game_ui::install::RememberScroll("item_details", 1),
+                    crate::bevy_shell::game_ui::dialog::RememberScroll("item_details", 1),
                     source::frame(skin.inset.clone(), [1.; 4]),
                     Node {
                         width: percent(100.),

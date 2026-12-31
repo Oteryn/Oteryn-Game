@@ -91,7 +91,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
         .spawn((
             Name::new("wheel.window"),
             crate::bevy_shell::window_drag::DraggableDialog,
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(super::super::otui::WHEEL[0]),
                 height: px(super::super::otui::WHEEL[1]),

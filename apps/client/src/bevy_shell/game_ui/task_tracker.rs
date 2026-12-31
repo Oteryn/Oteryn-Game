@@ -182,7 +182,7 @@ fn content(
     rows.join("\n")
 }
 fn project(
-    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
     mut commands: Commands,
     mut owner: NonSendMut<HostOwner>,
     sidebar: Res<Sidebar>,
@@ -266,7 +266,7 @@ fn project(
         .spawn((
             Tracker(owner.generation()),
             Button,
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: percent(100.),
                 flex_shrink: 0.,

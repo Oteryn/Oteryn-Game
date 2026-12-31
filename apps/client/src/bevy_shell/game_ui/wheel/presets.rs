@@ -208,7 +208,7 @@ fn open(
     let frame = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(625.),
                 min_height: px(height),

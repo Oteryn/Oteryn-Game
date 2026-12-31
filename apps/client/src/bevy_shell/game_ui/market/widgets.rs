@@ -2,8 +2,8 @@
 //! item on the right, and the pages in the bottom row.
 use super::{
     super::{
-        hud::grouped,
         parts::{self, Combo, HoverText, SearchSpec},
+        shared::grouped,
     },
     tables::Table,
     *,
@@ -24,7 +24,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> (E
                 order: 3,
                 modal: true,
             },
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
             // Tibia Global market: 1000 wide over a 600px content area. At 1024 it still fits.
             crate::bevy_shell::ui::window_layout::window(
                 "market",

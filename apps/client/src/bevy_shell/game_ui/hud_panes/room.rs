@@ -116,8 +116,8 @@ pub(super) struct Columns<'w, 's> {
     bodies: Query<'w, 's, (), With<Body>>,
     scrolls: Query<'w, 's, (), With<ScrollArea>>,
     closes: Query<'w, 's, (), With<DockClose>>,
-    spell_lists: Query<'w, 's, (), With<super::super::spell_dock::Root>>,
-    spells: Option<ResMut<'w, super::super::spell_dock::Dock>>,
+    spell_lists: Query<'w, 's, (), With<super::super::spell_dock_state::Root>>,
+    spells: Option<ResMut<'w, super::super::spell_dock_state::Dock>>,
     scrolled: Query<'w, 's, (&'static ComputedNode, &'static mut ScrollPosition), With<WidgetPane>>,
 }
 

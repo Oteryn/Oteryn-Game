@@ -277,7 +277,7 @@ fn dock_preview_trackers(
 pub(super) fn install(app: &mut App) {
     #[cfg(feature = "live-ui")]
     {
-        use crate::bevy_shell::hud_preview::Preview;
+        use crate::bevy_shell::preview_mode::Preview;
         app.add_systems(
             PostStartup,
             open_preview_trackers.run_if(resource_exists::<Preview>),
@@ -763,7 +763,7 @@ fn project(
     mut seen: Local<Seen>,
     (layouts, panes): (Option<Res<WindowLayouts>>, Option<Res<ContainerPanes>>),
     sidebar: Option<Res<super::Sidebar>>,
-    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
     #[cfg(feature = "live-ui")] names: Query<&Name>,
     #[cfg(feature = "live-ui")] styles: Option<
         Res<crate::bevy_shell::ui::toolbar::widget_styles::Current>,
@@ -777,7 +777,7 @@ fn project(
     )>,
     children: Query<&Children>,
     fills: Query<(), With<FillPane>>,
-    spells: Query<(), With<super::spell_dock::Root>>,
+    spells: Query<(), With<super::spell_dock_state::Root>>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     ui_scale: Option<Res<UiScale>>,
 ) {

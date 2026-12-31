@@ -235,7 +235,7 @@ pub(super) fn page(
         .spawn((
             Window,
             bevy::ui_widgets::ScrollArea,
-            super::super::install::RememberScroll("bosstiary", tab as u32),
+            super::super::dialog::RememberScroll("bosstiary", tab as u32),
             Node {
                 width: percent(100.),
                 min_height: px(0.),

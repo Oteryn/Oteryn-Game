@@ -1,7 +1,7 @@
 //! The "Edit Hotkey" window shows every chord the player presses (`logics/ActionHotkeys.lua`);
 //! Edit::Key saves the last one.
 use super::*;
-use crate::play::ChordUse;
+use crate::{bevy_shell::game_ui::shared::chord, play::ChordUse};
 
 pub(super) fn reserved(chord: &str) -> bool {
     matches!(
@@ -22,37 +22,6 @@ pub(super) fn reserved(chord: &str) -> bool {
             Some("1" | "2" | "3" | "4" | "6" | "7" | "8" | "9")
         )
     })
-}
-
-pub(in crate::bevy_shell::game_ui) fn chord(held: &ButtonInput<KeyCode>) -> Option<String> {
-    use KeyCode::*;
-    let modifiers = [
-        (ControlLeft, ControlRight, "CTRL+"),
-        (ShiftLeft, ShiftRight, "SHIFT+"),
-        (AltLeft, AltRight, "ALT+"),
-        (SuperLeft, SuperRight, "SUPER+"),
-    ];
-    let mut keys = held
-        .get_just_pressed()
-        .filter(|key| !modifiers.iter().any(|(l, r, _)| *key == l || *key == r));
-    let key = keys.next()?;
-    // Never pick a random member of an unordered set of simultaneous presses.
-    if keys.next().is_some() {
-        return None;
-    }
-    let mut out = String::new();
-    for (left, right, name) in modifiers {
-        if held.pressed(left) || held.pressed(right) {
-            out.push_str(name);
-        }
-    }
-    let raw = format!("{key:?}").to_ascii_uppercase();
-    out.push_str(
-        raw.strip_prefix("KEY")
-            .or_else(|| raw.strip_prefix("DIGIT"))
-            .unwrap_or(&raw),
-    );
-    Some(out)
 }
 
 /// OTClient's warnings: a client key is refused, any other owner loses the key on "Ok".

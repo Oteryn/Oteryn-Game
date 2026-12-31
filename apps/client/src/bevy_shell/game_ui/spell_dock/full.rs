@@ -1,7 +1,10 @@
 //! Expanded view. The actor catalogue owns live values. Detail pages supply
 //! premium and profession metadata only. Casting stays in the journal.
 use super::*;
-use crate::bevy_shell::game_ui::parts::scrollbar;
+use crate::bevy_shell::game_ui::{
+    parts::scrollbar,
+    spell_dock_state::{Snapshot, family},
+};
 use oteryn_client_runtime::spell_catalog::spellbook_details::{DetailedSpell, PAGE_SIZE};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -23,88 +26,9 @@ pub(super) enum Choice {
     Clear,
     Retry,
 }
-#[derive(Default, Clone, PartialEq, Eq)]
-struct Filters {
-    level: bool,
-    mine: bool,
-    available: bool,
-    family: u8,
-    premium: Option<bool>,
-    group: u32,
-    search: String,
-}
-fn family(vocation: u8) -> u8 {
-    if vocation < 2 {
-        vocation
-    } else {
-        vocation & !1
-    }
-}
 /// Whether this vocation learns a spell of these vocations; an unknown one hides nothing.
 pub(super) fn learnable(vocations: u16, own: Option<u8>) -> bool {
     own.is_none_or(|id| !(1..=11).contains(&id) || vocations & (1 << (id - 1)) != 0)
-}
-impl Filters {
-    fn accepts(
-        &self,
-        entry: &SpellCatalogEntry,
-        mask: u16,
-        premium: Option<bool>,
-        level: Option<u32>,
-        own: Option<u8>,
-    ) -> bool {
-        level_allowed(entry.level, level, self.level)
-            && matches_search(&entry.name, &entry.words, &self.search)
-            && (self.group == 0 || entry.cooldown_groups.contains(&self.group))
-            && (self.premium.is_none() || self.premium == premium)
-            && (!self.mine
-                || own.is_some_and(|id| (1..=11).contains(&id) && mask & (1 << (id - 1)) != 0))
-            && (self.family == 0
-                || (1..=11).any(|id| family(id) == self.family && mask & (1 << (id - 1)) != 0))
-    }
-}
-#[derive(Default, PartialEq)]
-struct Snapshot {
-    entries: Vec<Entry>,
-    card: Card,
-    description: String,
-    filters: Filters,
-    selected: Option<u32>,
-    status: String,
-    level: Option<u32>,
-    vocation: Option<u8>,
-    premium_available: bool,
-    retry: bool,
-}
-#[derive(Default)]
-pub(super) struct Browser {
-    filters: Filters,
-    /// The box of the own vocation is still to be chosen, once that vocation is known.
-    own_family: bool,
-    selection: Option<u32>,
-    start: usize,
-    last: Option<Instant>,
-    drawn: Option<Snapshot>,
-    details: BTreeMap<u32, DetailedSpell>,
-    next: u16,
-    waiting: bool,
-    failed: bool,
-    reset: bool,
-    scroll: f32,
-}
-impl Browser {
-    pub(super) fn new(level: bool, search: &str, start: usize) -> Self {
-        Self {
-            filters: Filters {
-                level,
-                search: search.trim().to_lowercase(),
-                ..default()
-            },
-            own_family: true,
-            start,
-            ..default()
-        }
-    }
 }
 pub(super) fn choose(dock: &mut Dock, choice: Choice) {
     if choice == Choice::Back {
@@ -608,7 +532,7 @@ fn render(
     c.entity(details).try_insert(ScrollArea);
     if let Some(id) = snap.selected {
         c.entity(details)
-            .try_insert(super::super::install::RememberScroll(
+            .try_insert(super::super::dialog::RememberScroll(
                 "spell-description",
                 id,
             ));

@@ -291,7 +291,7 @@ fn build(
     let body = commands
         .spawn((
             ScrollArea,
-            super::install::RememberScroll("imbuement_tracker", 0),
+            super::dialog::RememberScroll("imbuement_tracker", 0),
             Node {
                 min_height: px(0.),
                 display: if state.fold || state.menu {

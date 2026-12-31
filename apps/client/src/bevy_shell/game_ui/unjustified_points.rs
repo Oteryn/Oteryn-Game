@@ -66,15 +66,6 @@ fn observe(owner: NonSend<HostOwner>, time: Res<Time<Real>>, mut state: ResMut<S
         _ => state.last_query = Some((generation, now)),
     }
 }
-pub(in crate::bevy_shell) fn open(owner: &HostOwner) {
-    if owner.input_locked() {
-        return;
-    }
-    if let Some(play) = &owner.play {
-        play.link.party_skull_open();
-        play.link.party_skull_request(Intent::PvpStatus);
-    }
-}
 fn pl() -> bool {
     use oteryn_client_ui::localization::{Language, current};
     current() == Language::Pl
@@ -176,7 +167,7 @@ fn project(
                 GlobalZIndex(150),
                 bevy::ui_widgets::ScrollArea,
                 bevy::input_focus::tab_navigation::TabGroup::new(5),
-                crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+                crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
                 Node {
                     position_type: PositionType::Absolute,
                     left: px(8.),

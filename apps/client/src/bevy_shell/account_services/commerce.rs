@@ -1,6 +1,6 @@
 //! Account commerce sends explicit choices to the authenticated controller.
 use super::{
-    bridge::{Reply, Request},
+    super::account_bridge::{Reply, Request},
     *,
 };
 use crate::{account_services::Action as Account, coin_shop::Action as Coin};

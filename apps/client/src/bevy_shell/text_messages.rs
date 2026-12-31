@@ -145,7 +145,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(
             Update,
             (
-                bind_alert_dismissals.before(super::input::route),
+                bind_alert_dismissals.before(super::input::RouteInput),
                 (project, loot::project, hide_empty).chain(),
             ),
         );

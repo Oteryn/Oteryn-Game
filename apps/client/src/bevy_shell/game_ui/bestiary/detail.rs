@@ -307,7 +307,7 @@ fn loot(commands: &mut Commands, skins: &Skins, panel: Entity, detail: &Detail) 
     commands.entity(list).try_insert((
         ScrollArea,
         Pickable::default(),
-        super::super::install::RememberScroll("bestiary_loot", u32::from(detail.race)),
+        super::super::dialog::RememberScroll("bestiary_loot", u32::from(detail.race)),
     ));
     parts::scrollbar(commands, area, list);
     let names = [

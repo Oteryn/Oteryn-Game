@@ -145,7 +145,7 @@ fn project(
     mut focus: ResMut<InputFocus>,
     fields: Query<(), With<Field>>,
     mut shown_widgets: ShownWidgets,
-    sidebar_frame: Option<Res<super::analyser::ReportFrame>>,
+    sidebar_frame: Option<Res<super::dialog::ReportFrame>>,
 ) {
     let generation = owner.generation();
     if state.generation != Some(generation) || owner.play.is_none() {
@@ -631,7 +631,7 @@ fn build(
     (root, panel)
 }
 
-type OutfitArtwork = super::outfit::preview::Assets;
+type OutfitArtwork = super::outfit_preview::Assets;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 struct HirelingPreview {

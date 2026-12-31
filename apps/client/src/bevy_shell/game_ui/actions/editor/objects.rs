@@ -1,7 +1,7 @@
 //! The visible object picker: carried objects fill the draft's object fields, so the object
 //! actions (and a multiaction draft) can take an object while the editor fences item drops.
 use super::*;
-use crate::bevy_shell::game_ui::{inventory::carried_items, modal::ModalGuard};
+use crate::bevy_shell::game_ui::{modal::ModalGuard, shared::carried_items};
 
 #[derive(Component)]
 pub(super) struct ObjectsRoot;

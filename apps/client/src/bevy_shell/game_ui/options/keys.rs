@@ -1,6 +1,6 @@
 //! Row 147: General and Action Bar Hotkeys key bindings; each action gets a primary and a secondary chord.
 use super::*;
-use crate::bevy_shell::game_ui::{actions::pressed_chord, modal::CapturesKeys};
+use crate::bevy_shell::game_ui::{modal::CapturesKeys, shared::chord as pressed_chord};
 use crate::play::{PreferenceBinding, ReferencePreferences, preference_bindings};
 use bevy::{text::EditableText, ui_widgets::Activate};
 

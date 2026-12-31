@@ -14,21 +14,13 @@ pub(super) use battle::live_state_tests as wire_tests;
 #[path = "hud/blessings.rs"]
 mod blessings;
 mod death_report;
-/// The inventory widget state: minimised to the Soul and Cap boxes, and the blessings panel
-/// opened from its Blessings button (closed by default).
-#[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) struct EquipmentWidget {
-    pub minimised: bool,
-    pub blessings: bool,
-}
 mod monk_points;
 mod shield_bar;
 #[path = "hud/skills.rs"]
 mod skills;
-pub(super) use skills::grouped;
+use super::shared::EquipmentWidget;
 #[path = "hud/status_icons.rs"]
 mod status_icons;
-pub(super) use status_icons::condition_art;
 #[path = "hud/top_bar.rs"]
 mod top_bar;
 #[path = "hud/vip.rs"]
@@ -265,7 +257,7 @@ fn button(
 #[allow(clippy::too_many_arguments)]
 fn activate(
     event: On<Activate>,
-    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
     guard: ModalGuard,
     actions: Query<&HudAction>,
     mut owner: NonSendMut<HostOwner>,
@@ -397,7 +389,7 @@ fn activate(
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn project(
     mut commands: Commands,
-    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
     (owner, playback): (
         NonSend<HostOwner>,
         Option<NonSend<crate::bevy_shell::audio::Playback>>,

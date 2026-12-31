@@ -454,7 +454,7 @@ fn training_marked_in_the_character_picker_admits_the_confirmed_batch() -> TestR
         stack.set_training_roster(true);
         let mut config = stack.config();
         let confirmed = config.channel_ref.clone();
-        let (mut picker, callback) = crate::bevy_shell::selection::SelectionBridge::new();
+        let (mut picker, callback) = crate::bevy_shell::selection_bridge::SelectionBridge::new();
         config.select_character = callback;
         let queue = config.training_queue.clone();
         let mut entry = Reentry::new(ClientBootstrap::new()?.with_native_login(config));

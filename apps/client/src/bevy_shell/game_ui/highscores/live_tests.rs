@@ -175,7 +175,7 @@ fn open_highscores(link: crate::play::PlayLink) -> Result<App> {
         std::thread::yield_now();
     }
     let mut owner = HostOwner::new(None).map_err(|e| e.to_string())?;
-    let (bridge, selector) = crate::bevy_shell::selection::SelectionBridge::new();
+    let (bridge, selector) = crate::bevy_shell::selection_bridge::SelectionBridge::new();
     owner.selection = bridge;
     let picker = std::thread::spawn(move || {
         selector(

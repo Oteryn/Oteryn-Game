@@ -5,7 +5,7 @@ use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal,
     modal::ModalGuard,
-    prey::portraits,
+    portraits,
 };
 use bevy::{prelude::*, ui_widgets::ValueChange};
 use oteryn_client_ui_bevy as source;

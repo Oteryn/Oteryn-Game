@@ -8,7 +8,7 @@ use bevy::{picking::events::PointerClick, prelude::*, ui_widgets::Activate};
 struct RowMenu(u64);
 
 pub(super) fn install(app: &mut App) {
-    app.add_systems(Update, close.after(crate::bevy_shell::input::route));
+    app.add_systems(Update, close.after(crate::bevy_shell::input::RouteInput));
 }
 
 /// Opens the menu at the pointer and returns its entries in the order of the labels.

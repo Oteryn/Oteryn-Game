@@ -169,45 +169,6 @@ pub(super) fn activate(
     presets::send_selection(&play.link, &action.kind, &mut state);
 }
 
-pub(super) fn restore_draft(link: &crate::play::PlayLink) {
-    let panel = link.appearance_panel();
-    if panel.pending {
-        return;
-    }
-    let selection = panel
-        .confirmed
-        .as_ref()
-        .map(|confirmed| &confirmed.selection);
-    let fields = if let Some(selection) = selection {
-        let [head, body, legs, feet] = selection.colours;
-        [
-            selection.outfit_key.clone(),
-            selection.addons.to_string(),
-            selection.mount_key.clone().unwrap_or_default(),
-            format!("{head},{body},{legs},{feet}"),
-        ]
-    } else {
-        [
-            panel
-                .catalogue
-                .as_ref()
-                .and_then(|catalogue| catalogue.outfits.first())
-                .map_or_else(String::new, |outfit| outfit.key.clone()),
-            "0".into(),
-            String::new(),
-            "0,0,0,0".into(),
-        ]
-    };
-    for (index, value) in fields.into_iter().enumerate() {
-        link.appearance_edit(index, value);
-    }
-}
-
-pub(super) fn cancel(link: &crate::play::PlayLink) {
-    restore_draft(link);
-    link.appearance_close();
-}
-
 pub(super) fn send(link: &crate::play::PlayLink, kind: &Kind) {
     let mut panel = link.appearance_panel();
     if panel.pending {

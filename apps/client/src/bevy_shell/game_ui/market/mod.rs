@@ -62,14 +62,6 @@ pub(super) fn install(app: &mut App) {
             actions::finish.after(bevy::text::EditableTextSystems),
         );
 }
-pub(super) fn open(owner: &mut HostOwner) {
-    if owner.input_locked() {
-        return;
-    }
-    if let Some(play) = &owner.play {
-        play.link.market_set_open(true);
-    }
-}
 fn setup(mut commands: Commands) {
     commands.spawn((
         Overlay,

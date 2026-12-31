@@ -138,7 +138,7 @@ fn audit_local_state_survives_reopening_the_client_config() -> TestResult {
         owner.edit_preferences(|prefs| prefs.graphics.vsync = true);
     }
 
-    app.insert_resource(crate::bevy_shell::game_ui::options::Installed);
+    app.insert_resource(crate::bevy_shell::game_ui::OptionsInstalled);
     let dialog = app
         .world_mut()
         .spawn((

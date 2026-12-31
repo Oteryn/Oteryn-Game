@@ -2,13 +2,11 @@
 use super::{HostOwner, OptionsDialog};
 use crate::{
     bevy_shell::{
-        game_ui::hud_panes::WidgetFrame,
+        game_ui::{CharacterPicker as Picker, LoginDialog, hud_panes::WidgetFrame},
         local_art::{
             LocalArt,
             skin::{FRAME, Original},
         },
-        login::LoginDialog,
-        selection::Picker,
     },
     play::InterfaceTheme,
 };
@@ -204,7 +202,7 @@ type ThemedFrames<'w, 's> = Query<
     ),
     (
         With<source::Frame>,
-        Without<crate::bevy_shell::game_ui::analyser::Selector>,
+        Without<crate::bevy_shell::game_ui::AnalyserSelector>,
     ),
 >;
 

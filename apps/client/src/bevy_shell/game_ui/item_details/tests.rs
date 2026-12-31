@@ -153,7 +153,7 @@ fn inspect_player_outfit(with_palette: bool) -> TestResult {
     assert!(visible(&mut app).contains("Outfit unavailable"));
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     app.world_mut().resource_mut::<portrait::Cache>().artwork =
-        Some(super::super::outfit::preview::Assets::load(&root)?);
+        Some(super::super::outfit_preview::Assets::load(&root)?);
     use oteryn_client_runtime::appearance::{Catalogue, Context};
     outbox.bevy_outfit_test_panel(oteryn_client_ui::appearance::Panel {
         catalogue: with_palette.then_some(Catalogue {

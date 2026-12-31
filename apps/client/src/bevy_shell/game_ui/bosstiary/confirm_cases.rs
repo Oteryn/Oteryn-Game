@@ -255,7 +255,7 @@ fn window_keeps_its_scroll_position() -> TestResult {
     let (mut app, _commands, _outbox) = restored_window()?;
     let memory = app
         .world_mut()
-        .query_filtered::<&crate::bevy_shell::game_ui::install::RememberScroll, With<Window>>()
+        .query_filtered::<&crate::bevy_shell::game_ui::dialog::RememberScroll, With<Window>>()
         .iter(app.world())
         .count();
     assert_eq!(memory, 1);

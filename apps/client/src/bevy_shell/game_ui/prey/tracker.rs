@@ -1,15 +1,6 @@
 use super::*;
 use oteryn_client_ui::{localization::Language, prey::prey::Slot};
 
-#[derive(Resource, Default)]
-pub(in crate::bevy_shell) struct Tracker {
-    pub visible: Option<u64>,
-}
-impl Tracker {
-    pub(in crate::bevy_shell) fn toggle(&mut self, generation: u64) {
-        self.visible = (self.visible != Some(generation)).then_some(generation);
-    }
-}
 /// The session, the language, the slots and the pictures the rows were last drawn from.
 type Shown = (u64, Language, Vec<Slot>, u8);
 #[derive(Component)]
@@ -18,10 +9,10 @@ pub(super) struct Contents;
 #[allow(clippy::too_many_arguments)] // The offline preview flag comes on top of the panel's own state.
 pub(super) fn project(
     mut commands: Commands,
-    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
-    mut tracker: ResMut<Tracker>,
+    mut tracker: ResMut<PreyTracker>,
     sidebar: Option<Res<super::super::Sidebar>>,
     contents: Query<Entity, With<Contents>>,
     mut seen: Local<Option<Shown>>,
@@ -230,7 +221,7 @@ fn open_prey(event: On<Activate>, owner: NonSend<HostOwner>, guard: ModalGuard) 
 #[test]
 fn offline_tracker_has_separate_text_and_survives_reopen() -> Result<(), Box<dyn std::error::Error>>
 {
-    use crate::bevy_shell::hud_preview::Preview;
+    use crate::bevy_shell::preview_mode::Preview;
     let mut owner = HostOwner::new(None)?;
     let (link, _commands, _events) = crate::play::play_channel();
     owner.preview_hud(link)?;
@@ -249,10 +240,12 @@ fn offline_tracker_has_separate_text_and_survives_reopen() -> Result<(), Box<dyn
             inset: Handle::default(),
             font: Handle::default(),
         })
-        .init_resource::<Tracker>()
+        .init_resource::<PreyTracker>()
         .add_systems(Update, project);
     for _ in 0..2 {
-        app.world_mut().resource_mut::<Tracker>().toggle(generation);
+        app.world_mut()
+            .resource_mut::<PreyTracker>()
+            .toggle(generation);
         app.update();
         let root = app
             .world_mut()
@@ -274,7 +267,9 @@ fn offline_tracker_has_separate_text_and_survives_reopen() -> Result<(), Box<dyn
                 .iter()
                 .all(|id| app.world().get::<Text>(*id).is_some())
         );
-        app.world_mut().resource_mut::<Tracker>().toggle(generation);
+        app.world_mut()
+            .resource_mut::<PreyTracker>()
+            .toggle(generation);
         app.update();
         assert!(
             texts

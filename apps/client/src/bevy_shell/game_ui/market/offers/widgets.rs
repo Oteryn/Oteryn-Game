@@ -1,5 +1,5 @@
 use super::super::{
-    super::{hud::grouped, parts},
+    super::{parts, shared::grouped},
     tables::{self, Table},
     widgets::{button as navigation, button_node, gap, label, line, separator, spaced, term},
 };

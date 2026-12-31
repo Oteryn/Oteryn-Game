@@ -1,6 +1,9 @@
 //! The states bar of the status widget: one 9x9 condition icon per active state (Tibia
 //! Global StatesBar), read from the admitted play link's confirmed view models.
-use super::{HostOwner, Skins, source};
+use super::{
+    super::condition_icon::{Icon, slot_key},
+    HostOwner, Skins, source,
+};
 use crate::bevy_shell::hints::Hint;
 use bevy::{picking::hover::Hovered, prelude::*};
 use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key};
@@ -16,28 +19,6 @@ static TIMER_LABELS: std::sync::LazyLock<[TimerLabel; 6]> = std::sync::LazyLock:
     .unwrap_or_else(|error| unreachable!("Invalid effect timer labels: {error}"))
 });
 
-#[derive(Clone, PartialEq, Eq)]
-struct Icon {
-    key: String,
-    label: String,
-    count: usize,
-    capacity: Option<String>,
-    hidden_on_bar: bool,
-    cell: Option<u8>,
-}
-impl Icon {
-    fn new(key: &str, label: &str, count: usize) -> Self {
-        Self {
-            key: key.into(),
-            label: label.into(),
-            count,
-            capacity: None,
-            hidden_on_bar: false,
-            cell: state_cell(key),
-        }
-    }
-}
-
 // Only the rendered labels/counts are retained, never an independent gameplay state.
 #[derive(Component, Default)]
 pub(super) struct StatusRow(Vec<Icon>);
@@ -47,34 +28,6 @@ pub(super) struct HudConditions;
 
 /// The size of one condition icon.
 const ICON: f32 = 9.;
-/// The cell of a condition in the Tibia `player-state-flags` strip, by its player-state bit
-/// (Poison 1 -> 0 ... Feared 1048576 -> 20; the new mana shield, Agony and Powerless sit at
-/// 26-28), and the hunger cell 31. The taints pick their cell by level. The other conditions
-/// have no cell and show a glyph.
-fn state_cell(key: &str) -> Option<u8> {
-    Some(match key {
-        "Poison" => 0,
-        "Burning" => 1,
-        "Energy" => 2,
-        "Drunk" => 3,
-        "Paralysed" => 5,
-        "Haste" => 6,
-        "In Fight" => 7,
-        "Drowning" => 8,
-        "Freezing" => 9,
-        "Dazzled" => 10,
-        "Cursed" => 11,
-        "Bleeding" => 15,
-        "Intense Hex" => 17,
-        "Rooted" => 19,
-        "Feared" => 20,
-        "Mana Shield" => 26,
-        "Agony" => 27,
-        "Powerless" => 28,
-        "Hungry" => 31,
-        _ => return None,
-    })
-}
 /// The tooltip of a state, `Icons` in modules/gamelib/player.lua of the reference client.
 fn state_hint(icon: &Icon) -> String {
     match icon.key.as_str() {
@@ -107,42 +60,6 @@ fn state_hint(icon: &Icon) -> String {
         }
     }
     .to_owned()
-}
-/// The art slot key of a state: its `player-state-flags-<cell>` strip cell, else `condition-`
-/// and the lowercase key with every other character turned into a dash.
-fn slot_key(icon: &Icon) -> String {
-    if let Some(cell) = icon.cell {
-        return format!("player-state-flags-{cell}");
-    }
-    let slug: String = icon
-        .key
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    format!("condition-{}", slug.trim_matches('-'))
-}
-
-/// The art slot of a condition by its number in the server's catalogue.
-pub(in crate::bevy_shell::game_ui) fn condition_art(icon: u8) -> &'static str {
-    static SLOTS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-        (0..=27)
-            .map(|icon| {
-                let key = icon_key(icon);
-                slot_key(&Icon::new(key, key, 1))
-            })
-            .collect()
-    });
-    // The first one stands for a condition the client does not know.
-    SLOTS
-        .get(usize::from(icon))
-        .or_else(|| SLOTS.first())
-        .map_or("", String::as_str)
 }
 
 pub(super) fn setup(commands: &mut Commands, vitals: Entity, world: Entity) {

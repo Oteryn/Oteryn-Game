@@ -3,9 +3,9 @@ use super::*;
 use crate::bevy_shell::{
     game_ui::{
         GameModal,
-        install::dialog_frame,
+        dialog::dialog_frame,
         parts::{Symbol, Tile, tile},
-        store,
+        shared,
     },
     local_art::{Art, skin::Dress},
     ui::window_layout::WindowLayer,
@@ -908,7 +908,7 @@ fn icon(
         skins,
         cell,
         Tile {
-            picture: store::product(&product),
+            picture: shared::store_product(&product),
             size: SLOT,
             disabled: !active,
             hover: label(key),

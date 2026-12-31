@@ -196,7 +196,7 @@ fn activate(
                 play.link.charm_progression_open()
             }
         }
-        Subject::MagicalArchive => super::journal::open_spells(&mut owner),
+        Subject::MagicalArchive => super::open_spells(&mut owner),
         Subject::Map => play.link.cyclopedia_atlas_open(),
         Subject::Houses => {
             if let Some(h) = houses.as_mut() {

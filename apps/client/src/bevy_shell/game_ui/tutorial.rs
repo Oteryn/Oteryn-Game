@@ -107,7 +107,7 @@ fn render(mut commands: Commands, skins: Res<Skins>, mut state: ResMut<State>) {
     };
     let panel = commands
         .spawn((
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 position_type: PositionType::Absolute,
                 top: px(108.),

@@ -526,7 +526,7 @@ fn tiles(commands: &mut Commands, skins: &Skins, body: Entity, charms: &Charms) 
     commands.entity(list).try_insert((
         ScrollArea,
         Pickable::default(),
-        super::super::install::RememberScroll("bestiary_charms", u32::from(charms.minor)),
+        super::super::dialog::RememberScroll("bestiary_charms", u32::from(charms.minor)),
     ));
     parts::scrollbar(commands, area, list);
     let chosen = charms.chosen.as_ref().map(|chosen| chosen.index);

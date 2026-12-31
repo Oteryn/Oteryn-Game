@@ -442,7 +442,7 @@ pub(super) fn project(
     children: Query<&Children>,
     header: Query<(Entity, &BattleHeader, Option<&HudAction>)>,
     pinned: Query<Entity, With<super::super::hud_panes::BattleFilterHost>>,
-    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
 ) {
     let Some(play) = &owner.play else {
         if shown.generation.take().is_some() {

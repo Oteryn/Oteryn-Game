@@ -1,6 +1,6 @@
 //! Load pinned appearance pixels away from the game schedule.
-use super::*;
 use crate::play::feature_0150_house_podium::view::preview_assets::Assets as Artwork;
+use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy_tasks::{IoTaskPool, Task, futures::check_ready};
 use std::{
@@ -33,7 +33,7 @@ impl Portrait {
     }
     /// The creature by its key in the shipped species list.
     pub(in crate::bevy_shell::game_ui) fn of_creature(key: &str) -> Option<Self> {
-        catalogue::species(key).map(|species| Self::new(species.object, species.look))
+        super::species::species(key).map(|species| Self::new(species.object, species.look))
     }
 }
 type Batch = (Option<Artwork>, Vec<(Portrait, Option<Vec<u8>>)>);
@@ -51,8 +51,7 @@ pub(super) fn install(app: &mut App) {
         root: std::env::var_os(crate::map::ASSET_DIR_ENV).map(PathBuf::from),
         ..default()
     })
-    .init_resource::<Assets<Image>>()
-    .add_systems(Update, project.after(super::project));
+    .init_resource::<Assets<Image>>();
 }
 pub(super) fn attach_sized(commands: &mut Commands, parent: Entity, key: &str, size: f32) {
     let Some(portrait) = Portrait::of_creature(key) else {
@@ -140,7 +139,7 @@ fn portrait_rect(pixels: &[u8]) -> Option<Rect> {
     ))
 }
 
-fn project(
+pub(super) fn project(
     mut commands: Commands,
     mut library: ResMut<Library>,
     mut images: ResMut<Assets<Image>>,

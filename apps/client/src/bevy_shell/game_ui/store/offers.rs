@@ -81,7 +81,7 @@ pub(super) fn price(offer: &StoreOffer) -> String {
     } else {
         tr!("coins")
     };
-    format!("{} {unit}", super::super::hud::grouped(offer.price))
+    format!("{} {unit}", super::super::shared::grouped(offer.price))
 }
 fn balance(panel: &StorePanel, currency: &str) -> Option<u64> {
     match currency {

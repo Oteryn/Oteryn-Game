@@ -140,7 +140,7 @@ pub(super) fn panes(commands: &mut Commands, skins: &Skins) -> Panes {
                 order: 3,
                 modal: true,
             },
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(1000.),
                 height: px(632.),
@@ -197,7 +197,7 @@ pub(super) fn panes(commands: &mut Commands, skins: &Skins) -> Panes {
                 ..default()
             },
             bevy::ui_widgets::ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("task_board", 0),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("task_board", 0),
             ChildOf(frame),
         ))
         .id();

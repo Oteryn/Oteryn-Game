@@ -9,7 +9,7 @@ mod widgets;
 use super::modal::ModalGuard;
 use super::{
     super::{owner::HostOwner, ui::Skins},
-    GameModal,
+    GameModal, open_quests, open_spells,
 };
 use bevy::{
     input_focus::{FocusCause, InputFocus},
@@ -136,24 +136,6 @@ struct State {
     archive: archive::Archive,
     hide_completed: bool,
     pending: Option<submission::Pending>,
-}
-pub(super) fn open_quests(owner: &mut HostOwner) {
-    if owner.input_locked() {
-        return;
-    }
-    if let Some(play) = &owner.play {
-        play.link.spellbook_set_open(false);
-        play.link.open_quest_log(false);
-    }
-}
-pub(super) fn open_spells(owner: &mut HostOwner) {
-    if owner.input_locked() {
-        return;
-    }
-    if let Some(play) = &owner.play {
-        play.link.quest_set_open(false);
-        play.link.spell_catalog_open();
-    }
 }
 pub(super) fn install(app: &mut App) {
     tracker::install(app);

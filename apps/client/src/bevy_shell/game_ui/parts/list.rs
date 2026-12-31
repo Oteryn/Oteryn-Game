@@ -126,7 +126,7 @@ pub(in crate::bevy_shell::game_ui) fn list(
     if let Some((window, role)) = spec.remember {
         commands
             .entity(viewport)
-            .try_insert(super::super::install::RememberScroll(window, role));
+            .try_insert(super::super::dialog::RememberScroll(window, role));
     }
     let entity = commands
         .spawn((

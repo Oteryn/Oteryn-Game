@@ -1,5 +1,4 @@
 //! Shared desktop character picker over server-owned rows and the existing selector callback.
-mod bridge;
 mod characters_view;
 mod pin;
 mod realm_view;
@@ -8,9 +7,12 @@ mod sort;
 mod welcome;
 use route::{Entry, Stage};
 mod training;
+use super::selection_bridge;
+#[cfg(test)]
+use super::selection_bridge::SelectionBridge;
 use super::{
     game_ui::{
-        GameModal,
+        CharacterPicker as Picker, GameModal,
         modal::ModalGuard,
         options::theme::{Drawn, Ink, Paint, Role, Surface},
     },
@@ -23,12 +25,9 @@ use bevy::{
     ui::{Checked, InteractionDisabled},
     ui_widgets::Activate,
 };
-pub(super) use bridge::SelectionBridge;
 #[cfg(test)]
 use oteryn_client_ui_bevy as source;
 
-#[derive(Component)]
-pub(super) struct Picker;
 /// Stable semantic identifiers for native UI audits; no character identity is exported.
 #[derive(Component)]
 pub(super) struct PickerControl {
@@ -468,7 +467,7 @@ impl PickerState {
             format!("selection.channel.{index}")
         })
     }
-    fn pick_directory(&mut self, req: &bridge::TopologyRequest, entry: Entry) {
+    fn pick_directory(&mut self, req: &selection_bridge::TopologyRequest, entry: Entry) {
         match entry {
             Entry::World(i) if i < req.worlds.len() => {
                 self.route.world_row = Some(i);

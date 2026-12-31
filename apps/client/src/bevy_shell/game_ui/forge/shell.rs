@@ -92,7 +92,7 @@ pub(super) fn dialog(
     let panel = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(width),
                 max_width: percent(100.),

@@ -1,6 +1,6 @@
 //! The window of the Animus Mastery: the species the player has completed, with their pictures.
 use super::{widgets::Body, *};
-use crate::bevy_shell::game_ui::prey::species_name;
+use crate::bevy_shell::game_ui::species::species_name;
 use oteryn_client_ui::{
     animus_mastery::{AnimusPanel, panel_text},
     prey::creature_label,

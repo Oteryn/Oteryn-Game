@@ -3,8 +3,8 @@ mod browse;
 mod history;
 use super::{
     super::{
-        hud::grouped,
         parts::{LocalPicture, icon, scrollbar},
+        shared::grouped,
     },
     *,
 };
@@ -25,7 +25,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
                 order: 5,
                 modal: true,
             },
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
             Node {
                 width: px(super::super::otui::STORE[0]),
                 height: px(super::super::otui::STORE[1]),
@@ -284,7 +284,7 @@ fn scrolled(commands: &mut Commands, parent: Entity, role: u32, bar: bool) -> En
     let entity = commands
         .spawn((
             ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("store", role),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("store", role),
             Node {
                 flex_grow: 1.,
                 flex_basis: px(0.),

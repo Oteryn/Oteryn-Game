@@ -190,7 +190,9 @@ pub(super) fn project(
                 .iter()
                 .any(|range| range.contains(&(index - tile_count)));
         let (scale, size, offset, clip_size) = if minimap {
-            use super::game_ui::minimap::{SIZE, TARGET_SIZE};
+            use super::game_ui::shared::{
+                MINIMAP_SIZE as SIZE, MINIMAP_TARGET_SIZE as TARGET_SIZE,
+            };
             let clip = if quad.position[1] >= crate::scene::Scene::MINIMAP_CAPTION_TOP as f32 {
                 TARGET_SIZE
             } else {

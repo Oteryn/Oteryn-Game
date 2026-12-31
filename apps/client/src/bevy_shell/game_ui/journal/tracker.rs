@@ -69,7 +69,7 @@ fn automate(owner: NonSend<HostOwner>, clock: Option<Res<Time<Real>>>) {
 }
 fn project(
     mut commands: Commands,
-    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
     owner: NonSend<HostOwner>,
     sidebar: Option<Res<super::super::Sidebar>>,
     skins: Res<Skins>,
@@ -145,7 +145,7 @@ fn project(
                 .spawn((
                     Window { index, generation },
                     BackgroundColor(Color::srgb_u8(65, 65, 65)),
-                    crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+                    crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
                     Node {
                         position_type: PositionType::Absolute,
                         right: px(10. + (index % 4) as f32 * 32.),

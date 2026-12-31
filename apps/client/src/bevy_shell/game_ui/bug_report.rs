@@ -280,7 +280,7 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
                 modal: true,
             },
             ScrollArea,
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(500.),
                 max_width: percent(96.),
