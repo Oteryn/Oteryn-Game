@@ -792,6 +792,9 @@ mod batch24_tabs;
 #[path = "batch33_filters.rs"]
 mod batch33_filters;
 
+#[path = "hover_cases.rs"]
+mod hover_cases;
+
 #[path = "layout_scroll_cases.rs"]
 mod layout_scroll_cases;
 

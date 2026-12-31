@@ -237,12 +237,7 @@ impl PlayLink {
                     .map(|p| u32::from(p.percent))
                     .sum::<u32>()
             });
-        let stamina = m.hud_resource.stamina.or_else(|| {
-            m.cyclopedia_character
-                .general
-                .filter(|_| m.cyclopedia_character.target.is_none())
-                .map(|g| g.stamina_minutes)
-        });
+        let stamina = own_stamina(&m);
         let multiplier = stamina_rate(&m, stamina);
         if let Some(rate) = multiplier {
             text.push_str(&format!("\nStamina rate: {rate}%"));
@@ -265,6 +260,16 @@ impl PlayLink {
 }
 
 #[cfg(bevy_shell)]
+fn own_stamina(m: &Mailbox) -> Option<u16> {
+    m.hud_resource.stamina.or_else(|| {
+        m.cyclopedia_character
+            .general
+            .filter(|_| m.cyclopedia_character.target.is_none())
+            .map(|g| g.stamina_minutes)
+    })
+}
+
+#[cfg(bevy_shell)]
 fn stamina_rate(m: &Mailbox, stamina: Option<u16>) -> Option<u32> {
     stamina.and_then(|minutes| match minutes {
         0 => Some(0),
@@ -280,16 +285,16 @@ fn stamina_rate(m: &Mailbox, stamina: Option<u16>) -> Option<u32> {
 
 #[cfg(bevy_shell)]
 impl PlayLink {
+    /// The percent of experience the server gives at the own stamina, once both are known.
+    pub fn own_stamina_rate(&self) -> Option<u32> {
+        let m = lock(&self.mailbox);
+        stamina_rate(&m, own_stamina(&m))
+    }
     /// A single mailbox observation for the nine supplementary skill rows.
     /// The XP rate is in hundredths of a percent, food in ms and stamina in minutes.
     pub fn skill_resource_values(&self) -> [Option<i64>; 9] {
         let m = lock(&self.mailbox);
-        let stamina = m.hud_resource.stamina.or_else(|| {
-            m.cyclopedia_character
-                .general
-                .filter(|_| m.cyclopedia_character.target.is_none())
-                .map(|g| g.stamina_minutes)
-        });
+        let stamina = own_stamina(&m);
         let vitals = m.vitals;
         let level = m
             .skill_progress

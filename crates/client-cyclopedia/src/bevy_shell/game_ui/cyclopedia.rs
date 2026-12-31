@@ -1,6 +1,7 @@
 //! Character Cyclopedia over the retained capability-199 owner and confirmed rows.
 pub mod artwork;
 mod draw;
+mod hints;
 mod holdings;
 mod inspect;
 mod rows;
