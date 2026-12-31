@@ -16,7 +16,7 @@ from pathlib import Path
 import re
 import tempfile
 
-SHELL = Path(__file__).resolve().parents[1] / "src/bevy_shell"
+SHELL = Path(__file__).resolve().parents[3] / "crates/client-kit/src/bevy_shell"
 SIZE = 8
 
 
