@@ -697,7 +697,7 @@ async fn splash(client: &mut DevClientSession, dead: WorldSpatialEntity, fluid: 
         },
     )
     .await?;
-    let splash = full_e2ef1::item_reference(&full_e2ef1::item_index()?, 2886)?;
+    let splash = provisioning::item_reference(&provisioning::item_index()?, 2886)?;
     require(
         entries
             .iter()
@@ -902,7 +902,7 @@ async fn residues(steps: &mut Steps, c: &SeamClients<'_>, world: &BundleWorld) {
             full_e2ef5::unequip(&mut hunter, &[RightHand]).await?;
             full_row_c02::equip(
                 &mut hunter,
-                full_e2ef1::item_reference(&full_e2ef1::item_index()?, sword)?,
+                provisioning::item_reference(&provisioning::item_index()?, sword)?,
                 RightHand,
             )
             .await?;
