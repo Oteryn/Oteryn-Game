@@ -9,6 +9,13 @@ pub(super) struct ResetWatch {
     requested: AtomicBool,
 }
 
+impl ResetWatch {
+    /// Whether a Channel of this node has seen the World reset and drains for it.
+    pub(super) fn requested(&self) -> bool {
+        self.requested.load(Ordering::Acquire)
+    }
+}
+
 pub(super) async fn serve_watching_reset(
     listener: &tokio::net::TcpListener,
     config: GameplayListenerConfig,
@@ -94,7 +101,7 @@ pub(super) fn classify_exit(
     state: &ResetWatch,
     error: Option<crate::gameplay_transport::GameplayServeError>,
 ) -> Result<(), BootError> {
-    if state.requested.load(Ordering::Acquire) {
+    if state.requested() {
         return Err(BootError::Readiness("World reset drain"));
     }
     if let Some(error) = error {

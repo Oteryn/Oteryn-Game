@@ -618,7 +618,7 @@ pub fn resolve_teleport_arrival(
 
 /// The floor table of the bundle `cells` run over; `None` on a fixture or source World.
 pub fn table_of(cells: &NativeEntryMovementCells) -> Option<&FloorTable> {
-    bundle_map(cells).map(|map| &map.floors)
+    bundle_map(cells).map(|map| map.floors.as_ref())
 }
 
 fn bundle_map(cells: &NativeEntryMovementCells) -> Option<&super::boot::BundleMap> {
