@@ -66,6 +66,19 @@ impl PlayView {
             return false;
         };
         self.trace_step("predicted", ms);
+        if oteryn_client_ui::actor_motion::trace() {
+            let near: Vec<_> = self
+                .entities
+                .iter()
+                .filter(|entity| {
+                    entity.position.floor == self.floor
+                        && entity.position.x.abs_diff(x) <= 1
+                        && entity.position.y.abs_diff(y) <= 1
+                })
+                .map(|entity| (entity.kind, entity.position.x - x, entity.position.y - y))
+                .collect();
+            eprintln!("motion step to=({x},{y}) near={near:?}");
+        }
         let now = Instant::now();
         let start = self.step_start(now);
         let walking = self

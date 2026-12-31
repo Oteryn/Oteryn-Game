@@ -155,7 +155,7 @@ fn minimap_projects_live_tiles_creatures_floor_changes_and_reset() -> Result<(),
     assert_eq!(base.len(), 31 * 25 + 3);
     assert!(
         base.iter()
-            .any(|q| q.size == [12.0; 2] && q.position == [56.0, 44.0])
+            .any(|q| q.size == [6.0, 2.0] && q.position == [59.0, 49.0])
     ); // Background, one received tile, the two bars of the own cross.
     let creature = WorldSpatialEntity {
         motion: None,
