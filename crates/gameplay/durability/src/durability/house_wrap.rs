@@ -41,7 +41,7 @@ pub async fn with_house_wrap_stalled_commit_response<F: std::future::Future>(
 }
 
 mod purchased_kit;
-pub(crate) use purchased_kit::record_purchased_kit;
+pub(crate) use purchased_kit::{record_purchased_kit, record_shop_kits};
 mod catalogue;
 pub use catalogue::{HouseFurnitureCandidate, HouseFurnitureCatalogue};
 

@@ -476,18 +476,19 @@ pub async fn trade<H: NpcHost>(
         production_key: offer.item_key.clone(),
         revision_ref: offer.item_revision.clone(),
     };
-    let materialized = if let Some(selection) = &mut hireling
-        && offer.side == NpcTradeSide::Buy
-        && crate::domain::hireling::catalogue::wrapped_buy(selection.source_row).is_some()
-    {
-        selection.wrapped_target = Some(target.clone());
-        TypedDefinitionRef {
-            production_key: format!(
-                "oteryn:item.tibia.i{}",
-                crate::domain::hireling::catalogue::DECORATION_KIT_ITEM_ID
-            ),
-            ..target
+    let mut kit_target = None;
+    let materialized = if let Some(selection) = &mut hireling {
+        if offer.side == NpcTradeSide::Buy
+            && crate::domain::hireling::catalogue::wrapped_buy(selection.source_row).is_some()
+        {
+            selection.wrapped_target = Some(target.clone());
+            decoration_kit(&target)
+        } else {
+            target
         }
+    } else if let Some(kit) = shop_kit(offer.side, &target) {
+        kit_target = Some(target);
+        kit
     } else {
         target
     };
@@ -654,6 +655,7 @@ pub async fn trade<H: NpcHost>(
                 &weights,
                 yasir_position,
                 shop_premium,
+                kit_target,
             )
             .await
     } else if let Some(source) = yasir_position {
@@ -865,6 +867,28 @@ fn step_of(
 
 /// The charge count a bought Item is minted with, or `None` when the offer's
 /// subtype is not a charge counter of the native Item.
+fn decoration_kit(furniture: &TypedDefinitionRef) -> TypedDefinitionRef {
+    TypedDefinitionRef {
+        family: ITEM_FAMILY.to_owned(),
+        production_key: format!(
+            "oteryn:item.tibia.i{}",
+            crate::domain::hireling::catalogue::DECORATION_KIT_ITEM_ID
+        ),
+        revision_ref: furniture.revision_ref.clone(),
+    }
+}
+
+/// The kit that a player gets for each unit of this offer of an ordinary shop. Crystal
+/// `201189f8` `src/game/game.cpp:2761-2767` hands over wrappable furniture only as a kit.
+pub(super) fn shop_kit(
+    side: NpcTradeSide,
+    offered: &TypedDefinitionRef,
+) -> Option<TypedDefinitionRef> {
+    (side == NpcTradeSide::Buy
+        && super::npc_command::host::wrappable_furniture(&offered.production_key))
+    .then(|| decoration_kit(offered))
+}
+
 fn offer_full_charges(
     offer: &super::npc_command::NpcTradeOffer,
     fluid_container: bool,

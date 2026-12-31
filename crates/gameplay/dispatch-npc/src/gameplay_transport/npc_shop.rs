@@ -227,6 +227,13 @@ pub fn quote_window<H: NpcHost>(
             production_key: key.into(),
             revision_ref: revision.into(),
         };
+        // The player carries away kits, not the furniture, so the kit bounds the quantity.
+        let kit = if hireling {
+            None
+        } else {
+            super::npc_trade_command::shop_kit(offer.side, &definition)
+        };
+        let definition = kit.unwrap_or(definition);
         let (stack_maximum, stackable) =
             super::npc_command::host::generation_item_facts(native, &definition)
                 .ok()
