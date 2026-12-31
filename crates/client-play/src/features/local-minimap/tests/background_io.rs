@@ -162,3 +162,90 @@ fn background_import_keeps_ground_seen_while_it_ran() -> Result<(), Box<dyn std:
     assert!(map.cells_dirty, "the new ground is not in the imported file");
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn a_released_cache_wins_over_the_older_copy_read_while_it_was_busy()
+-> Result<(), Box<dyn std::error::Error>> {
+    bevy_tasks::IoTaskPool::get_or_init(|| {
+        bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
+    });
+    let root = tempfile::tempdir()?;
+    let world = "11111111-1111-4111-8111-111111111111";
+    let window = joined_window(100, 200);
+    let mut map = Minimap::default();
+    map.root = Some(root.path().into());
+    map.bind_world(world);
+    map.observe(&window);
+    map.cells.extend([
+        ((7, 500, 500), 90),
+        ((7, 501, 500), 91),
+        ((7, 100, 200), 77),
+    ]);
+    let path = map.path().ok_or("cache path")?;
+    map.snapshot(Vec::new()).write_to(&path)?;
+
+    let mut replacement = Minimap::default();
+    replacement.root = Some(root.path().into());
+    replacement.bind_world(world);
+    replacement.observe(&window);
+    replacement.enable_background_save();
+    assert!(replacement.is_read_only());
+    assert_eq!(replacement.cells.get(&(7, 500, 500)), Some(&90));
+
+    // The other client forgets one distant tile, paints another and leaves.
+    map.cells.remove(&(7, 500, 500));
+    map.cells.insert((7, 501, 500), 40);
+    map.cells.insert((7, 100, 200), 78);
+    map.snapshot(Vec::new()).write_to(&path)?;
+    map.cells_dirty = false;
+    drop(map);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while (replacement.is_read_only() || replacement.background_io_pending())
+        && Instant::now() < deadline
+    {
+        replacement.poll_background_save();
+        std::thread::yield_now();
+    }
+    assert!(!replacement.is_read_only());
+    assert_eq!(replacement.cells.get(&(7, 500, 500)), None);
+    assert_eq!(replacement.cells.get(&(7, 501, 500)), Some(&40));
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn a_map_that_cannot_be_saved_is_released_after_logout() -> Result<(), Box<dyn std::error::Error>> {
+    bevy_tasks::IoTaskPool::get_or_init(|| {
+        bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
+    });
+    let root = tempfile::tempdir()?;
+    let mut map = Minimap::default();
+    map.root = Some(root.path().into());
+    map.bind_world("11111111-1111-4111-8111-111111111111");
+    map.observe(&joined_window(100, 200));
+    let path = map.path().ok_or("cache path")?;
+    std::fs::create_dir(path.with_extension("tmp"))?;
+    map.enable_background_save();
+    map.cells.insert((7, 500, 500), 90);
+    map.cells_dirty = true;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while map.flush_background() {
+        if Instant::now() >= deadline {
+            return Err("the failed save is repeated without end".into());
+        }
+        std::thread::yield_now();
+    }
+    assert!(map.feedback.contains("Could not save minimap"));
+    // The file can be written again: closing the map still keeps the exploration.
+    std::fs::remove_dir(path.with_extension("tmp"))?;
+    drop(map);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Saved::read_from(&path)?.is_none_or(|saved| saved.cells.is_empty()) {
+        if Instant::now() >= deadline {
+            return Err("the map was not saved on close".into());
+        }
+        std::thread::yield_now();
+    }
+    Ok(())
+}

@@ -62,3 +62,40 @@ fn minimap_settings_transfer_is_bound_validated_and_persistent()
     drop(reopened);
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn a_minimap_export_is_written_beside_the_frames() -> Result<(), Box<dyn std::error::Error>> {
+    bevy_tasks::IoTaskPool::get_or_init(|| {
+        bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
+    });
+    let fixture = tempfile::tempdir()?;
+    let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 200), 7, &[])?;
+    view.bind_test_minimap(fixture.path().join("maps"));
+    view.enable_background_minimap_save();
+    let mut settings = SettingsState::new(None);
+    let export = fixture.path().join("portable.json");
+    // The second export must not replace the file of the first.
+    for written in [true, false] {
+        settings.request_minimap_transfer(false, export.clone());
+        assert!(!settings.apply_minimap_transfer(&mut view)?);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let result = loop {
+            if let Some(result) = view.poll_background_minimap_save() {
+                break result;
+            }
+            if Instant::now() >= deadline {
+                return Err("the export did not finish".into());
+            }
+            std::thread::yield_now();
+        };
+        assert_eq!(result.is_ok(), written);
+        assert!(export.is_file());
+    }
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&export)?)?;
+    assert_eq!(
+        saved["saved"]["cells"][0],
+        serde_json::json!([7, 500, 500, 55])
+    );
+    Ok(())
+}

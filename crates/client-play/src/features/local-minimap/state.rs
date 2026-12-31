@@ -578,6 +578,8 @@ impl Minimap {
     }
 
     fn load(&mut self) -> io::Result<()> {
+        #[cfg(bevy_shell)]
+        self.forget_seen();
         let Some(path) = self.path() else {
             return Ok(());
         };

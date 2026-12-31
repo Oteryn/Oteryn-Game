@@ -7,7 +7,7 @@ use std::{
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Portable {
+pub(super) struct Portable {
     world: String,
     binding: Binding,
     saved: Saved,
@@ -117,8 +117,34 @@ fn write_atomic(path: &Path, value: &impl Serialize) -> io::Result<()> {
     result
 }
 
+impl Portable {
+    /// Never replaces a file of the player.
+    pub(super) fn write_new(&self, path: &Path) -> io::Result<()> {
+        self.saved.validate()?;
+        let mut file = BufWriter::new(
+            std::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(path)?,
+        );
+        let result = serde_json::to_writer(&mut file, self)
+            .map_err(io::Error::other)
+            .and_then(|()| file.flush())
+            .and_then(|()| file.get_ref().sync_all());
+        if result.is_err() {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+        }
+        result
+    }
+}
+
 impl Minimap {
     pub fn export_to(&self, path: &Path) -> io::Result<()> {
+        self.portable()?.write_new(path)
+    }
+
+    pub(super) fn portable(&self) -> io::Result<Portable> {
         let world = self
             .world
             .clone()
@@ -130,30 +156,11 @@ impl Minimap {
             .path()
             .ok_or_else(|| io::Error::other("Minimap storage is unavailable"))?;
         self.require_cache_owner(&active)?;
-        let saved = self.snapshot(self.markers.clone());
-        saved.validate()?;
-        let mut file = BufWriter::new(
-            std::fs::OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .open(path)?,
-        );
-        let result = serde_json::to_writer(
-            &mut file,
-            &Portable {
-                world,
-                binding,
-                saved,
-            },
-        )
-        .map_err(io::Error::other)
-        .and_then(|()| file.flush())
-        .and_then(|()| file.get_ref().sync_all());
-        if result.is_err() {
-            drop(file);
-            let _ = std::fs::remove_file(path);
-        }
-        result
+        Ok(Portable {
+            world,
+            binding,
+            saved: self.snapshot(self.markers.clone()),
+        })
     }
 
     pub fn import_from(&mut self, path: &Path) -> io::Result<()> {

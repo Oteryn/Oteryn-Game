@@ -65,7 +65,7 @@ impl Minimap {
             })
     }
 
-    pub(in crate::play) fn marker_at_pixel(&self, x: i32, y: i32) -> Option<(i32, i32, i16)> {
+    pub(in crate::play) fn marker_at_pixel(&self, x: i32, y: i32) -> Option<&Marker> {
         self.projected_markers()
             .rev()
             .find(|&(marker, [left, top])| {
@@ -75,7 +75,7 @@ impl Minimap {
                         .pixels()
                         .any(|(dx, dy)| (left + dx as i32, top + dy as i32) == (x, y))
             })
-            .map(|(marker, _)| (marker.x, marker.y, marker.floor))
+            .map(|(marker, _)| marker)
     }
 
     // Invoked by native Windows controls; the headless tests exercise the same state.

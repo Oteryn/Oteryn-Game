@@ -77,9 +77,13 @@ impl PlayView {
 
     #[cfg(bevy_shell)]
     pub fn poll_background_minimap_save(&mut self) -> Option<std::io::Result<()>> {
-        let (loaded, imported) = {
+        let (loaded, imported, exported) = {
             let mut map = super::state::lock(&self.minimap);
-            (map.poll_background_save(), map.poll_background_import())
+            (
+                map.poll_background_save(),
+                map.poll_background_import(),
+                map.poll_background_export(),
+            )
         };
         if loaded || imported.as_ref().is_some_and(Result::is_ok) {
             let rebuilt = self.rebuild().map_err(std::io::Error::other);
@@ -87,7 +91,7 @@ impl PlayView {
                 return Some(rebuilt);
             }
         }
-        imported
+        imported.or(exported)
     }
 
     #[cfg(bevy_shell)]
@@ -263,7 +267,7 @@ impl PlayView {
     #[cfg(bevy_shell)]
     pub fn minimap_mark_label(&self, x: i32, y: i32) -> Option<String> {
         let map = super::state::lock(&self.minimap);
-        self.minimap_mark(&map, [x, y], true)
+        self.minimap_mark(&map, [x, y])
             .map(|(_, label)| label.to_owned())
     }
 
@@ -272,30 +276,36 @@ impl PlayView {
     /// marks have a shape, and a click between its pixels passes through.
     pub fn minimap_position(&self, x: i32, y: i32) -> Option<(i32, i32, i16)> {
         let map = super::state::lock(&self.minimap);
-        // The marks in the order they lie on each other, the last drawn first.
-        map.quest_marks
-            .0
-            .iter()
-            .rev()
-            .map(|mark| (mark.x.into(), mark.y.into(), mark.floor.into()))
-            .find(|&(mark_x, mark_y, floor)| {
-                floor == map.floor
-                    && map.whole_icon(mark_x, mark_y).is_some_and(|[left, top]| {
-                        PERSONAL_MARK.contains(&[x - left, y - top])
-                    })
-            })
-            .or_else(|| map.marker_at_pixel(x, y))
-            .or_else(|| self.minimap_mark(&map, [x, y], false).map(|(at, _)| at))
+        self.minimap_mark(&map, [x, y])
+            .map(|(at, _)| at)
+            .or_else(|| self.own_cross(&map, [x, y]))
             .or_else(|| map.position(x, y))
     }
 
-    /// The tile and the description of the mark whose square has this pixel, with or without
-    /// the own marks.
+    /// The own tile when the pixel is on the cross of the player. The cross covers many tiles
+    /// of a map that is zoomed out, as a mark does.
+    fn own_cross(
+        &self,
+        map: &super::state::Minimap,
+        [x, y]: [i32; 2],
+    ) -> Option<(i32, i32, i16)> {
+        let [left, top] = map.icon_pixel(self.own.x, self.own.y);
+        let (dx, dy) = (x - left, y - top);
+        let on_cross = ((-1..5).contains(&dx) && (1..3).contains(&dy))
+            || ((1..3).contains(&dx) && (-1..5).contains(&dy));
+        (map.zoom > 1 && map.floor == self.floor && on_cross).then_some((
+            self.own.x,
+            self.own.y,
+            self.floor,
+        ))
+    }
+
+    /// The tile and the description of the mark drawn at this pixel. The tooltip, the menu and
+    /// the walk all take this one mark.
     fn minimap_mark<'a>(
         &'a self,
         map: &'a super::state::Minimap,
         [x, y]: [i32; 2],
-        own: bool,
     ) -> Option<((i32, i32, i16), &'a str)> {
         let pixel = TILE_PX as i32;
         let inside = |[left, top]: [i32; 2]| {
@@ -304,21 +314,26 @@ impl PlayView {
         let shown = |at: &(i32, i32, i16)| {
             at.2 == map.floor && map.whole_icon(at.0, at.1).is_some_and(inside)
         };
-        map.quest_marks
-            .0
-            .iter()
-            .rev()
-            .map(|mark| {
-                let at = (mark.x.into(), mark.y.into(), mark.floor.into());
+        let marks = &map.quest_marks.0;
+        let personal = move || {
+            marks.iter().rev().map(|mark| {
+                let at: (i32, i32, i16) = (mark.x.into(), mark.y.into(), mark.floor.into());
                 (at, mark.text.as_str())
             })
-            .find(|(at, _)| shown(at))
-            .or_else(|| {
-                map.projected_markers()
-                    .rev()
-                    .find(|(_, corner)| own && inside(*corner))
-                    .map(|(mark, _)| ((mark.x, mark.y, mark.floor), mark.label.as_str()))
+        };
+        // The marks in the order they lie on each other, the last drawn first.
+        personal()
+            .find(|(at, _)| {
+                at.2 == map.floor
+                    && map.whole_icon(at.0, at.1).is_some_and(|[left, top]| {
+                        PERSONAL_MARK.contains(&[x - left, y - top])
+                    })
             })
+            .or_else(|| {
+                map.marker_at_pixel(x, y)
+                    .map(|mark| ((mark.x, mark.y, mark.floor), mark.label.as_str()))
+            })
+            .or_else(|| personal().find(|(at, _)| shown(at)))
             .or_else(|| {
                 map.quest_markers
                     .iter()

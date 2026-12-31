@@ -142,11 +142,19 @@ impl Minimap {
 
     #[cfg(bevy_shell)]
     pub(in crate::play) fn flush_background(&mut self) -> bool {
+        let saving = self.save_task.is_some();
         self.poll_background_save();
+        // After the player left, a failed save is not repeated without end: the map keeps the
+        // cache of its world busy for the next login. Dropping the map tries once more.
+        let failed =
+            saving && self.save_task.is_none() && self.retry_delay > Duration::from_secs(5);
         if let Some(Err(error)) = self.poll_background_import() {
             eprintln!("Minimap import failed: {error}");
         }
-        if self.background_save && self.cells_dirty && !self.background_io_owns_cache() && !self.is_read_only()
+        if let Some(Err(error)) = self.poll_background_export() {
+            eprintln!("Minimap export failed: {error}");
+        }
+        if !failed && self.background_save && self.cells_dirty && !self.background_io_owns_cache() && !self.is_read_only()
             && let Err(error) = self.start_save()
         {
             self.save_failed(error);
