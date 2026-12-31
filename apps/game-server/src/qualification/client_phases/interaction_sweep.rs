@@ -2220,7 +2220,13 @@ async fn stand_at(
     if tile(client.world_spatial().actor_position)? == target {
         return Ok(());
     }
-    if let Err(error) = release(client).await {
+    // A creature at the viewpoint may have started a fight, which nothing would ever end.
+    let left = async {
+        creature_sweep::clear_creatures(client).await?;
+        full_row_p05::logout_after_combat(client).await
+    }
+    .await;
+    if let Err(error) = left {
         // The dropped connection is released by loss detection, which the placement awaits.
         evidence(&format!("interaction_sweep look logout={error}"));
     }

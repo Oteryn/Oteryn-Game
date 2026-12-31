@@ -60,6 +60,28 @@ pub(super) fn greeting(book: &NpcTalkBook, npc: &str) -> &'static str {
         .unwrap_or("hi")
 }
 
+/// The shop answers "offers" and "trade" alike, but an authored line for either word comes first,
+/// as in the donor. Most NPCs author "trade"; the others get that word.
+fn shop_opener(census: &Census, npc: &Definition) -> &'static str {
+    let authored = npc
+        .dialogue
+        .as_ref()
+        .and_then(|reference| census.dialogues.get(&reference.key))
+        .is_some_and(|dialogue| {
+            dialogue.keywords.iter().any(|keyword| {
+                std::iter::once(&keyword.key)
+                    .chain(&keyword.triggers)
+                    .any(|word| {
+                        matches!(
+                            word.trim().to_ascii_lowercase().as_str(),
+                            "offer" | "offers"
+                        )
+                    })
+            })
+        });
+    if authored { "trade" } else { "offers" }
+}
+
 /// The lines of the talk entry for an NPC whose own definition authors no greeting.
 fn unauthored_greeting(book: &NpcTalkBook, npc: &str, word: &str) -> Vec<String> {
     let position = oteryn_gameplay_foundation::foundation::speech::ChatPosition {
@@ -642,6 +664,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
         client: None,
         focused: false,
         greeting: "hi",
+        opener: "offers",
         unauthored: Vec::new(),
     };
     let mut tally = Tally::default();
@@ -654,6 +677,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
         let steps = actions(&census, npc);
         fixture.greeting = greeting(&book, key);
         fixture.unauthored = unauthored_greeting(&book, key, fixture.greeting);
+        fixture.opener = shop_opener(&census, npc);
         for (index, placement) in placements.iter().enumerate() {
             verdict::Harness::global().progress("npc-sweep-entry");
             let short = format!("{}.p{index}", token(key.trim_start_matches("oteryn:npc.")));
@@ -703,6 +727,8 @@ struct Fixture<'a> {
     focused: bool,
     /// The greeting of the NPC under test.
     greeting: &'static str,
+    /// The word that opens its shop.
+    opener: &'static str,
     /// Its first reply when the definition authors none.
     unauthored: Vec<String>,
 }
@@ -1154,6 +1180,7 @@ impl Fixture<'_> {
     async fn step(&mut self, at: TilePos, actor: EntityRef, action: &Action<'_>) -> TestResult {
         let clients = self.clients;
         let greeting = self.greeting;
+        let opener = self.opener;
         // A dropped connection must not fail the dialogue steps behind it.
         if self.client.is_none()
             && matches!(
@@ -1248,7 +1275,7 @@ impl Fixture<'_> {
                         .is_some_and(|bag| bag.entries.len() < CARRIED_PURCHASES)
                     && i128::from(offer.unit_price) <= gold(balances(client).await?)
                 {
-                    match trade(client, actor, offer, *occurrence).await {
+                    match trade(client, actor, offer, *occurrence, opener).await {
                         // The goods of earlier purchases can use up the bag or the capacity: only
                         // a refused purchase is asked again, with a cleared bag.
                         Err(error) if error.is::<RefusedTrade>() => {}
@@ -1268,7 +1295,7 @@ impl Fixture<'_> {
                 if reply.open != Some((actor, NpcConversationState::Open)) {
                     return Err("trade greeting did not open the target conversation".into());
                 }
-                let result = trade(client, actor, offer, *occurrence).await;
+                let result = trade(client, actor, offer, *occurrence, opener).await;
                 self.focused = result.is_ok();
                 result
             }
@@ -1283,7 +1310,7 @@ impl Fixture<'_> {
                 let fee = service_price(&service.identity.key).map_or(100, |(_, fee)| fee.max(100));
                 let client = self.enter(at, None, None, None, fee).await?;
                 talk(client, actor, greeting).await?;
-                perform_service(client, actor, clients, service).await
+                perform_service(client, actor, clients, service, opener).await
             }
         }
     }
@@ -1538,10 +1565,9 @@ fn exact_delta(label: &str, before: i128, after: i128, expected: i128) -> TestRe
 async fn shop_window(
     client: &mut DevClientSession,
     actor: EntityRef,
+    opener: &str,
 ) -> TestResult<wire::NpcTradeWindow> {
-    // The owner accepts both keywords. "Offers" avoids authored dialogue
-    // that consumes "trade" before the shop handler.
-    say(client, actor, "offers").await?;
+    say(client, actor, opener).await?;
     let selected = client.selected_capabilities();
     let details =
         selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
@@ -1564,7 +1590,7 @@ async fn shop_window(
         }
     })
     .await
-    .map_err(|_| LateReply("no open trade window after offers request".into()))?
+    .map_err(|_| LateReply(format!("no open trade window after {opener:?}")))?
 }
 
 async fn trade(
@@ -1572,12 +1598,13 @@ async fn trade(
     actor: EntityRef,
     offer: &Offer,
     occurrence: usize,
+    opener: &str,
 ) -> TestResult {
     let items = provisioning::item_index()?;
     let definition = items
         .definition_ref("Item", &offer.item.key, &offer.item.revision)
         .ok_or("authored item reference missing")?;
-    let window = shop_window(client, actor).await?;
+    let window = shop_window(client, actor, opener).await?;
     let (owner, revision) = window.open.ok_or("shop window closed")?;
     if owner != actor {
         return Err("shop window names another NPC".into());
@@ -1687,6 +1714,7 @@ async fn perform_service(
     actor: EntityRef,
     clients: &SeamClients<'_>,
     service: &Service,
+    opener: &str,
 ) -> TestResult {
     let key = service.identity.key.as_str();
     if key.starts_with("oteryn:service.bank.") {
@@ -1719,7 +1747,7 @@ async fn perform_service(
         return Ok(());
     }
     if key.starts_with("oteryn:service.trade.") {
-        let window = shop_window(client, actor).await?;
+        let window = shop_window(client, actor, opener).await?;
         if window.open.is_some_and(|(npc, _)| npc == actor) && window.offers.is_empty() {
             return Ok(());
         }

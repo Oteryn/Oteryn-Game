@@ -613,6 +613,17 @@ async fn ready(clients: &SeamClients<'_>, world: &BundleWorld, hunter: &mut Hunt
         let client = session.take().ok_or("session absent")?;
         *session = Some(arm_hunter(client, clients, SWEEP_CHARACTER).await?);
     }
+    let vitals = session
+        .as_ref()
+        .and_then(DevClientSession::actor_vitals)
+        .ok_or("hunter vitals absent")?;
+    if vitals.health.saturating_mul(2) < vitals.max_health {
+        let mut client = session.take().ok_or("session absent")?;
+        harness_support::seed_logout(&mut client).await?;
+        drop(client);
+        refresh_hunter(clients, vitals.max_health, vitals.max_mana).await?;
+        *session = Some(connect_character(clients, 0x80, SWEEP_CHARACTER).await?);
+    }
     let client = session.as_mut().ok_or("session absent")?;
     restore_fixture_health(client).await?;
     leave_protection_zone(client, world).await
@@ -632,13 +643,7 @@ impl Hunter {
     /// so the creature leaves the world before the connection drops.
     async fn abandon(&mut self) {
         if let Some((session, creature)) = self.fighting.take() {
-            let identity: String = creature
-                .identity
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect();
-            let target = format!("{identity} {}", creature.generation);
-            let answer = request_fixture_control(session, "--dismiss", target).await;
+            let answer = dismiss(session, creature).await;
             // A creature that died or left is refused.
             evidence(&format!("creature_sweep dismiss answer={answer:?}"));
         }
@@ -652,6 +657,57 @@ impl Hunter {
             }
         }
     }
+}
+
+/// Ask the node to take one creature out of the world.
+async fn dismiss(session: String, creature: oteryn_dev_client::EntityRef) -> TestResult<String> {
+    let identity: String = creature
+        .identity
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let target = format!("{identity} {}", creature.generation);
+    request_fixture_control(session, "--dismiss", target).await
+}
+
+/// Take every creature in view out of the world, so that none of them keeps the character in a
+/// fight that its logout must wait for.
+pub(super) async fn clear_creatures(client: &DevClientSession) -> TestResult {
+    let creatures: Vec<_> = client
+        .world_entities()
+        .ok_or("world entity view absent")?
+        .iter()
+        .filter(|entity| entity.kind == oteryn_dev_client::EntityKind::Creature)
+        .map(|entity| entity.entity)
+        .collect();
+    for creature in creatures {
+        let session = full_row_c12::uuid_text(client.join_snapshot().game_session_id.as_bytes());
+        let answer = dismiss(session, creature).await;
+        evidence(&format!("sweep dismiss answer={answer:?}"));
+    }
+    Ok(())
+}
+
+/// Give the released hunter its whole health and mana back: a long fight can leave it without the
+/// mana of its healing spell, and then no later creature could be tried.
+async fn refresh_hunter(clients: &SeamClients<'_>, health: u32, mana: u32) -> TestResult {
+    wait_character_released(clients, SWEEP_CHARACTER).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let changed = sqlx::query(
+        "UPDATE game_character_last_positions SET health = $3, mana = $4,
+             write_sequence = write_sequence + 1
+         WHERE character_id = encode($1, 'hex')::uuid AND world_id = encode($2, 'hex')::uuid",
+    )
+    .bind(clients.characters[SWEEP_CHARACTER].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(i64::from(health))
+    .bind(i64::from(mana))
+    .execute(&mut database)
+    .await?
+    .rows_affected();
+    full_row_a17::require(changed == 1, ("refreshed hunters", changed))?;
+    evidence("creature_sweep hunter vitals=full mode=seeded");
+    Ok(())
 }
 
 /// Open ground around the town, nearest first and out of sight of each other: no protection
