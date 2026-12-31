@@ -1,110 +1,79 @@
 //! Shared in-game regions. Modules project the retained client owners into these anchors.
-mod actions;
-mod amount_slider;
-mod analyser;
-mod anchors;
-pub(super) use anchors::*;
-pub(in crate::bevy_shell) mod art;
-mod bestiary;
-mod bosstiary;
-mod bug_report;
-mod chat;
+// Windows and shared parts live in packages of their own; their modules keep their paths here.
+pub(crate) use oteryn_client_cyclopedia::bevy_shell::game_ui::{cyclopedia, cyclopedia_navigation};
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::store_inbox;
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::game_ui::*;
+pub(crate) use oteryn_client_options::bevy_shell::game_ui::hotkeys;
+pub(crate) use oteryn_client_trade::bevy_shell::game_ui::coin_market;
+
+pub(crate) mod actions;
+pub(crate) mod analyser;
+pub(crate) mod art;
+pub(crate) mod bestiary;
+pub(crate) mod bosstiary;
+pub(crate) mod bug_report;
+pub(crate) mod chat;
 #[cfg(test)]
 pub(super) use chat::fixture_transcript_text;
-mod clipboard_writer;
-mod coin_market;
-mod condition_icon;
-mod container_tools;
-mod cyclopedia;
-mod cyclopedia_frame;
-mod cyclopedia_items;
-mod cyclopedia_map;
-mod cyclopedia_navigation;
+pub(crate) mod container_tools;
+pub(crate) mod cyclopedia_frame;
+pub(crate) mod cyclopedia_items;
+pub(crate) mod cyclopedia_map;
 #[cfg(test)]
 #[path = "cyclopedia/tests.rs"]
 mod cyclopedia_tests;
-mod cyclopedia_tracker;
-mod depot;
-mod dialog;
-pub(super) use dialog::dialog_frame;
-mod feature_dialogs;
-mod feature_forms;
-mod forge;
-pub(super) mod highscores;
-mod hotkeys;
-mod hud;
-pub(in crate::bevy_shell) mod hud_panes;
-mod imbuement_tracker;
-mod imbuing;
+pub(crate) mod cyclopedia_tracker;
+pub(crate) mod depot;
+pub(crate) mod feature_dialogs;
+pub(crate) mod feature_forms;
+pub(crate) mod forge;
+pub(crate) mod highscores;
+pub(crate) mod hud;
+pub(crate) mod hud_panes;
+pub(crate) mod imbuement_tracker;
+pub(crate) mod imbuing;
 mod install;
 pub(super) use install::install;
-mod inventory;
+pub(crate) mod inventory;
 pub(super) use inventory::ItemPointerCapture;
 #[cfg(test)]
 pub(super) use inventory::initialize_item_pointer_test_state;
-pub(super) mod inspect_player;
-mod item_details;
-mod item_facts;
-mod journal;
-pub(super) mod layout;
-mod loot_pick;
-pub(super) use loot_pick::LootPick;
+pub(crate) mod item_details;
+pub(crate) mod journal;
+pub(crate) mod layout;
 #[cfg(test)]
 pub(super) mod live_client_tests;
-mod map_zoom;
-mod market;
-pub(super) mod minimap;
-pub(super) mod modal;
-mod npc_shop;
-mod open;
-pub(super) use open::*;
-pub(super) mod options;
-pub(in crate::bevy_shell) mod otui;
-mod outfit;
-#[path = "../../../../../crates/client-play/src/features/0025-appearance/preview.rs"]
-mod outfit_preview;
-mod party;
-pub(super) mod party_target;
-// The large windows that use every part follow this change.
-#[allow(dead_code, unused_imports)]
-mod parts;
-mod portraits;
-mod prey;
-mod proficiency;
-mod projection;
-pub(super) use projection::project;
-mod quick_loot;
+pub(crate) mod map_zoom;
+pub(crate) mod market;
+pub(crate) mod minimap;
+pub(crate) mod npc_shop;
+pub(crate) mod options;
+pub(crate) mod outfit;
+pub(crate) mod parts;
+pub(crate) mod party;
+pub(crate) mod prey;
+pub(crate) mod proficiency;
+pub(crate) mod quick_loot;
 #[cfg(test)]
 mod refusal_tests;
-mod reward_wall;
-mod row_menu;
-mod rule_violation;
-pub(super) mod rule_violation_target;
-pub(super) mod satellite_map;
-pub(super) mod shared;
-pub(in crate::bevy_shell) use shared::PreyTracker;
-mod species;
-mod spell_art;
-mod spell_dock;
-pub(in crate::bevy_shell) mod spell_dock_state;
-mod stash;
-mod store;
-mod store_inbox;
-mod task_board;
-mod task_tracker;
-mod team_finder;
-mod trade;
-mod tutorial;
-mod unjustified_points;
-pub(super) mod viewport;
-mod wheel;
-pub(in crate::bevy_shell) mod window_focus;
-use super::{owner::HostOwner, ui::Skins};
+pub(crate) mod reward_wall;
+pub(crate) mod rule_violation;
+pub(crate) mod satellite_map;
+pub(crate) mod spell_dock;
+pub(crate) mod stash;
+pub(crate) mod store;
+pub(crate) mod task_board;
+pub(crate) mod task_tracker;
+pub(crate) mod team_finder;
+pub(crate) mod trade;
+pub(crate) mod tutorial;
+pub(crate) mod unjustified_points;
+pub(crate) mod wheel;
 use bevy::prelude::*;
 use oteryn_client_ui_bevy as source;
 
-mod regions;
-pub(super) use regions::setup;
+pub(crate) mod regions;
 
 #[cfg(test)]
 mod native_tests;

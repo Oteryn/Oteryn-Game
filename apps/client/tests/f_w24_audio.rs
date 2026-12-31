@@ -23,7 +23,7 @@ use oteryn_renderer::TileCoord;
 use oteryn_session::{Admission, Recovery, Session, SessionError, read_frame, write_frame};
 use tokio::io::DuplexStream;
 
-#[path = "../src/bevy_shell/audio/driver.rs"]
+#[path = "../../../crates/client-kit/src/bevy_shell/audio/driver.rs"]
 mod driver;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;

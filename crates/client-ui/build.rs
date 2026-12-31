@@ -55,11 +55,22 @@ fn run() -> Result<(), String> {
                 .as_str()
                 .and_then(|symbol| symbol.split_once("::"))
             {
-                let mut source = root.join("crates/client-play/src").join(file);
-                if !source.is_file() {
-                    source = root.join("apps/client/src").join(file);
+                for native in [
+                    "crates/client-play/src",
+                    "crates/client-kit/src",
+                    "crates/client-character/src",
+                    "crates/client-cyclopedia/src",
+                    "crates/client-hud/src",
+                    "crates/client-items/src",
+                    "crates/client-options/src",
+                    "crates/client-trade/src",
+                    "apps/client/src",
+                ] {
+                    let source = root.join(native).join(file);
+                    if source.is_file() {
+                        println!("cargo:rerun-if-changed={}", source.display());
+                    }
                 }
-                println!("cargo:rerun-if-changed={}", source.display());
             }
         }
     }

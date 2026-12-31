@@ -30,7 +30,7 @@ impl Default for Layers {
 pub struct Assets {
     index: AppearanceIndex,
     sheets: SpriteSheets,
-    pub(super) mounts: Option<std::sync::Arc<mount_binding::Metadata>>,
+    pub mounts: Option<std::sync::Arc<mount_binding::Metadata>>,
 }
 #[cfg(bevy_shell)]
 impl Assets {

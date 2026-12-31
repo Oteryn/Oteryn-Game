@@ -1,9 +1,6 @@
 #[path = "build_support/launcher_version.rs"]
 mod launcher_version;
 
-#[path = "build_support/prey_catalogue.rs"]
-mod prey_catalogue;
-
 #[path = "build_support/release_identity.rs"]
 mod release_identity;
 
@@ -55,12 +52,7 @@ fn emit_bevy_shell_cfg() {
     }
 }
 
-#[path = "build_support/otui.rs"]
-mod otui;
-
 fn main() -> Result<(), String> {
-    println!("cargo:rerun-if-changed=build_support/otui_tree.rs");
-    otui::emit()?;
     emit_common_controls_manifest();
     emit_launcher_version();
     emit_bevy_shell_cfg();
@@ -70,6 +62,5 @@ fn main() -> Result<(), String> {
     let root = std::path::Path::new(&manifest);
     release_identity::emit(root)?;
     println!("cargo:rerun-if-changed=build_support/release_identity.rs");
-    let out = std::env::var("OUT_DIR").map_err(|e| e.to_string())?;
-    prey_catalogue::emit(&root.join("../.."), std::path::Path::new(&out))
+    Ok(())
 }

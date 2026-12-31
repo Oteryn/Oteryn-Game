@@ -137,7 +137,7 @@ fn daily_reward_query_and_claim_drive_the_panel() -> Result<(), Error> {
                 let task = tokio::spawn(run_session(peer, incoming, outbox));
                 ready(&link, false).await?;
                 assert!(
-                    include_str!("../../../../../../apps/client/src/bevy_shell/controls.rs")
+                    include_str!("../../../../../client-kit/src/bevy_shell/controls.rs")
                         .contains("play.link.daily_reward_input(&routed)")
                 );
                 assert!(link.daily_reward_input(&[NormalizedInputEvent::Key {

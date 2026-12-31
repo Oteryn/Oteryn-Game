@@ -491,6 +491,20 @@ fn o005_every_client_text_has_all_six_languages_with_unchanged_arguments()
     used_texts(&manifest.join("src"), &mut found)?;
     used_texts(&manifest.join("../../apps/client/src"), &mut found)?;
     used_texts(&manifest.join("../client-play/src"), &mut found)?;
+    for window in [
+        "kit",
+        "character",
+        "cyclopedia",
+        "hud",
+        "items",
+        "options",
+        "trade",
+    ] {
+        used_texts(
+            &manifest.join(format!("../client-{window}/src")),
+            &mut found,
+        )?;
+    }
     assert!(found.len() > 1000, "scan found {} texts", found.len());
     // These call the translation function directly, outside the macro scan above.
     found.extend(

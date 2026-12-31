@@ -1,58 +1,45 @@
 //! The Bevy desktop host over the production client owners; `oteryn-client.exe` on Windows.
-mod account_bridge;
+// Windows and shared parts live in packages of their own; their modules keep their paths here.
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::bevy_shell::*;
+pub(crate) use oteryn_client_options::bevy_shell::{frame_pacing, frame_profile};
+
 mod account_services;
 mod app_build;
-mod audio;
+pub(crate) mod audio;
 mod audit;
 mod automation;
 #[cfg(test)]
 mod click_harness;
-mod controls;
-mod creature_bars;
+pub(crate) mod creature_bars;
 #[cfg(feature = "dev-remote")]
 mod dev_remote;
 pub(crate) mod diagnostics;
 mod entry_footer;
 mod exit;
-mod frame_pacing;
-mod frame_profile;
 mod game_ui;
-#[cfg(feature = "system-profile")]
-mod system_profile;
 #[cfg(test)]
 pub(crate) use game_ui::{lifecycle_app, lifecycle_open_journal, paging_sweep_app};
-mod gameplay_dialogs;
-mod health_circle;
-mod hints;
+pub(crate) mod gameplay_dialogs;
+pub(crate) mod health_circle;
+pub(crate) mod hints;
 #[cfg(feature = "live-ui")]
 mod hud_preview;
-mod input;
+pub(crate) mod input;
 mod input_route;
-mod live_assets;
-mod local_art;
+pub(crate) mod local_art;
 mod login;
-mod login_state;
 pub(crate) mod maintenance;
-mod owner;
-mod owner_poll;
-mod pending_text;
-#[cfg(feature = "live-ui")]
-mod preview_mode;
+pub(crate) mod owner;
 mod preview_selection;
-mod primary_button;
-#[cfg(test)]
-pub(crate) use owner::offline_training_logout_status;
 mod render_settings;
-mod scene;
+pub(crate) mod scene;
 mod screenshots;
 mod selection;
-mod selection_bridge;
-mod speech_bubbles;
-mod text_messages;
-mod ui;
-pub(crate) use ui::{BuiltInFont, install_font_fallback, ui_font};
+pub(crate) mod speech_bubbles;
+pub(crate) mod text_messages;
+pub(crate) mod ui;
 mod updater;
-mod window_drag;
 mod window_surface;
 
 use app_build::build_app;
@@ -61,8 +48,6 @@ use app_build::smoke_exit;
 #[cfg(any(test, feature = "live-ui"))]
 use bevy::window::PrimaryWindow;
 use bevy::{asset::AssetPlugin, image::ImagePlugin, prelude::*};
-use owner::HostOwner;
-use owner_poll::poll_owner;
 use render_settings::project_window;
 use std::{ffi::OsString, path::PathBuf};
 

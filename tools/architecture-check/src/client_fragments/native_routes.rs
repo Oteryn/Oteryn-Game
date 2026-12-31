@@ -3,6 +3,19 @@ use serde_json::Value;
 use std::path::Path;
 use syn::{ImplItem, Item, Type};
 
+/// The packages of the native client. A window module and its tests may be in two of them.
+const NATIVE: &[&str] = &[
+    "crates/client-play/src",
+    "crates/client-kit/src",
+    "crates/client-character/src",
+    "crates/client-cyclopedia/src",
+    "crates/client-hud/src",
+    "crates/client-items/src",
+    "crates/client-options/src",
+    "crates/client-trade/src",
+    "apps/client/src",
+];
+
 pub(super) fn validate(root: &Path, entry: &Value) -> Result<(), String> {
     symbol(
         root,
@@ -71,15 +84,24 @@ fn symbol(root: &Path, entry: &str, test: bool) -> Result<(), String> {
     if !file.ends_with(".rs") {
         return Err("native entry must name a Rust source".into());
     }
-    // The game logic is in client-play; the window code stays in the app.
-    let mut native = root.join("crates/client-play/src");
-    if !native.join(file).is_file() {
-        native = root.join("apps/client/src");
+    let mut found = false;
+    for native in NATIVE {
+        let native = root.join(native);
+        if native.join(file).is_file() {
+            found |= declares(&safe_path(&native, file)?, name, test)?;
+        }
     }
-    let path = safe_path(&native, file)?;
+    if !found {
+        return Err(format!("missing native Rust symbol {entry}"));
+    }
+    Ok(())
+}
+
+/// Whether a source file has the function or method, or the test of that name.
+fn declares(path: &Path, name: &str, test: bool) -> Result<bool, String> {
     let source = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
     let syntax = syn::parse_file(&source).map_err(|error| error.to_string())?;
-    let found = if let Some((owner, method)) = name.split_once("::") {
+    Ok(if let Some((owner, method)) = name.split_once("::") {
         !test
             && syntax.items.iter().any(|item| {
                 let Item::Impl(block) = item else {
@@ -103,11 +125,7 @@ fn symbol(root: &Path, entry: &str, test: bool) -> Result<(), String> {
             if function.sig.ident == name
                 && (!test || function.attrs.iter().any(is_test)))
         })
-    };
-    if !found {
-        return Err(format!("missing native Rust symbol {entry}"));
-    }
-    Ok(())
+    })
 }
 
 /// `#[test]`, or a test of the game logic that `apps/client/src/window_tests` runs when the

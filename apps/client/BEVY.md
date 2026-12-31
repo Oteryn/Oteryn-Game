@@ -253,8 +253,8 @@ NPC Trade uses the selected NPC, exactly like Ctrl+Shift+X.
 Also on the toolbar: Bestiary, Bosstiary, Compendium, Cyclopedia Map, Depot, Social, Store Inbox and
 Unjustified Points.
 A second click on a button closes its window, as the reference `toggle()` does; behind a dimmed
-dialog only the dialog's own button answers (`src/bevy_shell/ui/toolbar/closing.rs`).
-The label/action registry is `TOOLBAR` in `src/bevy_shell/ui/toolbar.rs`.
+dialog only the dialog's own button answers (`../../crates/client-kit/src/bevy_shell/ui/toolbar/closing.rs`).
+The label/action registry is `TOOLBAR` in `../../crates/client-kit/src/bevy_shell/ui/toolbar.rs`.
 
 Achievement notices appear in arrival order, one banner at a time. Each fades in
 for 400 ms, holds for 3 seconds, then fades out for 300 ms, matching OTClient's
@@ -271,7 +271,7 @@ currently supports the desktop primary mouse pointer; touch qualification is lat
 `resources/ui-theme.json` holds the colours of the login and character selection screens
 and of the shared interface roles, once for each interface theme (`oteryn`, `soft`,
 `classic`). It is embedded in the client. Every theme needs every role listed in
-`src/bevy_shell/game_ui/options/theme/sheet.rs`; the client tests reject a missing one.
+`../../crates/client-options/src/bevy_shell/game_ui/options/theme/sheet.rs`; the client tests reject a missing one.
 
 A role has the parts that its element draws: `fill`, `gradient` (`to` is `top`, `right` or
 `bottom`; each stop has `at` in percent and `color`), `border`, `border_low` (the bottom and

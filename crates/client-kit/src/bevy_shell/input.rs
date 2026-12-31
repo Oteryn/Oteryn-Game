@@ -1,0 +1,143 @@
+//! Reuse the production winit normalizer; world pointers use the current physical viewport.
+pub mod hits;
+use super::{game_ui::modal::ModalGuard, owner::HostOwner, primary_button::TakesEnter};
+use bevy::prelude::*;
+use oteryn_input_actions::NormalizedInputEvent;
+/// The systems that hand the input of a frame to the game; others order themselves against it.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RouteInput;
+
+/// The chat's message field and its lines: arrows and hotkeys stay with the game while they have
+/// the keyboard.
+#[derive(Component)]
+pub struct ChatComposer;
+
+/// Escape closes the front window, Enter confirms it unless the chat sends its text, and the
+/// arrows step through its list: none of them may act in the game as well. A window that waits for
+/// a key takes them all, as `editKeybindKeyDown` of OTClient grabs the keyboard.
+pub fn belongs_to_window(
+    guard: &ModalGuard,
+    event: &NormalizedInputEvent,
+    editor: Option<bool>,
+) -> bool {
+    use oteryn_input_actions::{ButtonState, Modifiers};
+    let NormalizedInputEvent::Key {
+        code,
+        state: ButtonState::Pressed,
+        modifiers,
+        ..
+    } = event
+    else {
+        return false;
+    };
+    if editor.is_none() && guard.captures_keys() {
+        return true;
+    }
+    match code.get() {
+        41 => guard.window_open(),
+        40 | 88 => editor != Some(true) && guard.window_open(),
+        81 | 82 => *modifiers == Modifiers::NONE && guard.steps_list(),
+        _ => false,
+    }
+}
+/// Routes every event that is not the pointer's.
+pub fn route_other(
+    owner: &mut HostOwner,
+    focus: &bevy::input_focus::InputFocus,
+    takes_enter: &Query<(), TakesEnter>,
+    event: NormalizedInputEvent,
+    blocked: bool,
+    editor: Option<bool>,
+) {
+    // Enter activates the focused control; it must not open the chat as well.
+    if focus
+        .get()
+        .is_some_and(|entity| takes_enter.contains(entity))
+        && oteryn_client_ui::chat::enter_key(std::slice::from_ref(&event))
+    {
+        return;
+    }
+    route_keyboard(owner, event, blocked, editor);
+}
+/// F10 alone opens and closes the live UI editor, so it must not mute the sound as well.
+#[cfg(any(test, feature = "test-support", feature = "live-ui"))]
+pub fn live_editor_key(event: &NormalizedInputEvent) -> bool {
+    use oteryn_input_actions::{ButtonState, Modifiers};
+    matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, .. }
+        if code.get() == 67 && *modifiers == Modifiers::NONE)
+}
+pub fn route_keyboard(
+    owner: &mut HostOwner,
+    event: NormalizedInputEvent,
+    blocked: bool,
+    editor: Option<bool>,
+) {
+    use oteryn_input_actions::Modifier;
+    if !blocked
+        && editor != Some(false)
+        && owner.play.is_some()
+        && !owner.input_locked()
+        && matches!(&event, NormalizedInputEvent::Key { code, modifiers, state: oteryn_input_actions::ButtonState::Pressed, repeat: false }
+            if code.get() == 55 && *modifiers == oteryn_input_actions::Modifiers::one(Modifier::Control))
+    {
+        owner.view_mode.cycle();
+        return;
+    }
+    // Typing a letter in the chat must not end a held walk, so its key is dropped, not a reset.
+    if !blocked && editor == Some(true) && chat_takes(owner, &event) {
+        return;
+    }
+    owner.route_input(&[event], blocked || editor == Some(false));
+}
+/// Whether the chat field keeps this key press from the game. The field of the reference client
+/// (`console.otui`, `shift-navigation`; `uitextedit.cpp`) takes no arrow without Shift and no
+/// Escape: the character walks, turns and stops while the player writes.
+fn chat_takes(owner: &HostOwner, event: &NormalizedInputEvent) -> bool {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers};
+    let NormalizedInputEvent::Key {
+        code,
+        modifiers,
+        state: ButtonState::Pressed,
+        ..
+    } = event
+    else {
+        return false;
+    };
+    let plain = *modifiers == Modifiers::NONE;
+    let control = *modifiers == Modifiers::one(Modifier::Control);
+    if *code == KeyCode::ESCAPE {
+        // Escape closes an open channel dialog and stops nothing.
+        return !plain
+            || owner
+                .play
+                .as_ref()
+                .is_some_and(|play| play.link.chat_panel().console.dialog.open);
+    }
+    match code.get() {
+        // Shift with Up and Down is the chat's own history; Alt is free for turning.
+        79..=82 => {
+            let turning = *modifiers == Modifiers::one(Modifier::Alt)
+                && owner.settings.preferences.rotation_modifier == "ALT";
+            !(plain || control || turning)
+        }
+        // Ctrl+A clears the field, Ctrl+C, X and V use the clipboard.
+        4 | 6 | 25 | 27 if control => true,
+        58..=69 | 104..=115 => false,
+        _ => {
+            !(modifiers.contains(Modifier::Control)
+                || modifiers.contains(Modifier::Alt)
+                || modifiers.contains(Modifier::Super))
+        }
+    }
+}
+
+/// Ctrl+Alt+Z opens the explored-world overview. Exact modifiers: F10 belongs to
+/// audio mute and Ctrl+Alt+Shift+F10 to notification banners.
+pub(super) fn satellite_key(events: &[NormalizedInputEvent]) -> bool {
+    use oteryn_input_actions::{ButtonState, Modifier, Modifiers};
+    let chord = Modifiers::one(Modifier::Control).with(Modifier::Alt);
+    events.iter().any(|event| {
+        matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false }
+            if code.get() == 29 && *modifiers == chord)
+    })
+}

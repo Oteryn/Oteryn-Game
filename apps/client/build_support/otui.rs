@@ -597,18 +597,20 @@ fn action_styles() -> Result<String, String> {
 }
 
 pub fn emit() -> Result<(), String> {
-    let path = "src/bevy_shell/game_ui/sidebar.otui";
+    let path = "../../apps/client/src/bevy_shell/game_ui/sidebar.otui";
     println!("cargo:rerun-if-changed={path}");
-    println!("cargo:rerun-if-changed=src/bevy_shell/game_ui/cyclopedia_strip.otui");
-    println!("cargo:rerun-if-changed=build_support/otui.rs");
+    println!(
+        "cargo:rerun-if-changed=../../apps/client/src/bevy_shell/game_ui/cyclopedia_strip.otui"
+    );
+    println!("cargo:rerun-if-changed=../../apps/client/build_support/otui.rs");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?);
     println!("cargo:rerun-if-env-changed=OTERYN_OTUI_ROOT");
     let source_path = if let Some(root) = std::env::var_os("OTERYN_OTUI_ROOT") {
         let root = std::path::PathBuf::from(root);
-        let importer = "build_support/import_otui.py";
+        let importer = "../../apps/client/build_support/import_otui.py";
         let target = out.join("otui-import");
         println!("cargo:rerun-if-changed={importer}");
-        println!("cargo:rerun-if-changed=build_support/otui_anchors.py");
+        println!("cargo:rerun-if-changed=../../apps/client/build_support/otui_anchors.py");
         for dir in ["modules", "data/styles"] {
             println!("cargo:rerun-if-changed={}", root.join(dir).display());
         }

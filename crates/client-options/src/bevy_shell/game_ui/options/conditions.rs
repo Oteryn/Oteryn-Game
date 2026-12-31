@@ -1,0 +1,240 @@
+//! Row 158: the HUD page's condition matrix; each condition shows or hides on the HUD above the
+//! character and in the status bar independently, and Up / Down set the order both use.
+use super::*;
+use crate::play::ReferencePreferences;
+use bevy::ui_widgets::Activate;
+
+#[derive(Component)]
+pub struct Toggle {
+    pub key: String,
+    pub hud: bool,
+}
+#[derive(Component, Clone, Copy)]
+pub struct Shift {
+    pub index: usize,
+    pub down: bool,
+}
+
+pub fn visible(p: &ReferencePreferences, key: &str, hud: bool) -> bool {
+    let hidden = if hud {
+        &p.condition_hud_hidden
+    } else {
+        &p.condition_status_hidden
+    };
+    !hidden.iter().any(|value| value == key)
+}
+
+fn line(
+    commands: &mut Commands,
+    parent: Entity,
+    skins: &Skins,
+    label: &str,
+    stripe: bool,
+) -> Entity {
+    let line = commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                min_height: px(20.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                display: Display::Grid,
+                grid_template_columns: vec![
+                    GridTrack::flex(1.),
+                    GridTrack::px(104.),
+                    GridTrack::px(104.),
+                    GridTrack::px(30.),
+                    GridTrack::px(34.),
+                ],
+                column_gap: px(2.),
+                padding: px(3.).horizontal(),
+                ..default()
+            },
+            BackgroundColor(if stripe {
+                Color::srgba(1., 1., 1., 0.07)
+            } else {
+                Color::srgba(0., 0., 0., 0.09)
+            }),
+        ))
+        .id();
+    let text = commands
+        .spawn(source::text(label, source::font(skins.font.clone(), false)))
+        .try_insert((
+            TextLayout::default(),
+            Node {
+                min_width: px(0.),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(line).add_child(text);
+    commands.entity(parent).add_child(line);
+    line
+}
+
+pub fn build(
+    commands: &mut Commands,
+    parent: Entity,
+    skins: &Skins,
+    checks: &CheckSkins,
+    draft: &ReferencePreferences,
+    headers: &[Entity],
+) {
+    let table = commands
+        .spawn((
+            source::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(px(2.)),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(parent).add_child(table);
+    let heading = line(
+        commands,
+        table,
+        skins,
+        widgets::localized("Special Condition"),
+        false,
+    );
+    commands.entity(heading).add_children(headers);
+    let list = commands
+        .spawn((
+            bevy::ui_widgets::ScrollArea,
+            Node {
+                width: percent(100.),
+                height: px(120.),
+                flex_shrink: 0.,
+                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(table).add_child(list);
+    let keys = draft.ordered_condition_keys();
+    let count = keys.len();
+    for (index, key) in keys.into_iter().enumerate() {
+        let bar = line(
+            commands,
+            list,
+            skins,
+            (1..=27)
+                .find(|&icon| oteryn_client_ui::condition_status::icon_key(icon) == key)
+                .map(|icon| oteryn_client_ui::condition_status::icon_label(icon).1)
+                .unwrap_or(&key),
+            index % 2 == 0,
+        );
+        for (hud, column) in [(true, "hud"), (false, "status")] {
+            let shown = visible(draft, &key, hud);
+            let mut node = source::checkbox_row(false);
+            node.justify_content = JustifyContent::Center;
+            node.width = percent(100.);
+            node.height = px(20.);
+            let check = commands
+                .spawn((
+                    source::checkbox(node),
+                    Name::new(format!("hud.conditions.{column}.{key}")),
+                    Toggle {
+                        key: key.clone(),
+                        hud,
+                    },
+                ))
+                .observe(toggle)
+                .id();
+            if shown {
+                commands.entity(check).try_insert(bevy::ui::Checked);
+            }
+            let image = if shown {
+                checks.checked.clone()
+            } else {
+                checks.unchecked.clone()
+            };
+            let indicator = commands.spawn(source::checkbox_indicator(image)).id();
+            commands.entity(check).add_child(indicator);
+            commands.entity(bar).add_child(check);
+        }
+        for (caption, down, width) in [("Up", false, 30.), ("Down", true, 34.)] {
+            let button = section::action(
+                commands,
+                bar,
+                skins,
+                if down { "v" } else { "^" },
+                width,
+                &format!("hud.conditions.order.{index}.{caption}"),
+                false,
+            );
+            commands
+                .entity(button)
+                .try_insert(Shift { index, down })
+                .observe(shift);
+            if (!down && index == 0) || (down && index + 1 == count) {
+                commands
+                    .entity(button)
+                    .try_insert(bevy::ui::InteractionDisabled);
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn toggle(
+    event: On<bevy::ui_widgets::ValueChange<bool>>,
+    toggles: Query<&Toggle>,
+    mut owner: NonSendMut<HostOwner>,
+    state: Res<OptionsState>,
+    guard: ModalGuard,
+    mut commands: Commands,
+    checks: Option<Res<CheckSkins>>,
+    children: Query<&Children>,
+    mut images: Query<&mut ImageNode>,
+) {
+    if !section::editable(&owner, &state, &guard, event.source, Page::Hud) {
+        return;
+    }
+    let Ok(toggle) = toggles.get(event.source) else {
+        return;
+    };
+    owner.edit_preferences(|draft| {
+        draft.set_condition_visible(&toggle.key, toggle.hud, event.value);
+    });
+    // Update in place to keep the current scroll position while editing multiple rows.
+    if event.value {
+        commands.entity(event.source).try_insert(bevy::ui::Checked);
+    } else {
+        commands.entity(event.source).remove::<bevy::ui::Checked>();
+    }
+    if let (Some(checks), Ok(children)) = (checks, children.get(event.source)) {
+        for child in children.iter() {
+            if let Ok(mut image) = images.get_mut(child) {
+                image.image = if event.value {
+                    checks.checked.clone()
+                } else {
+                    checks.unchecked.clone()
+                };
+            }
+        }
+    }
+}
+
+pub fn shift(
+    event: On<Activate>,
+    shifts: Query<&Shift>,
+    mut owner: NonSendMut<HostOwner>,
+    mut state: ResMut<OptionsState>,
+    guard: ModalGuard,
+) {
+    if !section::editable(&owner, &state, &guard, event.entity, Page::Hud) {
+        return;
+    }
+    let Ok(&Shift { index, down }) = shifts.get(event.entity) else {
+        return;
+    };
+    owner.edit_preferences(|draft| {
+        draft.move_special_condition(index, down);
+    });
+    state.revision = state.revision.wrapping_add(1);
+}

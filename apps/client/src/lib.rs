@@ -14,10 +14,12 @@ pub mod hud_error;
 pub mod linux_instance;
 pub mod package_integrity;
 pub mod updater;
-pub mod window_layout;
 #[cfg(all(test, bevy_shell))]
 mod window_tests;
 
+#[cfg(bevy_shell)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_kit::window_layout;
 // The game logic is in `oteryn-client-play`; its modules keep their paths here.
 #[allow(unused_imports)]
 #[cfg(any(test, bevy_shell))]
