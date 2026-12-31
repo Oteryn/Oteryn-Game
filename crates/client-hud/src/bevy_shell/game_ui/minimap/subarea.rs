@@ -15,7 +15,7 @@ pub fn setup(commands: &mut Commands, skins: &Skins, generation: u64) -> Entity 
             tr!("Current area"),
             skins.font.clone(),
         ))
-        .insert(super::UnderMouse)
+        .try_insert(super::UnderMouse)
         .observe(request)
         .id();
     commands
