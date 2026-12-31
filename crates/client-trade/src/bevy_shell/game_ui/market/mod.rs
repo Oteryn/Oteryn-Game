@@ -172,6 +172,16 @@ pub fn project(
         let listed = state.wares.iter().find(|ware| open(ware)).cloned();
         let kept = state.selected.take().filter(open);
         state.selected = listed.or(kept);
+        // The server refused the chosen item: its form never goes to the item that stays open.
+        if let Some(definition) = definition
+            && state
+                .form_item
+                .replace(definition)
+                .is_some_and(|old| old != definition)
+        {
+            state.start_item();
+            state.dirty = false;
+        }
     }
     let key = Key {
         generation,
