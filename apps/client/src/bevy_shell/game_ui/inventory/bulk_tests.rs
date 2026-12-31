@@ -472,8 +472,8 @@ fn item_menu(app: &mut App, handle: u64, write: bool) -> Result {
     app.world_mut().trigger(Activate { entity });
     Ok(())
 }
-impl PlayLink {
-    pub(crate) fn click_bevy_timed_item(self, target: oteryn_session::ItemHandle) -> Result {
+impl crate::window_tests::TimedItemFixture for PlayLink {
+    fn click_bevy_timed_item(self, target: oteryn_session::ItemHandle) -> Result {
         item_menu(&mut inventory_app(self)?, target.get(), false)
     }
 }

@@ -4,14 +4,13 @@ use std::path::Path;
 use syn::{ImplItem, Item, Type};
 
 pub(super) fn validate(root: &Path, entry: &Value) -> Result<(), String> {
-    let native = root.join("apps/client/src");
     symbol(
-        &native,
+        root,
         entry["entry"].as_str().ok_or("native handler entry")?,
         false,
     )?;
     symbol(
-        &native,
+        root,
         entry["test"].as_str().ok_or("native handler test")?,
         true,
     )?;
@@ -25,7 +24,7 @@ pub(super) fn validate_shared_transport(root: &Path, entry: &Value) -> Result<()
                 return Err("native push handler needs pushed messages".into());
             }
             symbol(
-                &root.join("apps/client/src"),
+                root,
                 entry["reducer"].as_str().ok_or("native push reducer")?,
                 false,
             )
@@ -72,7 +71,12 @@ fn symbol(root: &Path, entry: &str, test: bool) -> Result<(), String> {
     if !file.ends_with(".rs") {
         return Err("native entry must name a Rust source".into());
     }
-    let path = safe_path(root, file)?;
+    // The game logic is in client-play; the window code stays in the app.
+    let mut native = root.join("crates/client-play/src");
+    if !native.join(file).is_file() {
+        native = root.join("apps/client/src");
+    }
+    let path = safe_path(&native, file)?;
     let source = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
     let syntax = syn::parse_file(&source).map_err(|error| error.to_string())?;
     let found = if let Some((owner, method)) = name.split_once("::") {
@@ -97,11 +101,21 @@ fn symbol(root: &Path, entry: &str, test: bool) -> Result<(), String> {
         syntax.items.iter().any(|item| {
             matches!(item, Item::Fn(function)
             if function.sig.ident == name
-                && (!test || function.attrs.iter().any(|attr| attr.path().is_ident("test"))))
+                && (!test || function.attrs.iter().any(is_test)))
         })
     };
     if !found {
         return Err(format!("missing native Rust symbol {entry}"));
     }
     Ok(())
+}
+
+/// `#[test]`, or a test of the game logic that `apps/client/src/window_tests` runs when the
+/// client is built with its window.
+fn is_test(attribute: &syn::Attribute) -> bool {
+    attribute.path().is_ident("test")
+        || attribute.path().is_ident("cfg_attr")
+            && attribute.meta.require_list().is_ok_and(|list| {
+                list.tokens.to_string().replace(' ', "") == "not(bevy_shell),test"
+            })
 }

@@ -1,9 +1,7 @@
 //! The resting area icon over an admitted session. It is the one zone the server tells us
 //! about; the wire has no protection or no-logout zone state.
 use super::*;
-use crate::play::feature_0276_condition_status::protocol::test_support::{
-    Error, StatusWindowTest, scenario,
-};
+use crate::window_tests::status_support::{Error, StatusWindowTest, scenario};
 use bevy::time::TimeUpdateStrategy;
 use oteryn_session::{CommandStatus, rest_status::COMMAND_TYPE_REST_STATUS_QUERY};
 use std::time::Duration;

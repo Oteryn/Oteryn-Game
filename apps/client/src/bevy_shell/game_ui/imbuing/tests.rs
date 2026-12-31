@@ -706,8 +706,8 @@ fn imbuing_shrine_only_offers_direct_backpack_items() -> TestResult {
     Ok(())
 }
 
-impl crate::play::PlayLink {
-    pub(crate) fn fixture_activate_bound_imbue_apply(self) -> Result<Self, String> {
+impl crate::window_tests::ImbueFixture for crate::play::PlayLink {
+    fn fixture_activate_bound_imbue_apply(self) -> Result<Self, String> {
         let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
         let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(101, 200), 7, &[])
             .map_err(|error| error.to_string())?;

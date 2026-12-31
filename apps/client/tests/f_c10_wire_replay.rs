@@ -48,7 +48,7 @@ async fn send_join(peer: &mut DuplexStream) -> TestResult {
     .await?;
     // Reuse the recorded spatial and object domains for the mandatory startup state.
     let entry: serde_json::Value = serde_json::from_str(include_str!(
-        "../src/features/0016-quest-log/tests/wire-recorded.json"
+        "../../../crates/client-play/src/features/0016-quest-log/tests/wire-recorded.json"
     ))?;
     let mut core = Vec::new();
     for frame in entry["startup"].as_array().ok_or("startup recording")? {

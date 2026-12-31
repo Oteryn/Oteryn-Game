@@ -26,7 +26,6 @@ mod hud_preview;
 mod input;
 mod live_assets;
 mod local_art;
-pub(crate) use local_art::npc_talk_mark;
 mod login;
 pub(crate) mod maintenance;
 mod owner;

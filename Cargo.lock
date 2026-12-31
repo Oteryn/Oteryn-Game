@@ -4925,6 +4925,7 @@ dependencies = [
  "fs2",
  "oteryn-client-assets",
  "oteryn-client-domain",
+ "oteryn-client-play",
  "oteryn-client-runtime",
  "oteryn-client-simulation",
  "oteryn-client-ui",
@@ -4981,6 +4982,44 @@ name = "oteryn-client-domain"
 version = "0.1.0"
 dependencies = [
  "oteryn-foundation",
+]
+
+[[package]]
+name = "oteryn-client-play"
+version = "0.1.0"
+dependencies = [
+ "bevy_tasks",
+ "oteryn-client-assets",
+ "oteryn-client-domain",
+ "oteryn-client-runtime",
+ "oteryn-client-simulation",
+ "oteryn-client-ui",
+ "oteryn-error-codes",
+ "oteryn-foundation",
+ "oteryn-identity",
+ "oteryn-input-actions",
+ "oteryn-input-platform",
+ "oteryn-platform-client",
+ "oteryn-platform-contracts",
+ "oteryn-protocol-oteryn",
+ "oteryn-renderer",
+ "oteryn-session",
+ "oteryn-session-tcp",
+ "proptest",
+ "rcgen",
+ "rodio",
+ "rustix 1.1.7",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "url",
+ "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]

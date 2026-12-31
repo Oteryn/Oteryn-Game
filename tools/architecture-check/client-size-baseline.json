@@ -4,17 +4,17 @@
     "bytes": 19458,
     "central_registrations": 0
   },
-  "apps/client/src/input.rs": {
+  "crates/client-play/src/input.rs": {
     "lines": 702,
     "bytes": 26175,
     "central_registrations": 0
   },
-  "apps/client/src/play.rs": {
-    "lines": 180,
-    "bytes": 6859,
+  "crates/client-play/src/play.rs": {
+    "lines": 194,
+    "bytes": 7572,
     "central_registrations": 0
   },
-  "apps/client/src/scene.rs": {
+  "crates/client-play/src/scene.rs": {
     "lines": 416,
     "bytes": 14929,
     "central_registrations": 0
@@ -24,7 +24,7 @@
     "bytes": 15331,
     "central_registrations": 0
   },
-  "apps/client/src/world.rs": {
+  "crates/client-play/src/world.rs": {
     "lines": 816,
     "bytes": 33572,
     "central_registrations": 0

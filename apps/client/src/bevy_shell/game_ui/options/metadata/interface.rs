@@ -400,8 +400,8 @@ pub(super) const ACTION_BARS: [Row; 26] = [
 ];
 
 #[cfg(test)]
-impl crate::play::SettingsState {
-    pub(crate) fn apply_three_rows_checkbox_for_test(
+impl crate::window_tests::ThreeRowsFixture for crate::play::SettingsState {
+    fn apply_three_rows_checkbox_for_test(
         &mut self,
         enabled: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {

@@ -55,10 +55,11 @@ fn run() -> Result<(), String> {
                 .as_str()
                 .and_then(|symbol| symbol.split_once("::"))
             {
-                println!(
-                    "cargo:rerun-if-changed={}",
-                    root.join("apps/client/src").join(file).display()
-                );
+                let mut source = root.join("crates/client-play/src").join(file);
+                if !source.is_file() {
+                    source = root.join("apps/client/src").join(file);
+                }
+                println!("cargo:rerun-if-changed={}", source.display());
             }
         }
     }

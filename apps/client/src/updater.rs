@@ -3,9 +3,9 @@ mod install;
 mod launcher;
 mod login;
 pub use install::verify_archive;
+pub use login::install_login_update;
 #[cfg(windows)]
 pub use login::login_update_requested;
-pub(crate) use login::start_login_update;
 use oteryn_platform_client::native_login::ReleaseIdentity;
 use oteryn_platform_client::updates::{UpdateClient, UpdateConfig, UpdateError};
 use std::{

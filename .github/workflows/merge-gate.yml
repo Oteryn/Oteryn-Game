@@ -1608,7 +1608,7 @@ jobs:
       - name: Unit-test the native client game UI (bevy-shell)
         env:
           LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
-        run: cargo +1.100.1 nextest run --locked -p oteryn-client --features bevy-shell --lib --no-tests=pass --no-fail-fast < /dev/null
+        run: cargo +1.100.1 nextest run --locked -p oteryn-client -p oteryn-client-play --features bevy-shell --lib --no-tests=pass --no-fail-fast < /dev/null
 
       # Draws the real game window and fails when the map or the player is not visible. The
       # library run above skips it, because it has no display and no asset path.

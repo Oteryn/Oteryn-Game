@@ -52,6 +52,7 @@ members = [
     "crates/error-codes",
     "crates/task-supervisor",
     "crates/ntp-clock",
+    "crates/client-play",
     "crates/client-runtime",
     "crates/client-ui",
     "crates/client-ui-bevy",

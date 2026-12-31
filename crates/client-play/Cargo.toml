@@ -1,0 +1,98 @@
+[package]
+name = "oteryn-client-play"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.oteryn]
+category = "client-play"
+release-role = "production"
+
+[features]
+# Selects the logic of the window host (`cfg(bevy_shell)`). `bevy_tasks` is only the pool of I/O
+# threads that this logic shares with the host; no other Bevy crate belongs here.
+bevy-shell = ["dep:bevy_tasks", "dep:rodio", "dep:tracing"]
+e2e-automation = []
+live-ui = ["bevy-shell"]
+# Fixtures for the tests of `oteryn-client`; never on in a player build.
+test-support = [
+    "dep:oteryn-protocol-oteryn",
+    "dep:proptest",
+    "dep:rcgen",
+    "dep:tokio-rustls",
+    "oteryn-client-assets/test-support",
+    "oteryn-session/test-support",
+    "tokio/test-util",
+]
+
+[dependencies]
+oteryn-client-assets = { version = "=0.1.0", path = "../client-assets" }
+oteryn-client-domain = { version = "=0.1.0", path = "../client-domain" }
+oteryn-client-runtime = { version = "=0.1.0", path = "../client-runtime" }
+oteryn-client-simulation = { version = "=0.1.0", path = "../client-simulation" }
+oteryn-client-ui = { version = "=0.1.0", path = "../client-ui" }
+oteryn-error-codes = { version = "=0.1.0", path = "../error-codes" }
+oteryn-foundation = { version = "=0.1.0", path = "../foundation" }
+oteryn-identity = { version = "=0.1.0", path = "../identity" }
+oteryn-input-actions = { version = "=0.1.0", path = "../input-actions" }
+oteryn-input-platform = { version = "=0.1.0", path = "../input-platform" }
+oteryn-platform-client = { version = "=0.1.0", path = "../platform-client" }
+oteryn-platform-contracts = { version = "=0.1.0", path = "../platform-contracts" }
+oteryn-renderer = { version = "=0.1.0", path = "../renderer" }
+oteryn-session = { version = "=0.1.0", path = "../session" }
+oteryn-session-tcp = { version = "=0.1.0", path = "../session-tcp" }
+rodio = { version = "=0.21.1", optional = true, default-features = false, features = ["playback", "vorbis", "wav"] }
+rustls.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+tempfile = "=3.27.0"
+url = "=2.5.9"
+zip = { version = "=9.10.1", default-features = false, features = ["deflate"] }
+tracing = { version = "=0.1.44", default-features = false, features = ["std"], optional = true }
+bevy_tasks = { version = "=0.20.1", optional = true, default-features = false, features = ["multi_threaded"] }
+proptest = { version = "=1.12.0", default-features = false, features = ["std"], optional = true }
+oteryn-protocol-oteryn = { version = "=0.1.0", path = "../protocol-oteryn", optional = true }
+rcgen = { workspace = true, optional = true }
+tokio-rustls = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["process"] }
+
+[target.'cfg(windows)'.dependencies]
+bevy_tasks = { version = "=0.20.1", default-features = false, features = ["multi_threaded"] }
+rodio = { version = "=0.21.1", default-features = false, features = ["playback", "vorbis", "wav"] }
+tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Credentials", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+oteryn-client-assets = { version = "=0.1.0", path = "../client-assets", features = ["test-support"] }
+oteryn-protocol-oteryn = { version = "=0.1.0", path = "../protocol-oteryn" }
+oteryn-session = { version = "=0.1.0", path = "../session", features = ["test-support"] }
+rcgen.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tokio-rustls.workspace = true
+
+[build-dependencies]
+oteryn-client-assets = { version = "=0.1.0", path = "../client-assets" }
+serde_json.workspace = true
+
+# The workspace lints with one change: `unsafe_code` is `deny` instead of `forbid`, so the
+# Windows mutex FFI in `src/win_mutex.rs` alone can allow it (CP D901).
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"

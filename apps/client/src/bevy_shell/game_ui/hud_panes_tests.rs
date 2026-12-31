@@ -672,9 +672,7 @@ fn c2d_dock_reset_completes_after_frame_releases_lock() -> TestResult {
     Ok(())
 }
 
-use crate::play::feature_0276_condition_status::protocol::test_support::{
-    Error as StatusTestError, StatusWindowTest, scenario,
-};
+use crate::window_tests::status_support::{Error as StatusTestError, StatusWindowTest, scenario};
 
 impl StatusWindowTest {
     pub(crate) fn app(link: crate::play::PlayLink, compact: bool) -> Result<App, StatusTestError> {

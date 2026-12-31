@@ -119,6 +119,7 @@ pub(super) fn build_app(
     hints::install(&mut app);
     local_art::skin::install(&mut app);
     login::install(&mut app);
+    crate::play::set_npc_mark(local_art::npc_talk_mark);
     scene::picture::install(&mut app);
     scene::smooth::install(&mut app);
     preview_selection::install(&mut app);

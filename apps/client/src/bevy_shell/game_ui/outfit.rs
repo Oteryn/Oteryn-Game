@@ -924,7 +924,7 @@ fn project(
     state.playback.invalidate();
     state.rendered = Some((generation, panel));
 }
-#[path = "../../features/0025-appearance/preview.rs"]
+#[path = "../../../../../crates/client-play/src/features/0025-appearance/preview.rs"]
 pub(super) mod preview;
 #[cfg(test)]
 mod tests;

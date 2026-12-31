@@ -162,8 +162,8 @@ fn texts(app: &mut App) -> Vec<String> {
         .map(|text| text.0.clone())
         .collect()
 }
-impl crate::play::PlayLink {
-    pub(crate) fn test_proficiency_open_text(self) -> std::result::Result<Vec<String>, String> {
+impl crate::window_tests::ProficiencyTextFixture for crate::play::PlayLink {
+    fn test_proficiency_open_text(self) -> std::result::Result<Vec<String>, String> {
         let mut app = shell(self).map_err(|error| error.to_string())?;
         app.update();
         {
