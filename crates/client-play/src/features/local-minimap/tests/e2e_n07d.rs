@@ -220,10 +220,10 @@ fn replay() -> Result<(), Error> {
     minimap.observe(&map);
     assert_eq!(minimap.cells, remembered);
 
-    // The tracked view is centred on the server-reported position; 60, 48 is its middle pixel.
+    // The tracked view is centred on the server-reported position; 60, 56 is its middle pixel.
     let floor = i16::try_from(floor)?;
     minimap.follow(x, y, floor);
-    assert_eq!(minimap.position(60, 48), Some((x, y, floor)));
+    assert_eq!(minimap.position(60, 56), Some((x, y, floor)));
 
     // Markers are edited at that position; an invalid edit leaves them unchanged.
     minimap.edit_marker(x, y, floor, "Depot".into(), 2)?;

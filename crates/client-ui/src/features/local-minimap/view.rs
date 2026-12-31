@@ -2,7 +2,7 @@
 use oteryn_renderer::{BatchError, TileCoord, TileView};
 
 pub const COLUMNS: u32 = 31;
-pub const ROWS: u32 = 25;
+pub const ROWS: u32 = 29;
 pub const TILE_PX: u32 = 4;
 
 /// The size of the drawn map in pixels.
@@ -154,18 +154,18 @@ mod tests {
     #[test]
     fn center_edges_and_invalid_coordinates() {
         let own = TileCoord::new(100, 200);
-        assert_eq!(click(own, 62.0, 50.0), Some(own));
-        assert_eq!(click(own, 0.0, 0.0), Some(TileCoord::new(85, 188)));
+        assert_eq!(click(own, 62.0, 58.0), Some(own));
+        assert_eq!(click(own, 0.0, 0.0), Some(TileCoord::new(85, 186)));
         for (x, y) in [
             (124.0, 0.0),
-            (0.0, 100.0),
+            (0.0, 116.0),
             (-0.01, 0.0),
             (f64::NAN, 0.0),
             (f64::INFINITY, 0.0),
         ] {
             assert_eq!(click(own, x, y), None);
         }
-        assert_eq!(click(TileCoord::new(i32::MAX, 0), 66.0, 50.0), None);
-        assert_eq!(click(TileCoord::new(i32::MIN, 0), 58.0, 50.0), None);
+        assert_eq!(click(TileCoord::new(i32::MAX, 0), 66.0, 58.0), None);
+        assert_eq!(click(TileCoord::new(i32::MIN, 0), 58.0, 58.0), None);
     }
 }

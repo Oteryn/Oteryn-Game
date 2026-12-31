@@ -118,7 +118,7 @@ fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
                             .iter()
                             .filter(|q| minimap_quad(q.size))
                             .count(),
-                        31 * 25 + 2 // Light cells and the two bars of the player's cross; the live item has no duplicate target-marker glyph.
+                        31 * 29 + 2 // Light cells and the two bars of the player's cross; the live item has no duplicate target-marker glyph.
                     );
                     let (link, commands, outbox) = play_channel();
                     let (send, incoming) = mpsc::unbounded_channel();
@@ -186,7 +186,7 @@ fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
                                 .iter()
                                 .filter(|q| minimap_quad(q.size))
                                 .count(),
-                            31 * 25 + 2
+                            31 * 29 + 2
                         );
                         if revision == 2 {
                             // A plain click walks there and selects nothing on the ground.

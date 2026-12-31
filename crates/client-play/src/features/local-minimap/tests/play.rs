@@ -4,11 +4,11 @@ use super::*;
 fn minimap_click_is_centered_consumed_and_queued_on_current_floor() -> Result<(), BatchError> {
     let mut play = minimap_view()?;
     play.set_live_map(&snapshot(100))?;
-    assert!(play.minimap_click(62.0, 50.0));
+    assert!(play.minimap_click(62.0, 58.0));
     assert!(play.inputs.is_empty());
-    assert!(!play.minimap_click(124.0, 0.0));
+    assert!(!play.minimap_click(124.0, 8.0));
     play.apply(&moved_to(101, 202, 6))?;
-    assert!(play.minimap_click(66.0, 50.0));
+    assert!(play.minimap_click(66.0, 58.0));
     assert_eq!(
         play.inputs.pop_front(),
         Some(Input::TargetWalk(ActorPosition {
@@ -20,7 +20,7 @@ fn minimap_click_is_centered_consumed_and_queued_on_current_floor() -> Result<()
     let mut prefs = play.preferences().clone();
     prefs.visible_panels.retain(|p| p != "minimap");
     assert!(play.set_preferences(prefs).is_ok());
-    assert!(!play.minimap_click(62.0, 50.0));
+    assert!(!play.minimap_click(62.0, 58.0));
     assert!(mini(&play).is_empty());
     Ok(())
 }
@@ -42,7 +42,7 @@ fn zoomed_minimap_with_marks() -> Result<PlayView, Box<dyn std::error::Error>> {
 fn minimap_mark_click_walks_to_the_last_drawn_overlapping_mark()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut play = zoomed_minimap_with_marks()?;
-    assert!(play.minimap_click(63.5, 49.5));
+    assert!(play.minimap_click(63.5, 57.5));
     assert_eq!(
         play.inputs.pop_front(),
         Some(Input::TargetWalk(ActorPosition {
@@ -56,7 +56,7 @@ fn minimap_mark_click_walks_to_the_last_drawn_overlapping_mark()
     let colors_at = |x| {
         quads
             .iter()
-            .filter(|quad| quad.position == [x, 49.] && quad.size == [1.; 2])
+            .filter(|quad| quad.position == [x, 57.] && quad.size == [1.; 2])
             .map(|quad| quad.uv)
             .collect::<Vec<_>>()
     };
@@ -73,8 +73,8 @@ fn minimap_mark_click_walks_to_the_last_drawn_overlapping_mark()
 fn minimap_mark_click_passes_through_a_transparent_top_mark()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut play = zoomed_minimap_with_marks()?;
-    // The red icon starts at (61, 48) and the green icon starts at (62, 48).
-    assert!(play.minimap_click(62.5, 48.5));
+    // The red icon starts at (61, 56) and the green icon starts at (62, 56).
+    assert!(play.minimap_click(62.5, 56.5));
     assert_eq!(
         play.inputs.pop_front(),
         Some(Input::TargetWalk(ActorPosition {
@@ -91,7 +91,7 @@ fn minimap_mark_click_uses_the_tile_projection_on_an_empty_pixel()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut play = zoomed_minimap_with_marks()?;
     // Adjacent opaque and transparent pixels in the same projected map cell.
-    assert!(play.minimap_click(64.5, 48.5));
+    assert!(play.minimap_click(64.5, 56.5));
     assert_eq!(
         play.inputs.pop_front(),
         Some(Input::TargetWalk(ActorPosition {
@@ -100,7 +100,7 @@ fn minimap_mark_click_uses_the_tile_projection_on_an_empty_pixel()
             floor: 7
         }))
     );
-    assert!(play.minimap_click(65.5, 48.5));
+    assert!(play.minimap_click(65.5, 56.5));
     assert_eq!(
         play.inputs.pop_front(),
         Some(Input::TargetWalk(ActorPosition {
@@ -116,7 +116,7 @@ fn minimap_mark_click_uses_the_tile_projection_on_an_empty_pixel()
 fn minimap_mark_click_hits_the_icon_edge_in_the_next_cell_when_zoomed_out()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut play = zoomed_minimap_with_marks()?;
-    assert!(play.minimap_click(65.5, 49.5));
+    assert!(play.minimap_click(65.5, 57.5));
     assert_eq!(
         play.inputs.pop_front(),
         Some(Input::TargetWalk(ActorPosition {
@@ -152,10 +152,10 @@ fn minimap_projects_live_tiles_creatures_floor_changes_and_reset() -> Result<(),
         assert_eq!(range.len(), base.len());
         assert_eq!(&play.scene().sprites().instances()[range], base.as_slice());
     }
-    assert_eq!(base.len(), 31 * 25 + 3);
+    assert_eq!(base.len(), 31 * 29 + 3);
     assert!(
         base.iter()
-            .any(|q| q.size == [6.0, 2.0] && q.position == [59.0, 49.0])
+            .any(|q| q.size == [6.0, 2.0] && q.position == [59.0, 57.0])
     ); // Background, one received tile, the two bars of the own cross.
     let creature = WorldSpatialEntity {
         motion: None,
@@ -186,7 +186,7 @@ fn minimap_projects_live_tiles_creatures_floor_changes_and_reset() -> Result<(),
     let projected = mini(&play);
     assert_eq!(projected.len(), base.len() + 1);
     assert!(projected.iter().any(|q| {
-        q.position == [68.0, 48.0]
+        q.position == [68.0, 56.0]
             && q.uv
                 == play
                     .scene()
@@ -196,7 +196,7 @@ fn minimap_projects_live_tiles_creatures_floor_changes_and_reset() -> Result<(),
     }));
     play.apply(&moved_to(101, 200, 7))?;
     assert!(mini(&play).iter().any(|q| {
-        q.position == [64.0, 48.0]
+        q.position == [64.0, 56.0]
             && q.uv
                 == play
                     .scene()
@@ -205,13 +205,13 @@ fn minimap_projects_live_tiles_creatures_floor_changes_and_reset() -> Result<(),
                     .unwrap_or_default()
     }));
     play.apply(&moved_to(101, 200, 6))?;
-    assert_eq!(mini(&play).len(), 31 * 25 + 3); // Above-floor creature, no surface terrain.
+    assert_eq!(mini(&play).len(), 31 * 29 + 3); // Above-floor creature, no surface terrain.
     play.apply(&moved_to(101, 200, 7))?;
-    assert_eq!(mini(&play).len(), 31 * 25 + 4); // The creature and remembered terrain remain.
+    assert_eq!(mini(&play).len(), 31 * 29 + 4); // The creature and remembered terrain remain.
     let mut empty = map;
     empty.tiles.clear();
     play.set_live_map(&empty)?;
-    assert_eq!(mini(&play).len(), 31 * 25 + 3); // The player and creature remain.
+    assert_eq!(mini(&play).len(), 31 * 29 + 3); // The player and creature remain.
     Ok(())
 }
 
@@ -293,7 +293,7 @@ fn minimap_autowalk_obeys_capability_gate() -> Result<(), BatchError> {
         play.set_live_map(&snapshot(100))?;
         let (link, mut commands, outbox) = play_channel();
         outbox.target_walk_initialize(selected);
-        assert!(play.minimap_click(66.0, 50.0));
+        assert!(play.minimap_click(66.0, 58.0));
         assert_eq!(play.tick(&link), Ok(()));
         if selected {
             assert_eq!(
@@ -404,11 +404,11 @@ fn persistent_minimap_pan_zoom_and_floor_selection_share_the_click_projection()
         map.floor = 6;
     }
     play.rebuild()?;
-    assert!(play.minimap_click(66.0, 50.0));
+    assert!(play.minimap_click(66.0, 58.0));
     assert!(play.inputs.is_empty()); // Browsing another floor never sends a walking command.
     crate::play::feature_local_minimap::state::lock(&play.minimap).floor = 7;
     play.rebuild()?;
-    assert!(play.minimap_click(66.0, 50.0));
+    assert!(play.minimap_click(66.0, 58.0));
     assert_eq!(
         play.inputs.pop_front(),
         Some(Input::TargetWalk(ActorPosition {
@@ -545,7 +545,7 @@ fn minimap_edge_clicks_never_queue_out_of_world_navigation() -> Result<(), Batch
         map.y = 0;
         map.zoom = 1;
     }
-    assert!(play.minimap_click(58.0, 50.0));
+    assert!(play.minimap_click(58.0, 58.0));
     assert!(play.inputs.is_empty());
     // A minimap click walks at most 250 tiles: the player stands near the other edge.
     play.apply(&moved_to(65_400, 65_400, 7))?;
@@ -554,10 +554,10 @@ fn minimap_edge_clicks_never_queue_out_of_world_navigation() -> Result<(), Batch
         map.x = 65_535;
         map.y = 65_535;
     }
-    assert!(play.minimap_click(66.0, 50.0));
+    assert!(play.minimap_click(66.0, 58.0));
     assert!(play.inputs.is_empty());
     crate::play::feature_local_minimap::state::lock(&play.minimap).x = 65_534;
-    assert!(play.minimap_click(66.0, 50.0));
+    assert!(play.minimap_click(66.0, 58.0));
     assert!(play.inputs.is_empty());
     assert_eq!(
         play.steps.long_walk.as_ref().map(|walk| walk.goal()),
@@ -757,22 +757,22 @@ fn remembered_terrain_and_marks_follow_the_browsed_floor() -> Result<(), BatchEr
     play.scene.set_minimap(true, play.minimap.clone(), 7)?;
     let quads = mini(&play);
     assert_eq!(
-        quads.iter().filter(|q| q.position == [60.0, 48.0]).count(),
+        quads.iter().filter(|q| q.position == [60.0, 56.0]).count(),
         1
     );
     assert_eq!(
-        quads.iter().filter(|q| q.position == [64.0, 48.0]).count(),
+        quads.iter().filter(|q| q.position == [64.0, 56.0]).count(),
         3
     );
     crate::play::feature_local_minimap::state::lock(&play.minimap).floor = 7;
     play.scene.set_minimap(true, play.minimap.clone(), 7)?;
     let quads = mini(&play);
     assert_eq!(
-        quads.iter().filter(|q| q.position == [60.0, 48.0]).count(),
+        quads.iter().filter(|q| q.position == [60.0, 56.0]).count(),
         3
     );
     assert_eq!(
-        quads.iter().filter(|q| q.position == [64.0, 48.0]).count(),
+        quads.iter().filter(|q| q.position == [64.0, 56.0]).count(),
         1
     );
     Ok(())
@@ -808,7 +808,7 @@ fn zoomed_cells_retain_exploration_between_sampled_coordinates() -> Result<(), B
         let last = (4 - side) as f32;
         let quads = play.scene.sprites().instances();
         for (left, size) in [(60., side as f32), (64., side as f32), (68., 4.)] {
-            let position = [left + last, 48. + last];
+            let position = [left + last, 56. + last];
             assert_eq!(
                 quads
                     .iter()
@@ -822,7 +822,7 @@ fn zoomed_cells_retain_exploration_between_sampled_coordinates() -> Result<(), B
         assert!(
             !quads
                 .iter()
-                .any(|q| q.position == [60., 52.] && q.size == [side as f32; 2])
+                .any(|q| q.position == [60., 60.] && q.size == [side as f32; 2])
         );
     }
     Ok(())
@@ -834,7 +834,7 @@ fn live_minimap_uses_the_same_palette_cell_at_every_zoom() -> Result<(), BatchEr
     let mut snapshot = snapshot(101);
     snapshot.tiles[0].ground_speed = 100;
     play.set_live_map(&snapshot)?;
-    let at = [64., 48.];
+    let at = [64., 56.];
     let color = mini(&play).into_iter().rfind(|quad| quad.position == at).ok_or(BatchError::InvalidView)?;
     assert_eq!(color.uv[0], color.uv[2]);
     assert_eq!(color.uv[1], color.uv[3]);
@@ -850,7 +850,7 @@ fn live_minimap_uses_the_same_palette_cell_at_every_zoom() -> Result<(), BatchEr
             .sprites()
             .instances()
             .iter()
-            .any(|q| q.uv == color.uv && q.position == [60., 48.])
+            .any(|q| q.uv == color.uv && q.position == [60., 56.])
     );
     // Close to the map the tile is a large square around the same middle.
     crate::play::feature_local_minimap::state::lock(&play.minimap).zoom = -8;
@@ -860,7 +860,7 @@ fn live_minimap_uses_the_same_palette_cell_at_every_zoom() -> Result<(), BatchEr
             .sprites()
             .instances()
             .iter()
-            .any(|q| q.uv == color.uv && q.position == [46., 34.] && q.size == [32.; 2])
+            .any(|q| q.uv == color.uv && q.position == [46., 42.] && q.size == [32.; 2])
     );
     Ok(())
 }

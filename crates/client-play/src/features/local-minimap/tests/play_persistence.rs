@@ -57,13 +57,13 @@ fn live_minimap_reopens_exploration_edits_markers_and_isolates_invalid_world_bin
         map.zoom = 4;
         map.floor = 6;
     }
-    assert!(play.minimap_click(66.0, 50.0));
+    assert!(play.minimap_click(66.0, 58.0));
     assert!(
         play.inputs.is_empty(),
         "browsing floors cannot move the actor"
     );
     lock(&play.minimap).floor = 7;
-    assert!(play.minimap_click(66.0, 50.0));
+    assert!(play.minimap_click(66.0, 58.0));
     assert_eq!(
         play.inputs.pop_front(),
         Some(Input::TargetWalk(ActorPosition {

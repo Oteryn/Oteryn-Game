@@ -23,7 +23,7 @@ const _: () = assert!(
     ((SCENE_COLUMNS + SCAN_MARGIN as u32) * (SCENE_ROWS + SCAN_MARGIN as u32)) as usize
         * (MAX_TILE_DRAWS + 1)
         + MAX_TILE_DRAWS
-        + (31 * 25 * 4 + 1)
+        + (31 * 29 * 4 + 1)
         < MAX_BATCH_QUADS
 );
 

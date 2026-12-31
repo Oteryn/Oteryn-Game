@@ -21,9 +21,9 @@ fn wheel_up(app: &mut App) -> TestResult {
             Location {
                 target: bevy::camera::NormalizedRenderTarget::None {
                     width: 124,
-                    height: 100,
+                    height: 116,
                 },
-                position: Vec2::new(62., 50.),
+                position: Vec2::new(62., 58.),
             },
         ),
         unit: MouseScrollUnit::Line,
@@ -68,10 +68,10 @@ fn the_wheel_zooms_close_enough_to_see_single_tiles() -> TestResult {
     let view = &owner.play.as_ref().ok_or("play")?.view;
     // The player's tile has the 32 pixels in the middle.
     for (x, y, tile) in [
-        (46, 34, (100, 200, 7)),
-        (77, 65, (100, 200, 7)),
-        (78, 34, (101, 200, 7)),
-        (45, 66, (99, 201, 7)),
+        (46, 42, (100, 200, 7)),
+        (77, 73, (100, 200, 7)),
+        (78, 42, (101, 200, 7)),
+        (45, 74, (99, 201, 7)),
     ] {
         assert_eq!(view.minimap_position(x, y), Some(tile));
     }

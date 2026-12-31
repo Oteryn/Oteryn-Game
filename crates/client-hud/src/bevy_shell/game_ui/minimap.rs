@@ -146,7 +146,7 @@ pub fn project(
         ))
         .id();
     // The rendered map keeps its full size, so clicks and drags map 1:1 to camera pixels; the
-    // viewport crops the side columns to the Tibia width.
+    // viewport crops its edges to the size of the original.
     let image = commands
         .spawn((
             MiniImage(generation),
@@ -165,7 +165,8 @@ pub fn project(
             },
             Node {
                 position_type: PositionType::Absolute,
-                left: percent(-CROP / MAP_INNER_WIDTH * 100.),
+                left: percent(-CROP.x / MAP_INNER.x * 100.),
+                top: percent(-CROP.y / MAP_INNER.y * 100.),
                 width: px(SIZE.x as f32),
                 height: px(SIZE.y as f32),
                 ..default()
@@ -340,9 +341,15 @@ use super::otui;
 const VIEWPORT: Vec2 = Vec2::new(otui::MAP_W, otui::MAP_H);
 const ROSE: f32 = otui::ROSE;
 pub const TRACK: f32 = otui::TRACK_H;
-/// The columns cropped from each side of the rendered map to fit the viewport width.
-const MAP_INNER_WIDTH: f32 = VIEWPORT.x - 2. * otui::MAP_BORDER;
-const CROP: f32 = (SIZE.x as f32 - MAP_INNER_WIDTH) / 2.;
+const MAP_INNER: Vec2 = Vec2::new(
+    VIEWPORT.x - 2. * otui::MAP_BORDER,
+    VIEWPORT.y - 2. * otui::MAP_BORDER,
+);
+/// What the viewport crops from each side of the rendered map.
+const CROP: Vec2 = Vec2::new(
+    (SIZE.x as f32 - MAP_INNER.x) / 2.,
+    (SIZE.y as f32 - MAP_INNER.y) / 2.,
+);
 fn navigation_controls(
     commands: &mut Commands,
     skins: &Skins,

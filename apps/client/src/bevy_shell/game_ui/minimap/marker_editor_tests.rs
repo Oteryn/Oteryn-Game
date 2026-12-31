@@ -144,9 +144,9 @@ fn parity_a_minimap_pointer_gestures_use_pointed_camera_position() -> TestResult
         Location {
             target: bevy::camera::NormalizedRenderTarget::None {
                 width: 124,
-                height: 100,
+                height: 116,
             },
-            position: Vec2::new(93., 50.),
+            position: Vec2::new(93., 58.),
         },
     );
     let before = camera(&app)?;
@@ -243,7 +243,7 @@ fn secondary_minimap_cancel_does_not_persist_a_mark() -> TestResult {
             Location {
                 target: bevy::camera::NormalizedRenderTarget::None {
                     width: 124,
-                    height: 100,
+                    height: 116,
                 },
                 position: Vec2::ZERO,
             },
@@ -553,14 +553,14 @@ fn marker_editor_offers_icon_choice() -> TestResult {
 #[test]
 fn secondary_minimap_click_opens_topmost_opaque_mark() -> TestResult {
     let mut app = overlapping_marks(100, 102)?;
-    assert_marker_opened(&mut app, Vec2::new(63., 49.), "Green north", 102)
+    assert_marker_opened(&mut app, Vec2::new(63., 57.), "Green north", 102)
 }
 
 #[test]
 fn secondary_minimap_click_through_transparent_pixel_opens_lower_mark() -> TestResult {
     let mut app = overlapping_marks(101, 103)?;
-    // Pixel (63, 50) is opaque in the red icon and transparent in the green icon.
-    assert_marker_opened(&mut app, Vec2::new(63., 50.), "Red north", 101)
+    // Pixel (63, 58) is opaque in the red icon and transparent in the green icon.
+    assert_marker_opened(&mut app, Vec2::new(63., 58.), "Red north", 101)
 }
 
 fn overlapping_marks(red_x: i32, green_x: i32) -> Result<App, Box<dyn std::error::Error>> {
