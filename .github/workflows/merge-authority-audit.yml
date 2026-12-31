@@ -28,7 +28,7 @@ jobs:
     env:
       EXPECTED_MERGE_GROUP_GATE_BLOB: "dbf34fe463baa032fcc531a986caa205446c60aa"
       EXPECTED_AGENT_GOVERNANCE_BLOB: "42d84c9089cdef928c6cb17268269156c87c0abb"
-      EXPECTED_MERGE_GATE_BLOB: "31c9db9071d242af55117de3cbd754b4298f2585"
+      EXPECTED_MERGE_GATE_BLOB: "64210e064eccba59f46e95c88b61ada30ba14072"
     steps:
       - name: Validate control-plane candidate as inert data
         shell: bash

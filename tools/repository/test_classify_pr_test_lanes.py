@@ -1628,6 +1628,17 @@ def test_client_only_pg_scope(module):
             "manifest_path": f"/repo/crates/gameplay/{suffix}/Cargo.toml",
         })
 
+    client_parts = ("play", "kit", "character", "cyclopedia", "hud", "items", "options", "trade")
+    for part in client_parts:
+        name = "oteryn-client-" + part
+        metadata["workspace_members"].append(name)
+        metadata["packages"].insert(0, {
+            "name": name, "id": name, "dependencies": [],
+            "manifest_path": f"/repo/crates/client-{part}/Cargo.toml",
+        })
+        next(package for package in metadata["packages"] if package["name"] == "oteryn-client")[
+            "dependencies"].append({"name": name, "path": f"/repo/crates/client-{part}"})
+
     def needs_pg(*paths):
         return module.classify(
             [{"filename": path, "status": "modified"} for path in paths],
@@ -1637,6 +1648,9 @@ def test_client_only_pg_scope(module):
 
     client = "apps/client/src/about.rs"
     assert not needs_pg(client)
+    for part in client_parts:
+        assert not needs_pg(f"crates/client-{part}/src/lib.rs"), part
+        assert needs_pg(f"crates/client-{part}/Cargo.toml"), part
     assert needs_pg(client, "apps/game-server/src/lib.rs")
     assert needs_pg("apps/client/Cargo.toml")
     assert needs_pg("apps/client/src/migrations/schema.rs")
