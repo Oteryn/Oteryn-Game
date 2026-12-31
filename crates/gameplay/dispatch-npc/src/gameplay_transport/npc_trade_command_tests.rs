@@ -178,6 +178,37 @@ fn only_a_storage_failure_leaves_the_outcome_unknown() {
 }
 
 #[test]
+fn an_invalid_stored_backpack_refuses_the_trade_and_keeps_the_connection() {
+    for mode in [Mode::Direct, Mode::Packed] {
+        let NpcTradeStep::Refused(refusal) = backpack_unread(
+            ItemTransferError::Unavailable(DurabilityError::InvalidStoredState),
+            mode,
+        ) else {
+            panic!("a permanent refusal keeps the connection open");
+        };
+        assert_eq!(refusal.disposition, NpcIntentDisposition::Rejected);
+    }
+    // A failure that can pass, or whose cause is unknown, keeps its path.
+    for error in [
+        DurabilityError::Unavailable,
+        DurabilityError::RootNotReady,
+        DurabilityError::RootPassDeadlineExceeded,
+    ] {
+        assert!(matches!(
+            backpack_unread(ItemTransferError::Unavailable(error), Mode::Direct),
+            NpcTradeStep::Unknown
+        ));
+    }
+    assert!(matches!(
+        backpack_unread(
+            ItemTransferError::Unavailable(DurabilityError::RootNotReady),
+            Mode::Packed
+        ),
+        NpcTradeStep::Retryable
+    ));
+}
+
+#[test]
 fn a_committed_sell_all_reports_the_units_its_item_burns_sold() {
     let line = |kind, quantity_before, quantity_after| npc_trade::NpcTradeLine {
         kind,

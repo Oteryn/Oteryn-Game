@@ -366,11 +366,7 @@ pub async fn trade<H: NpcHost>(
             Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
         },
         Ok(None) => return Err(Box::new(NpcTradeStep::rejected())),
-        Err(ItemTransferError::Unavailable(error)) => {
-            super::npc_command::host::flag_checkout(error);
-            return Err(Box::new(NpcTradeStep::unavailable(mode)));
-        }
-        Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
+        Err(error) => return Err(Box::new(backpack_unread(error, mode))),
     };
     if (hireling.is_some() && (include_equipped || matches!(mode, Mode::Packed)))
         || !admission.host.trade_physical_service(session)
@@ -814,6 +810,25 @@ async fn refresh_sold_equipment<H: NpcHost>(
         super::npc_command::host::CheckoutOutcome::Failed(error) => error.report(),
     }
     admission.host.mark_equipment_move_refresh(session).await;
+}
+
+/// The step of a trade whose backpack could not be read, before anything was written. An invalid
+/// stored backpack stays invalid on every retry, so the trade is refused and the connection stays
+/// open; any other storage failure keeps the outcome of an unavailable owner.
+fn backpack_unread(error: ItemTransferError, mode: Mode) -> NpcTradeStep {
+    match error {
+        ItemTransferError::Unavailable(
+            error @ crate::durability::DurabilityError::InvalidStoredState,
+        ) => {
+            super::npc_command::host::report_checkout_failure(&error);
+            NpcTradeStep::rejected()
+        }
+        ItemTransferError::Unavailable(error) => {
+            super::npc_command::host::flag_checkout(error);
+            NpcTradeStep::unavailable(mode)
+        }
+        _ => NpcTradeStep::rejected(),
+    }
 }
 
 /// The step of a commit result: any committed outcome is `OK`; a storage failure is unknown; every
