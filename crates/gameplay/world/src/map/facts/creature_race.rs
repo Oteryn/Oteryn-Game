@@ -62,7 +62,7 @@ static RACES: LazyLock<HashMap<Box<[u8]>, CreatureRace>> = LazyLock::new(|| {
     .collect()
 });
 
-pub(super) fn preload() {
+pub(super) fn preload_content() {
     LazyLock::force(&RACES);
 }
 

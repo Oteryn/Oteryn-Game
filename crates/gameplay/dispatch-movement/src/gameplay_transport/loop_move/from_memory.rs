@@ -476,7 +476,8 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             y: to.y.try_into().ok()?,
             floor: to.floor.try_into().ok()?,
         };
-        let ground = self.states.loop_ground.last_read()?;
+        let beside = in_reach(at, (to.x, to.y, to.floor));
+        let ground = self.states.loop_ground.throw_picture(beside)?;
         if hops.is_some()
             || !throw_clear(&ground, map, at, to)
             || map.facts.house_tile(tile)

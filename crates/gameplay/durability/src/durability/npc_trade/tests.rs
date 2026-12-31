@@ -533,7 +533,7 @@ fn furniture_kit(quantity: u32, unit_price: u64) -> (NpcTradeRequest, TypedDefin
 /// furniture is part of the request and of the audit event.
 #[test]
 fn furniture_of_a_shop_is_bought_as_one_kit_for_each_unit() {
-    use crate::durability::npc_trade_audit::{check_npc_trade, decode_npc_trade_envelope};
+    use crate::durability::npc_trade_audit::decode_npc_trade_envelope;
     use crate::foundation::{
         ChannelId, ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration,
     };
@@ -613,8 +613,19 @@ fn furniture_of_a_shop_is_bought_as_one_kit_for_each_unit() {
     }
     let mut empty = message.clone();
     empty.shop_kit_target = Some(audit_definition(&buy.item.definition));
-    for forged in [hireling, bare, empty] {
-        assert!(check_npc_trade(&forged).is_err());
+    // `check_npc_trade` refuses every trade of several items, so the encoder judges these.
+    for (case, forged) in [("hireling", hireling), ("bare", bare), ("empty", empty)] {
+        let encoded = encode_npc_trade_event(
+            NpcTradeEventIdentity {
+                event_id: buy.event_id,
+                transaction_id: buy.transaction_id,
+                occurred_at_unix_ms: buy.occurred_at_unix_ms,
+                server_build_id: SERVER_BUILD_ID,
+            },
+            forged,
+            Type2EventTuple::V1,
+        );
+        assert!(encoded.is_err(), "{case}");
     }
 }
 

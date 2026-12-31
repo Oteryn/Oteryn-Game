@@ -124,11 +124,7 @@ impl MonsterThinkReader for NativeMonsterThinkRead<'_, '_, '_> {
         from: MovementLocalPosition,
         to: MovementLocalPosition,
     ) -> Option<bool> {
-        self.map.read_sight(runtime, from, to).await;
-        self.map
-            .view()
-            .matches(runtime)
-            .then(|| self.map.view().sight(from, to))
+        self.map.loaded_sight(runtime, from, to).await
     }
 }
 impl SummonLocationPolicy for NativeMonsterThinkRead<'_, '_, '_> {
