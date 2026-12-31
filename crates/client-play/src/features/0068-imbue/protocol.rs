@@ -92,8 +92,14 @@ impl ExchangeProjection for ImbueExchange {
                 if (!current || mailbox.logout_pending()) && !different_item {
                     mailbox.imbue.feedback = Some(feedback);
                 }
+                // The read that waits behind this answer takes its text out of the panel at once.
                 #[cfg(bevy_shell)]
-                if !current && (different_item || !mailbox.imbue.open) && !mailbox.terminal_claimed() {
+                if !current
+                    && (different_item
+                        || !mailbox.imbue.open
+                        || mailbox.panel_read_pending(crate::play::activity_scope::PanelRead::Imbue))
+                    && !mailbox.terminal_claimed()
+                {
                     mailbox.window_notice(
                         crate::play::feature_local_text_messages::view::NoticeKind::System,
                         feedback.into(),

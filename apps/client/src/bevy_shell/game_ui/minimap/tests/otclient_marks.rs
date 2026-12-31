@@ -87,11 +87,29 @@ fn a_mark_tells_its_description_and_its_menu_deletes_it() -> ClientResult {
         let mut client = Client::new(SIZES[0], |owner, _| {
             let play = owner.play.as_mut().ok_or("play")?;
             play.view.bind_test_minimap(root.path().to_owned());
-            play.view
-                .navigate_minimap(crate::play::MinimapNavigation::Centre)?;
-            play.view.edit_minimap_marker(PLAYER, "Depot".into(), 9)?;
-            Ok(())
+            Ok(play
+                .view
+                .navigate_minimap(crate::play::MinimapNavigation::Centre)?)
         })?;
+        // A mark is met only on its own shape, so it goes where the pointer stands.
+        client.reach("the minimap", image)?;
+        let map = image(&mut client.app).ok_or("the minimap")?;
+        let cursor = client
+            .app
+            .world()
+            .get::<bevy::ui::RelativeCursorPosition>(map);
+        let point = cursor
+            .and_then(|cursor| cursor.normalized)
+            .ok_or("cursor")?;
+        let pixel = ((point + Vec2::splat(0.5)) * SIZE.as_vec2()).as_ivec2();
+        {
+            let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+            let view = &mut owner.play.as_mut().ok_or("play")?.view;
+            let at = view
+                .minimap_position(pixel.x, pixel.y)
+                .ok_or("no tile under the pointer")?;
+            view.edit_minimap_marker(at, "Depot".into(), 0)?;
+        }
         assert_eq!(client.tooltip_of("the minimap", image)?, "Depot");
         client.player_right_click("the minimap", image)?;
         client.choose("Delete mark")?;

@@ -97,7 +97,7 @@ fn two_clicks_on_a_channel_go_on_to_the_sign_in_page() -> TestResult {
             multi_click_interval: DEADLINE,
             ..default()
         });
-        let sample = button_captioned(&mut client.app, "Veyra").ok_or("no sample world")?;
+        let (sample, _) = client.shown("the sample world", |app| button_captioned(app, "Veyra"))?;
         let disabled = |client: &Client| {
             client
                 .app

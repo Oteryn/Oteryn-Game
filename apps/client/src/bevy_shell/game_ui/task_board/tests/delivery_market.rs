@@ -62,13 +62,31 @@ fn click(app: &mut App, label: &str, button: PointerButton) -> TestResult {
     if button == PointerButton::Secondary && label.starts_with("Item") {
         assert!(
             window_menu(app).is_none(),
-            "the menu of the window opened as well"
+            "the menu of the window opened as well on {}",
+            path(app, entity)
         );
         choose(app, "Show in Market")?;
         // The closed menu fences the window below until its frame ends.
         app.update();
     }
     Ok(())
+}
+
+/// The names from this node up to its window, to tell where a failed click went.
+fn path(app: &App, entity: Entity) -> String {
+    let world = app.world();
+    let mut names = Vec::new();
+    let mut at = Some(entity);
+    while let Some(entity) = at {
+        names.push(format!(
+            "{:?}/{:?}/{}",
+            world.get::<Name>(entity),
+            world.get::<Text>(entity).map(|text| &text.0),
+            world.get::<window_layout::ContentMenu>(entity).is_some()
+        ));
+        at = world.get::<ChildOf>(entity).map(ChildOf::parent);
+    }
+    names.join(" in ")
 }
 
 /// The layer with the menu of the window itself, which another part of the window opens.

@@ -188,6 +188,8 @@ fn the_updates_button_opens_its_window_from_the_login_page() -> TestResult {
                 let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
                 owner.leave("logged out");
                 owner.request_login();
+                // The message about the end of the session covers the page until it is closed.
+                owner.login.form.dismiss_alert();
             }
             client.click("Updates", |app| button(app, Action::Open).ok())?;
             assert!(client.app.world().non_send::<State>().open);

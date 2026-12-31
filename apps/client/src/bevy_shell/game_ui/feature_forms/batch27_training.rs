@@ -42,6 +42,82 @@ fn row(app: &mut App, list: usize, part: &str) -> Option<Entity> {
     })
 }
 
+/// What the character carries and sees at the join: a training weapon and a dummy.
+fn joined() -> TestResult<[Vec<u8>; 3]> {
+    let item = |handle: u64, definition: u32| -> TestResult<_> {
+        Ok(oteryn_session::ItemEntry {
+            appearance_id: 0,
+            handle: handle.try_into()?,
+            item_definition_ref: definition.try_into()?,
+            count: 1.try_into()?,
+            sub_type: 0,
+        })
+    };
+    let inventory = item_view::encode_character_inventory(&item_view::CharacterInventory {
+        main_backpack: Some(item(299, 2854)?),
+        entries: vec![item(300, 28552)?],
+        ..item_view::CharacterInventory::default()
+    })
+    .map_err(fault)?;
+    let container =
+        item_view::encode_open_container(&item_view::OpenContainer::default()).map_err(fault)?;
+    // The map of the join, whose content and place are those of `Server::admit`.
+    let map = encode_world_map_snapshot(&WorldMapViewSnapshot {
+        header: MapViewHeader {
+            content_generation: [17; 32],
+            bundle_digest: [2; 32],
+            reset_epoch: 1,
+            origin: ActorPosition {
+                x: 100,
+                y: 100,
+                floor: 7,
+            },
+            first_visible_floor: 7,
+        },
+        tiles: vec![MapTile {
+            position: ActorPosition {
+                x: 101,
+                y: 100,
+                floor: 7,
+            },
+            items: vec![MapItem {
+                definition: MapDefinition::Item(28558.try_into()?),
+                count: 1,
+                sub_type: 0,
+                origin: MapOrigin::Handle(7.try_into()?),
+                appearance_id: 0,
+            }],
+            more: false,
+            ground_speed: 0,
+        }],
+    })
+    .map_err(fault)?;
+    Ok([inventory, container, map])
+}
+
+fn domains<'a>(inventory: &'a [u8], container: &'a [u8], map: &'a [u8]) -> [DomainSnapshot<'a>; 3] {
+    [
+        DomainSnapshot {
+            domain_id: item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+            revision: 1,
+            snapshot_type: item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
+            payload: inventory,
+        },
+        DomainSnapshot {
+            domain_id: item_view::STATE_DOMAIN_OPEN_CONTAINER,
+            revision: 1,
+            snapshot_type: item_view::SNAPSHOT_TYPE_OPEN_CONTAINER_V1,
+            payload: container,
+        },
+        DomainSnapshot {
+            domain_id: STATE_DOMAIN_WORLD_MAP_VIEW,
+            revision: 1,
+            snapshot_type: SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
+            payload: map,
+        },
+    ]
+}
+
 fn start(played: &mut Played) -> TestResult<ExerciseIntent> {
     played.press("Start")?;
     let payload = played.sent(COMMAND_TYPE_EXERCISE_TRAINING)?;
@@ -54,54 +130,7 @@ fn start(played: &mut Played) -> TestResult<ExerciseIntent> {
 fn a_start_names_weapon_and_dummy_and_a_refused_one_keeps_the_charges() -> TestResult {
     scenario(|| {
         for size in SIZES {
-            let item = |handle: u64, definition: u32| -> TestResult<_> {
-                Ok(oteryn_session::ItemEntry {
-                    appearance_id: 0,
-                    handle: handle.try_into()?,
-                    item_definition_ref: definition.try_into()?,
-                    count: 1.try_into()?,
-                    sub_type: 0,
-                })
-            };
-            let inventory = item_view::encode_character_inventory(&item_view::CharacterInventory {
-                main_backpack: Some(item(299, 2854)?),
-                entries: vec![item(300, 28552)?],
-                ..item_view::CharacterInventory::default()
-            })
-            .map_err(fault)?;
-            let container = item_view::encode_open_container(&item_view::OpenContainer::default())
-                .map_err(fault)?;
-            // The map of the join, whose content and place are those of `Server::admit`.
-            let map = encode_world_map_snapshot(&WorldMapViewSnapshot {
-                header: MapViewHeader {
-                    content_generation: [17; 32],
-                    bundle_digest: [2; 32],
-                    reset_epoch: 1,
-                    origin: ActorPosition {
-                        x: 100,
-                        y: 100,
-                        floor: 7,
-                    },
-                    first_visible_floor: 7,
-                },
-                tiles: vec![MapTile {
-                    position: ActorPosition {
-                        x: 101,
-                        y: 100,
-                        floor: 7,
-                    },
-                    items: vec![MapItem {
-                        definition: MapDefinition::Item(28558.try_into()?),
-                        count: 1,
-                        sub_type: 0,
-                        origin: MapOrigin::Handle(7.try_into()?),
-                        appearance_id: 0,
-                    }],
-                    more: false,
-                    ground_speed: 0,
-                }],
-            })
-            .map_err(fault)?;
+            let [inventory, container, map] = joined()?;
             let mut running = false;
             let mut played = Played::new(
                 size,
@@ -112,26 +141,7 @@ fn a_start_names_weapon_and_dummy_and_a_refused_one_keeps_the_charges() -> TestR
                     21,
                     CAPABILITY_TRAINING_V1,
                 ],
-                &[
-                    DomainSnapshot {
-                        domain_id: item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
-                        revision: 1,
-                        snapshot_type: item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
-                        payload: &inventory,
-                    },
-                    DomainSnapshot {
-                        domain_id: item_view::STATE_DOMAIN_OPEN_CONTAINER,
-                        revision: 1,
-                        snapshot_type: item_view::SNAPSHOT_TYPE_OPEN_CONTAINER_V1,
-                        payload: &container,
-                    },
-                    DomainSnapshot {
-                        domain_id: STATE_DOMAIN_WORLD_MAP_VIEW,
-                        revision: 1,
-                        snapshot_type: SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
-                        payload: &map,
-                    },
-                ],
+                &domains(&inventory, &container, &map),
                 move |kind, _| {
                     if kind != COMMAND_TYPE_EXERCISE_TRAINING {
                         return Ok(Answer::reject(Vec::new()));
@@ -192,6 +202,7 @@ fn the_window_opens_with_the_level_and_the_way_of_each_skill() -> TestResult {
     };
     scenario(|| {
         for size in SIZES {
+            let [inventory, container, map] = joined()?;
             let mut played = Played::new(
                 size,
                 &[
@@ -203,7 +214,7 @@ fn the_window_opens_with_the_level_and_the_way_of_each_skill() -> TestResult {
                     279,
                     wire::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
                 ],
-                &[],
+                &domains(&inventory, &container, &map),
                 move |kind, _| match kind {
                     wire::COMMAND_TYPE_OFFLINE_TRAINING_SKILLS => {
                         let skills = wire::OfflineTrainingSkills {

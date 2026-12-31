@@ -13,7 +13,7 @@ use bevy::{
         tab_navigation::{TabGroup, TabIndex},
     },
     prelude::*,
-    text::{EditableText, TextCursorStyle},
+    text::{EditableText, TextCursorStyle, TextReadWriteMode},
     ui::{Checked, InteractionDisabled},
     ui_widgets::{Activate, ScrollArea, TextInput},
 };
@@ -221,6 +221,13 @@ fn project(
                 .iter()
                 .filter(|(_, control)| control.root == shown.root && control.action.is_some())
                 .map(|(entity, _)| entity);
+            for letter in &shown_widgets.letters {
+                commands.entity(letter).try_insert(if view.pending {
+                    TextReadWriteMode::ReadOnly
+                } else {
+                    TextReadWriteMode::Editable
+                });
+            }
             for entity in buttons.chain(&shown_widgets.letters) {
                 if view.pending {
                     commands.entity(entity).try_insert(InteractionDisabled);

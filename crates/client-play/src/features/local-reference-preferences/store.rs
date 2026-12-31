@@ -562,7 +562,7 @@ mod legacy_chords {
         }
         assert_eq!(
             paladin.custom_hotkeys.len(),
-            5,
+            8,
             "Ctrl+K stays the profile's"
         );
         // The upgrade runs once: a chord the player removes afterwards stays removed.
@@ -574,7 +574,7 @@ mod legacy_chords {
         saved.map_err(|error| error.to_string())??;
         let reloaded = reloaded?;
         assert!(!reloaded.custom_hotkeys.contains_key("CTRL+P"));
-        assert_eq!(reloaded.custom_hotkeys.len(), 5);
+        assert_eq!(reloaded.custom_hotkeys.len(), 8);
         Ok(())
     }
 

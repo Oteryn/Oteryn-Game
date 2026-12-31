@@ -2,7 +2,7 @@
 //! by name from what the character carries and from the objects around the character.
 use super::*;
 use crate::bevy_shell::game_ui::shared::carried_items;
-use bevy::text::LineBreak;
+use bevy::text::{LineBreak, TextReadWriteMode};
 use oteryn_session::ItemEntry;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -277,7 +277,8 @@ fn build_mail(body: &mut Body, page: Entity) {
     // The item's text is still on its way and would replace what the player types.
     letter.try_insert(LetterText);
     if body.target.pending {
-        letter.try_insert(InteractionDisabled);
+        // The keyboard of Bevy asks only the mode of a field, not whether it is disabled.
+        letter.try_insert((InteractionDisabled, TextReadWriteMode::ReadOnly));
     }
     letter.entry::<Node>().and_modify(|mut node| {
         node.height = px(104.);

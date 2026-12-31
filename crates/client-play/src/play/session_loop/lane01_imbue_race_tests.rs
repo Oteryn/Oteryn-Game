@@ -557,7 +557,14 @@ fn rem01c_imbue_without_binding(logout_pending: bool) -> Result<(), Error> {
             1
         );
         let panel = shrine.link.imbue_panel();
-        assert_eq!(panel.feedback, Some("Imbuement confirmed."));
+        // The reopened shrine reads the item again behind the answer.
+        assert!(panel.pending || panel.feedback == Some("Imbuement confirmed."));
+        assert!(
+            shrine
+                .link
+                .terminal_outcomes()
+                .contains("Imbuement confirmed.")
+        );
         assert!(panel.window.is_none());
         shrine.lose(false).await
     })

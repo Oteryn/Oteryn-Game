@@ -2,7 +2,8 @@
 //! time, each after the server confirmed the one before.
 use super::*;
 use oteryn_client_runtime::weapon_proficiency::{
-    COMMAND_TYPE_PROFICIENCY_BROWSE, ProficiencyCatalogueEntry,
+    COMMAND_TYPE_PROFICIENCY_BROWSE, COMMAND_TYPE_WEAPON_PROFICIENCY_STATE,
+    ProficiencyCatalogueEntry,
 };
 use std::collections::BTreeMap;
 #[derive(Default)]
@@ -383,7 +384,10 @@ pub(super) fn switch(link: &crate::play::PlayLink, state: &mut State) -> bool {
             .iter()
             .position(|entry| entry.definition == wanted)
     });
-    let here = panel.weapon == wanted && (panel.shaping.is_some() || !panel.state_selected);
+    // The read of this weapon can already be on its way: a refusal of it is not asked again.
+    let asked = panel.pending && panel.command_kind == COMMAND_TYPE_WEAPON_PROFICIENCY_STATE;
+    let here =
+        panel.weapon == wanted && (panel.shaping.is_some() || !panel.state_selected || asked);
     if panel.pending && !here {
         return false;
     }

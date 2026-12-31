@@ -29,8 +29,9 @@ pub const ZOOMS: [(&str, f32); 5] = [
 ];
 pub(super) const RESET: &str = "Reset window layout";
 
+/// The open menu, with the number of its rows.
 #[derive(Component)]
-pub struct WindowMenu;
+pub struct WindowMenu(usize);
 
 /// The full-window layer that holds the menu of this window. It takes the press that closes the
 /// menu, so the control below stays untouched.
@@ -68,8 +69,8 @@ const BUTTON_WIDTH: f32 = 120.;
 const PADDING: f32 = 4.;
 const GAP: f32 = 2.;
 
-fn bounded(at: Vec2, screen: Vec2) -> Vec2 {
-    let rows = (ZOOMS.len() + 2) as f32;
+fn bounded(at: Vec2, screen: Vec2, rows: usize) -> Vec2 {
+    let rows = rows as f32;
     let size = Vec2::new(BUTTON_WIDTH, rows * 20. + (rows - 1.) * GAP) + 2. * PADDING;
     at.clamp(Vec2::ZERO, (screen - size).max(Vec2::ZERO))
 }
@@ -77,14 +78,14 @@ fn bounded(at: Vec2, screen: Vec2) -> Vec2 {
 pub(super) fn fit_open(
     screens: Query<&Window, With<PrimaryWindow>>,
     scale: Option<Res<UiScale>>,
-    mut menus: Query<&mut Node, With<WindowMenu>>,
+    mut menus: Query<(&mut Node, &WindowMenu)>,
 ) {
     let Some(screen) = viewport(&screens, scale.as_deref()) else {
         return;
     };
-    for mut node in &mut menus {
+    for (mut node, menu) in &mut menus {
         if let (Val::Px(x), Val::Px(y)) = (node.left, node.top) {
-            let at = bounded(Vec2::new(x, y), screen);
+            let at = bounded(Vec2::new(x, y), screen, menu.0);
             if at != Vec2::new(x, y) {
                 node.left = px(at.x);
                 node.top = px(at.y);
@@ -129,8 +130,27 @@ pub fn open(
         return;
     };
     close_all(&mut commands, &menus);
+    // A window without a layout of its own keeps its size, so its menu offers no zoom.
+    let zooms: &[(&'static str, f32)] = if layouts.0.contains_key(window) {
+        &ZOOMS
+    } else {
+        &[]
+    };
+    let entries: Vec<Entry> = zooms
+        .iter()
+        .map(|&(label, zoom)| Entry::Zoom(label, zoom))
+        .chain([Entry::Reset(RESET)])
+        .chain(widgets.iter().flat_map(|widgets| {
+            widgets
+                .entries
+                .iter()
+                .filter(|entry| entry.widget.window_id() == window)
+                .map(|entry| Entry::Lock(!entry.locked))
+        }))
+        .collect();
     let at = event.pointer.position / scale.as_deref().map_or(1., |scale| scale.0);
-    let at = viewport(&screens, scale.as_deref()).map_or(at, |screen| bounded(at, screen));
+    let at = viewport(&screens, scale.as_deref())
+        .map_or(at, |screen| bounded(at, screen, entries.len()));
     let depth = GlobalZIndex(
         std::iter::once(event.entity)
             .chain(parents.iter_ancestors(event.entity))
@@ -155,7 +175,7 @@ pub fn open(
         .id();
     let menu = commands
         .spawn((
-            WindowMenu,
+            WindowMenu(entries.len()),
             ChildOf(layer),
             Name::new("window.menu"),
             GlobalZIndex(depth.0.saturating_add(1)),
@@ -171,23 +191,6 @@ pub fn open(
             },
         ))
         .id();
-    // A window without a layout of its own keeps its size, so its menu offers no zoom.
-    let zooms: &[(&'static str, f32)] = if layouts.0.contains_key(window) {
-        &ZOOMS
-    } else {
-        &[]
-    };
-    let entries = zooms
-        .iter()
-        .map(|&(label, zoom)| Entry::Zoom(label, zoom))
-        .chain([Entry::Reset(RESET)])
-        .chain(widgets.iter().flat_map(|widgets| {
-            widgets
-                .entries
-                .iter()
-                .filter(|entry| entry.widget.window_id() == window)
-                .map(|entry| Entry::Lock(!entry.locked))
-        }));
     for entry in entries {
         let label = match entry {
             Entry::Zoom(label, _) => label.replacen(
