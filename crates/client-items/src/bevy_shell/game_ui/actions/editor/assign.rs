@@ -36,7 +36,7 @@ fn action_label(action: &BarAction) -> String {
         BarAction::Equip { definition, .. } => {
             lfmt!("Equip object {definition}", definition = definition)
         }
-        BarAction::Text { text, .. } => text.clone(),
+        BarAction::Text { text, .. } | BarAction::ParameterSpell { text } => text.clone(),
         BarAction::Passive { .. } => tr!("Passive ability").into(),
         BarAction::Multi { actions } => lfmt!("Multiaction ({} actions)", actions.len()),
     }

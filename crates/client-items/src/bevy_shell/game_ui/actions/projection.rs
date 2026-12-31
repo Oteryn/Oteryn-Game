@@ -615,7 +615,7 @@ fn compact_caption(
             // Unresolved cast indices are not spell names. Don't repeat a slot number.
             continue;
         }
-        if let Some(BarAction::Text { .. }) = action
+        if let Some(BarAction::Text { .. } | BarAction::ParameterSpell { .. }) = action
             && header.is_some()
         {
             line = line

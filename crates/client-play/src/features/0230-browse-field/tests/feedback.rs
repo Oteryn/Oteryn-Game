@@ -136,7 +136,11 @@ impl Field {
     fn moving(&mut self, tile: WorldTilePosition) -> Case {
         self.link
             .browse_field_move(ItemHandle::MIN, ItemMoveDestination::Ground(tile));
-        assert!(self.outbox.fixture_item_move(&self.commands.try_recv()?).is_some());
+        assert!(
+            self.outbox
+                .fixture_item_move(&self.commands.try_recv()?)
+                .is_some()
+        );
         Ok(())
     }
 
@@ -657,7 +661,7 @@ fn browse_walk_away_clears_feedback_on_bar_drain() -> Case {
                         slot: 0,
                         next: 1,
                         scope: mailbox.bar_actions.scope,
-                        edit: mailbox.bar_actions.edit,
+                        action: mailbox.bar_actions.saved.0.get(&0).cloned(),
                         cursor: None,
                     }
                 };

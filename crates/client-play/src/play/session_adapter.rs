@@ -421,31 +421,18 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
             .map(|snapshot| snapshot.payload.clone())
     }
     fn hotkey_equip_items(&self) -> Vec<u32> {
-        let mut items = Vec::new();
-        if let Some(inventory) = self.inventory() {
-            items.extend(
-                inventory
-                    .entries
-                    .iter()
-                    .map(|item| item.item_definition_ref.get()),
-            );
-            items.extend(
-                inventory
-                    .equipment
-                    .iter()
-                    .map(|entry| entry.item.item_definition_ref.get()),
-            );
-        }
-        if let Some(views) = Session::container_views(self) {
-            for view in &views.views {
-                items.extend(
-                    view.entries
-                        .iter()
-                        .map(|item| item.item_definition_ref.get()),
-                );
-            }
-        }
-        items
+        // The server equips only what the character carries.
+        self.inventory()
+            .map(|inventory| {
+                crate::play::feature_local_spell_action_bar::view::carried_in(
+                    inventory,
+                    Session::container_views(self),
+                )
+            })
+            .unwrap_or_default()
+            .iter()
+            .map(|item| item.item_definition_ref.get())
+            .collect()
     }
     fn server_mechanic_selected(&self, capability: u32) -> bool {
         self.is_selected(capability)

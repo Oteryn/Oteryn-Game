@@ -17,6 +17,14 @@ pub(in crate::play) fn send_cast(link: &crate::play::PlayLink, spell: NonZeroU32
     if super::view::activate_extra(link, spell) {
         return;
     }
+    if super::view::spell_waits(link, spell) {
+        return;
+    }
+    cast_bound(link, spell);
+}
+
+/// Casts the learned spell of a slot without a saved action.
+pub(super) fn cast_bound(link: &crate::play::PlayLink, spell: NonZeroU32) {
     use crate::play::mailbox::lock;
     let bound = {
         let mut mailbox = lock(&link.mailbox);

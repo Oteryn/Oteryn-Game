@@ -11,8 +11,8 @@ pub use item_actions::ItemUseMode;
 #[cfg(any(test, feature = "test-support"))]
 pub(in crate::play) use item_actions::editor_items;
 pub(in crate::play) use item_actions::{
-    carried_items, definition_fallback, drink, item_source, item_target, potion, shortcut_cursor,
-    shortcut_rune, used_definition,
+    carried_in, carried_items, definition_fallback, drink, item_source, item_target, potion,
+    shortcut_cursor, shortcut_rune, used_definition,
 };
 #[path = "amount.rs"]
 mod amount;
@@ -29,6 +29,7 @@ mod slot_state;
 use crate::play::PlayView;
 use crate::spell::SPELL_SLOTS;
 pub(crate) use assignments::BarActionsState;
+pub(in crate::play) use assignments::CursorPlace;
 pub(in crate::play) use assignments::ItemCooldownRead;
 #[cfg(any(test, feature = "test-support"))]
 pub(in crate::play) use assignments::activate_shared as activate_extra_shared;
@@ -38,6 +39,7 @@ pub(in crate::play) use assignments::refresh_gift_status;
 pub(in crate::play) use assignments::set_action as set_extra;
 pub use assignments::{BarAction, BarActions, PassiveAbility, SpellAim};
 pub(in crate::play) use assignments::{activate as activate_extra, clear_extra};
+pub(super) use item_cooldowns::spell_waits;
 
 #[cfg(bevy_shell)]
 #[derive(PartialEq, Eq)]
@@ -179,14 +181,7 @@ fn spoken_slot<'a>(
     &'a oteryn_session::spell_catalog::SpellCatalogEntry,
     Option<&'a str>,
 )> {
-    let BarAction::Text {
-        text,
-        send_automatically: true,
-    } = action
-    else {
-        return None;
-    };
-    spoken_spell(text, entries)
+    spoken_spell(action.sent_text()?, entries)
 }
 
 pub(super) fn spoken_spell<'a>(
@@ -283,9 +278,8 @@ impl crate::play::PlayLink {
         {
             return None;
         }
-        Some(BarAction::Text {
+        Some(BarAction::ParameterSpell {
             text: format!("{words} \"{parameter}\""),
-            send_automatically: true,
         })
     }
 }
@@ -306,7 +300,7 @@ fn slot_timer<'a>(
             let entry = item_actions::rune_entry(mailbox, *definition)?;
             (entry.cast_index, entry.cooldown_groups.as_slice())
         }
-        Some(action @ BarAction::Text { .. }) => {
+        Some(action @ (BarAction::Text { .. } | BarAction::ParameterSpell { .. })) => {
             let (entry, _) = spoken_slot(action, entries)?;
             (entry.cast_index, entry.cooldown_groups.as_slice())
         }
@@ -644,30 +638,43 @@ impl PlayView {
     /// Refresh before dispatching hotkeys, using the same target and generation as a world click.
     pub fn observe_bar_pointer(&self, link: &crate::play::PlayLink) {
         use oteryn_client_runtime::world_interaction::{Selection, Target};
-        let cursor = self
+        let tile = self
             .creature_drag
             .pointer
-            .and_then(|(x, y)| self.click_tile(x, y))
-            .map(|tile| {
-                let position = oteryn_session::ActorPosition {
-                    x: tile.x,
-                    y: tile.y,
-                    floor: self.floor,
-                };
-                let target = self
-                    .world_context_target(tile)
-                    .unwrap_or(Target::Position(position));
-                let binding = match self.scene.target_at(tile).and_then(|target| target.item) {
-                    Some(crate::play::GroundItem::Map { header, .. }) => Some((
-                        header.content_generation,
-                        header.bundle_digest,
-                        header.reset_epoch,
-                    )),
-                    _ => None,
-                };
-                (target, Selection { position, binding })
-            });
-        crate::play::mailbox::lock(&link.mailbox).bar_actions.cursor = cursor;
+            .and_then(|(x, y)| self.click_tile(x, y));
+        let place = match tile {
+            Some(tile) if tile == self.own => CursorPlace::Own,
+            Some(tile)
+                if self.live_map
+                    && !self.scene.on_map(tile)
+                    && self.world_context_target(tile).is_none() =>
+            {
+                CursorPlace::OffMap
+            }
+            _ => CursorPlace::Tile,
+        };
+        let cursor = tile.map(|tile| {
+            let position = oteryn_session::ActorPosition {
+                x: tile.x,
+                y: tile.y,
+                floor: self.floor,
+            };
+            let target = self
+                .world_context_target(tile)
+                .unwrap_or(Target::Position(position));
+            let binding = match self.scene.target_at(tile).and_then(|target| target.item) {
+                Some(crate::play::GroundItem::Map { header, .. }) => Some((
+                    header.content_generation,
+                    header.bundle_digest,
+                    header.reset_epoch,
+                )),
+                _ => None,
+            };
+            (target, Selection { position, binding })
+        });
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.bar_actions.cursor = cursor;
+        mailbox.bar_actions.cursor_place = place;
     }
 }
 

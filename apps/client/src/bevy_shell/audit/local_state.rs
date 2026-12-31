@@ -263,6 +263,9 @@ impl From<&BarAction> for ActionIdentity {
             } => Self::Text {
                 send_automatically: *send_automatically,
             },
+            BarAction::ParameterSpell { .. } => Self::Text {
+                send_automatically: true,
+            },
             BarAction::Use {
                 definition,
                 sub_type,

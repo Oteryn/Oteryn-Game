@@ -369,8 +369,7 @@ fn activity_transition_cancels_pending_and_deferred_item_reads()
 }
 
 #[test]
-fn item_cooldown_result_selects_the_spell_fallback()
--> Result<(), Box<dyn std::error::Error>> {
+fn item_cooldown_result_selects_the_spell_fallback() -> Result<(), Box<dyn std::error::Error>> {
     // audit row L13-294
     let (link, mut commands, outbox, mut view, _) = fixture()?;
     view.cast(NonZeroU32::MIN);
@@ -382,7 +381,11 @@ fn item_cooldown_result_selects_the_spell_fallback()
     outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(750)?);
     {
         let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
-        let (received, remaining_ms) = mailbox.bar_actions.item_cooldowns.get_mut(&256).ok_or("cooldown reply")?;
+        let (received, remaining_ms) = mailbox
+            .bar_actions
+            .item_cooldowns
+            .get_mut(&256)
+            .ok_or("cooldown reply")?;
         assert_eq!(*remaining_ms, 750);
         *received = received
             .checked_add(std::time::Duration::from_secs(31_536_000))
@@ -402,8 +405,14 @@ fn item_cooldown_refusal_and_malformed_reply_reach_action_bar_hint()
     use oteryn_session::CommandStatus;
 
     for (status, expected) in [
-        (CommandStatus::Rejected, "Item cooldown query was refused. No action sent."),
-        (CommandStatus::Accepted, "Invalid item cooldown reply. No action sent."),
+        (
+            CommandStatus::Rejected,
+            "Item cooldown query was refused. No action sent.",
+        ),
+        (
+            CommandStatus::Accepted,
+            "Invalid item cooldown reply. No action sent.",
+        ),
     ] {
         let (link, mut commands, outbox, mut view, _) = fixture()?;
         view.cast(NonZeroU32::MIN);
@@ -552,7 +561,10 @@ fn auto_insert_does_not_add_a_spell_the_editor_already_assigned()
         .action_bar
         .auto_insert = true;
     link.spell_slot_labels();
-    let fields = crate::play::mailbox::lock(&link.mailbox).spell_bar.bar.fields();
+    let fields = crate::play::mailbox::lock(&link.mailbox)
+        .spell_bar
+        .bar
+        .fields();
     assert!(!fields.iter().any(|field| field == "71"));
     Ok(())
 }
@@ -646,5 +658,189 @@ fn a_plain_bound_parameter_spell_is_sent_with_the_parameter_command()
         commands.try_recv()?,
         crate::combat_input::PlayCommand::Feature(_)
     ));
+    Ok(())
+}
+
+#[test]
+fn every_quick_press_runs_in_its_order_although_the_bar_scrolls()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::{CombatCommand, PlayCommand};
+    let (link, mut commands, outbox, mut view, original) = fixture()?;
+    let action = crate::play::mailbox::lock(&link.mailbox)
+        .bar_actions
+        .saved
+        .0
+        .get(&0)
+        .cloned()
+        .ok_or("action")?;
+    assert!(link.assign_bar_action(1, action.clone()));
+    assert!(link.assign_bar_action(2, action));
+    assert!(link.assign_bar_action(
+        3,
+        BarAction::Spell {
+            name: "Fallback".into(),
+            words: "fallback".into(),
+            aim: SpellAim::Target,
+        }
+    ));
+    let mut fields = vec![String::new(); 12];
+    fields[4] = "72".into();
+    assert!(link.spell_bar_bind(&fields));
+    crate::play::mailbox::lock(&link.mailbox).bar_actions.cursor = Some((
+        Target::Position(original),
+        Selection {
+            position: original,
+            binding: None,
+        },
+    ));
+    for slot in 1..=5 {
+        link.cast_spell_slot(NonZeroU32::new(slot).ok_or("slot")?);
+    }
+    assert!(link.bar_gesture(crate::play::BarGesture::Scroll { bar: 0, by: 1 }));
+    let mut cast = Vec::new();
+    for _ in 0..10 {
+        while let Ok(command) = commands.try_recv() {
+            match command {
+                PlayCommand::Feature(query) if query.kind == 6147 => {
+                    outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(500)?);
+                }
+                PlayCommand::Combat(CombatCommand::Cast(spell)) => cast.push(spell.get()),
+                other => return Err(format!("unexpected {other:?}").into()),
+            }
+        }
+        view.tick(&link).map_err(|_| "tick")?;
+    }
+    assert_eq!(cast, [71, 71, 71, 71, 72]);
+    Ok(())
+}
+
+#[test]
+fn a_refused_preview_read_keeps_the_press_that_waits_behind_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    let (link, mut commands, outbox, mut view, _) = fixture()?;
+    view.tick(&link).map_err(|_| "preview tick")?;
+    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+    let action = crate::play::mailbox::lock(&link.mailbox)
+        .bar_actions
+        .saved
+        .0
+        .get(&0)
+        .cloned()
+        .ok_or("action")?;
+    assert!(link.assign_bar_action(1, action));
+    link.cast_spell_slot(NonZeroU32::new(2).ok_or("slot")?);
+    let mut refused = result(0)?;
+    refused.status = oteryn_session::CommandStatus::Rejected;
+    refused.payload.clear();
+    outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &refused);
+    view.tick(&link).map_err(|_| "refused tick")?;
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::Feature(query) if query.kind == 6147),
+        "the press lost its own question"
+    );
+    outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(500)?);
+    view.tick(&link).map_err(|_| "answer tick")?;
+    assert!(matches!(commands.try_recv()?, PlayCommand::Combat(_)));
+    Ok(())
+}
+
+#[test]
+fn only_what_the_character_carries_can_be_equipped_by_a_key()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::feature_local_spell_action_bar::view::carried_in;
+    use oteryn_session::container_tree::{ContainerView, ContainerViews};
+    let item = |handle: u64, definition: u32| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(oteryn_session::ItemEntry {
+            appearance_id: 0,
+            handle: handle.try_into()?,
+            item_definition_ref: definition.try_into()?,
+            count: NonZeroU32::MIN,
+            sub_type: 0,
+        })
+    };
+    let view = |view_id, container: u64, entries| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(ContainerView {
+            view_id,
+            container_handle: container.try_into()?,
+            parent_handle: None,
+            capacity: 8,
+            entries,
+            browse: None,
+        })
+    };
+    let inventory = oteryn_session::CharacterInventory {
+        entries: vec![item(1, 100)?],
+        ..Default::default()
+    };
+    let views = ContainerViews {
+        views: vec![
+            view(0, 50, vec![item(51, 300)?])?,
+            view(1, 1, vec![item(2, 200)?])?,
+        ],
+    };
+    let carried: Vec<_> = carried_in(&inventory, Some(&views))
+        .iter()
+        .map(|item| item.item_definition_ref.get())
+        .collect();
+    assert_eq!(
+        carried,
+        [100, 200],
+        "the corpse on the ground is not carried"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_assigned_parameter_spell_is_cast_and_not_told_to_the_open_conversation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_ui::chat::ChannelTab;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.spell_catalog_initialize(
+        true,
+        Some(
+            encode_catalog(&[SpellCatalogEntry {
+                cast_index: 71,
+                name: "Find Person".into(),
+                words: "exiva".into(),
+                level: 1,
+                mana: 1,
+                mana_percent: false,
+                soul: 0,
+                learned: true,
+                available: true,
+                cooldown_groups: vec![],
+                rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
+            }])
+            .map_err(|e| format!("{e:?}"))?,
+        ),
+    )?;
+    let bob = Some(ChannelTab::Conversation("Bob".into()));
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.bar_actions.parameters_selected = true;
+        mailbox.chat.console.current.clone_from(&bob);
+    }
+    assert!(link.assign_bar_action(
+        0,
+        BarAction::ParameterSpell {
+            text: "exiva \"Alice\"".into(),
+        }
+    ));
+    link.cast_spell_slot(NonZeroU32::MIN);
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::Feature(_)
+    ));
+    assert!(commands.try_recv().is_err());
+    assert_eq!(
+        crate::play::mailbox::lock(&link.mailbox)
+            .chat
+            .console
+            .current,
+        bob
+    );
     Ok(())
 }

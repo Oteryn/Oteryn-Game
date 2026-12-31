@@ -146,6 +146,11 @@ pub enum BarAction {
         #[serde(default = "send_by_default")]
         send_automatically: bool,
     },
+    /// A spell with its parameter, as "Assign Spell" saves it: it is always cast, whereas a text
+    /// goes to the open chat tab.
+    ParameterSpell {
+        text: String,
+    },
     Use {
         definition: NonZeroU32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -157,6 +162,17 @@ pub enum BarAction {
     },
 }
 impl BarAction {
+    /// The words that a press says at once.
+    pub fn sent_text(&self) -> Option<&str> {
+        match self {
+            Self::Text {
+                text,
+                send_automatically: true,
+            }
+            | Self::ParameterSpell { text } => Some(text),
+            _ => None,
+        }
+    }
     pub fn equip_tier_supported(&self, tiered: bool) -> bool {
         tiered || !matches!(self, Self::Equip { upgrade_tier, .. } if *upgrade_tier != 0)
     }
@@ -180,7 +196,7 @@ fn valid_leaf(action: &BarAction) -> bool {
                 && words.len() <= 128
                 && !name.chars().chain(words.chars()).any(char::is_control)
         }
-        BarAction::Text { text, .. } => {
+        BarAction::Text { text, .. } | BarAction::ParameterSpell { text } => {
             !text.trim().is_empty() && text.len() <= 1020 && !text.contains('\0')
         }
         BarAction::Equip { upgrade_tier, .. } => *upgrade_tier <= MAX_UPGRADE_TIER,
@@ -195,9 +211,13 @@ fn valid_action(action: &BarAction) -> bool {
     match action {
         BarAction::Multi { actions } => {
             (1..=3).contains(&actions.len())
-                && actions
-                    .iter()
-                    .all(|action| valid_leaf(action) && !matches!(action, BarAction::Text { .. }))
+                && actions.iter().all(|action| {
+                    valid_leaf(action)
+                        && !matches!(
+                            action,
+                            BarAction::Text { .. } | BarAction::ParameterSpell { .. }
+                        )
+                })
         }
         BarAction::ToggleContainer { .. }
         | BarAction::Special { .. }
@@ -208,8 +228,8 @@ fn valid_action(action: &BarAction) -> bool {
 #[derive(Debug)]
 pub(crate) struct ItemCooldownRead {
     pub slot: NonZeroU32,
-    pub action: BarAction,
-    pub edit: u64,
+    /// `None` is the learned spell of a slot without a saved action.
+    pub action: Option<BarAction>,
     pub definitions: Vec<u32>,
     pub activate: bool,
     pub ready: bool,
@@ -217,6 +237,16 @@ pub(crate) struct ItemCooldownRead {
         oteryn_client_runtime::world_interaction::Target,
         oteryn_client_runtime::world_interaction::Selection,
     )>,
+}
+/// What the pointer is on, for the items used at the cursor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CursorPlace {
+    #[default]
+    Tile,
+    /// The tile of the own character, whom the creatures in view leave out.
+    Own,
+    /// No tile: a spell can face it, but no item can be used there.
+    OffMap,
 }
 #[derive(Debug, Default)]
 pub(crate) struct BarActionsState {
@@ -230,7 +260,8 @@ pub(crate) struct BarActionsState {
     pub item_cooldowns_selected: bool,
     pub item_cooldowns: BTreeMap<u32, (std::time::Instant, u64)>,
     pub item_cooldown_read: Option<ItemCooldownRead>,
-    pub deferred_item_read: Option<ItemCooldownRead>,
+    /// The presses that wait behind that read, in the order they were given.
+    pub deferred_presses: std::collections::VecDeque<ItemCooldownRead>,
     pub item_cooldown_rejected: std::collections::BTreeSet<u32>,
     pub layout: super::layout::BarLayout,
     pub keys: super::hotkeys::ActionKeys,
@@ -243,6 +274,7 @@ pub(crate) struct BarActionsState {
         oteryn_client_runtime::world_interaction::Target,
         oteryn_client_runtime::world_interaction::Selection,
     )>,
+    pub cursor_place: CursorPlace,
     pub dirty: bool,
     pub edit: u64,
 }
@@ -409,7 +441,18 @@ fn activate_slot(
         mailbox.spell_bar.feedback = tr!("This world does not support exact upgrade tiers.").into();
         return true;
     }
-    if read_items && super::item_cooldowns::begin(mailbox, commands, slot, &action, true) {
+    // Putting a text into the chat input sends nothing, so it keeps no order.
+    let inserts = matches!(
+        action,
+        BarAction::Text {
+            send_automatically: false,
+            ..
+        }
+    );
+    if read_items
+        && !inserts
+        && super::item_cooldowns::begin(mailbox, commands, slot, &action, true)
+    {
         return true;
     }
     if let BarAction::Multi { actions } = action {
@@ -700,6 +743,12 @@ fn activate_action(
         BarAction::Text { text, .. } => {
             send_text_cast(mailbox, commands, text);
         }
+        BarAction::ParameterSpell { text } => {
+            // Said aloud, whatever chat tab is open: another tab would hand the words to it.
+            let tab = mailbox.chat.console.current.take();
+            send_text_cast(mailbox, commands, text);
+            mailbox.chat.console.current = tab;
+        }
         BarAction::Passive {
             ability: PassiveAbility::GiftOfLife,
         } => {
@@ -756,6 +805,7 @@ pub(in crate::play) fn label(mailbox: &Mailbox, action: &BarAction) -> String {
             "{}: {text}",
             if *send_automatically { "Say" } else { "Insert" }
         ),
+        BarAction::ParameterSpell { text } => format!("Say: {text}"),
         BarAction::Passive { ability } => match ability {
             PassiveAbility::GiftOfLife => gift_status_label(mailbox, false, true),
             PassiveAbility::Unknown => tr!("Unknown").into(),

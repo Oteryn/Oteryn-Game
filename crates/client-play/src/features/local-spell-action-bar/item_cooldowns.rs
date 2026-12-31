@@ -58,61 +58,99 @@ pub(super) fn begin(
     activate: bool,
 ) -> bool {
     let definitions = definitions(mailbox, action);
-    if definitions.is_empty() {
-        return false;
-    }
-    if !mailbox.bar_actions.item_cooldowns_selected {
+    if !definitions.is_empty() && !mailbox.bar_actions.item_cooldowns_selected {
         mailbox.spell_bar.feedback = tr!("Item cooldown data unavailable in this session").into();
         return true;
     }
     let request = ItemCooldownRead {
         slot,
-        action: action.clone(),
-        edit: mailbox.bar_actions.edit,
+        action: Some(action.clone()),
         definitions,
         activate,
         ready: false,
         cursor: mailbox.bar_actions.cursor.clone(),
     };
+    if activate && activation_pending(mailbox) {
+        defer(mailbox, request);
+        return true;
+    }
+    if request.definitions.is_empty() {
+        return false;
+    }
     if let Some(pending) = &mut mailbox.bar_actions.item_cooldown_read {
-        if activate && !pending.activate {
-            if pending.slot == slot && pending.action == *action && pending.edit == request.edit {
-                pending.activate = true;
-                pending.cursor = request.cursor;
-            } else {
-                mailbox.bar_actions.deferred_item_read = Some(request);
-            }
-        } else if activate && pending.slot != slot {
-            // A second press waits for the first one's cooldown read instead of being dropped.
-            mailbox.bar_actions.deferred_item_read = Some(request);
+        if activate && pending.slot == slot && pending.action == request.action {
+            pending.activate = true;
+            pending.cursor = request.cursor;
+        } else if activate {
+            defer(mailbox, request);
         }
     } else {
         send(mailbox, commands, request);
     }
     true
 }
+fn activation_pending(mailbox: &Mailbox) -> bool {
+    let state = &mailbox.bar_actions;
+    state
+        .item_cooldown_read
+        .as_ref()
+        .is_some_and(|read| read.activate)
+        || !state.deferred_presses.is_empty()
+}
+/// A press behind another one waits for its turn. A slot waits once, however often it is pressed.
+fn defer(mailbox: &mut Mailbox, request: ItemCooldownRead) {
+    let state = &mut mailbox.bar_actions;
+    let waits = state
+        .item_cooldown_read
+        .iter()
+        .filter(|read| read.activate)
+        .chain(&state.deferred_presses)
+        .any(|press| press.slot == request.slot);
+    if !waits {
+        state.deferred_presses.push_back(request);
+    }
+}
+/// The press of a slot with a learned spell and no saved action keeps its place as well.
+pub(in crate::play) fn spell_waits(link: &PlayLink, slot: NonZeroU32) -> bool {
+    let mut mailbox = lock(&link.mailbox);
+    if mailbox.world_input_blocked() || !activation_pending(&mailbox) {
+        return false;
+    }
+    let cursor = mailbox.bar_actions.cursor.clone();
+    defer(
+        &mut mailbox,
+        ItemCooldownRead {
+            slot,
+            action: None,
+            definitions: Vec::new(),
+            activate: true,
+            ready: false,
+            cursor,
+        },
+    );
+    true
+}
+/// Whether the slot still holds what was pressed; an edit elsewhere on the bar does not matter.
 fn current(mailbox: &Mailbox, request: &ItemCooldownRead) -> bool {
     !mailbox.world_input_blocked()
-        && request.edit == mailbox.bar_actions.edit
         && mailbox
             .bar_actions
             .saved
             .0
             .get(&(request.slot.get() as usize - 1))
-            == Some(&request.action)
+            == request.action.as_ref()
+}
+fn run(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, request: ItemCooldownRead) {
+    let cursor = std::mem::replace(&mut mailbox.bar_actions.cursor, request.cursor);
+    super::assignments::activate_without_item_read(mailbox, commands, request.slot);
+    mailbox.bar_actions.cursor = cursor;
 }
 impl PlayLink {
     pub(in crate::play) fn bar_item_read_pending(&self) -> bool {
         lock(&self.mailbox).bar_actions.item_cooldown_read.is_some()
     }
     pub(in crate::play) fn bar_activation_pending(&self) -> bool {
-        let mailbox = lock(&self.mailbox);
-        mailbox
-            .bar_actions
-            .item_cooldown_read
-            .as_ref()
-            .is_some_and(|read| read.activate)
-            || mailbox.bar_actions.deferred_item_read.is_some()
+        activation_pending(&lock(&self.mailbox))
     }
     pub(in crate::play) fn pump_bar_item_cooldowns(&self, preview: bool) {
         let mut mailbox = lock(&self.mailbox);
@@ -129,19 +167,23 @@ impl PlayLink {
             && request.activate
             && current(&mailbox, &request)
         {
-            let cursor = std::mem::replace(&mut mailbox.bar_actions.cursor, request.cursor);
-            super::assignments::activate_without_item_read(
-                &mut mailbox,
-                &self.commands,
-                request.slot,
-            );
-            mailbox.bar_actions.cursor = cursor;
+            run(&mut mailbox, &self.commands, request);
         }
-        if let Some(request) = mailbox.bar_actions.deferred_item_read.take() {
-            if current(&mailbox, &request) {
-                send(&mut mailbox, &self.commands, request);
+        while let Some(request) = mailbox.bar_actions.deferred_presses.pop_front() {
+            if !current(&mailbox, &request) {
+                continue;
             }
-            return;
+            if !request.definitions.is_empty() {
+                send(&mut mailbox, &self.commands, request);
+                return;
+            }
+            if request.action.is_some() {
+                run(&mut mailbox, &self.commands, request);
+            } else {
+                drop(mailbox);
+                super::super::input::cast_bound(self, request.slot);
+                mailbox = lock(&self.mailbox);
+            }
         }
         if !preview
             || !mailbox.bar_actions.item_cooldowns_selected

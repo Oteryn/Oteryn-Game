@@ -149,6 +149,13 @@ impl HostOwner {
             .play
             .as_ref()
             .is_some_and(|p| p.link.preference_chat_open());
+        // The blocked route below keeps the loss of the window's focus from the play view.
+        let unfocused = NormalizedInputEvent::FocusChanged { focused: false };
+        if events.contains(&unfocused)
+            && let Some(play) = &mut self.play
+        {
+            play.view.cursor_spell_input(&[unfocused]);
+        }
         // Every reset reaches every stateful router, including releases suppressed by a modal.
         let reset = [NormalizedInputEvent::DeviceLost];
         let events = if blocked || self.input_locked() {
@@ -249,7 +256,14 @@ impl HostOwner {
             self.show_hotkey_options();
             return;
         }
-        if play.link.custom_hotkeys_input(&routed)
+        // The default key a changed one stands for can belong to another slot by now, so only a
+        // key pressed as it is counts here.
+        let pressed: Vec<_> = routed
+            .iter()
+            .filter(|event| controls.contains(event))
+            .cloned()
+            .collect();
+        if play.link.custom_hotkeys_input(&pressed)
             || play.view.target_move_input(&play.link, &routed)
         {
             return;
