@@ -140,6 +140,44 @@ pub(in crate::play) fn shortcut_rune(mailbox: &Mailbox, definition: NonZeroU32) 
             .any(|entry| entry.rune_item == Some(source_id))
 }
 
+/// Whether the character drinks this item.
+pub(in crate::play) fn potion(definition: NonZeroU32) -> bool {
+    const POTION_ITEMS: &[u32] = include!(concat!(env!("OUT_DIR"), "/potion_items.rs"));
+    PreferenceStore::item_source_id(definition)
+        .is_some_and(|id| POTION_ITEMS.binary_search(&id).is_ok())
+}
+
+/// The kind of the item a waiting use names.
+pub(in crate::play) fn used_definition(mailbox: &Mailbox, action: Action) -> Option<NonZeroU32> {
+    match action {
+        Action::UseDefinitionOn(definition) => Some(definition),
+        Action::UseOn(handle) => carried_items(mailbox)
+            .iter()
+            .find(|item| item.handle == handle)
+            .map(|item| item.item_definition_ref),
+        _ => None,
+    }
+}
+
+/// A potion aimed at the own character is drunk: the server knows that as a plain use.
+pub(in crate::play) fn drink(mailbox: &Mailbox, command: Command) -> Command {
+    let own = mailbox.bar_actions.own_actor.map(|own| own.entity);
+    let on_self = matches!(command.target, Target::Creature(entity) if own == Some(entity));
+    if !on_self || !used_definition(mailbox, command.action).is_some_and(potion) {
+        return command;
+    }
+    let target = match command.action {
+        Action::UseOn(handle) => Target::Item(handle),
+        Action::UseDefinitionOn(definition) => Target::Definition(definition),
+        _ => return command,
+    };
+    Command {
+        target,
+        action: Action::Use,
+        selection: None,
+    }
+}
+
 pub(in crate::play) fn definition_fallback(
     mailbox: &Mailbox,
     definition: NonZeroU32,

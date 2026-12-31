@@ -37,6 +37,29 @@ fn mana(outbox: &Outbox, revision: u64, mana: u32) {
     })]);
 }
 
+/// The dots of the veil stay one screen pixel at every size of the bars.
+#[test]
+fn the_veil_of_an_unusable_slot_is_tiled_and_never_stretched() {
+    let mut world = World::new();
+    let shade = world.spawn_empty().id();
+    let mut queue = bevy::ecs::world::CommandQueue::default();
+    let picture = Handle::default();
+    docks::veil(
+        &mut Commands::new(&mut queue, &world),
+        shade,
+        Some(&picture),
+    );
+    queue.apply(&mut world);
+    assert!(world.get::<ImageNode>(shade).is_some_and(|image| matches!(
+        image.image_mode,
+        bevy::ui::widget::NodeImageMode::Tiled {
+            tile_x: true,
+            tile_y: true,
+            stretch_value: 1.,
+        }
+    )));
+}
+
 /// `updateButtonState`: Light Healing costs 20 mana.
 #[test]
 fn a_spell_slot_is_grey_only_while_the_mana_is_too_low() -> TestResult {

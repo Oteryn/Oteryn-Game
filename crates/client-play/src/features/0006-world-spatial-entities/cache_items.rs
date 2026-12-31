@@ -55,9 +55,13 @@ impl PresentationCache {
         })
     }
 
-    pub(super) fn prepare_item(&mut self, key: (u16, u32, u32)) {
+    /// Makes the picture an item of a window shows at `clock_ms`, as `Item::draw` animates every
+    /// item widget.
+    pub(super) fn prepare_item(&mut self, key: (u16, u32, u32), clock_ms: u64) {
         let (appearance_id, count, sub_type) = key;
-        if drawn(&mut self.items, &mut self.store, &key).is_some() {
+        let phase = self.item_phase(appearance_id, clock_ms);
+        if drawn(&mut self.items, &mut self.store, &(key, phase)).is_some() {
+            self.item_phases.insert(key, phase);
             return;
         }
         let Some(assets) = self.assets.clone() else {
@@ -68,19 +72,25 @@ impl PresentationCache {
         let mut placement = oteryn_client_assets::Placement::at(0, 0, 0);
         placement.count = count;
         placement.sub_type = sub_type;
-        let Ok(entry) = index.resolve(sheets, u32::from(appearance_id), placement) else {
+        let Ok(entry) = index.resolve_phase(sheets, u32::from(appearance_id), placement, phase) else {
             return;
         };
         if let Ok(draws) = self.place(sheets, &entry.cells)
             && !draws.is_empty()
         {
-            remember(&mut self.items, &self.store, key, draws);
+            remember(&mut self.items, &self.store, (key, phase), draws);
+            if self.item_phases.len() >= MAX_PRESENTATIONS {
+                let items = &self.items;
+                self.item_phases
+                    .retain(|key, phase| items.contains_key(&(*key, *phase)));
+            }
+            self.item_phases.insert(key, phase);
         }
     }
 
     pub(super) fn item(&self, key: (u16, u32, u32)) -> Option<&[Draw]> {
         self.items
-            .get(&key)
+            .get(&(key, *self.item_phases.get(&key)?))
             .map(|(_, draws)| draws.as_slice())
     }
 }

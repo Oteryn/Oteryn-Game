@@ -1,9 +1,9 @@
 //! Local sounds derived from confirmed protocol events, played from the original recordings.
 use super::SoundChannel;
 use crate::play::{PlayLink, PlayView, mailbox};
-use oteryn_protocol_oteryn::item_view::EquipmentSlot;
 use oteryn_session::{
     ChatLine, ItemMoveDestination, ItemMoveOutcome, ServerMessage, SessionEvent,
+    item_movement::EquipmentSlot,
 };
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiSound {

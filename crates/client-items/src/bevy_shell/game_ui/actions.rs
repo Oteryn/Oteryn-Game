@@ -306,7 +306,7 @@ pub fn setup(
                     )],
                 ))
                 .id();
-            // OTClient draws its dither pattern between the picture and the texts.
+            // The original veil lies between the picture and the texts, inside the slot's edge.
             let grey = commands
                 .spawn((
                     SlotGrey(slot),
@@ -314,8 +314,10 @@ pub fn setup(
                     Pickable::IGNORE,
                     Node {
                         position_type: PositionType::Absolute,
-                        width: percent(100.),
-                        height: percent(100.),
+                        left: px(1.),
+                        right: px(1.),
+                        top: px(1.),
+                        bottom: px(1.),
                         display: Display::None,
                         ..default()
                     },

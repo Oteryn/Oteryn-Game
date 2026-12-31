@@ -266,6 +266,15 @@ impl PlayView {
         true
     }
 
+    /// The own character, for a potion aimed at its tile. The creatures around it leave it out;
+    /// a rune or a tool keeps the tile.
+    fn own_drink(&self, mailbox: &Mailbox, action: Action, tile: TileCoord) -> Option<Target> {
+        use crate::play::feature_local_spell_action_bar::view::{potion, used_definition};
+        let own = mailbox.bar_actions.own_actor?;
+        (tile == self.own && used_definition(mailbox, action).is_some_and(potion))
+            .then_some(Target::Creature(own.entity))
+    }
+
     pub fn use_with_click(&self, tile: TileCoord, link: &PlayLink) -> bool {
         #[cfg(bevy_shell)]
         if link.trade_with_target(|| self.player_trade_context_target(tile)) {
@@ -306,7 +315,8 @@ impl PlayView {
             destroy_field || !mailbox.world_context.rune_targeting && explicitly_selected;
         let target = oteryn_client_ui::item_use::input::destination(
             mailbox.world_context.rune_targeting && !destroy_field,
-            self.world_context_target_for(tile, prefer_item),
+            self.own_drink(&mailbox, action, tile)
+                .or_else(|| self.world_context_target_for(tile, prefer_item)),
             position,
         );
         if matches!(action, Action::UseOn(source) if target == Target::Item(source)) {

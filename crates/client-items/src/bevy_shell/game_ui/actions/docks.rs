@@ -206,13 +206,18 @@ pub(super) fn slot_art(images: &mut Assets<Image>, mut local: Option<ResMut<Loca
     }
 }
 
-/// Lays the player's own veil over a slot instead of the plain shade.
-pub(super) fn veil(commands: &mut Commands, shade: Entity, picture: Option<&Handle<Image>>) {
+/// Lays the player's own veil over a slot instead of the plain shade. Its dots are tiled at one
+/// screen pixel each: stretched to a scale like 125% they blur the picture below.
+pub fn veil(commands: &mut Commands, shade: Entity, picture: Option<&Handle<Image>>) {
     if let Some(picture) = picture {
         commands.entity(shade).try_insert((
             ImageNode {
                 image: picture.clone(),
-                rect: Some(Rect::new(0., 0., SIDE as f32, SIDE as f32)),
+                image_mode: bevy::ui::widget::NodeImageMode::Tiled {
+                    tile_x: true,
+                    tile_y: true,
+                    stretch_value: 1.,
+                },
                 ..default()
             },
             BackgroundColor(Color::NONE),

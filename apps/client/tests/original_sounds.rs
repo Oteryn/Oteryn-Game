@@ -1,6 +1,10 @@
 //! Every sound the game can ask for has an original recording behind it.
-use oteryn_client::play::{Landing, SoundCatalog, UiSound};
-use std::collections::{BTreeMap, BTreeSet};
+#[cfg(windows)]
+use oteryn_client::play::SoundCatalog;
+use oteryn_client::play::{Landing, UiSound};
+use std::collections::BTreeMap;
+#[cfg(windows)]
+use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;

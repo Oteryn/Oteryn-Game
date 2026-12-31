@@ -214,6 +214,7 @@ fn cue(id: u32) -> Playback {
         id,
         source: PresentationSource::Global,
         ambient: true,
+        place: play::SoundPlace::Here,
     })
 }
 
@@ -473,6 +474,7 @@ mod rodio_playback {
                 id: *cue_id,
                 source: PresentationSource::Global,
                 ambient: true,
+                place: play::SoundPlace::Here,
             })
         };
         let settings = AudioSettings::default();

@@ -756,6 +756,8 @@ fn prey_tracker_stays_visible_after_closing_prey() -> TestResult {
         .ok_or("tracker contents")?
         .0;
     assert!(text.contains("dragon") && text.contains("19%") && text.contains("01:01"));
+    // The third slot is locked, so the tracker has no row for it.
+    assert!(named(&mut app, "prey.tracker.value.3").is_err());
     Ok(())
 }
 
