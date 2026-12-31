@@ -72,7 +72,7 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
     };
     prep::declare_seeded(
         "A27.full",
-        "documents,bag,gems,jewellery,key 42,tier two axe and Powerful Strike",
+        "unused time ring, documents,bag,gems,jewellery,key 42,tier two axe and Powerful Strike",
         "test instance details without crafting or quest prerequisites",
     );
     let Some(mut c) = steps
@@ -109,7 +109,8 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
     let Some(()) = steps
         .check("axes-and-letter", 120, async {
             let mut seed = connect_world(scope, 0xa7).await?;
-            let grant = prep::grant_items(&seed, &[(3505, 1), (SOUL, 1), (AXE, 1)]).await;
+            let grant =
+                prep::grant_items(&seed, &[(3090, 1), (3505, 1), (SOUL, 1), (AXE, 1)]).await;
             harness_support::seed_logout(&mut seed).await?;
             grant?;
             wait_character_released(scope, 1).await?;
@@ -136,7 +137,9 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
         ("gem-count", GEM, "You see 7 small emeralds."),
         ("gem-weight", GEM, "They weigh 0.70 oz."),
         ("ring-article", 3007, "You see a crystal ring."),
-        ("empty-slots", SOUL, "Imbuements: (Empty Slot, Empty Slot)."),
+        ("empty-slots", SOUL, "Imbuement slots: 2."),
+        ("charges", 3056, "Maximum charges: 200."),
+        ("unused-duration", 3090, "Full duration: 600 seconds."),
         (
             "strike-time",
             AXE,
@@ -151,17 +154,6 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
     ] {
         steps.check(name, 20, look(&mut c, id, line)).await;
     }
-    steps
-        .check("charges", 20, async {
-            let text = read(&mut c, 3056).await?;
-            require(
-                text.lines()
-                    .next()
-                    .is_some_and(|s| s.ends_with(" that has 200 charges left.")),
-                (3056, "expected 200 charges left", text),
-            )
-        })
-        .await;
     for (name, id, catalogue, label, value) in [
         ("inspect-charges", 3056, false, "Charges", "200/200"),
         ("catalogue-charges", 3056, true, "Charges", "200/200"),
@@ -186,43 +178,46 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
             .await;
     }
     steps.check("transfer-quote", 20, quote(&mut c)).await;
-    let mut recent = Vec::new();
-    for (name, id, text, after) in [
-        ("letter-first", 3505, "A", 3505),
-        ("letter-second", 3505, "B", 3505),
-        ("letter-third", 3505, "C", 3505),
-        ("book-transform", 2816, "Chapter one", 2837),
-    ] {
+    // MAIL0-RL-06 counts successful writes across all documents of this character.
+    let mut first = tokio::time::Instant::now();
+    for (name, text) in [("letter-first", "A"), ("letter-second", "B")] {
         steps
             .check(name, 20, async {
-                let handle = held(&c, id)?;
+                let h = held(&c, 3505)?;
                 let mut seen = Seen::start(&mut c);
-                let sent = tokio::time::Instant::now();
-                full_row_e09::write(&mut c, handle.get(), text.to_owned()).await?;
-                recent.push(sent);
-                let in_window = matches!(name, "letter-first" | "letter-second")
-                    || recent
-                        .iter()
-                        .rev()
-                        .nth(2)
-                        .is_some_and(|t| t.elapsed() < Duration::from_secs(1));
+                if text == "A" {
+                    first = tokio::time::Instant::now();
+                }
+                full_row_e09::write(&mut c, h.get(), text.to_owned()).await?;
                 seen.watch(&mut c, PAUSE).await?;
                 require(
-                    in_window && held(&c, after).is_ok() && (after == id || held(&c, id).is_err()),
-                    (
-                        id,
-                        "expected changed within three-edit second",
-                        after,
-                        &recent,
-                        c.inventory(),
-                        seen,
-                    ),
+                    held(&c, 3505)? == h,
+                    ("expected written letter", text, h, c.inventory(), seen),
                 )
             })
             .await;
     }
     steps
-        .check("letter-signature", 20, inscription(&mut c, 3505, "C", 1999))
+        .check("letter-third", 20, async {
+            use oteryn_protocol_oteryn::mail::MailOutcome;
+            refused_write(&mut c, "C".into(), MailOutcome::Exhausted, Some(first)).await
+        })
+        .await;
+    steps
+        .check("book-transform", 20, async {
+            let mut seen = Seen::start(&mut c);
+            seen.watch(&mut c, Duration::from_millis(1100)).await?;
+            let h = held(&c, 2816)?;
+            full_row_e09::write(&mut c, h.get(), "Chapter one".into()).await?;
+            seen.watch(&mut c, PAUSE).await?;
+            require(
+                held(&c, 2837).is_ok() && held(&c, 2816).is_err(),
+                ("expected book 2816 to become 2837", c.inventory(), seen),
+            )
+        })
+        .await;
+    steps
+        .check("letter-signature", 20, inscription(&mut c, 3505, "B", 1999))
         .await;
     steps
         .check(
@@ -232,10 +227,19 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
         )
         .await;
     steps
-        .check("letter-byte-limit", 20, byte_limit(&mut c))
+        .check(
+            "letter-byte-limit",
+            20,
+            refused_write(
+                &mut c,
+                "é".repeat(1000),
+                oteryn_protocol_oteryn::mail::MailOutcome::TooLong,
+                None,
+            ),
+        )
         .await;
     steps
-        .check("letter-unchanged", 20, inscription(&mut c, 3505, "C", 1999))
+        .check("letter-unchanged", 20, inscription(&mut c, 3505, "B", 1999))
         .await;
     more::edits(steps, &mut c).await;
     for (name, id, slot, worn, left) in [
@@ -430,6 +434,63 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
             .check("trade-wall", 80, more::blocked_trade(&mut c, scope, to))
             .await;
     }
+    if let Some(dx) = steps
+        .check("throw-lane", 60, throw_lane(&mut c, scope))
+        .await
+    {
+        for (name, id, distance, expected) in [
+            ("throw-sixteen", 3505, 16, Outcome::TooFar),
+            ("throw-fifteen", 3007, 15, Outcome::Moved),
+        ] {
+            steps
+                .check(name, 25, async {
+                    let here = c.world_spatial().actor_position;
+                    let source = held(&c, id)?;
+                    let destination = To::Ground(WorldTilePosition {
+                        x: here.x + dx * distance,
+                        y: here.y,
+                        floor: here.floor,
+                    });
+                    let mut seen = Seen::start(&mut c);
+                    let (reply, _, _) = prep::move_item_unless_busy(
+                        &mut c,
+                        &ItemMoveIntent {
+                            source,
+                            destination,
+                        },
+                    )
+                    .await?;
+                    seen.watch(&mut c, PAUSE).await?;
+                    let k = key(id)?;
+                    let remaining = c
+                        .inventory()
+                        .ok_or("expected inventory after throw")?
+                        .entries
+                        .iter()
+                        .find(|e| e.item_definition_ref == k)
+                        .map(|e| e.handle);
+                    let wanted = (expected == Outcome::TooFar).then_some(source);
+                    require(
+                        reply.outcome == expected
+                            && remaining == wanted
+                            && c.world_spatial().actor_position == here,
+                        (
+                            "throw without walking",
+                            id,
+                            distance,
+                            expected,
+                            wanted,
+                            here,
+                            reply.outcome,
+                            remaining,
+                            c.world_spatial().actor_position,
+                            seen,
+                        ),
+                    )
+                })
+                .await;
+        }
+    }
     steps
         .check("logout", 40, harness_support::seed_logout(&mut c))
         .await;
@@ -462,7 +523,7 @@ async fn look(c: &mut Client, id: u32, line: &str) -> TestResult {
     )
 }
 
-// player.cpp 10845 indexes item_tiers.lua by the resulting tier, starting at one.
+// Regular transfer uses the donor tier for gold and the result tier for cores (forge.rs:156).
 async fn quote(c: &mut Client) -> TestResult {
     let request = forge::Request {
         nonce: 1,
@@ -485,7 +546,7 @@ async fn quote(c: &mut Client) -> TestResult {
     seen.watch(c, PAUSE).await?;
     let result = forge::Reply::decode(&reply.payload);
     let expected = forge::Cost {
-        gold: 8_000_000,
+        gold: 20_000_000,
         dust: 100,
         cores: 1,
     };
@@ -493,7 +554,7 @@ async fn quote(c: &mut Client) -> TestResult {
         reply.status == CommandStatus::Accepted
             && matches!(&result,Some(forge::Reply{nonce:1,payload:forge::Payload::Quote(q)}) if q.selection==request.selection && q.target_tier==1 && q.cost==expected),
         (
-            "expected transfer tier 2 to 1, 8000000 gold 100 dust 1 core",
+            "expected transfer tier 2 to 1, 20000000 gold 100 dust 1 core",
             reply.status,
             result,
             seen,
@@ -595,6 +656,37 @@ fn terrain(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )
+}
+
+// Keep both ends outside houses and clear the line through the refused tile.
+async fn throw_lane(c: &mut Client, scope: &SeamClients<'_>) -> TestResult<i32> {
+    let world = terrain(scope)?;
+    let here = tile(c.world_spatial().actor_position)?;
+    let direction = |from: TilePos| {
+        [1i16, -1].into_iter().find(|&dx| {
+            (0..=16).all(|n| {
+                let Some(x) = from.x.checked_add_signed(n * dx) else {
+                    return false;
+                };
+                let p = TilePos { x, ..from };
+                world.enterable(p)
+                    && world.facts().house_id(p).is_none()
+                    && world
+                        .base()
+                        .tile(p.x, p.y, p.floor)
+                        .is_some_and(|t| t.walkable() && !t.no_logout())
+            })
+        })
+    };
+    let path = route(world, here, |p| direction(p).is_some())
+        .ok_or_else(|| format!("expected reachable clear 16-tile lane near {here:?}, seen none"))?;
+    let mut seen = Seen::start(c);
+    walk(c, world, &path).await?;
+    seen.watch(c, PAUSE).await?;
+    let at = tile(c.world_spatial().actor_position)?;
+    direction(at)
+        .map(i32::from)
+        .ok_or_else(|| format!("expected clear throw lane, seen {at:?} {seen:?}").into())
 }
 
 async fn drop_item(c: &mut Client, id: u32, dx: i32, dy: i32) -> TestResult<ItemHandle> {
@@ -911,11 +1003,17 @@ async fn inscription(c: &mut Client, id: u32, text: &str, limit: u32) -> TestRes
 }
 
 // game.cpp 4967 compares std::string::length with the letter's 1999 bytes.
-async fn byte_limit(c: &mut Client) -> TestResult {
+async fn refused_write(
+    c: &mut Client,
+    text: String,
+    expected: oteryn_protocol_oteryn::mail::MailOutcome,
+    first: Option<tokio::time::Instant>,
+) -> TestResult {
+    let bytes = text.len();
     use oteryn_protocol_oteryn::mail;
     let payload = mail::encode_intent(&mail::MailIntent::WriteText {
         item_handle: held(c, 3505)?.get(),
-        text: "é".repeat(1000),
+        text,
     })
     .map_err(|e| format!("letter encode {e:?}"))?;
     let mut seen = Seen::start(c);
@@ -926,12 +1024,17 @@ async fn byte_limit(c: &mut Client) -> TestResult {
         &payload,
     )
     .await?;
+    let elapsed = first.map(|start| start.elapsed());
     seen.watch(c, PAUSE).await?;
     require(
         reply.status == CommandStatus::Accepted
-            && reply.payload == [mail::MailOutcome::TooLong as u8],
+            && reply.payload == [expected as u8]
+            && elapsed.is_none_or(|span| span < Duration::from_secs(1)),
         (
-            "2000-byte letter expected TooLong",
+            "letter bytes, expected refusal, elapsed in one-second window",
+            bytes,
+            expected,
+            elapsed,
             reply.status,
             reply.payload,
             seen,

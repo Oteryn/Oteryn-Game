@@ -177,9 +177,9 @@ async fn tools(steps: &mut Steps, c: &mut Client) {
             let (reply, _, _) = prep::equip_unless_busy(c, key(3447)?).await?;
             seen.watch(c, PAUSE).await?;
             require(
-                c.inventory() == Some(&before) && seen.is_empty(),
+                reply.outcome == Outcome::SlotMismatch && c.inventory() == Some(&before),
                 (
-                    "expected silent unchanged arrows without quiver",
+                    "expected SlotMismatch and unchanged arrows without quiver",
                     before,
                     c.inventory(),
                     reply.outcome,
