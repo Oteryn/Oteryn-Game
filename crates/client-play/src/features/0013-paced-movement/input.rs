@@ -44,13 +44,25 @@ impl PlayView {
             .unwrap_or(now)
     }
 
+    /// With `OTERYN_TRACE_MOTION`: what became of an own step, and the time since the last one
+    /// began against the time it was to take.
+    pub(in crate::play) fn trace_step(&self, what: &str, ms: u32) {
+        if oteryn_client_ui::actor_motion::trace() {
+            let since = self.walk.map(|(_, start)| start.elapsed().as_micros());
+            let wait = self.steps.wait.as_millis();
+            eprintln!("motion step {what} ms={ms} since_us={since:?} wait={wait}");
+        }
+    }
+
     fn begin_prewalk(&mut self, direction: StepDir) -> bool {
         let Some(([x, y], ms)) = self
             .own_forecast()
             .and_then(|entity| oteryn_client_ui::actor_motion::forecast(entity, direction))
         else {
+            self.trace_step("unforecast", 0);
             return false;
         };
+        self.trace_step("predicted", ms);
         let start = self.step_start(Instant::now());
         let from = self.own;
         let origin = oteryn_session::ActorPosition {

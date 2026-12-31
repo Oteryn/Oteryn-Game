@@ -187,14 +187,16 @@ impl ActorClocks {
         clock.reported = reported;
         clock.turned |= turned;
         if clock.revision != motion.translation_revision || ((npc || creature) && changed_tile) {
-            #[cfg(feature = "live-ui")]
-            if (npc || creature) && std::env::var_os("OTERYN_TRACE_MOTION").is_some() {
-                let dx = entity.position.x.saturating_sub(clock.position.x);
-                let dy = entity.position.y.saturating_sub(clock.position.y);
+            if oteryn_client_ui::actor_motion::trace() {
+                let took = self.now.saturating_duration_since(clock.since).as_millis();
+                let drawn = clock.glide.map_or(0, |glide| glide.duration().as_millis());
                 eprintln!(
-                    "motion {:?} delta=({dx},{dy}) dir={reported:?} ms={:?}",
+                    "motion {:?} own={own} id={:?} after={took} drawn={drawn} next={:?} delta=({},{})",
                     entity.kind,
-                    entity.motion.map(|m| m.step_duration_ms)
+                    entity.entity.identity,
+                    entity.motion.map(|motion| motion.step_duration_ms),
+                    entity.position.x.saturating_sub(clock.position.x),
+                    entity.position.y.saturating_sub(clock.position.y),
                 );
             }
             let duration = if npc && entity.motion.is_none() {
