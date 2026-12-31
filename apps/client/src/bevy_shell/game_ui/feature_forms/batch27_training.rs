@@ -183,3 +183,60 @@ fn a_start_names_weapon_and_dummy_and_a_refused_one_keeps_the_charges() -> TestR
         Ok(())
     })
 }
+
+#[test]
+fn the_window_opens_with_the_level_and_the_way_of_each_skill() -> TestResult {
+    use crate::bevy_shell::game_ui::parts::Progress;
+    use oteryn_client_runtime::skill_progress::{
+        COMMAND_TYPE_SKILL_PROGRESS_QUERY, SkillProgressSnapshot,
+    };
+    scenario(|| {
+        for size in SIZES {
+            let mut played = Played::new(
+                size,
+                &[
+                    4,
+                    6,
+                    CAPABILITY_TRAINING_V1,
+                    279,
+                    wire::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+                ],
+                &[],
+                move |kind, _| match kind {
+                    wire::COMMAND_TYPE_OFFLINE_TRAINING_SKILLS => {
+                        let skills = wire::OfflineTrainingSkills {
+                            levels: [12, 10, 11, 65, 13, 14],
+                            pool_minutes: 720,
+                        };
+                        Ok(Answer::accept(skills.encode()))
+                    }
+                    COMMAND_TYPE_SKILL_PROGRESS_QUERY => {
+                        let mut own = SkillProgressSnapshot::default();
+                        own.skills[3].percent = 2_500;
+                        Ok(Answer::accept(own.encode().ok_or("skills")?))
+                    }
+                    _ => Ok(Answer::reject(Vec::new())),
+                },
+            )?;
+            played.client.wait("training in this session", |app| {
+                Live::play(app).is_some_and(|play| play.link.training_panel().choice_selected)
+            })?;
+            played
+                .client
+                .app
+                .world_mut()
+                .resource_mut::<InputFocus>()
+                .clear();
+            played.client.press_chord("CTRL+ALT+N")?;
+            // Nobody pressed "Compare skills".
+            played.client.wait("the sword skill", |app| {
+                let world = app.world_mut();
+                world
+                    .query::<&Progress>()
+                    .iter(world)
+                    .any(|bar| bar.text == "Sword 65" && bar.value == 25)
+            })?;
+        }
+        Ok(())
+    })
+}

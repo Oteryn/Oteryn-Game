@@ -6,6 +6,8 @@ use bevy::text::LineBreak;
 use oteryn_session::ItemEntry;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod skill_bars;
+
 pub(super) static MAIL: Window = Window {
     width: 520.,
     footer: &[0, 1],
@@ -307,6 +309,7 @@ fn build_training(body: &mut Body, page: Entity) {
     );
     body.list(statues, 110., Cells::Rows(36.), rows(0));
     let skills = body.panel(offline, 0., tr!("Offline training"));
+    skill_bars::build(body, skills);
     let skills = body.row(skills, 5.);
     for (action, label) in layout.buttons.iter().enumerate() {
         let place = match *label {
