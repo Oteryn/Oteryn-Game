@@ -279,6 +279,7 @@ fn read(link: &PlayLink, state: &mut State) -> bool {
     if panel.preview.selected && panel.preview.refresh && panel.editing() {
         state.asked = None;
         state.paged = None;
+        state.dust_asked = false;
         return send(Intent::Refresh);
     }
     if let Some(operation) = state.tab.wanted(panel.operation)
@@ -293,11 +294,15 @@ fn read(link: &PlayLink, state: &mut State) -> bool {
         state.history_owed = false;
         return true;
     }
+    // Without a backpack the server lists no items; the dust and its limit have their own read.
+    let refused = panel.preview.page.is_none()
+        && panel.preview.feedback.is_some()
+        && state.balance.limit.is_none();
+    if (refused || !panel.preview.selected) && !state.dust_asked && send(Intent::CurrentDust) {
+        state.dust_asked = true;
+        return true;
+    }
     if !panel.preview.selected {
-        if !state.dust_asked && send(Intent::CurrentDust) {
-            state.dust_asked = true;
-            return true;
-        }
         return false;
     }
     if !panel.editing() {

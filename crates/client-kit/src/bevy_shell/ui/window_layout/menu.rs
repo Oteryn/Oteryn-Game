@@ -163,9 +163,12 @@ pub fn open(
             },
         ))
         .id();
+    // Only a window with a layout of its own can be zoomed.
+    let zooms = super::WINDOWS.iter().any(|(id, _)| *id == window);
     let entries = ZOOMS
-        .map(|(label, zoom)| Entry::Zoom(label, zoom))
         .into_iter()
+        .filter(|_| zooms)
+        .map(|(label, zoom)| Entry::Zoom(label, zoom))
         .chain([Entry::Reset(RESET)]);
     for entry in entries {
         let label = match entry {

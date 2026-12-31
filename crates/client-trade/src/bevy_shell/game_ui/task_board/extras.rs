@@ -59,6 +59,26 @@ pub(super) fn restart_filter(
     }
 }
 
+/// Reads the fights from the first page. The cursor follows the page that is shown, so while
+/// another page is on its way the first one is asked for after it.
+pub(super) fn reload_fights(
+    link: &crate::play::PlayLink,
+    panel: &TaskBoardPanel,
+    state: &mut State,
+) {
+    use model::task_board::soulpit::Request;
+    match panel.fights.pending {
+        Some(Request::Catalogue { after: 0 }) => state.fight_cursor = 0,
+        Some(Request::Catalogue { .. }) => state.restart_fights = true,
+        // The answer to the entry stays readable; the link says that it is awaited.
+        Some(Request::Enter { .. }) => link.soulseal_catalogue_request(0),
+        None => {
+            state.fight_cursor = 0;
+            link.soulseal_catalogue_request(0);
+        }
+    }
+}
+
 pub(super) fn next_matching_page(
     link: &crate::play::PlayLink,
     panel: &TaskBoardPanel,
@@ -91,6 +111,15 @@ pub(super) fn next_matching_page(
         state.fight_cursor = after;
         link.soulseal_catalogue_request(after);
     }
+}
+
+/// The key of the creature with this name, as the server spells it.
+fn named_creature(name: &str) -> Option<String> {
+    let words: Vec<_> = name
+        .split(|letter: char| !letter.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    (!words.is_empty()).then(|| format!("oteryn:creature.{}", words.join("_")))
 }
 
 pub(super) fn filtered(
@@ -205,6 +234,20 @@ pub(super) fn filtered(
                     Some(Kind::Extra(Action::Unwanted(slot, race.clone()))),
                 );
             }
+        }
+        // The board only names the creatures on it; the server takes every other one by name.
+        if let Some(race) = named_creature(&search).filter(|race| !choices.contains(race)) {
+            let label = model::creature_name(&race);
+            choice(
+                &mut rows,
+                lfmt!("Preferred by exact name: {}", label),
+                Some(Kind::Extra(Action::Preferred(slot, race.clone()))),
+            );
+            choice(
+                &mut rows,
+                lfmt!("Unwanted by exact name: {}", label),
+                Some(Kind::Extra(Action::Unwanted(slot, race))),
+            );
         }
     }
     rows
@@ -407,15 +450,14 @@ pub(super) fn select_tab(link: &crate::play::PlayLink, state: &mut State, tab: T
     if state.tab == Tab::Weekly && tab != Tab::Weekly {
         link.market_cancel_open_book();
     }
+    state.restart_fights = false;
     if tab == Tab::Soulseals {
-        link.soulseal_catalogue_request(0);
+        reload_fights(link, &link.task_board_panel(), state);
     }
     state.extra = None;
     state.tab = tab;
     state.search.clear();
     state.category = None;
-    state.fight_cursor = 0;
-    state.restart_fights = false;
     state.confirm = false;
     state.choices = None;
     state.dirty = true;

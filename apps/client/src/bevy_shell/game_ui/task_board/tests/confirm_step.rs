@@ -92,3 +92,97 @@ fn next_fights_waits_for_the_page_in_flight() -> TestResult {
     );
     Ok(())
 }
+
+fn fights(after: Option<u16>) -> model::task_board::soulpit::Reply {
+    use model::task_board::soulpit as wire;
+    wire::Reply {
+        status: wire::Status::Catalogue,
+        balance: Some(37),
+        authorization: None,
+        next: after,
+        total: 9,
+        rules: wire::EntryRules {
+            required_level: 8,
+            time_limit_seconds: 600,
+            authorization_ms: 10000,
+        },
+        entries: vec![],
+        reason: String::new(),
+    }
+}
+
+/// The pages of fights that were asked for.
+fn pages(
+    commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+) -> Vec<model::task_board::soulpit::Request> {
+    use model::task_board::soulpit as wire;
+    let mut pages = Vec::new();
+    while let Ok(command) = commands.try_recv() {
+        if let PlayCommand::Feature(command) = command
+            && command.kind == wire::COMMAND_TYPE
+            && let Ok(request) = wire::Request::decode(&command.payload)
+        {
+            pages.push(request);
+        }
+    }
+    pages
+}
+
+#[test]
+fn refresh_during_a_page_of_fights_reads_the_first_page_after_it() -> TestResult {
+    use model::task_board::soulpit::Request;
+    let mut value = panel();
+    value.fights.reply = Some(fights(Some(5)));
+    let (mut app, mut commands, outbox) = extra_fixture(value.clone())?;
+    extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Soulseals)))?;
+    assert_eq!(pages(&mut commands), [Request::Catalogue { after: 0 }]);
+    value.open = true;
+    let refresh: fn(&Kind) -> bool = |kind| matches!(kind, Kind::Refresh);
+    let tab: fn(&Kind) -> bool = |kind| matches!(kind, Kind::Tab(Tab::Soulseals));
+    for again in [refresh, tab] {
+        value.fights.pending = Some(Request::Catalogue { after: 5 });
+        outbox.bevy_task_board_fixture(value.clone());
+        app.update();
+        extra_click(&mut app, again)?;
+        assert!(pages(&mut commands).is_empty());
+        // The page arrives; the list goes back to the start, where a search begins.
+        value.fights.pending = None;
+        value.fights.reply = Some(fights(None));
+        outbox.bevy_task_board_fixture(value.clone());
+        app.update();
+        app.update();
+        assert_eq!(pages(&mut commands), [Request::Catalogue { after: 0 }]);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_creature_that_is_not_on_the_board_is_chosen_by_its_name() -> TestResult {
+    let mut value = panel();
+    value.weekly.as_mut().ok_or("reply")?.bounty.lists = vec![ListSlot {
+        unlocked: true,
+        preferred: String::new(),
+        unwanted: String::new(),
+    }];
+    let (mut app, mut commands, _outbox) = extra_fixture(value)?;
+    extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Preferences)))?;
+    while commands.try_recv().is_ok() {}
+    let field = app
+        .world_mut()
+        .query_filtered::<Entity, With<SearchField>>()
+        .single(app.world())?;
+    app.world_mut()
+        .entity_mut(field)
+        .insert(bevy::text::EditableText::new("Mooh'Tah Warrior"));
+    app.update();
+    app.update();
+    click_caption(&mut app, "Unwanted by exact name: mooh tah warrior")?;
+    click_caption(&mut app, "Confirm")?;
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("preference command".into());
+    };
+    let request = decode_request(&command.payload).map_err(|error| format!("{error:?}"))?;
+    assert_eq!(request.race, "oteryn:creature.mooh_tah_warrior");
+    assert_eq!((request.action, request.selection), (14, 0));
+    Ok(())
+}
