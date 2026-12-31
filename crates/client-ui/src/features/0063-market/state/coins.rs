@@ -89,8 +89,11 @@ fn draft(p: &CoinPanel, action: usize) -> Option<wire::Request> {
 fn review_text(panel: &CoinPanel, request: &wire::Request) -> Option<String> {
     let row = &panel.fields[2];
     if request.action == 6 {
+        let index = row.trim().parse::<usize>().ok()?.checked_sub(1)?;
+        let quote = panel.quotes["offers"].as_array()?.get(index)?;
         return Some(format!(
-            "REVIEW cancel remaining offer row {row}. The opening fee is not refunded. Confirm cancellation."
+            "REVIEW cancel remaining offer row {row}: {}. The opening fee is not refunded. Confirm cancellation.",
+            presentation::terms(quote)
         ));
     }
     let (verb, price) = match request.action {
@@ -266,6 +269,8 @@ pub fn coin_control(
 }
 pub fn coin_result(p: &mut CoinPanel, r: &ServerMechanicResponse) {
     let pending = p.pending.take();
+    // The answer takes the place of the reviewed terms on screen.
+    p.reviewed = None;
     let refused = match r.status {
         CommandStatus::Accepted | CommandStatus::DuplicateReplay => None,
         CommandStatus::Rejected => Some("The server refused the Coin Market request."),
@@ -287,7 +292,6 @@ pub fn coin_result(p: &mut CoinPanel, r: &ServerMechanicResponse) {
     p.book_view = value["offers"].is_array();
     p.detail_rows = presentation::targets(&value);
     if value["offers"].is_array() {
-        p.reviewed = None;
         p.quotes = value.clone();
         p.offer_cursor = value["next_offer_cursor"].as_str().unwrap_or("").into();
         p.own_quotes = pending.as_ref().is_some_and(|r| r.action == 2);
@@ -324,7 +328,6 @@ pub fn coin_result(p: &mut CoinPanel, r: &ServerMechanicResponse) {
             && value["result"] == "not_found";
         if completed || refused || unsent || unknown {
             p.confirmed = None;
-            p.reviewed = None;
         }
     }
     p.feedback = if value["pending"] == true {
@@ -502,6 +505,62 @@ mod tests {
         assert!(coin_control(&mut p, true, 9, fields, [0; 16]).is_none());
         assert!(p.pending.is_none(), "nothing is sent");
         assert!(coin_text(&p).contains("No older history page"));
+        Ok(())
+    }
+
+    fn own_offers(p: &mut CoinPanel) -> Result<(), &'static str> {
+        coin_control(p, true, 1, Default::default(), [0; 16]).ok_or("My Offers")?;
+        answer(
+            p,
+            serde_json::json!({"result": "ok", "recent_operations": [], "offers": [
+                {"offer": "01900000-0000-7000-8000-000000000001", "name": "Alice",
+                 "side": "sell", "amount": 50, "remaining": 20, "price": 40, "state": 1,
+                 "expires": 1_800_000_000},
+                {"offer": "01900000-0000-7000-8000-000000000002", "name": "Alice",
+                 "side": "buy", "amount": 30, "remaining": 30, "price": 35, "state": 1,
+                 "expires": 1_800_000_000},
+            ]}),
+        )
+    }
+
+    #[test]
+    fn an_own_offer_says_how_much_is_left_of_it_and_until_when() -> Result<(), &'static str> {
+        let mut p = CoinPanel::default();
+        own_offers(&mut p)?;
+        let text = coin_text(&p);
+        assert!(
+            text.contains(
+                "1. sell 20 of 50 coins at 40 gold each — Alice — open — ends 2027-01-15 08:00:00 UTC"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("2. buy 30 coins at 35 gold each"), "{text}");
+        let fields: [String; 3] = [String::new(), String::new(), "1".into()];
+        assert!(coin_control(&mut p, true, 5, fields, [0; 16]).is_none());
+        assert!(
+            p.feedback
+                .contains("offer row 1: sell 20 of 50 coins at 40 gold each."),
+            "{}",
+            p.feedback
+        );
+        Ok(())
+    }
+
+    /// Terms that are no longer on screen cannot be confirmed.
+    #[test]
+    fn an_answer_in_place_of_the_review_ends_it() -> Result<(), &'static str> {
+        let mut p = CoinPanel::default();
+        let fields: [String; 3] = ["25".into(), "100".into(), String::new()];
+        assert!(coin_control(&mut p, true, 2, fields.clone(), [0; 16]).is_none());
+        assert!(p.feedback.contains("REVIEW"));
+        coin_control(&mut p, true, 8, fields.clone(), [0; 16]).ok_or("history")?;
+        answer(&mut p, serde_json::json!({"result": "ok", "history": []}))?;
+        assert!(!coin_text(&p).contains("REVIEW"));
+        assert!(coin_control(&mut p, true, 6, fields, operation()).is_none());
+        assert!(
+            p.confirmed.is_none() && p.pending.is_none(),
+            "nothing is sent"
+        );
         Ok(())
     }
 }

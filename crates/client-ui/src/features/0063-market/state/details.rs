@@ -451,8 +451,11 @@ fn apply_book(panel: &mut super::MarketPanel, book: Reply, source: BookSource) {
     {
         if continues_book(panel, definition, page) {
             for row in rows {
-                // An offer that moved to this page since the last read is already shown.
-                if !panel.rows.iter().any(|shown| shown.offer == row.offer) {
+                // An offer that moved to this page since the last read is already shown, with
+                // the amount it had then.
+                if let Some(shown) = panel.rows.iter_mut().find(|shown| shown.offer == row.offer) {
+                    *shown = row;
+                } else {
                     panel.rows.push(row);
                 }
             }

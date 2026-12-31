@@ -111,7 +111,7 @@ impl Outbox {
         if hand {
             panel.hand_pending = None;
         }
-        let Some(item) = (result.status == oteryn_session::CommandStatus::Accepted)
+        let Some(item) = crate::play::feature_0115_mail::protocol::accepted(result)
             .then(|| inspection::decode_reply(&result.payload).ok())
             .flatten()
             .and_then(|reply| {

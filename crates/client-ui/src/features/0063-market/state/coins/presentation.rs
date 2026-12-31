@@ -80,6 +80,19 @@ pub(super) fn targets(value: &Value) -> Vec<String> {
     }
     rows
 }
+/// Side, coins left (of how many in a partly filled offer) and price of an offer.
+pub(super) fn terms(offer: &Value) -> String {
+    let remaining = number(&offer["remaining"]);
+    let coins = match &offer["amount"] {
+        amount if amount.is_null() || number(amount) == remaining => remaining,
+        amount => format!("{remaining} of {}", number(amount)),
+    };
+    format!(
+        "{} {coins} coins at {} gold each",
+        offer["side"].as_str().unwrap_or(""),
+        number(&offer["price"])
+    )
+}
 pub(super) fn render(v: &Value) -> String {
     let mut text = String::new();
     let mut index = 0;
@@ -96,12 +109,13 @@ pub(super) fn render(v: &Value) -> String {
                 _ => "unknown",
             };
             text.push_str(&format!(
-                "{index}. {} {} coins at {} gold each — {} — {}\r\n",
-                row["side"].as_str().unwrap_or(""),
-                number(&row["remaining"]),
-                number(&row["price"]),
+                "{index}. {} — {} — {state}{}\r\n",
+                terms(row),
                 row["name"].as_str().unwrap_or(""),
-                state
+                row["expires"].as_i64().map_or_else(String::new, |seconds| {
+                    let date = crate::house::format_ownership_date(seconds.saturating_mul(1_000));
+                    format!(" — ends {date}")
+                })
             ));
         }
         if rows.is_empty() {

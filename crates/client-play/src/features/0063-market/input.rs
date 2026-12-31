@@ -19,7 +19,9 @@ impl PlayLink {
             || !expected.rows.contains(offer)
             || !(1..=64_000).contains(&amount)
             || amount > offer.amount
-            || offer.price.checked_mul(u64::from(amount))
+            || offer
+                .price
+                .checked_mul(u64::from(amount))
                 .is_none_or(|total| total > 999_999_999_999)
         {
             return false;
@@ -142,7 +144,10 @@ impl PlayLink {
         )
     }
     pub fn market_input(&self, events: &[oteryn_input_actions::NormalizedInputEvent]) -> bool {
-        if oteryn_client_ui::market::coin_open_key(events) {self.open_coin_market();return true;}
+        if oteryn_client_ui::market::coin_open_key(events) {
+            self.open_coin_market();
+            return true;
+        }
         if !oteryn_client_ui::market::open_key(events) {
             return false;
         }
@@ -159,7 +164,8 @@ impl PlayLink {
         if mailbox.market.open
             && matches!(
                 mailbox.market.view,
-                oteryn_client_ui::market::MarketView::Own | oteryn_client_ui::market::MarketView::History
+                oteryn_client_ui::market::MarketView::Own
+                    | oteryn_client_ui::market::MarketView::History
             )
             && !mailbox.market_shortcut.is_busy()
             && mailbox.market.details.pending.is_none()
@@ -200,11 +206,22 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub fn market_open_potions(&self) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.market_shutdown || !mailbox.market.open || mailbox.store.confirmed_purchase.is_some() {
+        if mailbox.market_shutdown
+            || !mailbox.market.open
+            || mailbox.store.confirmed_purchase.is_some()
+        {
             return false;
         }
-        let Some(command) = oteryn_client_ui::store::browse_shortcut(&mut mailbox.store, "consumables", "potion") else { return false; };
-        if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
+        let Some(command) =
+            oteryn_client_ui::store::browse_shortcut(&mut mailbox.store, "consumables", "potion")
+        else {
+            return false;
+        };
+        if self
+            .commands
+            .send(PlayCommand::ServerMechanic(command))
+            .is_err()
+        {
             mailbox.store.abandon_browse();
             return false;
         }
@@ -237,10 +254,8 @@ fn enqueue_refresh(
     mailbox: &mut Mailbox,
     commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
 ) {
-    if !mailbox.market_shortcut.is_busy()
-        && let Some(command) = mailbox.market.request_automatic_refresh()
-    {
-        send_market(&mut mailbox.market, commands, command);
+    if !mailbox.market_shortcut.is_busy() {
+        super::protocol::details::enqueue_shown_refresh(mailbox, commands);
     }
 }
 
@@ -287,13 +302,17 @@ pub(in crate::play) fn open_from_depot(
         return;
     }
     show_market(&mut m);
-    m.request_panel_read(crate::play::activity_scope::PanelRead::Market, commands, |mailbox, commands| {
-        if mailbox.market.accept_refresh_due() {
-            super::protocol::details::enqueue_deferred_refresh(mailbox, commands);
-        } else {
-            enqueue_refresh(mailbox, commands);
-        }
-    });
+    m.request_panel_read(
+        crate::play::activity_scope::PanelRead::Market,
+        commands,
+        |mailbox, commands| {
+            if mailbox.market.accept_refresh_due() {
+                super::protocol::details::enqueue_deferred_refresh(mailbox, commands);
+            } else {
+                enqueue_refresh(mailbox, commands);
+            }
+        },
+    );
 }
 
 pub(super) fn show_market(mailbox: &mut Mailbox) {
@@ -307,6 +326,13 @@ pub(super) fn show_market(mailbox: &mut Mailbox) {
     if !mailbox.market.open {
         use crate::play::feature_0199_cyclopedia_character::input::Window;
         mailbox.cyclopedia_openings.begin(Window::Market);
+    }
+    if !mailbox.market.open {
+        // A description the server did not give is asked for again in the window opened again.
+        mailbox
+            .market
+            .described
+            .retain(|_, item| *item != Default::default());
     }
     mailbox.market.open = true;
 }
@@ -333,5 +359,5 @@ fn restore_stash(
     true
 }
 
-#[path="input/coins.rs"]
+#[path = "input/coins.rs"]
 pub(in crate::play) mod coins;

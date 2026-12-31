@@ -68,7 +68,8 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub fn market_refresh_stock(&self, bootstrap: bool) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || self.commands.is_closed() {
+        if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || self.commands.is_closed()
+        {
             return false;
         }
         if mailbox.market.accept_refresh_due() {
@@ -107,7 +108,8 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub fn market_open_stash_book(&self, definition: u32) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || self.commands.is_closed() {
+        if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || self.commands.is_closed()
+        {
             return false;
         }
         let Some(command) = details::request_stash_book(&mut mailbox.market, definition) else {
@@ -153,7 +155,6 @@ impl PlayLink {
     pub fn market_shortcut_busy(&self) -> bool {
         lock(&self.mailbox).market_shortcut.is_busy()
     }
-
 }
 pub(in crate::play) fn enqueue(
     mailbox: &mut Mailbox,
@@ -180,6 +181,14 @@ pub(in crate::play) fn enqueue_deferred_refresh(
     {
         return false;
     }
+    enqueue_shown_refresh(mailbox, commands)
+}
+
+/// Reads the shown list again from where it starts, a detailed book as such.
+pub(in crate::play) fn enqueue_shown_refresh(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+) -> bool {
     match super::trade_refresh(&mut mailbox.market) {
         Some(super::TradeRefresh::Book(book)) => send(mailbox, commands, book),
         Some(super::TradeRefresh::Market(command)) => {
@@ -250,7 +259,10 @@ impl Outbox {
         if mailbox.stash.open || !mailbox.task_board.open {
             mailbox.market_shortcut.cancel();
         }
-        match mailbox.market_shortcut.receive(command, result.status, &result.payload) {
+        match mailbox
+            .market_shortcut
+            .receive(command, result.status, &result.payload)
+        {
             Ok(true) => return,
             Ok(false) => {}
             Err(feedback) => {
@@ -297,10 +309,7 @@ impl Outbox {
 
 #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
 impl Outbox {
-    pub fn bevy_market_response(
-        &self,
-        response: &oteryn_client_runtime::market::MarketResponse,
-    ) {
+    pub fn bevy_market_response(&self, response: &oteryn_client_runtime::market::MarketResponse) {
         self.market_result(response);
     }
 }
