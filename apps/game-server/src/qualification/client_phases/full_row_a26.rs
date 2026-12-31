@@ -48,7 +48,7 @@ async fn rune(
     id: NonZeroU32,
     at: ActorPosition,
     mode: &str,
-) -> TestResult<bool> {
+) -> TestResult<(CommandStatus, wire::UseDisposition)> {
     let handle = c
         .inventory()
         .and_then(|inv| inv.entries.iter().find(|e| e.item_definition_ref == id))
@@ -93,7 +93,7 @@ async fn rune(
         .map_err(|err| format!("expected rune {id} response, saw {err:?}"))?;
     let disposition = wire::decode_use_result(payload)
         .map_err(|err| format!("expected rune {id} disposition, saw {err:?}"))?;
-    Ok(reply.status == CommandStatus::Accepted && disposition == wire::UseDisposition::Committed)
+    Ok((reply.status, disposition))
 }
 
 fn setup(clients: &SeamClients<'_>) -> TestResult<(&'static BundleWorld, Items)> {
@@ -336,11 +336,11 @@ async fn check(
         .ok_or("invalid rotation")?;
     if matches!(
         row.mode,
-        "front" | "ground" | "self" | "own" | "no-target" | "target"
+        "front" | "ground" | "self" | "no-target" | "target"
     ) {
         creature_sweep::leave_protection_zone(c, world).await?;
     }
-    if matches!(row.mode, "front" | "self" | "ground" | "own") {
+    if matches!(row.mode, "front" | "self" | "ground") {
         let from = tile(c.world_spatial().actor_position)?;
         let mut path = route(world, from, |at| {
             destination(world, at, dir).is_some_and(|to| {
@@ -473,7 +473,7 @@ async fn check(
     if row.missile != 0 {
         cues.push(Cue::Missile(row.missile));
     }
-    if !row.refusal.is_empty() {
+    if row.rune == 0 && !row.refusal.is_empty() {
         cues.push(Cue::Text(row.refusal.into()));
     } else if row.rune == 0 {
         cues.push(Cue::Text(row.words.into()));
@@ -489,14 +489,30 @@ async fn check(
         c.service_liveness(Duration::from_millis(250)).await?;
     }
     let mut seen = Seen::start(c);
+    // Oteryn server-line decision, dispatch-combat/rune_use_bridge.rs::spell_disposition.
+    // Rune eligibility failures share one USE result, independent of the failed requirement.
+    let expected_use = match (row.rune, row.refusal) {
+        (0, _) => None,
+        (_, "") => Some((CommandStatus::Accepted, wire::UseDisposition::Committed)),
+        (_, "REQUIREMENT_NOT_MET") => Some((
+            CommandStatus::Accepted,
+            wire::UseDisposition::RequirementNotMet,
+        )),
+        (_, other) => {
+            return Err(format!("{} expected a rune disposition, saw {other}", row.name).into());
+        }
+    };
+    let mut observed_use = None;
     let accepted = if row.rune != 0 {
-        rune(
+        let reply = rune(
             c,
             provisioning::item_reference(items, row.rune)?,
             at,
             row.mode,
         )
-        .await?
+        .await?;
+        observed_use = Some(reply);
+        reply.1 == wire::UseDisposition::Committed
     } else {
         use oteryn_dev_client::client_runtime::spell;
         let mut feedback = spell::SpellFeedback::default();
@@ -551,13 +567,14 @@ async fn check(
     let count = product.map(|(_, n)| n);
     require(
         accepted == row.refusal.is_empty()
+            && expected_use == observed_use
             && missing.is_empty()
             && extra.is_empty()
             && count == inventory
             && (!row.refusal.is_empty() || light == actual)
             && (row.mode != "pz" || !seen.effects.contains(&(origin, 3))),
         format!(
-            "{} expected cast={} cues={cues:?} item={} count={count:?} light={light:?}, saw cast={accepted} missing={missing:?} extra={extra:?} count={inventory:?} light={actual:?} {seen:?}",
+            "{} expected cast={} use={expected_use:?} cues={cues:?} item={} count={count:?} light={light:?}, saw cast={accepted} use={observed_use:?} missing={missing:?} extra={extra:?} count={inventory:?} light={actual:?} {seen:?}",
             row.name,
             row.refusal.is_empty(),
             row.item

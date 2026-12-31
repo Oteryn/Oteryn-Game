@@ -1,5 +1,6 @@
 batch	name	profile	words	rune	mode	turn	effects	missile	sounds	product	count	refusal
 0	level	low	utevo lux	0	level	0	0,0,3	0		0	0	You do not have enough level.
+0	rune-ultimate-healing-requirements	low		3160	own	0	0,0,3	0		0	0	REQUIREMENT_NOT_MET
 0	premium	free	utani gran hur	0	premium	0	0,0,3	0		0	0	You need a premium account.
 0	mana	knight	adori gran mort	0	mana	0	0,0,3	0		0	0	You do not have enough mana.
 0	pz	sweep-sorcerer	exevo flam hur	0	pz	0		0		0	0	This action is not permitted in a protection zone.
