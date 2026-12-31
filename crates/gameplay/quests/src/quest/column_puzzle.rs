@@ -9,6 +9,7 @@ pub struct Board {
     quest: String,
     prefix: String,
     track: String,
+    stage: Stage,
     first: Position,
     lever: u16,
     pub plain: u16,
@@ -16,6 +17,15 @@ pub struct Board {
     goal: Vec<usize>,
     message: String,
     sources: Vec<String>,
+}
+
+/// The quest stage in which the switches answer. A save that passed the earlier
+/// survey before this puzzle existed has the stage and no row for the puzzle.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stage {
+    track: String,
+    value: i64,
 }
 
 // Invalid embedded content is a build defect, as with the other movement profiles.
@@ -88,8 +98,14 @@ impl Board {
                     "passages": [],
                     "offerings": [],
                     "storage": [{
+                        "track": self.stage.track,
+                        "minimum": self.stage.value,
+                        "maximum": self.stage.value,
+                        "set": self.stage.value,
+                        "preserve": true
+                    }, {
                         "track": self.track,
-                        "minimum": 0,
+                        "minimum": -1,
                         "maximum": 0,
                         "set": i64::from(solved)
                     }],

@@ -2,6 +2,7 @@
   "quest": "oteryn:quest.grimvale_quest",
   "prefix": "oteryn:quest-callback/questpc7-grimvale-ruins/",
   "track": "oteryn:quest-progress/questpc7/grimvale/ruins",
+  "stage": {"track": "oteryn:quest-progress/questpc7/grimvale/programme", "value": 4},
   "first": {"x":33446,"y":31573,"floor":-11},
   "lever": 9125,
   "plain": 429,

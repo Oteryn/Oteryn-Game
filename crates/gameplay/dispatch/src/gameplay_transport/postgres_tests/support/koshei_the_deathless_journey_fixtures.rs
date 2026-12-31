@@ -800,9 +800,11 @@ pub(super) async fn exercise(
         result = use_next(owner, admitted, &gate) => return Err(format!("gate returned before interruption: {result:?}").into()),
         () = interrupted.0.notified() => {}
     }
-    let native_boss = owner.runtime.lock().await.spawn_point_creatures()[0]
-        .2
-        .ok_or("reserved native point")?;
+    assert!(
+        owner.runtime.lock().await.spawn_point_creatures()[0]
+            .2
+            .is_some()
+    );
     if name == LOSS {
         use crate::gameplay_transport::connection::{ControlLossResult, GraceExpiryResult};
         assert_eq!(
@@ -825,14 +827,20 @@ pub(super) async fn exercise(
         assert_eq!(State::read(h).await?, expected);
         let runtime = owner.runtime.lock().await;
         assert!(runtime.read_actor_position(actor).is_err());
-        assert!(!runtime.actor_spell_reserved(native_boss));
+        assert!(
+            runtime.spawn_point_creatures()[0].2.is_none(),
+            "an admission without a receipt leaves no defender"
+        );
         return Ok(());
     }
     assert_eq!(owner.drain_paid_quest_callbacks().await, 0);
     {
         let runtime = owner.runtime.lock().await;
         assert!(!runtime.actor_spell_reserved(actor));
-        assert!(!runtime.actor_spell_reserved(native_boss));
+        assert!(
+            runtime.spawn_point_creatures()[0].2.is_none(),
+            "an admission without a receipt leaves no defender"
+        );
     }
     states
         .command_ingress
@@ -848,7 +856,10 @@ pub(super) async fn exercise(
         &pause,
         || {
             let reserved = runtime.try_lock().is_ok_and(|r| {
-                r.actor_spell_reserved(actor) && r.actor_spell_reserved(native_boss)
+                r.actor_spell_reserved(actor)
+                    && r.spawn_point_creatures()[0]
+                        .2
+                        .is_some_and(|boss| r.actor_spell_reserved(boss))
             });
             let states_free = states.spell_states.try_lock().is_ok();
             assert!(
@@ -859,6 +870,9 @@ pub(super) async fn exercise(
     )
     .await?;
     assert_eq!(used, UseDisposition::Committed);
+    let native_boss = owner.runtime.lock().await.spawn_point_creatures()[0]
+        .2
+        .ok_or("admitted native point")?;
     expected.mission[2] = 1;
     assert_eq!(State::read(h).await?, expected);
     let boss = {

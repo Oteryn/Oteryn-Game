@@ -2,6 +2,7 @@
 //! actor. The durable transition rechecks carried custody under the same lease.
 use super::*;
 use oteryn_gameplay_content::content::visit_spawn;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::PendingCallbacks;
 
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     pub(crate) async fn carries_visit_item(

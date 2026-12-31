@@ -385,8 +385,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 self.broadcast_raid_notice(step).await?;
                 use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege;
                 if siege::gate().is_some_and(|gate| {
-                    gate.breach == *text && progress.retries.get(&step.identity.firing_id)
-                        .is_some_and(|retry| retry.key.as_str() == gate.raid)
+                    gate.breach == *text
+                        && progress
+                            .retries
+                            .get(&step.identity.firing_id)
+                            .is_some_and(|retry| retry.key.as_str() == gate.raid)
                 }) {
                     let (runtime, mut spells) = oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
                     runtime.owner_fence().map_err(|_| ())?;
@@ -949,10 +952,23 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                             .is_some_and(|due| now_ms >= due)
                 })
         });
-        if !breached {
-            return Ok(());
+        if breached {
+            self.open_siege_gate(generation).await?;
         }
-        let (runtime, mut spells) = oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
+        Ok(())
+    }
+
+    async fn open_siege_gate(
+        &self,
+        generation: crate::foundation::ScopeOwnershipGeneration,
+    ) -> Result<(), ()> {
+        use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege;
+        let (runtime, mut spells) =
+            oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
         runtime.owner_fence().map_err(|_| ())?;
         if runtime.binding().scope_generation() != generation {
             return Err(());
@@ -964,21 +980,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         Ok(())
     }
 
-    /// The breach lasts until the World resets, also when its raid has settled and the
-    /// node restarted. A settled firing leaves the due page, so read it once per owner.
+    /// The breach lasts until the World resets, also when its raid has settled or was lost
+    /// with the node. Only the committed breach step decides, so read it once per owner.
     #[allow(clippy::result_unit_err)]
-    pub async fn restore_siege_gate(
-        &self,
-        catalogue: &RaidCatalogue,
-        seed: [u8; 32],
-        now_ms: i64,
-    ) -> Result<(), ()> {
-        use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege;
-        let Some(gate) = siege::gate() else {
-            return Ok(());
-        };
-        let key = crate::content::ProductionKey::new(&gate.raid).map_err(|_| ())?;
-        let Some(raid) = catalogue.get(&key).filter(|raid| raid.active) else {
+    pub async fn restore_siege_gate(&self) -> Result<(), ()> {
+        let Some(gate) =
+            oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege::gate()
+        else {
             return Ok(());
         };
         let generation = {
@@ -986,17 +994,15 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             runtime.owner_fence().map_err(|_| ())?;
             runtime.binding().scope_generation()
         };
-        let Some((firing, fired_at_ms)) = self
+        if self
             .root
-            .settled_raid_firing(self.channel_id, &gate.raid)
+            .raid_announcement_committed(self.channel_id, &gate.raid, &gate.breach)
             .await
             .map_err(|_| ())?
-        else {
-            return Ok(());
-        };
-        let selected = raid.select(seed, firing).map_err(|_| ())?;
-        self.open_breached_gate(&key, &selected, generation, fired_at_ms, now_ms)
-            .await
+        {
+            self.open_siege_gate(generation).await?;
+        }
+        Ok(())
     }
 
     /// Whether this firing has nothing to do now, decided from memory only.
@@ -1089,7 +1095,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                                 }
                                 if !gate_restored {
                                     gate_restored = self
-                                        .restore_siege_gate(&catalogue, seed, now_ms)
+                                        .restore_siege_gate()
                                         .await
                                         .is_ok();
                                     refused |= !gate_restored;

@@ -580,13 +580,15 @@ impl DurabilityRoot {
         Ok(self.page_raid_firings(channel, None).await?.firings)
     }
 
-    /// The earliest settled firing of `key` that `channel` joined since the active World
-    /// reset. A restarted owner restores the World state such a firing left behind.
-    pub async fn settled_raid_firing(
+    /// Whether `channel` committed the announcement `text` in any firing of `key` since the
+    /// active World reset. The step stands whatever became of its run afterwards, so a
+    /// restarted owner restores the World state it left behind.
+    pub async fn raid_announcement_committed(
         &self,
         channel: ChannelId,
         key: &str,
-    ) -> Result<Option<([u8; 16], i64)>, DurabilityError> {
+        text: &str,
+    ) -> Result<bool, DurabilityError> {
         let deadline = tokio::time::Instant::now() + super::db::DB_PASS_DEADLINE;
         let pool = self.retained_receipt_publisher_pool()?;
         let mut reader = tokio::time::timeout_at(deadline, pool.acquire())
@@ -594,22 +596,14 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
         let read = tokio::time::timeout_at(deadline, async {
             let mut tx = begin_semantic_transaction(&mut reader, deadline).await?;
-            let row = sqlx::query("SELECT uuid_send(f.firing_id),f.fired_at_ms FROM game_world_raid_targets t JOIN game_world_raid_firings f USING(firing_id) JOIN game_runtime_scope_assignments a ON a.world_id=f.world_id AND a.channel_id=t.channel_id AND a.scope_kind=1 AND a.state=1 JOIN game_world_reset_active active ON active.world_id=f.world_id AND active.reset_epoch=f.reset_epoch WHERE t.channel_id=encode($1,'hex')::uuid AND f.raid_key=$2 AND f.state=2 ORDER BY f.fired_at_ms,f.firing_id LIMIT 1")
+            let committed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_world_raid_effects e JOIN game_world_raid_firings f USING(firing_id) JOIN game_runtime_scope_assignments a ON a.world_id=f.world_id AND a.channel_id=e.channel_id AND a.scope_kind=1 AND a.state=1 JOIN game_world_reset_active active ON active.world_id=f.world_id AND active.reset_epoch=f.reset_epoch WHERE e.channel_id=encode($1,'hex')::uuid AND f.raid_key=$2 AND e.action_kind=1 AND e.announcement_text=$3)")
                 .bind(channel.as_bytes().as_slice())
                 .bind(key)
-                .fetch_optional(&mut *tx)
+                .bind(text)
+                .fetch_one(&mut *tx)
                 .await?;
-            let settled = row
-                .map(|row| {
-                    let id: Vec<u8> = row.try_get(0)?;
-                    let id = id
-                        .try_into()
-                        .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    Ok::<_, DurabilityError>((id, row.try_get(1)?))
-                })
-                .transpose()?;
             commit_semantic_read(tx, deadline).await?;
-            Ok(settled)
+            Ok(committed)
         })
         .await;
         read.unwrap_or_else(|_| {

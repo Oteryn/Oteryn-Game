@@ -2,6 +2,7 @@ use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult};
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::{ComposedFreshAdmission, raid_live::RaidEffectProgress};
+use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege;
 use oteryn_gameplay_encounter_rules::raid::RaidCatalogue;
 
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
@@ -106,6 +107,11 @@ async fn exercise(h: &Harness) -> TestResult {
             .map_err(|_| "siege")?;
         if time < now {
             assert_eq!(
+                restored(&owner).await?,
+                None,
+                "a firing before its breach leaves the gate closed"
+            );
+            assert_eq!(
                 owner
                     .ordinary_paced_step(actor, session, StepDirection::South, None, None)
                     .await
@@ -137,25 +143,45 @@ async fn exercise(h: &Harness) -> TestResult {
             .position(),
         ENTRY
     );
-    // The gate stays open until the World resets: a restarted owner reads the settled raid.
+    // The gate stays open until the World resets. A restarted owner reads the committed
+    // breach step, also while the raid still runs or after its run was lost with the node.
+    let breached = owner.states.spell_states.lock().await.siege_access;
+    assert!(breached.is_some());
+    assert_eq!(restored(&owner).await?, breached, "a running raid");
     sqlx::query(
-        "UPDATE game_world_raid_firings SET state=2 WHERE firing_id=encode($1,'hex')::uuid",
+        "UPDATE game_world_raid_firings SET state=3 WHERE firing_id=encode($1,'hex')::uuid",
     )
     .bind(firing.as_slice())
     .execute(&h.pool)
     .await?;
-    let breached = owner.states.spell_states.lock().await.siege_access.take();
-    assert!(breached.is_some());
     owner
-        .quests()
-        .restore_siege_gate(&catalogue, digest, now)
+        .drive_raid_firing(firing, &key, &catalogue, digest, now + 1, &mut progress)
         .await
-        .map_err(|_| "restored siege")?;
+        .map_err(|()| "retired siege")?;
+    let run: i16 = sqlx::query_scalar(
+        "SELECT state FROM game_world_raid_channel_runs WHERE firing_id=encode($1,'hex')::uuid",
+    )
+    .bind(firing.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(run, 3, "the run is lost");
     assert_eq!(
-        owner.states.spell_states.lock().await.siege_access,
-        breached
+        restored(&owner).await?,
+        breached,
+        "a run lost after its breach"
     );
     Ok(())
+}
+
+/// The gate access that a restarted owner reads back, starting from a closed gate.
+async fn restored(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<Option<siege::Access>> {
+    owner.states.spell_states.lock().await.siege_access = None;
+    owner
+        .quests()
+        .restore_siege_gate()
+        .await
+        .map_err(|()| "restored siege")?;
+    Ok(owner.states.spell_states.lock().await.siege_access)
 }
 
 async fn seed(

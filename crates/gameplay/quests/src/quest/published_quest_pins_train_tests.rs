@@ -919,33 +919,41 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
 }
 
 /// A pin regeneration starts from an older file, so it can lose pins published since.
+/// The loaded catalogue decides: a digest that only stands in the pin file admits no save.
 #[test]
-fn every_released_definition_hash_keeps_its_pin() -> Result<(), String> {
-    let pins: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../content/quests/published-pins/r4_published.json"
-    ))
-    .map_err(|error| error.to_string())?;
-    let rows = pins["rows"].as_array().ok_or("pin rows")?;
+fn every_released_definition_hash_still_admits_its_saves() -> Result<(), String> {
+    let state =
+        loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+    let catalogue = state.catalogue();
     let released = include_str!("../../tests/fixtures/released_definition_hashes.txt");
     let mut checked = 0;
+    let mut stranded = Vec::new();
     for line in released.lines().filter(|line| !line.starts_with('#')) {
         let (quest, prefix) = line.split_once(' ').ok_or(line)?;
-        let kept = rows
-            .iter()
-            .filter(|row| row["quest"].as_str() == Some(quest))
-            .filter_map(serde_json::Value::as_object)
-            .flat_map(|row| row.values())
-            .any(|value| {
-                value.as_str().is_some_and(|text| text.starts_with(prefix))
-                    || value.as_array().is_some_and(|all| {
-                        all.iter()
-                            .filter_map(serde_json::Value::as_str)
-                            .any(|text| text.starts_with(prefix))
-                    })
+        let admitted = catalogue
+            .definition_hash(quest)
+            .into_iter()
+            .chain(catalogue.npc_legacy.get(quest).map(|(hash, _)| *hash))
+            .chain(
+                catalogue
+                    .predecessors
+                    .get(quest)
+                    .into_iter()
+                    .flatten()
+                    .map(|entry| entry.hash),
+            )
+            .any(|hash| {
+                hash.iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>()
+                    .starts_with(prefix)
             });
-        assert!(kept, "{line}");
+        if !admitted {
+            stranded.push(line);
+        }
         checked += 1;
     }
+    assert!(stranded.is_empty(), "{stranded:#?}");
     assert!(checked > 400, "{checked}");
     Ok(())
 }
