@@ -93,6 +93,7 @@ pub fn install(app: &mut App) {
                     .run_if(crate::bevy_shell::frame_pacing::InterfacePace::turn),
                 update_communication,
                 services::update,
+                services::unpick,
                 communication_buttons,
                 native::update,
                 podium::project,

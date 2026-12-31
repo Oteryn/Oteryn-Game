@@ -1,5 +1,5 @@
 //! The Guild wars window: the terms of a declaration, the war an answer names and a refusal.
-use super::{fill, id, press, reads, typed};
+use super::{super::services::picks::row, field, fill, id, press, reads, typed};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -148,6 +148,18 @@ fn an_answer_names_the_typed_war() -> TestResult {
             ] {
                 refused_then_accepted(&mut played, button, &intent, RECEIVED)?;
             }
+            // A row fills the field again after the player typed over what it had put there.
+            let war = typed(RECEIVED);
+            row(&mut played.client, 0, &war)?;
+            fill(&mut played.client, 0, "typed over")?;
+            row(&mut played.client, 0, &war)?;
+            played.client.wait("the chosen war in its field", |app| {
+                field(app, 0).is_some_and(|field| {
+                    app.world()
+                        .get::<bevy::text::EditableText>(field)
+                        .is_some_and(|text| text.value() == war.as_str())
+                })
+            })?;
             assert!(played.unread(COMMAND_TYPE_GUILD_WAR_INTENT).is_empty());
         }
         Ok(())

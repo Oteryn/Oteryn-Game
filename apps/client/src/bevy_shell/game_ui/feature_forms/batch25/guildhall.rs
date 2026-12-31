@@ -130,6 +130,14 @@ fn the_transfer_names_the_chosen_vice_leader_of_the_confirmed_roster() -> TestRe
                 &mut played.client,
                 "The server refused the transfer: successor is junior",
             )?;
+            // The refused transfer dropped the choice; the same row takes it again.
+            reads(&mut played.client, "Successor: Choose a vice leader")?;
+            row(&mut played.client, 0, "Berenike")?;
+            reads(&mut played.client, "Successor: Berenike")?;
+            played.client.wait("the refreshed roster", |app| {
+                Live::play(app).is_some_and(|play| !play.link.guild_panel().pending)
+            })?;
+            press(&mut played.client, "Refresh guild")?;
             transfer_to_the_second(&mut played)?;
             let revision = REVISION + 1;
             reads(
