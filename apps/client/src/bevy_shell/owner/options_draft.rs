@@ -26,6 +26,10 @@ impl HostOwner {
     fn begin_options_draft(&mut self) {
         self.reset_input();
         self.settings.open = true;
+        // What an earlier change said is no answer to this window.
+        if self.settings.feedback == oteryn_client_ui::localization::tr("Applied and saved") {
+            self.settings.feedback.clear();
+        }
         self.draft = Some(Draft {
             scope: self.scope,
             values: self.settings.preferences.clone(),

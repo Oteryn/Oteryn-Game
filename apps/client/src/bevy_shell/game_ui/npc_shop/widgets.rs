@@ -164,7 +164,10 @@ pub(super) fn build(
     let coin = slot(commands, skin, top);
     artwork(commands, skin, coin, Some(GOLD_COIN), 100);
     let sides = column(commands, top, px(43.));
-    for (side, caption) in [(NpcTradeSide::Buy, "Buy"), (NpcTradeSide::Sell, "Sell")] {
+    for (side, caption) in [
+        (NpcTradeSide::Buy, context_caption("Buy", "Kup")),
+        (NpcTradeSide::Sell, context_caption("Sell", "Sprzedaj")),
+    ] {
         let kind = Kind::Side(side);
         let button = action(commands, skin, sides, generation, kind, caption, 43.);
         height(commands, button, 17.);
@@ -223,7 +226,7 @@ pub(super) fn build(
     let price = label(commands, skin, price_row, "");
     let line = value_row(commands, numbers);
     label(commands, skin, line, context_caption("Gold:", "Złoto:"));
-    let balance = label(commands, skin, line, "Unknown");
+    let balance = label(commands, skin, line, context_caption("Unknown", "Nieznane"));
     let orders = column(commands, bottom, px(43.));
     commands
         .entity(orders)
@@ -245,7 +248,7 @@ pub(super) fn build(
     let trade_button = action(commands, skin, orders, generation, Kind::Trade, "", 43.);
     let trade_caption = commands
         .spawn((
-            source::button_caption("Buy", skin.font.clone()),
+            source::button_caption(context_caption("Buy", "Kup"), skin.font.clone()),
             ChildOf(trade_button),
         ))
         .id();
@@ -255,7 +258,7 @@ pub(super) fn build(
         goods,
         generation,
         Kind::SellAll,
-        "Sell all",
+        context_caption("Sell all", "Sprzedaj wszystko"),
         frame::TRADE,
     );
     commands
@@ -436,7 +439,10 @@ pub(super) fn rows(
                 Pickable::IGNORE,
             ))
             .id();
-        let name = shop.quote_name(*quote).unwrap_or("Unknown item").to_owned();
+        let name = shop
+            .quote_name(*quote)
+            .unwrap_or(context_caption("Unknown item", "Nieznany przedmiot"))
+            .to_owned();
         for (price, text) in [(false, name), (true, goods::price(shop, *quote))] {
             let text = label(commands, skin, caption, &text);
             commands.entity(text).try_insert((

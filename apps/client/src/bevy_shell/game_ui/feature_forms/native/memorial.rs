@@ -1,5 +1,6 @@
 //! The Outfit Memorial: golden and token outfits, and the talk with the NPC who gives them.
 use super::*;
+use oteryn_client_ui::appearance::MemorialPanel;
 use parts::LocalPicture;
 
 pub(super) static WINDOW: Window = Window {
@@ -17,11 +18,40 @@ const TABS: [LocalPicture; 2] = [
 fn model(link: &PlayLink, view: &FormView, _: &Held) -> Model {
     let panel = link.appearance_panel().memorial;
     Model {
-        status: view.text.clone(),
+        status: words(&panel, &view.text),
         marks: vec![!panel.tokens, panel.tokens],
         pictures: vec![Picture::Look(panel.look())],
         ..default()
     }
+}
+
+/// The session's text; its fixed words in Polish for a Polish player. The names of the outfits
+/// and what the NPC says stay as they are.
+fn words(panel: &MemorialPanel, text: &str) -> String {
+    use oteryn_client_ui::localization::{Language, current};
+    const TALK: &str = "Current server conversation:\r\n";
+    if current() != Language::Pl {
+        return text.into();
+    }
+    let offer = panel.offer();
+    let talk = text.split_once(TALK).map_or("", |(_, talk)| talk);
+    format!(
+        "{}\n{} | {} | dodatki {} (tylko podgląd)\nNajpierw porozmawiaj w grze z NPC {}.\n{}\nPrzyciski Tak i Nie odpowiadają na bieżące pytanie NPC.\n\nRozmowa:\n{talk}",
+        if panel.tokens {
+            "Wymiana żetonów"
+        } else {
+            "Złote stroje"
+        },
+        offer.label,
+        if panel.female {
+            "Kobieta"
+        } else {
+            "Mężczyzna"
+        },
+        panel.addons,
+        offer.npc,
+        offer.instructions
+    )
 }
 
 fn build(body: &mut Body, page: Entity) {

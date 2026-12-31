@@ -85,6 +85,8 @@ struct State {
     /// The selector whose list is open.
     selector: Option<Combo>,
     names: item_facts::Names,
+    /// The names of the listed items that the server has told by now.
+    asked: item_facts::Names,
     confirm: Option<Entity>,
     market_available: bool,
     carried_menu: Option<(usize, bool)>,
@@ -102,6 +104,18 @@ pub(super) fn install(app: &mut App) {
             ((filters::search, filters::finish).chain(), finish_confirm)
                 .after(bevy::text::EditableTextSystems),
         );
+}
+/// Every item the window lists: the carried ones, then those of the stash.
+fn definitions(panel: &StashPanel) -> Vec<u32> {
+    let carried = panel
+        .carried
+        .iter()
+        .map(|item| item.item_definition_ref.get());
+    let stored = panel
+        .rows
+        .iter()
+        .filter_map(|row| crate::play::PlayLink::key_definition(&row.definition_key));
+    carried.chain(stored).collect()
 }
 fn valid(owner: &HostOwner, state: &State) -> bool {
     !owner.input_locked()
@@ -590,6 +604,16 @@ fn project(
     {
         return;
     }
+    // A name the server tells later replaces the number; a typed amount is not disturbed by it.
+    if let Some((panel, play)) = panel.as_ref().zip(owner.play.as_ref())
+        && state.amount.is_none()
+    {
+        let asked = play.link.item_names(&definitions(panel));
+        if state.asked != asked {
+            state.asked = asked;
+            state.dirty = true;
+        }
+    }
     // A rebuild replaces the control that the left button still holds, and its click with it.
     if !changed && (!state.dirty || !held.is_empty()) {
         return;
@@ -661,6 +685,8 @@ fn project(
         && let Some(play) = &owner.play
     {
         state.names = item_facts::names(&play.link);
+        let asked = state.asked.clone();
+        state.names.extend(asked);
     }
     if let Some(panel) = &state.panel {
         state.root = Some(widgets::build(

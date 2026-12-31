@@ -93,13 +93,12 @@ fn ctrl_n_shows_the_world_event_its_end_and_a_refusal() -> TestResult {
             played.client.press_chord("CTRL+N")?;
             asked(&mut played, KIND)?;
             reads(&mut played.client, GATHERING)?;
-            reads(&mut played.client, "Reset epoch: 20451")?;
 
             replies.set(KIND, event(20_452, "")?);
             press(&mut played.client, "Refresh")?;
             asked(&mut played, KIND)?;
             reads(&mut played.client, "No active world event")?;
-            reads(&mut played.client, "Reset epoch: 20452")?;
+            without(&mut played, "Reset epoch")?;
             without(&mut played, GATHERING)?;
 
             replies.refuse(KIND);
@@ -146,7 +145,6 @@ fn ctrl_b_shows_the_boosted_creature_the_boss_and_both_experience_boosts() -> Te
             for line in [
                 "Boosted creature: Cave Rat",
                 "Boosted boss: Dragon Lord",
-                "Reset epoch: 20451",
                 "Daily Reward XP boost: +25% (0:30 h remaining)",
                 "Store XP boost: +50% (1:30 h remaining)",
             ] {

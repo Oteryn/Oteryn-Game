@@ -1,8 +1,9 @@
 use super::*;
+use crate::play::PlayLink;
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
-use oteryn_client_ui::depot::{Intent, deposit_items};
+use oteryn_client_ui::depot::Intent;
 pub(super) fn build(
     commands: &mut Commands,
     skins: &Skins,
@@ -71,7 +72,7 @@ impl Widgets<'_, '_, '_> {
         source::dialog_caption(
             self.commands,
             root,
-            "Depot — Ctrl+Shift+L",
+            caption("Depot — Ctrl+Shift+L", "Depozyt — Ctrl+Shift+L"),
             self.skins.font.clone(),
         );
         let enabled = panel.selected && !panel.pending;
@@ -91,7 +92,15 @@ impl Widgets<'_, '_, '_> {
             let town = panel.reply.as_ref().and_then(|reply| reply.town);
             self.label(
                 root,
-                town.map_or_else(|| "Town ID".into(), |id| format!("Town ID · Viewing {id}")),
+                town.map_or_else(
+                    || caption("Town ID", "Numer miasta").into(),
+                    |id| {
+                        format!(
+                            "{} {id}",
+                            caption("Town ID · Viewing", "Numer miasta · oglądasz")
+                        )
+                    },
+                ),
             );
             let routing = self.line(root);
             let typed = self.state.draft.clone();
@@ -119,16 +128,21 @@ impl Widgets<'_, '_, '_> {
                 ))
                 .id();
             self.commands.entity(routing).add_child(field);
-            self.button(routing, Kind::OpenTown, "Open town", enabled);
+            self.button(
+                routing,
+                Kind::OpenTown,
+                caption("Open town", "Otwórz miasto"),
+                enabled,
+            );
             self.button(
                 routing,
                 Kind::Request(Intent::BrowseLocal),
-                "Local depot",
+                caption("Local depot", "Tutejszy depozyt"),
                 enabled,
             );
         }
         if panel.inbox_selected {
-            self.button(root, Kind::OpenInbox, "Inbox", enabled);
+            self.button(root, Kind::OpenInbox, caption("Inbox", "Skrzynka"), enabled);
         }
         let boxes = self.line(root);
         for box_number in 1..=17 {
@@ -138,7 +152,7 @@ impl Widgets<'_, '_, '_> {
                     box_number,
                     page: 0,
                 }),
-                &format!("Box {box_number}"),
+                &format!("{} {box_number}", caption("Box", "Skrytka")),
                 enabled,
             );
         }
@@ -146,21 +160,28 @@ impl Widgets<'_, '_, '_> {
             self.label(
                 root,
                 format!(
-                    "Box {} · Page {} · {} items",
+                    "{} {} · {} {} · {} {}",
+                    caption("Box", "Skrytka"),
                     reply.box_number,
+                    caption("Page", "Strona"),
                     reply.page + 1,
-                    reply.total
+                    reply.total,
+                    caption("items", "przedm.")
                 ),
             );
             let navigation = self.line(root);
-            for (caption, page, available) in [
-                ("Previous", reply.page.saturating_sub(1), reply.page > 0),
+            for (label, page, available) in [
                 (
-                    "Next",
+                    caption("Previous", "Poprzednia"),
+                    reply.page.saturating_sub(1),
+                    reply.page > 0,
+                ),
+                (
+                    caption("Next", "Następna"),
                     reply.page.saturating_add(1),
                     (reply.page + 1) * 32 < reply.total,
                 ),
-                ("Refresh", reply.page, true),
+                (caption("Refresh", "Odśwież"), reply.page, true),
             ] {
                 self.button(
                     navigation,
@@ -168,7 +189,7 @@ impl Widgets<'_, '_, '_> {
                         box_number: reply.box_number,
                         page,
                     }),
-                    caption,
+                    label,
                     enabled && available,
                 );
             }
@@ -180,47 +201,68 @@ impl Widgets<'_, '_, '_> {
                         | oteryn_client_ui::depot::DepotOutcome::Moved
                 )
             {
-                self.label(list, "This depot box is empty");
+                self.label(
+                    list,
+                    caption("This depot box is empty", "Ta skrytka jest pusta"),
+                );
             }
             // Manual Sort Mode: with a deposit held, a row is the box slot it takes.
             for (index, item) in reply.entries.iter().enumerate() {
                 let placeable = panel.held.is_none() || panel.placement_slot(index).is_some();
                 let action = match (panel.held, placeable) {
-                    (None, _) => "withdraw stack",
-                    (Some(_), true) => "place here",
-                    (Some(_), false) => "placement unavailable",
+                    (None, _) => caption("withdraw stack", "wyjmij wszystko"),
+                    (Some(_), true) => caption("place here", "połóż tutaj"),
+                    (Some(_), false) => caption("placement unavailable", "tu nie można"),
                 };
-                self.button(
+                self.item(
                     list,
                     Kind::Request(Intent::Withdraw(index)),
-                    &format!("Item {} ×{} — {action}", item.definition, item.count),
+                    (item.definition, item.count, action),
+                    PlayLink::definition_appearance(item.definition),
                     enabled && reply.town.is_some() && placeable,
                 );
             }
-            self.label(root, "Carried items — deposit whole stack");
+            self.label(
+                root,
+                caption(
+                    "Carried items — deposit whole stack",
+                    "Noszone przedmioty — odkłada się cały stos",
+                ),
+            );
             let carried = self.scroll(root);
             for item in deposit_items(panel) {
-                self.button(
+                let definition = item.item_definition_ref.get();
+                let action = if panel.held == Some(item.handle) {
+                    caption("deposit at the first slot", "odłóż na początek")
+                } else {
+                    caption("deposit", "odłóż")
+                };
+                self.item(
                     carried,
                     Kind::Request(Intent::Deposit(item.handle)),
-                    &format!(
-                        "Item {} ×{} — {}",
-                        item.item_definition_ref,
-                        item.count,
-                        if panel.held == Some(item.handle) {
-                            "deposit at the first slot"
-                        } else {
-                            "deposit"
-                        }
-                    ),
+                    (definition, item.count.get(), action),
+                    Some(item.appearance_id)
+                        .filter(|appearance| *appearance != 0)
+                        .or_else(|| PlayLink::definition_appearance(definition)),
                     enabled && reply.town.is_some(),
                 );
             }
         } else {
-            self.label(root, "Use a nearby depot locker to access your boxes.");
+            self.label(
+                root,
+                caption(
+                    "Use a nearby depot locker to access your boxes.",
+                    "Użyj pobliskiej skrzyni depozytu, aby otworzyć skrytki.",
+                ),
+            );
         }
         self.label(root, panel.feedback);
-        self.button(root, Kind::Close, "Close (Esc)", true);
+        self.button(
+            root,
+            Kind::Close,
+            caption("Close (Esc)", "Zamknij (Esc)"),
+            true,
+        );
         overlay
     }
     fn label(&mut self, parent: Entity, value: impl Into<String>) {
@@ -233,7 +275,28 @@ impl Widgets<'_, '_, '_> {
             .id();
         self.commands.entity(parent).add_child(entity);
     }
-    fn button(&mut self, parent: Entity, kind: Kind, caption: &str, enabled: bool) {
+    /// A stack with its picture, its name and what a click does with it.
+    fn item(
+        &mut self,
+        parent: Entity,
+        kind: Kind,
+        (definition, count, action): (u32, u32, &str),
+        appearance: Option<u16>,
+        enabled: bool,
+    ) {
+        let name = item_facts::label(&self.state.names, definition);
+        let row = self.button(
+            parent,
+            kind,
+            &format!("{name} ×{count} — {action}"),
+            enabled,
+        );
+        if let Some(appearance) = appearance {
+            let picture = item_facts::picture(self.commands, row, appearance, count, false);
+            self.commands.entity(row).insert_children(0, &[picture]);
+        }
+    }
+    fn button(&mut self, parent: Entity, kind: Kind, caption: &str, enabled: bool) -> Entity {
         let mut button = self.commands.spawn((
             source::button(
                 self.skins.buttons.clone(),
@@ -258,10 +321,12 @@ impl Widgets<'_, '_, '_> {
         ) {
             button.try_insert(Node {
                 width: percent(100.),
-                min_height: px(26.),
+                min_height: px(36.),
                 height: Val::Auto,
                 flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
+                padding: px(4.).horizontal(),
+                column_gap: px(6.),
+                justify_content: JustifyContent::FlexStart,
                 align_items: AlignItems::Center,
                 ..default()
             });
@@ -273,6 +338,7 @@ impl Widgets<'_, '_, '_> {
             .id();
         self.commands.entity(entity).add_child(text);
         self.commands.entity(parent).add_child(entity);
+        entity
     }
     fn line(&mut self, parent: Entity) -> Entity {
         let entity = self

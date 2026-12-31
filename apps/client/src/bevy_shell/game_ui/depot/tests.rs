@@ -5,9 +5,16 @@ use crate::{
 };
 use bevy::{asset::AssetPlugin, input_focus::InputFocus};
 use oteryn_client_ui::depot::{DepotAction, DepotOutcome, DepotReply, Intent};
+#[path = "tests/names.rs"]
+mod names;
 #[path = "tests/player_withdrawal.rs"]
 mod player_withdrawal;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+/// The caption of the stack of `reply` before the server has named the item.
+fn stack(rest: &str) -> String {
+    let name = item_facts::label(&item_facts::Names::default(), 9);
+    format!("{name} ×3{rest}")
+}
 fn reply() -> DepotReply {
     DepotReply {
         outcome: DepotOutcome::Opened,
@@ -112,7 +119,7 @@ fn depot_shortcut_projects_seventeen_boxes_and_pages_confirmed_contents() -> Tes
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|t| t.0.contains("Item 9 ×3"))
+            .any(|t| t.0.contains(&stack("")))
     );
     click(
         &mut app,
@@ -274,7 +281,7 @@ fn manual_sort_mode_deposits_at_the_clicked_depot_row_slot() -> TestResult {
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|t| t.0.contains("Item 9 ×3 — place here"))
+            .any(|t| t.0.contains(&stack(" — place here")))
     );
     click(&mut app, Kind::Request(Intent::Withdraw(0)))?;
     let PlayCommand::Depot(slotted, Some(slot)) = commands.try_recv()? else {
@@ -327,14 +334,14 @@ fn turning_manual_sort_off_drops_the_held_depot_deposit() -> TestResult {
     click(&mut app, Kind::Request(Intent::Deposit(handle)))?;
     assert!(commands.try_recv().is_err());
     app.update();
-    assert!(rows(&mut app, "Item 9 ×3 — place here"));
+    assert!(rows(&mut app, &stack(" — place here")));
     assert!(toggle(&app)?);
     app.update();
     assert!(
         !rows(&mut app, "place here"),
         "no held deposit after the mode is off"
     );
-    assert!(rows(&mut app, "Item 9 ×3 — withdraw stack"));
+    assert!(rows(&mut app, &stack(" — withdraw stack")));
     assert!(toggle(&app)?);
     app.update();
     click(&mut app, Kind::Request(Intent::Deposit(handle)))?;
@@ -346,7 +353,7 @@ fn turning_manual_sort_off_drops_the_held_depot_deposit() -> TestResult {
     assert!(!rows(&mut app, "place here"));
     outbox.bevy_depot_items(Default::default());
     app.update();
-    assert!(rows(&mut app, "Item 9 ×3 — withdraw stack"));
+    assert!(rows(&mut app, &stack(" — withdraw stack")));
     click(&mut app, Kind::Request(Intent::Withdraw(0)))?;
     assert!(
         matches!(commands.try_recv()?, PlayCommand::Depot(intent, None) if matches!(intent.action, DepotAction::Withdraw(_)))

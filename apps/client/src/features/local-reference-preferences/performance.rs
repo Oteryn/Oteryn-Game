@@ -1,4 +1,5 @@
 //! Local frame pacing and measured presentation statistics. No simulated network samples.
+use oteryn_client_ui::localization::{Language, current};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,10 +154,14 @@ impl FramePacer {
                 || "—".into(),
                 |(_, duration)| {
                     let ms = duration.as_millis();
-                    let class = match ms {
-                        0..250 => "Low lag",
-                        250..500 => "Medium lag",
-                        _ => "High lag",
+                    let polish = current() == Language::Pl;
+                    let class = match (ms, polish) {
+                        (0..250, false) => "Low lag",
+                        (0..250, true) => "małe opóźnienie",
+                        (250..500, false) => "Medium lag",
+                        (250..500, true) => "średnie opóźnienie",
+                        (_, false) => "High lag",
+                        (_, true) => "duże opóźnienie",
                     };
                     format!("{ms} ms ({class})")
                 },
