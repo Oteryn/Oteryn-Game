@@ -59,7 +59,8 @@ pub(in crate::bevy_shell::game_ui) fn texts_fit(app: &mut App, window: &str) -> 
             let drawn = world
                 .get::<TextLayoutInfo>(*child)
                 .map_or(0., |info| drawn_width(info) * node.inverse_scale_factor());
-            if drawn > own.width() + 1.
+            // Places are whole pixels, so a part of a pixel cannot stick out of them.
+            if drawn.floor() > own.width() + 1.
                 || own.min.x < parent.min.x - 1.
                 || own.max.x > parent.max.x + 1.
             {

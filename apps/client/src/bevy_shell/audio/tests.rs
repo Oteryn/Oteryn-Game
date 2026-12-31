@@ -111,7 +111,7 @@ fn single_sound_preserves_source_and_identity_and_is_consumed_once() -> TestResu
             id: 202,
             source: PresentationSource::Others,
             ambient: false,
-            place: SoundPlace::Here,
+            place: SoundPlace::Away { east: 8, south: 9 },
         }]
     );
     assert!(play.view.take_sound_cues().is_empty());

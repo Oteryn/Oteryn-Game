@@ -133,14 +133,16 @@ impl Shown {
 /// The toolbar id of a button that opens a window.
 pub(super) fn id(button: ControlButton) -> Option<&'static str> {
     match button {
+        // Only a conversation opens the shop; the deeds check it with a real NPC.
+        ControlButton::Grid(control) if control.id() == "npc" => None,
         ControlButton::Grid(control) => Some(control.id()),
         // The lens mode changes the pointer and opens no window.
         ControlButton::Extra(Extra::LensHelp) => None,
         ControlButton::Extra(extra) => Some(extra.id()),
         ControlButton::Options => Some("shell.options"),
-        ControlButton::Manage => Some("shell.manage_buttons"),
         ControlButton::Store => Some("store"),
-        ControlButton::Logout => None,
+        // `Manage` stands in for "tibia.manage_shortcuts" and is hidden while that one is shown.
+        ControlButton::Manage | ControlButton::Logout => None,
     }
 }
 
