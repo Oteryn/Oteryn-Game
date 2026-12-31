@@ -5,6 +5,9 @@ impl ReferencePreferences {
     /// The most characters the picker keeps pinned.
     pub const MAX_PINNED_CHARACTERS: usize = 256;
 
+    /// More than the sidebar has: every button may be shown at once.
+    pub const MAX_TOOLBAR_BUTTONS: usize = 128;
+
     pub const EFFECT_OPACITY_SLIDERS: [(&'static str, &'static str); 3] = [
         (
             "Own effects opacity %",
@@ -47,9 +50,16 @@ impl ReferencePreferences {
     }
 
     pub fn validate(&self) -> Result<(), PreferenceError> {
-        if self.outfit_presets.len() > 64 || self.outfit_presets.iter().any(|(name, (fields, _))| {
-            name.trim().is_empty() || name.len() > 128 || name.chars().any(char::is_control) || fields.iter().any(|field| field.len() > 255 || field.chars().any(char::is_control))
-        }) {
+        if self.outfit_presets.len() > 64
+            || self.outfit_presets.iter().any(|(name, (fields, _))| {
+                name.trim().is_empty()
+                    || name.len() > 128
+                    || name.chars().any(char::is_control)
+                    || fields
+                        .iter()
+                        .any(|field| field.len() > 255 || field.chars().any(char::is_control))
+            })
+        {
             return Err(PreferenceError);
         }
         if !self.hud_layout.valid() || !self.graphics.valid() || !self.performance.valid() {
@@ -104,7 +114,7 @@ impl ReferencePreferences {
         self.validate_profiles()?;
         self.validate_status_order()?;
         if self.toolbar_order.as_ref().is_some_and(|ids| {
-            ids.len() > 64
+            ids.len() > Self::MAX_TOOLBAR_BUTTONS
                 || ids
                     .iter()
                     .enumerate()
@@ -131,7 +141,10 @@ impl ReferencePreferences {
         {
             return Err(PreferenceError);
         }
-        if self.game_window.loot_style > 2 || self.game_window.upper_pane_height > 600 || self.graphics.monitor > 32 || self.tooltip_delay_ms > 3000
+        if self.game_window.loot_style > 2
+            || self.game_window.upper_pane_height > 600
+            || self.graphics.monitor > 32
+            || self.tooltip_delay_ms > 3000
             || self.arc_opacity > 100
             || self.console.conversations.len() > 128
             || self

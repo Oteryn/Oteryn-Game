@@ -4,11 +4,16 @@ impl HostOwner {
     /// Opens a Platform page (support tickets, cookie policy) from the login window with the
     /// Platform the connection settings name.
     pub fn open_web_link(&mut self, link: crate::web_links::WebLink) {
-        if self.phase == Phase::Offline
-            && let Ok(config) = self.login.form.settings.config()
-            && let Some(entry) = &mut self.entry
-        {
-            entry.configure(config);
+        if self.phase == Phase::Offline {
+            let Ok(config) = self.login.form.settings.config() else {
+                // An earlier Platform is not the one these settings name.
+                self.web_link = None;
+                self.web_link_failed();
+                return;
+            };
+            if let Some(entry) = &mut self.entry {
+                entry.configure(config);
+            }
         }
         self.web_link = self
             .entry
@@ -102,4 +107,30 @@ fn a_failed_web_link_in_play_shows_a_notice() -> Result<(), Box<dyn std::error::
         .feedback;
     assert!(notice.is_some_and(|text| text.contains("Platform pages")));
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn invalid_settings_open_no_page_of_an_earlier_platform() -> Result<(), Box<dyn std::error::Error>>
+{
+    crate::account_services::test_server::test_thread(|| {
+        let mut owner = HostOwner::new(None)?;
+        let folder = tempfile::tempdir()?;
+        let config = crate::reentry::Reentry::device_test_config(
+            folder.path().into(),
+            "https://localhost:1",
+        )?;
+        assert!(owner.entry.as_mut().ok_or("entry")?.configure(config));
+        owner.login.form.settings.platform_url = "not a url".into();
+        owner.open_web_link(crate::web_links::WebLink::Register);
+        assert!(owner.web_link.is_none());
+        assert!(
+            owner
+                .login
+                .form
+                .message()
+                .contains("Correct the connection settings")
+        );
+        Ok(())
+    })
 }

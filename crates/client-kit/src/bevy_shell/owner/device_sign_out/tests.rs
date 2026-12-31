@@ -673,3 +673,40 @@ fn options_edits_survive_a_session_that_ends_during_the_opt_out()
     owner.close();
     Ok(())
 }
+
+#[test]
+fn options_edits_reach_the_file_of_a_character_that_leaves_during_the_opt_out()
+-> Result<(), Box<dyn std::error::Error>> {
+    for close in [false, true] {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("preferences.json");
+        let character = Some([1; 16]);
+        let config =
+            Reentry::device_test_config(folder.path().join("device"), "https://localhost:1")?;
+        let mut owner = HostOwner::new(Some(path.clone()))?;
+        assert!(owner.entry.as_mut().ok_or("entry")?.configure(config));
+        owner.enter_character(character);
+        let mut saved = owner.settings.preferences.clone();
+        saved.miscellaneous.remember_device = true;
+        assert!(owner.settings.accept(saved));
+        owner.open_graphics();
+        owner.edit_preferences(|preferences| {
+            preferences.miscellaneous.remember_device = false;
+            preferences.graphics.fullscreen = true;
+        });
+        owner.apply(true);
+        assert!(owner.forget_intent.is_some());
+        if !close {
+            owner.enter_character(None);
+            owner.finish_forget_intent();
+        }
+        owner.close();
+        drop(owner);
+        let mut owner = HostOwner::new(Some(path))?;
+        owner.enter_character(character);
+        assert!(owner.settings.preferences.graphics.fullscreen, "{close}");
+        assert!(!owner.settings.preferences.miscellaneous.remember_device);
+        owner.close();
+    }
+    Ok(())
+}

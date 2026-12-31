@@ -343,6 +343,10 @@ fn polish_loot_preserves_unknown_names_and_inflects_counts() {
             localized_loot("Loot of a rat: nothing.").as_deref(),
             Some("Łup (rat): brak.")
         );
+        assert_eq!(
+            localized_loot("Loot of an orc: 2 bones, 2 daggers,").as_deref(),
+            Some("Łup (orc): 2 kości, 2 sztylety,")
+        );
         assert!(localized_loot("Loot of Cave Rat").is_none());
         assert!(localized_loot("You received 14 gold coins.").is_none());
     });
