@@ -68,9 +68,12 @@ mod tests {
                 terrain: None,
             };
             let resolved = palette_facts(&entry, &door_item).expect("source appearance");
-            facts.palette[3].facts.appearance_id = resolved.facts.appearance_id;
-            facts.palette[3].door_predicates = resolved.door_predicates;
-            facts.palette[3].door = door;
+            std::sync::Arc::make_mut(&mut facts.palette)[3]
+                .facts
+                .appearance_id = resolved.facts.appearance_id;
+            std::sync::Arc::make_mut(&mut facts.palette)[3].door_predicates =
+                resolved.door_predicates;
+            std::sync::Arc::make_mut(&mut facts.palette)[3].door = door;
             facts.push(
                 &bundle.manifest,
                 &Sector {
@@ -544,7 +547,7 @@ mod tests {
         )
         .expect("placement");
         let mut facts = BundleFacts::default();
-        facts.placements.push((
+        std::sync::Arc::make_mut(&mut facts.placements).push((
             key,
             Placement {
                 palette: 0,
@@ -561,9 +564,12 @@ mod tests {
             },
         ));
         assert_eq!(facts.terrain_tool_action(key), None);
-        facts.placements[0].1.dropped = false;
+        std::sync::Arc::make_mut(&mut facts.placements)[0].1.dropped = false;
         assert_eq!(facts.terrain_tool_action(key), Some(Some(101)));
-        facts.placements[0].1.attrs.unique = Some(1);
+        std::sync::Arc::make_mut(&mut facts.placements)[0]
+            .1
+            .attrs
+            .unique = Some(1);
         assert_eq!(facts.terrain_tool_action(key), None);
     }
 
@@ -597,7 +603,7 @@ mod tests {
                 sub_type: 0,
             };
             let mut facts = BundleFacts::default();
-            facts.palette.push(PaletteFacts {
+            std::sync::Arc::make_mut(&mut facts.palette).push(PaletteFacts {
                 static_surface: false,
                 family: Family::Item,
                 id: 0,
@@ -607,7 +613,7 @@ mod tests {
                 door: PaletteDoor::No,
                 door_predicates: DoorPredicates::default(),
             });
-            facts.placements.push((
+            std::sync::Arc::make_mut(&mut facts.placements).push((
                 key,
                 Placement {
                     palette: 0,

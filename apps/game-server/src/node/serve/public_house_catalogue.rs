@@ -274,7 +274,7 @@ async fn capture_once(
 ) -> bool {
     let update = |houses| PublicHouseCatalogue {
         world: material.world,
-        channel: material.channel,
+        channel: assignment.scope.channel_id().unwrap_or(material.channel),
         generation: assignment.ownership_generation,
         reset_epoch,
         map_revision: map_revision.to_owned(),
@@ -335,11 +335,10 @@ async fn capture_once(
     true
 }
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     fn catalogue_material() -> crate::bestiary_postgres_harness::TestResult<Material> {
-        use crate::bestiary_postgres_harness::{CHANNEL, WORLD, debug, id};
         let document = format!(
             r#"{}
 [platform.public_projections]
@@ -351,7 +350,14 @@ epoch_fence_file = "/missing/public.fence"
 "#,
             super::super::super::config::tests::NODE
         );
-        let config = NodeConfig::parse(document.as_bytes())?;
+        node_material(NodeConfig::parse(document.as_bytes())?)
+    }
+
+    /// What a node of the harness World reads before its boot, without a Platform peer.
+    pub(in crate::node::serve) fn node_material(
+        config: NodeConfig,
+    ) -> crate::bestiary_postgres_harness::TestResult<Material> {
+        use crate::bestiary_postgres_harness::{CHANNEL, WORLD, debug, id};
         let pair = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])?;
         let chain = vec![pair.cert.der().clone()];
         let key = PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
@@ -397,6 +403,7 @@ epoch_fence_file = "/missing/public.fence"
             s2: None,
             world: WorldId::decode(&id(WORLD)).map_err(debug)?,
             channel: ChannelId::decode(&id(CHANNEL)).map_err(debug)?,
+            further: Vec::new(),
         })
     }
 

@@ -72,11 +72,11 @@ impl BundleFacts {
             facts.count = u32::from(item.attrs.count.unwrap_or(1));
             facts.sub_type = u32::from(item.attrs.charges.unwrap_or(0));
             facts.bound = bound(&item.attrs);
-            self.map_source_children
+            Arc::make_mut(&mut self.map_source_children)
                 .entry(parent)
                 .or_default()
                 .push(key);
-            self.map_source_items.insert(
+            Arc::make_mut(&mut self.map_source_items).insert(
                 key,
                 CapturedMapItem {
                     placement_key: key,
