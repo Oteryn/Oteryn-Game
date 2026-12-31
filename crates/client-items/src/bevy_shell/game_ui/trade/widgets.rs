@@ -52,17 +52,11 @@ pub(super) fn build(
         });
     }
     let grids = row(commands, root);
-    commands.entity(grids).try_insert((
-        ScrollArea,
-        crate::bevy_shell::game_ui::dialog::RememberScroll("trade", 2),
-        Node {
-            max_height: px(240.),
-            overflow: Overflow::scroll_y(),
-            align_items: AlignItems::Start,
-            flex_shrink: 0.,
-            ..default()
-        },
-    ));
+    commands.entity(grids).try_insert(Node {
+        align_items: AlignItems::Start,
+        flex_shrink: 0.,
+        ..default()
+    });
     let state = panel.state.as_ref();
     for (counter, offer) in [
         (false, state.and_then(|s| s.own)),
@@ -83,17 +77,25 @@ pub(super) fn build(
             commands.entity(grids).add_child(separator);
         }
         let side = row(commands, grids);
-        commands.entity(side).try_insert(Node {
-            flex_direction: FlexDirection::Column,
-            width: px(80.),
-            column_gap: px(0.),
-            ..default()
-        });
+        // Each offer scrolls by itself.
+        commands.entity(side).try_insert((
+            ScrollArea,
+            crate::bevy_shell::game_ui::dialog::RememberScroll("trade", 2 + u32::from(counter)),
+            Node {
+                flex_direction: FlexDirection::Column,
+                width: px(80.),
+                max_height: px(240.),
+                overflow: Overflow::scroll_y(),
+                column_gap: px(0.),
+                ..default()
+            },
+        ));
         // Every item of the offer has one cell, as in `playertrade.lua`: the offered item, then
         // what it holds. The place in the list is the number that looks at a held item.
         let cells = row(commands, side);
         commands.entity(cells).try_insert(Node {
             width: percent(100.),
+            flex_shrink: 0.,
             flex_wrap: FlexWrap::Wrap,
             column_gap: px(2.),
             row_gap: px(1.),

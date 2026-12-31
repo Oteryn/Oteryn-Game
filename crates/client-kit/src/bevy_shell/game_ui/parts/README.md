@@ -11,7 +11,7 @@ from what it is given and sends an event for the player's change only.
 | Rows, grid | `list(c, p, ListSpec { cells, count, selected, remember })` | `ValueChange<usize>`, `Opened` (double click), `FillCell` |
 | Combo box | `combo(c, s, p, options, selected, width)` | `ValueChange<usize>` |
 | Tabs | `tabs(c, s, p, &[(Picture, "caption")], TabsSpec { selected, width, height, icon })` | `ValueChange<usize>` |
-| Search | `search(c, s, p, SearchSpec { text, width, max, rest })` | `ValueChange<String>` |
+| Search | `search(c, s, p, SearchSpec { text, width, max, rest, clear })` | `ValueChange<String>` |
 | Amount | `amount(c, s, p, AmountSpec { min, max, value, step, total: Arc::new(\|n\| text) })` | `ValueChange<u32>` |
 | Question | `ask(c, s, owner, title, message)` | `Answer { owner, yes }` on `owner` |
 | Check box | `check_box(c, s, p, label, checked)` | `ValueChange<bool>` |

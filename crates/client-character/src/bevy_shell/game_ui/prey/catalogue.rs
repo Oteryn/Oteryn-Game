@@ -28,8 +28,18 @@ pub(super) enum Shown {
 pub(super) fn attach(commands: &mut Commands, skin: &Skins, face: Entity, slot: u8, search: &str) {
     let mut editor = EditableText::new(search);
     editor.max_characters = Some(256);
+    let line = commands
+        .spawn(Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            align_items: AlignItems::Center,
+            column_gap: px(2.),
+            ..default()
+        })
+        .id();
     let field = commands
         .spawn((
+            ChildOf(line),
             TextInput,
             editor,
             KeepFocus("prey.search"),
@@ -40,13 +50,15 @@ pub(super) fn attach(commands: &mut Commands, skin: &Skins, face: Entity, slot: 
             bevy::input_focus::tab_navigation::TabIndex(0),
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
-                width: percent(100.),
+                min_width: px(0.),
                 min_height: px(21.),
-                flex_shrink: 0.,
+                flex_grow: 1.,
+                flex_basis: px(0.),
                 ..default()
             },
         ))
         .id();
+    crate::bevy_shell::game_ui::parts::clear_button(commands, skin, line, field);
     let picture = commands
         .spawn((
             Shown::Picture,
@@ -80,7 +92,7 @@ pub(super) fn attach(commands: &mut Commands, skin: &Skins, face: Entity, slot: 
         .id();
     commands
         .entity(face)
-        .add_children(&[field, picture, results]);
+        .add_children(&[line, picture, results]);
 }
 
 pub(super) fn project(

@@ -113,6 +113,7 @@ pub fn search(commands: &mut Commands, skins: &Skins, parent: Entity, view: &Vie
         SearchSpec {
             text: &view.search,
             width: px(150.),
+            clear: true,
             ..default()
         },
     );

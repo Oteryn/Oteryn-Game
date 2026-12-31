@@ -104,6 +104,10 @@ fn the_player_turns_the_pages_filters_and_searches_the_bosses() -> TestResult {
             shows(client, "the found boss", &[9])?;
             client.option_type("the search", search, "boss 0")?;
             shows(client, "a boss without a kill is not found", &[])?;
+            client.click("the cross of the search", |app| {
+                with::<Name>(app, |name| name.as_str() == "Clear the search")
+            })?;
+            shows(client, "every boss again", &[1, 2, 3, 4, 5, 6, 7, 8])?;
             client.click("Close", |app| {
                 with::<cyclopedia_frame::Close>(app, |_| true)
             })?;

@@ -151,6 +151,15 @@ fn a_typed_creature_costs_five_wildcards_and_a_refusal_keeps_the_offer() -> Test
             live.shows(question)?;
             live.client.player_key(PlayerKey::ENTER)?;
             let field = |app: &mut App| named(app, "prey.wildcard.creature.2");
+            live.client.option_type("the name", field, "zzz")?;
+            let first = |app: &mut App| named(app, "prey.catalogue.oteryn:creature.dragon_lord");
+            live.client
+                .wait("no creature", |app| first(app).is_none())?;
+            live.client.click("the cross of the search", |app| {
+                named(app, "Clear the search")
+            })?;
+            live.client
+                .wait("every creature", |app| first(app).is_some())?;
             live.client.option_type("the name", field, "dragon lo")?;
             live.client.click_scrolled("dragon lord", |app| {
                 named(app, "prey.catalogue.oteryn:creature.dragon_lord")

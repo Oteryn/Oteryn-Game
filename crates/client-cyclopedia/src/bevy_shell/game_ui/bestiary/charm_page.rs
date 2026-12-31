@@ -301,6 +301,7 @@ fn creatures(
     );
     let spec = SearchSpec {
         text: &view.filter,
+        clear: true,
         ..default()
     };
     let field = parts::search(commands, skins, place, spec);

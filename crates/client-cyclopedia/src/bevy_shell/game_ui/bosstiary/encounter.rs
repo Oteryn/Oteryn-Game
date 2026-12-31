@@ -56,6 +56,7 @@ pub fn page(
         left,
         SearchSpec {
             text: &view.finds[SLOT_LISTS],
+            clear: true,
             ..default()
         },
     );
