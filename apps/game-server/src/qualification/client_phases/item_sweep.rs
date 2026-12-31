@@ -346,7 +346,8 @@ fn item(id: u32, semantics: &Value, uses: &BTreeMap<u32, &str>) -> Option<Item> 
             .filter(|_| kind == Some("POTION"))
             .and_then(|c| self::id(&at(&c["value"], &["empty_flask"])?["key"])),
         potion,
-        action: uses.get(&id) == Some(&"action"),
+        // The magical watch (112) answers only during its quest, on two tiles.
+        action: uses.get(&id) == Some(&"action") && id != 112,
         rune: uses.get(&id) == Some(&"rune"),
     })
 }

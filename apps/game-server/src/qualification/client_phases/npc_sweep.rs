@@ -882,14 +882,13 @@ impl Fixture<'_> {
             .execute(&mut *tx)
             .await?;
         // Goods of earlier offers leave the fixture here. Dropping them on the ground would fill
-        // the NPC's tile (20 items) and every later admission would load that pile.
+        // the NPC's tile (20 items) and every later admission would load that pile. The money goes
+        // too: coins of many sales can fill the 20 slots, and then no trade fits.
         sqlx::query(
             "WITH cleared AS (
                 DELETE FROM game_item_container_entries e USING game_item_instances i
                 WHERE e.item_instance_id=i.item_instance_id
                     AND e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid
-                    AND i.definition_production_key NOT IN
-                        ('oteryn:item.tibia.i3031','oteryn:item.tibia.i3035','oteryn:item.tibia.i3043')
                 RETURNING e.item_instance_id)
              DELETE FROM game_item_instances USING cleared
              WHERE game_item_instances.item_instance_id=cleared.item_instance_id",
@@ -898,16 +897,7 @@ impl Fixture<'_> {
         .bind(world)
         .execute(&mut *tx)
         .await?;
-        let carried_gold: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(sum(i.quantity * CASE i.definition_production_key
-                WHEN 'oteryn:item.tibia.i3031' THEN 1 WHEN 'oteryn:item.tibia.i3035' THEN 100
-                WHEN 'oteryn:item.tibia.i3043' THEN 10000 ELSE 0 END),0)::bigint
-             FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id)
-             WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND i.lifecycle=1",
-        ).bind(character).bind(world).fetch_one(&mut *tx).await?;
-        let crystal = required_gold
-            .saturating_sub(u64::try_from(carried_gold)?)
-            .div_ceil(10_000);
+        let crystal = required_gold.div_ceil(10_000);
         let mut tracks = BTreeMap::new();
         if let Some(npc) = npc {
             // The shared and retained trade gates read these same tracks under the root lock.
