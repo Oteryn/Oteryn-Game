@@ -603,6 +603,13 @@ impl ExchangeRegistry {
                 ExchangeReply::CommandRefused { command_id, code }
             }
             Err(SessionError::LogoutInterrupted { sent: false }) => return Ok(()),
+            Err(error @ SessionError::LogoutInterrupted { .. }) => {
+                // A pending logout settles its entries itself.
+                if !mailbox.logout_pending() {
+                    Self::unanswered(mailbox, id);
+                }
+                return Err(error);
+            }
             Err(SessionError::CapabilityNotSelected { .. })
                 if mailbox
                     .exchanges
@@ -618,9 +625,7 @@ impl ExchangeRegistry {
             Err(error) => {
                 if !matches!(
                     error,
-                    SessionError::ScopeChanged
-                        | SessionError::ActivityScopeChanged
-                        | SessionError::LogoutInterrupted { .. }
+                    SessionError::ScopeChanged | SessionError::ActivityScopeChanged
                 ) && let Some(entry) = mailbox.exchanges.entries.remove(&id)
                 {
                     let reason =
@@ -650,6 +655,31 @@ impl ExchangeRegistry {
             }
         }
         Ok(())
+    }
+
+    /// The session gave up waiting for this answer and plays on. Only a receipt can say what
+    /// became of a change; a read is not repeated by itself.
+    fn unanswered(mailbox: &mut Mailbox, id: ExchangeId) {
+        let Some(mut entry) = mailbox.exchanges.entries.remove(&id) else {
+            return;
+        };
+        if matches!(
+            entry.request.kind,
+            ExchangeKind::Mutation | ExchangeKind::ActionContinuation
+        ) && let Some(recovery) = entry.request.recovery.take()
+        {
+            entry.request.projection.start_recovery();
+            entry.request.kind = ExchangeKind::ReceiptLookup;
+            entry.request.command = recovery.into();
+            Self::rearm(mailbox, id, entry, false);
+            return;
+        }
+        let reason = if entry.request.kind.durable() {
+            Release::Uncertain
+        } else {
+            Release::Retired
+        };
+        Self::release(mailbox, id, entry, reason);
     }
 
     pub(super) fn publish(mailbox: &mut Mailbox, id: ExchangeId) -> Option<ExchangeId> {

@@ -212,7 +212,9 @@ impl Outbox {
             Err(error) => error,
         };
 
-        if progress.command_id() == Some(key.original_command_id.get())
+        // The receipt lookup replaces this transport, which a given-up answer leaves usable.
+        if !matches!(error, SessionError::LogoutInterrupted { .. })
+            && progress.command_id() == Some(key.original_command_id.get())
             && let Ok(Some(result)) = session.recover_receipt(ResumeReceipt::Market, key).await
             && let Ok(reply) = wire::decode_reply(&result.payload)
             && mutation_reply_matches(&request.0, &reply)

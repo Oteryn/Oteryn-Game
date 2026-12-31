@@ -149,12 +149,15 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
             .await;
             if let Err(error) = recovered {
-                read_command_receipts = matches!(
-                    error,
-                    oteryn_session::SessionError::LogoutInterrupted { .. }
-                        | oteryn_session::SessionError::ScopeChanged
-                        | oteryn_session::SessionError::ActivityScopeChanged
-                );
+                read_command_receipts = match error {
+                    // A read the server left unanswered is not asked again and again.
+                    oteryn_session::SessionError::LogoutInterrupted { .. } => {
+                        outbox.logout_pending()
+                    }
+                    oteryn_session::SessionError::ScopeChanged
+                    | oteryn_session::SessionError::ActivityScopeChanged => true,
+                    _ => false,
+                };
                 if publish_scope_transition(&error, &mut session, &outbox, &mut held, &mut modal) {
                     continue 'session;
                 }

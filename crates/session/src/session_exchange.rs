@@ -707,6 +707,15 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         domain_id: u32,
     ) -> Result<(SessionEvent, bool), SessionError> {
+        self.start_answer_wait();
+        let claimed = self.next_claimed_delta(domain_id).await;
+        self.end_delta_wait(claimed)
+    }
+
+    async fn next_claimed_delta(
+        &mut self,
+        domain_id: u32,
+    ) -> Result<(SessionEvent, bool), SessionError> {
         loop {
             let (server_sequence, payload) = self
                 .read_sequenced("StateDelta", MessageType::StateDelta)
@@ -773,6 +782,19 @@ impl<S: SessionStream> Session<S> {
         delta_type: u32,
         applied_revision: u64,
     ) -> Result<RawDelta, SessionError> {
+        self.start_answer_wait();
+        let delta = self
+            .next_delta(domain_id, delta_type, applied_revision)
+            .await;
+        self.end_delta_wait(delta)
+    }
+
+    async fn next_delta(
+        &mut self,
+        domain_id: u32,
+        delta_type: u32,
+        applied_revision: u64,
+    ) -> Result<RawDelta, SessionError> {
         loop {
             let (server_sequence, payload) = self
                 .read_sequenced("StateDelta", MessageType::StateDelta)
@@ -810,6 +832,76 @@ impl<S: SessionStream> Session<S> {
         }
     }
 
+    /// Starts the bound of one whole answer; probes and pushed deltas do not extend it.
+    fn start_answer_wait(&mut self) {
+        self.answer_wait = tokio::time::Instant::now()
+            .checked_add(self.deadline)
+            .map(|until| AnswerWait {
+                until,
+                heard: false,
+            });
+    }
+
+    /// Reads one frame within the current answer wait. A silent peer is a dead link; a peer that
+    /// sent anything else meanwhile only owes the answer, so the session can go on without it.
+    async fn read_answer_frame(&mut self, label: &'static str) -> Result<Vec<u8>, SessionError> {
+        let Some(wait) = self.answer_wait else {
+            return bounded(self.deadline, label, read_frame(&mut self.stream)).await;
+        };
+        // Only the first byte is awaited under the shared bound: giving up there loses no part
+        // of a frame. A continuously readable peer must not extend it either.
+        let mut first = [0_u8; 1];
+        let read = if tokio::time::Instant::now() < wait.until {
+            tokio::time::timeout_at(wait.until, self.stream.read(&mut first))
+                .await
+                .ok()
+        } else {
+            None
+        };
+        match read {
+            None if wait.heard => return Err(SessionError::LogoutInterrupted { sent: true }),
+            None => return Err(SessionError::Timeout(label)),
+            Some(Err(error)) => return Err(error.into()),
+            Some(Ok(0)) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into()),
+            Some(Ok(_)) => {}
+        }
+        if let Some(wait) = &mut self.answer_wait {
+            wait.heard = true;
+        }
+        bounded(
+            self.deadline,
+            label,
+            read_frame_after(&mut self.stream, first[0]),
+        )
+        .await
+    }
+
+    /// Whether this result belongs to a command whose wait was given up. It is consumed here,
+    /// so it can never answer another command.
+    pub(super) fn take_unanswered(&mut self, payload: &[u8]) -> Result<bool, SessionError> {
+        if self.unanswered.is_empty() {
+            return Ok(false);
+        }
+        let command_id = decode_command_result(payload)?.command_id;
+        let held = self.unanswered.len();
+        self.unanswered.retain(|id| *id != command_id);
+        Ok(self.unanswered.len() != held)
+    }
+
+    /// Ends a bounded wait for a promised delta. Only a pending logout can go on without it:
+    /// after any other command the late delta would be claimed as that command's own.
+    fn end_delta_wait<T>(&mut self, result: Result<T, SessionError>) -> Result<T, SessionError> {
+        self.answer_wait = None;
+        match result {
+            Err(SessionError::LogoutInterrupted { .. })
+                if self.logout_gate.requested_at().is_none() =>
+            {
+                Err(SessionError::Timeout("StateDelta"))
+            }
+            result => result,
+        }
+    }
+
     /// Reads the next post-admission frame that is not a `LivenessProbe` (each probe is answered
     /// with a `LivenessAck` first). The envelope is validated as post-admission server traffic
     /// and must carry the admitted `connection_generation`.
@@ -818,7 +910,7 @@ impl<S: SessionStream> Session<S> {
         label: &'static str,
     ) -> Result<Vec<u8>, SessionError> {
         loop {
-            let frame = bounded(self.deadline, label, read_frame(&mut self.stream)).await?;
+            let frame = self.read_answer_frame(label).await?;
             self.last_received = tokio::time::Instant::now();
             let envelope = decode_wire_envelope(&frame)?;
             envelope.validate(Direction::ServerToClient, true)?;
