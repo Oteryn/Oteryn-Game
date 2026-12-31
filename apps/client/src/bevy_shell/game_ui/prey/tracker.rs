@@ -119,7 +119,7 @@ pub(super) fn project(
         ))
         .id();
     *body = Some(column);
-    let title = label(&mut commands, &skins, column, local("Prey", "Ofiara"));
+    let title = label(&mut commands, &skins, column, local("Prey", "Ofiary"));
     commands.entity(title).try_insert((
         Name::new("prey.tracker.title"),
         BackgroundColor(Color::srgb_u8(40, 40, 40)),

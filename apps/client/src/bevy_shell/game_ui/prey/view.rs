@@ -172,7 +172,7 @@ pub(super) fn project(
             generation,
             &panel,
             Kind::ToggleTracker,
-            local("Toggle prey tracker", "Panel zdobyczy"),
+            local("Toggle prey tracker", "Panel ofiar"),
         );
         commands
             .entity(toggle)

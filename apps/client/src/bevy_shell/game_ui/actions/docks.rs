@@ -21,6 +21,8 @@ const SIDE_EDGE: f32 = 2.;
 const DIVIDER: Color = Color::srgb_u8(41, 41, 41);
 
 const EMPTY_SLOT: Art = Art::new("images/slot-actionbar.png", 34, 34);
+/// The veil over an action that cannot be used now.
+const VEIL: Art = Art::new("images/ditherpattern.png", 40, 40);
 const MULTI: Art = Art::new("images/skin/classic/marker-multiactionbutton.png", 5, 11);
 const SIDE: usize = 34;
 
@@ -35,9 +37,10 @@ pub(super) struct SlotBlank(pub(super) usize);
 #[derive(Component)]
 pub(super) struct SlotMulti(pub(super) usize);
 
-/// The pictures all slots share; the last only from the player's own files.
+/// The pictures all slots share; the last two only from the player's own files.
 pub(super) struct SlotArt {
     pub(super) empty: Handle<Image>,
+    pub(super) veil: Option<Handle<Image>>,
     pub(super) multi: Option<Handle<Image>>,
 }
 
@@ -195,10 +198,30 @@ pub(super) fn locked_bar(layout: &crate::play::BarLayout, dock: BarDock) -> Opti
 /// The player's own pictures; without them an empty slot has a drawn picture like theirs.
 pub(super) fn slot_art(images: &mut Assets<Image>, mut local: Option<ResMut<LocalArt>>) -> SlotArt {
     let mut own = |art| local.as_mut()?.get(images, art);
-    let (empty, multi) = (own(EMPTY_SLOT), own(MULTI));
+    let (empty, veil, multi) = (own(EMPTY_SLOT), own(VEIL), own(MULTI));
     SlotArt {
         empty: empty.unwrap_or_else(|| images.add(drawn_slot())),
+        veil,
         multi,
+    }
+}
+
+/// Lays the player's own veil over a slot instead of the plain shade. Its dots are tiled at one
+/// screen pixel each: stretched to a scale like 125% they blur the picture below.
+pub(super) fn veil(commands: &mut Commands, shade: Entity, picture: Option<&Handle<Image>>) {
+    if let Some(picture) = picture {
+        commands.entity(shade).try_insert((
+            ImageNode {
+                image: picture.clone(),
+                image_mode: bevy::ui::widget::NodeImageMode::Tiled {
+                    tile_x: true,
+                    tile_y: true,
+                    stretch_value: 1.,
+                },
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+        ));
     }
 }
 

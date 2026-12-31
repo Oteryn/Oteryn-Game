@@ -316,7 +316,7 @@ fn setup(
                     )],
                 ))
                 .id();
-            // A plain shade: the checkered pattern hides the picture at any scale but 1:1.
+            // The original veil lies between the picture and the texts, inside the slot's edge.
             let grey = commands
                 .spawn((
                     SlotGrey(slot),
@@ -324,14 +324,17 @@ fn setup(
                     Pickable::IGNORE,
                     Node {
                         position_type: PositionType::Absolute,
-                        width: percent(100.),
-                        height: percent(100.),
+                        left: px(1.),
+                        right: px(1.),
+                        top: px(1.),
+                        bottom: px(1.),
                         display: Display::None,
                         ..default()
                     },
                     BackgroundColor(Color::srgba(0., 0., 0., 0.5)),
                 ))
                 .id();
+            docks::veil(&mut commands, grey, pictures.veil.as_ref());
             commands
                 .entity(entity)
                 .add_children(&[blank, icon, grey, overlay, seconds, caption, hotkey]);
