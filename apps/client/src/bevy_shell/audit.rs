@@ -1,11 +1,16 @@
 //! Opt-in, bounded public UI observation for OS-driven acceptance checks.
 use super::{
+    game_ui::{
+        LocksInput,
+        actions::editor::{EditorState, kinds::EditorKind},
+        modal::CapturesKeys,
+    },
     login::{LoginControl, LoginField},
     owner::{GraphicsDraft, HostOwner, Phase},
     selection::PickerControl,
     ui::Control,
 };
-use bevy::{prelude::*, window::PrimaryWindow};
+use bevy::{ecs::system::SystemParam, prelude::*, window::PrimaryWindow};
 use serde::Serialize;
 use std::{
     collections::VecDeque,
@@ -32,6 +37,22 @@ pub(super) struct QueuedCapture {
     request: ManualCapture,
 }
 
+/// The windows that wait for the key of an action: the pressed key is only their answer.
+#[derive(SystemParam)]
+pub(super) struct KeyCapture<'w, 's> {
+    windows: Query<'w, 's, (), Or<(With<CapturesKeys>, With<LocksInput>)>>,
+    editor: Option<Res<'w, EditorState>>,
+}
+impl KeyCapture<'_, '_> {
+    pub(super) fn active(&self) -> bool {
+        !self.windows.is_empty()
+            || self
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.active() && editor.kind == EditorKind::Hotkey)
+    }
+}
+
 /// F12 captures the rendered window; explicit audit mode keeps its diagnostic PNG path.
 #[allow(
     clippy::too_many_arguments,
@@ -40,6 +61,7 @@ pub(super) struct QueuedCapture {
 pub(super) fn capture_on_key(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
+    capture: KeyCapture,
     output: Res<AuditOutput>,
     mut owner: NonSendMut<HostOwner>,
     viewport: Res<super::game_ui::viewport::WorldViewport>,
@@ -62,7 +84,19 @@ pub(super) fn capture_on_key(
         manual_pending.pop_front();
         expired = true;
     }
-    let pressed = keys.just_pressed(KeyCode::F12);
+    // F12 with a modifier is a hotkey of the player.
+    let pressed = keys.just_pressed(KeyCode::F12)
+        && !keys.any_pressed([
+            KeyCode::ControlLeft,
+            KeyCode::ControlRight,
+            KeyCode::ShiftLeft,
+            KeyCode::ShiftRight,
+            KeyCode::AltLeft,
+            KeyCode::AltRight,
+            KeyCode::SuperLeft,
+            KeyCode::SuperRight,
+        ])
+        && !capture.active();
     let rejected =
         pressed && (manual_pending.len() >= MAX_PENDING_MANUAL_CAPTURES || writes.is_full());
     if pressed && !rejected {
@@ -390,6 +424,40 @@ mod screenshot_tests {
             .iter(app.world())
             .count();
         assert_eq!(count, 1, "ordinary F12 must capture without --ui-audit");
+        Ok(())
+    }
+
+    #[test]
+    fn f12_as_a_hotkey_or_its_answer_takes_no_screenshot() -> Result<(), Box<dyn std::error::Error>>
+    {
+        for (modifier, capturing) in [(Some(KeyCode::ShiftLeft), false), (None, true)] {
+            let mut app = App::new();
+            app.insert_non_send(HostOwner::new(None)?)
+                .insert_resource(AuditOutput::new(None))
+                .init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<Time<Real>>()
+                .init_resource::<super::super::game_ui::viewport::WorldViewport>()
+                .init_resource::<EditorState>()
+                .init_non_send::<super::super::screenshots::Writes>()
+                .add_systems(Update, capture_on_key);
+            if capturing {
+                app.world_mut()
+                    .resource_mut::<EditorState>()
+                    .open_hotkey(0, 0);
+            }
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            if let Some(modifier) = modifier {
+                keys.press(modifier);
+            }
+            keys.press(KeyCode::F12);
+            app.update();
+            let count = app
+                .world_mut()
+                .query::<&bevy::render::view::screenshot::Screenshot>()
+                .iter(app.world())
+                .count();
+            assert_eq!(count, 0, "{modifier:?}, capturing {capturing}");
+        }
         Ok(())
     }
 }

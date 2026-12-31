@@ -73,18 +73,35 @@ impl ReferencePreferences {
             .0
             .iter()
             .any(|(slot, value)| same(value, chord) && !u32::try_from(slot + 1).is_ok_and(own));
-        let by_binding = REGISTERED_BINDINGS
-            .iter()
-            .filter(|(other, _)| other.starts_with(BAR_SLOT) && *other != id)
-            .any(|&(other, default)| {
-                effective_chord(&self.keybindings, other, default)
-                    .is_some_and(|value| same(value, chord))
-            });
-        let by_secondary = self
-            .secondary_keybindings
-            .iter()
-            .any(|(other, value)| other.starts_with(BAR_SLOT) && other != id && same(value, chord));
-        (by_slot_key || by_binding || by_secondary).then_some(ChordUse::ActionBar)
+        let by_map = |(primary, secondary): (&KeyMap, &KeyMap)| {
+            REGISTERED_BINDINGS
+                .iter()
+                .filter(|(other, _)| other.starts_with(BAR_SLOT) && *other != id)
+                .any(|&(other, default)| {
+                    effective_chord(primary, other, default).is_some_and(|value| same(value, chord))
+                })
+                || secondary.iter().any(|(other, value)| {
+                    other.starts_with(BAR_SLOT) && other != id && same(value, chord)
+                })
+        };
+        // A later slot takes the key in every chat mode of every preset (`take_chord`).
+        let elsewhere = bar_hotkeys::extra_slot(id).is_some()
+            && self
+                .hotkey_contexts
+                .presets
+                .iter()
+                .flat_map(|(name, preset)| {
+                    [(true, &preset.chat_on), (false, &preset.chat_off)]
+                        .map(|(chat_on, context)| (name, chat_on, context))
+                })
+                .any(|(name, chat_on, context)| {
+                    // The edited set is in the maps above; its copy here can be older.
+                    let edited = *name == self.hotkey_contexts.selected
+                        && chat_on == self.hotkey_contexts.chat_on;
+                    !edited && by_map((&context.primary, &context.secondary))
+                });
+        (by_slot_key || by_map((&self.keybindings, &self.secondary_keybindings)) || elsewhere)
+            .then_some(ChordUse::ActionBar)
     }
 
     /// Gives the bar slot `id` this key and leaves its former owner without one.
@@ -131,8 +148,9 @@ impl ReferencePreferences {
         Ok(())
     }
 
-    /// Leaves the bar slot `id` without any key.
-    pub fn clear_chord(&mut self, id: &str) -> Result<(), PreferenceError> {
+    /// Leaves the bar slot `id` without any key that works in this chat mode.
+    pub fn clear_chord(&mut self, id: &str, chat_on: bool) -> Result<(), PreferenceError> {
+        let kept = |chord: &str| chat_on && bar_hotkeys::typed_in_chat(chord);
         let mut candidate = self.clone();
         candidate.secondary_keybindings.remove(id);
         if bar_hotkeys::extra_slot(id).is_some() {
@@ -142,13 +160,14 @@ impl ReferencePreferences {
                 .strip_prefix(BAR_SLOT)
                 .and_then(|slot| slot.parse::<u32>().ok())
                 .ok_or(PreferenceError)?;
-            candidate.custom_hotkeys.retain(|_, action| {
-                !matches!(action, CustomAction::ActionBar { slot: bound } if *bound == slot)
+            candidate.custom_hotkeys.retain(|chord, action| {
+                kept(chord)
+                    || !matches!(action, CustomAction::ActionBar { slot: bound } if *bound == slot)
             });
             candidate
                 .action_keys
                 .0
-                .retain(|index, _| u32::try_from(index + 1).ok() != Some(slot));
+                .retain(|index, chord| kept(chord) || u32::try_from(index + 1).ok() != Some(slot));
             candidate.keybindings.insert(id.to_owned(), String::new());
             candidate.validate_bindings()?;
         }

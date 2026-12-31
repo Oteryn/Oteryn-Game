@@ -360,3 +360,49 @@ fn exit_dialog_uses_hud_skin_and_logout_keeps_application_open() -> TestResult {
     assert_eq!(exits(&mut app), 0);
     Ok(())
 }
+
+#[test]
+fn the_exit_question_follows_the_player_into_the_world_and_out_again() -> TestResult {
+    use crate::play::{PlayView, play_channel};
+    let (mut app, window) = app(true)?;
+    app.world_mut().non_send_mut::<HostOwner>().phase = Phase::Entering;
+    close(&mut app, window);
+    let yes = button(&mut app, true)?;
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(yes));
+    let (link, _commands, _outbox) = play_channel();
+    link.use_shared_frontend();
+    let mut view = PlayView::new(oteryn_renderer::TileCoord::new(0, 0), 0, &[])?;
+    view.use_shared_frontend();
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
+        owner.phase = Phase::Playing;
+    }
+    app.update();
+    let logout = app
+        .world_mut()
+        .query_filtered::<Entity, With<widgets::Logout>>()
+        .single(app.world())?;
+    assert_eq!(
+        app.world().resource::<InputFocus>().get(),
+        Some(logout),
+        "Enter must leave the world safely now"
+    );
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.play = None;
+        owner.phase = Phase::Offline;
+    }
+    app.update();
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<widgets::Logout>>()
+            .iter(app.world())
+            .count(),
+        0,
+        "nobody is logged in"
+    );
+    let yes = button(&mut app, true)?;
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(yes));
+    Ok(())
+}

@@ -29,7 +29,8 @@ struct State {
     closing: bool,
     /// The exit asked the server for the logout and closes the client then at the latest.
     leaving: Option<Instant>,
-    rendered: Option<u64>,
+    /// The question on the screen, and whether it was asked in the game.
+    rendered: Option<(u64, bool)>,
     panel: Option<Entity>,
 }
 #[derive(Component)]

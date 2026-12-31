@@ -72,7 +72,10 @@ pub(super) fn project(
         }
         root = Some(entity);
     }
-    if state.rendered == state.pending {
+    // Entering or leaving the world meanwhile changes the warning, the buttons and the Enter key.
+    let playing = owner.play.is_some() && owner.phase == crate::bevy_shell::owner::Phase::Playing;
+    let wanted = state.pending.map(|id| (id, playing));
+    if state.rendered == wanted {
         return;
     }
     if let Some(panel) = state.panel.take() {
@@ -81,11 +84,10 @@ pub(super) fn project(
     if focus.get().is_some_and(|entity| replies.contains(entity)) {
         focus.clear();
     }
-    state.rendered = state.pending;
+    state.rendered = wanted;
     let (Some(id), Some(root)) = (state.pending, root) else {
         return;
     };
-    let playing = owner.play.is_some() && owner.phase == crate::bevy_shell::owner::Phase::Playing;
     let pl = current() == Language::Pl;
     let panel = commands
         .spawn((

@@ -677,6 +677,7 @@ pub fn project(
                     values[5] = String::new();
                 } else if dropped {
                     values[4] = object.sub_type.to_string();
+                    values[5] = String::new();
                 }
             }
             let first = if state.kind == EditorKind::Text { 2 } else { 0 };
@@ -712,7 +713,8 @@ pub fn project(
 
 pub fn keyboard(
     guard: ModalGuard,
-    roots: Query<Entity, With<EditorRoot>>,
+    // The crosshair's layer stands for the hidden window.
+    roots: Query<Entity, Or<(With<EditorRoot>, With<picker::Overlay>)>>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<EditorState>,
     mut focus: ResMut<InputFocus>,
@@ -724,7 +726,7 @@ pub fn keyboard(
             .play
             .as_ref()
             .is_some_and(|play| play.link.server_modal_active())
-        && (state.picking || roots.iter().any(|entity| guard.allows(entity)))
+        && roots.iter().any(|entity| guard.allows(entity))
     {
         // Escape puts the crosshair away first.
         if state.picking && state.object.is_some() {

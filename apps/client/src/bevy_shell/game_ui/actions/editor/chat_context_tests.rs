@@ -74,3 +74,95 @@ fn unchanged_chat_on_binding_preserves_chat_off_shortcut() -> TestResult {
     }
     Ok(())
 }
+
+/// The hotkey window of the first button saves this key, or "Clear" for an empty one.
+fn save(app: &mut App, generation: u64, chord: &str) -> TestResult {
+    app.world_mut()
+        .resource_mut::<EditorState>()
+        .open_hotkey(0, generation);
+    app.update();
+    let button = if chord.is_empty() {
+        control(app, |edit| matches!(edit, Edit::ClearKey))?
+    } else {
+        set(app, 3, chord);
+        control(app, |edit| matches!(edit, Edit::Key))?
+    };
+    app.world_mut().trigger(Activate { entity: button });
+    assert_eq!(
+        app.world().resource::<EditorState>().message,
+        "Saved action assignment"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_new_or_cleared_chat_on_key_keeps_the_typing_key_of_the_chat_off_mode() -> TestResult {
+    let (mut app, _commands) = super::super::super::tests::fixture()?;
+    let generation = {
+        let owner = &mut *app.world_mut().non_send_mut::<HostOwner>();
+        let prefs = &mut owner.settings.preferences;
+        prefs.select_hotkey_context(true)?;
+        prefs.rebind("local-spell-action-bar-spell-1", "ALT+F1")?;
+        prefs.action_keys.0.insert(0, "SHIFT+K".into());
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        owner.settings.sync_bar_actions(link);
+        link.chat_set_mode(oteryn_client_ui::chat::ComposerMode::On);
+        link.open_chat();
+        owner.generation()
+    };
+    let binding = slot_binding(0).ok_or("binding")?;
+    for chord in ["SUPER+ALT+F11", ""] {
+        save(&mut app, generation, chord)?;
+        let prefs = &app.world().non_send::<HostOwner>().settings.preferences;
+        assert_eq!(prefs.binding_chord(&binding), chord);
+        assert_eq!(
+            prefs.action_keys.0.get(&0).map(String::as_str),
+            Some("SHIFT+K")
+        );
+    }
+    // The key that works in the edited mode still goes.
+    let owner = app.world().non_send::<HostOwner>();
+    owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .chat_set_mode(oteryn_client_ui::chat::ComposerMode::Off);
+    save(&mut app, generation, "")?;
+    let prefs = &app.world().non_send::<HostOwner>().settings.preferences;
+    assert!(prefs.action_keys.0.is_empty());
+    Ok(())
+}
+
+/// Options shows the chat-on keys while the chat is off, and button 2 has the key only there.
+#[test]
+fn the_overwrite_warning_reads_the_keys_that_ok_takes() -> TestResult {
+    let warned = "This hotkey is already in use in Action Bar and will be overwritten.";
+    for (slot, options_show_chat_on) in [(0, true), (5, true), (5, false)] {
+        let (mut app, _commands) = super::super::super::tests::fixture()?;
+        app.init_resource::<ButtonInput<KeyCode>>();
+        let generation = {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            let prefs = &mut owner.settings.preferences;
+            prefs.rebind("local-spell-action-bar-spell-2", "CTRL+F2")?;
+            prefs.select_hotkey_context(options_show_chat_on)?;
+            owner.generation()
+        };
+        app.world_mut()
+            .resource_mut::<EditorState>()
+            .open_hotkey(slot, generation);
+        app.update();
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::ControlLeft);
+            keys.press(KeyCode::F2);
+        }
+        app.update();
+        assert_eq!(
+            app.world().resource::<EditorState>().message,
+            warned,
+            "slot {slot}, chat-on keys in Options: {options_show_chat_on}"
+        );
+    }
+    Ok(())
+}

@@ -81,8 +81,20 @@ pub(super) fn capture(
     } else if reserved(&value) {
         Some(ChordUse::Keybind)
     } else {
-        slot_binding(slot)
-            .and_then(|binding| owner.settings.preferences.chord_use(binding.id, &value))
+        slot_binding(slot).and_then(|binding| {
+            let mut prefs = owner.settings.preferences.clone();
+            let chat_on = owner
+                .play
+                .as_ref()
+                .is_some_and(|play| play.link.preference_chat_open());
+            // "Ok" takes the key in the live chat mode, so the warning reads that one too.
+            if assign::switches_context(&prefs, &binding, chat_on)
+                && prefs.select_hotkey_context(chat_on).is_err()
+            {
+                return Some(ChordUse::Keybind);
+            }
+            prefs.chord_use(binding.id, &value)
+        })
     };
     state.key_blocked = value.is_empty() || used == Some(ChordUse::Keybind);
     state.message = warning(used).into();

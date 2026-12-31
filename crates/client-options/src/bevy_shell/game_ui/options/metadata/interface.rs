@@ -272,6 +272,10 @@ pub(super) const GAME_WINDOW: [Row; 20] = [
         game_window.auto_reconnect
     ),
 ];
+/// Three rows show only the first bar of a side, so "Show All" speaks for that one alone.
+fn has_place(p: &Preferences, bars: &[usize], bar: usize) -> bool {
+    bar < 3 || bars.len() == 1 || !p.action_bar.three_rows
+}
 macro_rules! side_bars {
     ($id:literal,$label:literal,$($row:literal),+) => {
         Row {
@@ -280,10 +284,14 @@ macro_rules! side_bars {
             editor: Editor::Check {
                 read: |p| [$($row),+].iter().all(|&i| {
                     let enabled = p.bar_layout.rows[i].enabled;
-                    if i < 3 { p.action_bar.row_enabled(i, enabled) } else { enabled }
+                    !has_place(p, &[$($row),+], i)
+                        || if i < 3 { p.action_bar.row_enabled(i, enabled) } else { enabled }
                 }),
                 write: |p, v| {
                     for i in [$($row),+] {
+                        if !has_place(p, &[$($row),+], i) {
+                            continue;
+                        }
                         p.bar_layout.rows[i].enabled = v;
                         p.action_bar.clear_row_override(i);
                     }
