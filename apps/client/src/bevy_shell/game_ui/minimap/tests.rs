@@ -477,7 +477,7 @@ mod foreground_click {
             commands.try_recv()?,
             crate::combat_input::PlayCommand::TargetWalk(ActorPosition {
                 x: 108,
-                y: 94,
+                y: 93,
                 floor: -7
             })
         );
@@ -670,19 +670,19 @@ fn nearest_quest_mark_caption_is_inside_minimap_clip() -> TestResult {
         let sprites = scene.sprites().instances();
         let range = scene.minimap_quad_range();
         let caption = range
-            .filter(|&i| sprites[i].position[1] >= 102.)
+            .filter(|&i| sprites[i].position[1] >= 118.)
             .collect::<Vec<_>>();
         assert!(
             caption
                 .iter()
-                .any(|&i| (104. ..112.).contains(&sprites[i].position[1]))
+                .any(|&i| (120. ..128.).contains(&sprites[i].position[1]))
         );
         assert!(
             caption
                 .iter()
-                .any(|&i| (114. ..122.).contains(&sprites[i].position[1]))
+                .any(|&i| (130. ..138.).contains(&sprites[i].position[1]))
         );
-        assert!(caption.iter().all(|&i| sprites[i].position[1] < 122.));
+        assert!(caption.iter().all(|&i| sprites[i].position[1] < 138.));
         caption
             .into_iter()
             .map(|i| (tiles + i) as f32 * 0.001)
@@ -721,7 +721,7 @@ fn nearest_quest_mark_caption_is_inside_minimap_clip() -> TestResult {
     };
     assert_eq!(layout(&app), Some((Display::Flex, px(24.))));
     let region = caption.rect.ok_or("caption image region")?;
-    assert_eq!(region, Rect::new(0., 102., 124., 126.));
+    assert_eq!(region, Rect::new(0., 118., 124., 142.));
     let target = app
         .world()
         .resource::<Assets<Image>>()
@@ -737,8 +737,8 @@ fn nearest_quest_mark_caption_is_inside_minimap_clip() -> TestResult {
         .world_mut()
         .query_filtered::<(&ImageNode, &Node), With<MiniImage>>()
         .single(app.world())?;
-    assert_eq!(image.0.rect, Some(Rect::new(0., 0., 124., 100.)));
-    assert_eq!(image.1.height, px(100.));
+    assert_eq!(image.0.rect, Some(Rect::new(0., 0., 124., 116.)));
+    assert_eq!(image.1.height, px(116.));
 
     activate(&mut app, "Floor up")?;
     assert_eq!(layout(&app), Some((Display::None, px(0.))));
