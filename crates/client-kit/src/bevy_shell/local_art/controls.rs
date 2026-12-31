@@ -131,7 +131,7 @@ impl Sign {
 pub struct BuiltIn;
 /// The drawn picture of a [`Sign`]: usable and not.
 #[derive(Component)]
-struct SignPicture(pub [Handle<Image>; 2]);
+struct SignPicture([Handle<Image>; 2]);
 
 /// A check mark of which only one in its group is set.
 #[derive(Component)]

@@ -143,8 +143,8 @@ pub struct Splitter {
 }
 #[derive(Clone, Copy)]
 struct Gesture {
-    pub pointer: PointerId,
-    pub size: f32,
+    pointer: PointerId,
+    size: f32,
     scale: f32,
     window_size: Vec2,
     dpi: f32,

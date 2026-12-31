@@ -35,13 +35,13 @@ pub struct SlotBlank(pub usize);
 
 /// The mark in the corner of a slot with several actions.
 #[derive(Component)]
-pub(super) struct SlotMulti(pub usize);
+pub(super) struct SlotMulti(pub(super) usize);
 
 /// The pictures all slots share; the last two only from the player's own files.
 pub(super) struct SlotArt {
-    pub empty: Handle<Image>,
+    pub(super) empty: Handle<Image>,
     pub(super) veil: Option<Handle<Image>>,
-    pub multi: Option<Handle<Image>>,
+    pub(super) multi: Option<Handle<Image>>,
 }
 
 /// Spawns the three frames and returns the node that holds the bars of each of [`DOCKS`].

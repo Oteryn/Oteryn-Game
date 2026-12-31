@@ -196,7 +196,7 @@ pub(super) fn labeled_field(
 pub(super) struct SearchField;
 
 #[derive(Component)]
-pub(super) struct SearchLabel(pub String);
+pub(super) struct SearchLabel(String);
 
 pub(super) fn filter(
     fields: Query<&EditableText, (With<SearchField>, Changed<EditableText>)>,

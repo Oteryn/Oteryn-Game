@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 #[derive(Resource, Clone)]
 pub(in crate::bevy_shell) struct Palette {
-    pub sheet: Arc<Sheet>,
-    pub theme: InterfaceTheme,
+    pub(super) sheet: Arc<Sheet>,
+    pub(super) theme: InterfaceTheme,
 }
 impl Default for Palette {
     fn default() -> Self {
@@ -80,7 +80,7 @@ impl Drawn {
 /// A sample of one named theme, whichever theme is active.
 #[derive(Component, Clone, Copy)]
 #[component(on_insert = sample)]
-pub(super) struct Swatch(pub InterfaceTheme, pub Role);
+pub(super) struct Swatch(pub(super) InterfaceTheme, pub(super) Role);
 
 fn palette(world: &World) -> Palette {
     world.get_resource::<Palette>().cloned().unwrap_or_default()

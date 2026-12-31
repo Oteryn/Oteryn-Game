@@ -10,7 +10,7 @@ const THUMB: f32 = 8.;
 
 /// A slider and its thumb, which follows the value.
 #[derive(Component)]
-pub(super) struct AmountSlider(pub Entity);
+pub(super) struct AmountSlider(Entity);
 
 type Moved = Or<(Changed<SliderValue>, Changed<SliderRange>)>;
 

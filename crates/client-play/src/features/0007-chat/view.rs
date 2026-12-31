@@ -27,6 +27,9 @@ mod console_tests;
 #[path = "clock.rs"]
 pub(in crate::play) mod clock;
 
+#[path = "combat_log.rs"]
+pub(in crate::play) mod combat_log;
+
 #[path = "console.rs"]
 mod console;
 

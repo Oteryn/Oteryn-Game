@@ -172,23 +172,23 @@ pub struct Prompt {
 }
 #[derive(Resource, Default)]
 pub struct InventoryUi {
-    windows: std::collections::BTreeMap<u8, presentation::Window>,
+    pub windows: std::collections::BTreeMap<u8, presentation::Window>,
     pub selection: Option<Slot>,
     pub menu: Option<(Slot, Vec2)>,
     pub split_count: u32,
     pub split_text: Option<String>,
     pub split_feedback: String,
-    split_entry: Option<ItemEntry>,
-    pending_amount_confirm: Option<Prompt>,
+    pub split_entry: Option<ItemEntry>,
+    pub pending_amount_confirm: Option<Prompt>,
     pub dragged: Option<Slot>,
     pub prompt: Option<Prompt>,
-    ground_source: Option<world_drag::GroundSource>,
+    pub ground_source: Option<world_drag::GroundSource>,
     /// The amount window asks how much of this item to stow.
-    stow: Option<Prompt>,
+    pub stow: Option<Prompt>,
     /// Both buttons looked at an item and one of them is still down.
-    looked_with_both: bool,
+    pub looked_with_both: bool,
     /// The play session whose sort menu started from the saved option.
-    sort_seeded: Option<u64>,
+    pub sort_seeded: Option<u64>,
 }
 impl InventoryUi {
     /// The presentation state of an open container window.
@@ -338,7 +338,7 @@ pub(super) fn current_drag_item(
 /// The item of a slot, for a window that lets the player point at one.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct ItemUnder<'w, 's> {
-    pub slots: Query<'w, 's, &'static Slot>,
+    slots: Query<'w, 's, &'static Slot>,
     parents: Query<'w, 's, &'static ChildOf>,
 }
 impl ItemUnder<'_, '_> {

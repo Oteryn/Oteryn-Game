@@ -9,7 +9,7 @@ use oteryn_client_runtime::spell_catalog::spellbook_details::PAGE_SIZE;
 use std::time::{Duration, Instant};
 
 #[derive(Component)]
-pub(super) struct Overlay(pub Entity);
+pub(super) struct Overlay(Entity);
 #[derive(Component)]
 pub struct List;
 #[derive(Clone, Copy, PartialEq, Eq)]

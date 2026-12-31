@@ -2,7 +2,7 @@ use super::*;
 use crate::bevy_shell::game_ui::art::LocalIcons;
 
 #[derive(Component)]
-struct Sheet(pub Entity);
+struct Sheet(Entity);
 
 fn key(action: ActionControl, side: bool) -> Option<&'static str> {
     use ActionControl::{Jump, Scroll};

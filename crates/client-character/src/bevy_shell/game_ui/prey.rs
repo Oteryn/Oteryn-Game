@@ -40,7 +40,7 @@ pub enum Kind {
     Offer(usize),
 }
 #[derive(Component)]
-struct FreeReroll(pub u64);
+struct FreeReroll(u64);
 #[derive(Component)]
 pub struct Action {
     pub generation: u64,

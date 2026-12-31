@@ -54,7 +54,7 @@ pub enum Preview {
     Warning,
 }
 #[derive(Resource, Default)]
-struct Pending(pub Option<(Entity, Control)>);
+struct Pending(Option<(Entity, Control)>);
 
 pub fn install(app: &mut App) {
     app.init_resource::<Pending>().add_systems(

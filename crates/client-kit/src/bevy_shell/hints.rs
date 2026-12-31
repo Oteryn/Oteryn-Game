@@ -198,7 +198,7 @@ fn lens_project(
 #[allow(clippy::type_complexity)]
 struct LensTargets<'w, 's> {
     regions: Res<'w, super::game_ui::GameRegions>,
-    pub viewport: Res<'w, super::game_ui::viewport::WorldViewport>,
+    viewport: Res<'w, super::game_ui::viewport::WorldViewport>,
     hud: Query<
         'w,
         's,

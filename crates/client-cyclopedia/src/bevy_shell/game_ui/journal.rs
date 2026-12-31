@@ -94,7 +94,7 @@ pub struct Status;
 #[derive(Component)]
 pub struct Validation;
 
-enum ValidationError {
+pub enum ValidationError {
     SearchTooLong,
     VocationUnavailable,
     ActorLevelUnavailable,
@@ -113,7 +113,7 @@ impl ValidationError {
 #[derive(Component)]
 pub struct Tracker;
 #[derive(Component)]
-struct FilterCaption(pub Kind);
+struct FilterCaption(Kind);
 type QuestFilters = (bool, oteryn_client_ui::localization::Language);
 
 #[derive(Default)]
@@ -132,7 +132,7 @@ pub struct State {
     pub selected_spell: Option<u32>,
     pub rows: Vec<model::Row>,
     pub missions: Vec<model::Row>,
-    validation_error: Option<ValidationError>,
+    pub validation_error: Option<ValidationError>,
     pub archive: archive::Archive,
     pub hide_completed: bool,
     pub pending: Option<submission::Pending>,

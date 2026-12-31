@@ -117,10 +117,10 @@ pub struct ShopFilter {
 
 /// OK or Apply waits for the server's preview of exactly these points and vessels.
 struct Saving {
-    pub points: [u16; 36],
-    pub vessels: [Option<Gem>; 4],
+    points: [u16; 36],
+    vessels: [Option<Gem>; 4],
     /// The window closes after the save.
-    pub close: bool,
+    close: bool,
 }
 
 #[derive(Resource, Default)]
@@ -192,8 +192,8 @@ impl Draw<'_> {
 
 /// A part of the window that is built again only when what it shows changes.
 struct Region<T> {
-    pub entity: Entity,
-    pub shown: Option<T>,
+    entity: Entity,
+    shown: Option<T>,
 }
 impl<T: PartialEq> Region<T> {
     pub fn new(entity: Entity) -> Self {

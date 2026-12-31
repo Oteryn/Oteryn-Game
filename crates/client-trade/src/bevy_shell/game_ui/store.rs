@@ -150,8 +150,8 @@ pub struct State {
 /// The pages of a history that came from the server: it only leads on, so the way back is kept.
 struct Pages<T> {
     pages: Vec<T>,
-    pub at: usize,
-    pub next: bool,
+    at: usize,
+    next: bool,
     seen: Option<T>,
 }
 impl<T> Default for Pages<T> {

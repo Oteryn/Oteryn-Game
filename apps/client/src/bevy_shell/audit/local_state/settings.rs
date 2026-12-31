@@ -28,6 +28,7 @@ pub(super) fn read(p: &ReferencePreferences) -> Value {
             "levels": p.console.levels,
             "line_limit": p.console.line_limit,
             "mode_labels": p.console.mode_labels,
+            "others_status": p.console.others_status,
             "seconds": p.console.seconds,
             "status": p.console.status,
             "timestamps": p.console.timestamps,

@@ -4,7 +4,7 @@ use crate::{
     combat_input::PlayCommand,
     play::{PlayView, play_channel},
 };
-use bevy::{prelude::*, ui_widgets::Activate};
+use bevy::ui_widgets::Activate;
 use oteryn_client_runtime::{
     raw_feature::{FeatureCommand, GatedCommandResult},
     weapon_proficiency::{

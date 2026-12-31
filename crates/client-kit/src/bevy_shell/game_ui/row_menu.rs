@@ -5,7 +5,7 @@ use crate::bevy_shell::gameplay_dialogs::popup::{Item, Look};
 use bevy::{picking::events::PointerClick, prelude::*, ui_widgets::Activate};
 
 #[derive(Component)]
-struct RowMenu(pub u64);
+struct RowMenu(u64);
 
 pub fn install(app: &mut App) {
     app.add_systems(Update, close.after(crate::bevy_shell::input::RouteInput));

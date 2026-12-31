@@ -166,7 +166,7 @@ pub fn mirror_row(
 struct Keyword;
 
 #[derive(Component, Default)]
-struct KeywordDrag(pub bool);
+struct KeywordDrag(bool);
 
 fn keyword_press(event: On<PointerPress>, mut rows: Query<&mut KeywordDrag>) {
     if event.button == PointerButton::Primary
@@ -297,7 +297,11 @@ impl RenderedRow {
             return match class {
                 NoticeClass::Look => LOOK,
                 NoticeClass::Warning => WARNING,
-                NoticeClass::Event | NoticeClass::Status | NoticeClass::Store => INFORMATION,
+                NoticeClass::Event
+                | NoticeClass::Status
+                | NoticeClass::Combat
+                | NoticeClass::OthersCombat
+                | NoticeClass::Store => INFORMATION,
                 NoticeClass::Loot => Color::WHITE,
             };
         }

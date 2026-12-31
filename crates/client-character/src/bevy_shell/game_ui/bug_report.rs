@@ -32,11 +32,11 @@ pub enum Kind {
 }
 struct Widgets {
     root: Entity,
-    pub fields: [Entity; 3],
+    fields: [Entity; 3],
     categories: [Entity; 4],
-    pub details: Entity,
-    pub review: Entity,
-    pub send: Entity,
+    details: Entity,
+    review: Entity,
+    send: Entity,
     preview: Entity,
     feedback: Entity,
 }

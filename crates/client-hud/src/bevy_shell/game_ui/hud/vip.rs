@@ -104,11 +104,11 @@ pub struct Dialog(pub u64);
 #[derive(Component)]
 pub struct Field(pub u64);
 #[derive(Component)]
-struct DraftLabel(pub Label);
+struct DraftLabel(Label);
 #[derive(Component)]
-struct Toggle(pub Label);
+struct Toggle(Label);
 #[derive(Component)]
-struct ToggleIndicator(pub Label);
+struct ToggleIndicator(Label);
 #[derive(Clone, Copy)]
 enum Label {
     Icon,

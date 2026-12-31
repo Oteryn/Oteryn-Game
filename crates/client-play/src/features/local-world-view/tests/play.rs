@@ -579,7 +579,7 @@ fn first_visible_floor_under_roof() -> Result<(), BatchError> {
     map.header.origin.floor = 7;
     map.tiles[0].position.floor = 7;
     map.header.first_visible_floor = 7;
-    let world = crate::map::World::from_live_map(&map)?;
+    let world = crate::map::World::from_live_map(&map, None)?;
     assert_eq!(world.first_visible_floor, 7);
     Ok(())
 }
@@ -588,7 +588,7 @@ fn first_visible_floor_under_roof() -> Result<(), BatchError> {
 fn first_visible_floor_open_sky() -> Result<(), BatchError> {
     // Open sky retains the surface boundary supplied by the server.
     let map = live_snapshot(100);
-    let world = crate::map::World::from_live_map(&map)?;
+    let world = crate::map::World::from_live_map(&map, None)?;
     assert_eq!(world.first_visible_floor, 0);
     Ok(())
 }

@@ -135,7 +135,7 @@ struct ShownWidgets<'w, 's> {
     titles_host: Query<'w, 's, Entity, With<TitlesHost>>,
     summaries: Query<'w, 's, &'static mut Text, With<Summary>>,
     controls: Query<'w, 's, (Entity, &'static Control)>,
-    pub native: ResMut<'w, native::State>,
+    native: ResMut<'w, native::State>,
 }
 
 #[allow(clippy::too_many_arguments)] // Projection owns the retained form, its fields and input focus together.
@@ -644,7 +644,7 @@ pub struct HirelingPreview {
 
 #[derive(SystemParam)]
 struct HirelingPreviewWidgets<'w, 's> {
-    pub services: Res<'w, services::Native>,
+    services: Res<'w, services::Native>,
     places: Query<'w, 's, Entity, With<services::Portrait>>,
     previews: Query<'w, 's, (Entity, &'static HirelingPreview)>,
     images: ResMut<'w, Assets<Image>>,

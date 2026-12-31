@@ -45,8 +45,8 @@ use widgets::View;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Draft {
     bid: String,
-    pub price: String,
-    pub owner: String,
+    price: String,
+    owner: String,
     date: Date,
     /// The guest list, the subowner list or the list of a door.
     list: usize,

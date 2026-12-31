@@ -58,11 +58,11 @@ pub struct Spell {
 #[derive(PartialEq)]
 struct Catalogue {
     revision: Option<u64>,
-    pub filter: String,
+    filter: String,
     max_level: Option<u32>,
     group: Option<u32>,
-    pub vocation: Option<String>,
-    pub learned: bool,
+    vocation: Option<String>,
+    learned: bool,
     usable: bool,
 }
 
@@ -297,10 +297,10 @@ fn vocation_place(id: u8) -> usize {
 
 /// The values the filters show.
 struct Filters {
-    pub vocation: usize,
-    pub premium: usize,
+    vocation: usize,
+    premium: usize,
     group: usize,
-    pub learned: bool,
+    learned: bool,
     castable: bool,
 }
 impl Filters {

@@ -57,11 +57,11 @@ pub struct Snapshot {
 /// or keyboard focus on it survives creatures entering, leaving and reordering.
 #[derive(PartialEq)]
 struct RowKey {
-    pub generation: u64,
+    generation: u64,
     group: usize,
-    pub target: EntityRef,
-    pub kind: oteryn_session::EntityKind,
-    pub name: String,
+    target: EntityRef,
+    kind: oteryn_session::EntityKind,
+    name: String,
     live_status: (bool, bool),
 }
 /// Quick filters in the battle header. The list editor holds the full filter set.

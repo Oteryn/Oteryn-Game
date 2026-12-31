@@ -52,7 +52,7 @@ pub enum Kind {
     OpenBackpack,
 }
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
-enum Sort {
+pub enum Sort {
     #[default]
     Name,
     Price,
@@ -77,16 +77,16 @@ pub struct State {
     pub feedback: String,
     pub widgets: Option<widgets::Widgets>,
     pub rendered: Option<RenderedOffers>,
-    sort: Sort,
+    pub sort: Sort,
     /// The amount field starts again for the goods just chosen.
-    reset_amount: bool,
+    pub reset_amount: bool,
     /// The goods the player chose are gone and the choice moved to other goods by itself.
     /// Nothing is sold until the player chooses again.
-    moved: bool,
+    pub moved: bool,
     /// What the line texts were last made from.
     pub lines: Option<goods::Shown>,
-    sale_inventory: Option<(u32, u64)>,
-    sales: std::collections::VecDeque<Quote>,
+    pub sale_inventory: Option<(u32, u64)>,
+    pub sales: std::collections::VecDeque<Quote>,
     pub pending: Option<submission::Pending>,
     pub conversation: conversation::Ui,
 }

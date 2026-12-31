@@ -48,8 +48,8 @@ struct Updated;
 struct ResultTable;
 #[derive(Resource, Default)]
 struct State {
-    pub generation: Option<u64>,
-    pub revision: u64,
+    generation: Option<u64>,
+    revision: u64,
     seen: Option<HighscoresPanel>,
     worlds: Vec<(oteryn_client_runtime::highscores::wire::WorldId, String)>,
     frame: Option<Entity>,
@@ -61,7 +61,7 @@ struct State {
     retry: retry::Backoff,
     protection: Option<Protection>,
     menu: Option<(dropdown::Filter, Entity)>,
-    pub pending: Option<(Action, Entity)>,
+    pending: Option<(Action, Entity)>,
     /// The filters picked in the window. They are asked for only on Submit; `None` when the window
     /// shows the filters of the list.
     draft: Option<Draft>,

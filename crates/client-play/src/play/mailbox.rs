@@ -280,6 +280,7 @@ pub(super) struct Mailbox {
     /// The wire frame of domain-1 positions, and the entity list as the server sent it.
     pub(super) wire: super::wire_frame::WireTracker,
     pub(super) entities_wire: Vec<WorldSpatialEntity>,
+    pub(super) gone_actors: super::feature_0007_chat::view::combat_log::GoneActors,
     /// Pushes that arrived before `stepped` was stored: older than its outcome.
     before: Pushed,
     stepped: Option<Box<StepOutcome>>,

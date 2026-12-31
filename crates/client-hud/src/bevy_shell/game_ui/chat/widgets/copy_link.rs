@@ -2,7 +2,7 @@
 use super::*;
 
 #[derive(Event)]
-pub(super) struct Request(pub String);
+pub(super) struct Request(pub(super) String);
 
 #[derive(Component)]
 struct Pending {
@@ -11,7 +11,7 @@ struct Pending {
 }
 
 #[derive(Resource, Default)]
-struct QueuedCopies(pub Vec<(Entity, Vec<bevy::text::TextEdit>)>);
+struct QueuedCopies(Vec<(Entity, Vec<bevy::text::TextEdit>)>);
 
 pub fn install(app: &mut App) {
     app.init_resource::<QueuedCopies>()

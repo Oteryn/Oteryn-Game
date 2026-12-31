@@ -620,6 +620,13 @@ impl Mailbox {
                     };
                     self.chat.console.push_notice(class, &text, received);
                 }
+                oteryn_session::SessionEvent::Presentation(delta) => {
+                    for event in &delta.value {
+                        if let Some((class, text)) = self.combat_line(event.kind) {
+                            self.chat.console.push_notice(class, &text, received);
+                        }
+                    }
+                }
                 oteryn_session::SessionEvent::ChatSnapshot(_) => {
                     #[cfg(bevy_shell)]
                     self.window_notices.retain(|notice| notice.kind != crate::play::feature_local_text_messages::view::NoticeKind::Private);

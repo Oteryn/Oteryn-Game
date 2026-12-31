@@ -15,7 +15,7 @@ enum PartyRow {
 #[derive(Default)]
 pub(super) struct StateEntries {
     /// The shown name of the creature, for Copy Name.
-    pub name: Option<String>,
+    pub(super) name: Option<String>,
     /// The menu of an NPC's list row.
     pub(super) npc_row: bool,
     /// The clicked player is already on the VIP list, or there is none.

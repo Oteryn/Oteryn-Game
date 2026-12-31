@@ -14,7 +14,7 @@ const MAX_BYTES: u64 = 256 * 1024;
 type Values = BTreeMap<String, Value>;
 /// The values of each character played in this run, read from its file at the first use.
 #[derive(Default)]
-pub(super) struct Remembered(pub RefCell<BTreeMap<[u8; 16], Values>>);
+pub(super) struct Remembered(RefCell<BTreeMap<[u8; 16], Values>>);
 
 /// A missing file is a character that has changed nothing yet.
 fn load(path: &Path) -> io::Result<Values> {

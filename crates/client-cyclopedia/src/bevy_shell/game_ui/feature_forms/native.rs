@@ -208,10 +208,10 @@ pub struct Rows {
 #[derive(Component)]
 pub struct LiveText(pub usize);
 #[derive(Component)]
-pub(super) struct LiveMark(pub usize);
+pub(super) struct LiveMark(usize);
 /// A row or button that is `Checked` while this mark is on.
 #[derive(Component)]
-pub(super) struct LiveOn(pub usize);
+pub(super) struct LiveOn(usize);
 #[derive(Component)]
 pub(super) struct LivePicture {
     index: usize,
@@ -219,7 +219,7 @@ pub(super) struct LivePicture {
 }
 /// Sets a value of the next request without sending anything.
 #[derive(Component)]
-struct Choice(pub usize);
+struct Choice(usize);
 /// Counts the number in a field up or down.
 #[derive(Component)]
 struct Step {

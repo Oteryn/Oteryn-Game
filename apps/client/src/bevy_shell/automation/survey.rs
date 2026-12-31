@@ -70,6 +70,10 @@ pub(super) struct Survey {
     /// What was open before the current button was pressed, and what the press changed.
     base: Shown,
     opened: Option<String>,
+    /// A window opened, so the nodes that other panels got meanwhile do not count.
+    by_window: bool,
+    /// The texts of the opened window.
+    said: String,
     stage: Stage,
     /// The attack was tried, so the survey looks for no other monster.
     fought: bool,
@@ -110,6 +114,8 @@ impl Survey {
             next: 0,
             base: Shown::default(),
             opened: None,
+            by_window: false,
+            said: String::new(),
             stage: Stage::Press,
             fought: false,
             deeds_over: false,
@@ -199,7 +205,10 @@ impl Survey {
             Stage::Opening { since } => {
                 // A panel that was already open closes on the first press.
                 if now.duration_since(since) >= SETTLE {
-                    self.opened = controls.screen.shown().change(&self.base);
+                    let shown = controls.screen.shown();
+                    self.opened = shown.change(&self.base);
+                    self.by_window = !shown.same_windows(&self.base);
+                    self.said = controls.screen.read(&self.base);
                     if let Some(entity) = self.button(controls) {
                         commands.trigger(Activate { entity });
                     } else {
@@ -215,7 +224,10 @@ impl Survey {
                 if now.duration_since(since) < SETTLE {
                     return;
                 }
-                let left = controls.screen.shown().change(&self.base);
+                let shown = controls.screen.shown();
+                let left = shown
+                    .change(&self.base)
+                    .filter(|_| !(self.by_window && shown.same_windows(&self.base)));
                 if left.is_some() && !escaped {
                     press_escape(controls);
                     self.stage = Stage::Closing {
@@ -227,9 +239,15 @@ impl Survey {
                         (None, _) => self.window(Verdict::Broken, "nothing opened"),
                         (Some(opened), Some(left)) => self.window(
                             Verdict::Broken,
-                            format!("{opened} after the first press, stays: {left}"),
+                            format!(
+                                "{opened} after the first press, stays: {left}: {}",
+                                self.said
+                            ),
                         ),
-                        (Some(opened), None) => self.window(Verdict::Works, opened),
+                        (Some(opened), None) => {
+                            let said = std::mem::take(&mut self.said);
+                            self.window(Verdict::Works, format!("{opened}: {said}"));
+                        }
                     }
                 }
             }

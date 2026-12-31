@@ -45,7 +45,7 @@ pub(super) struct Left {
 }
 /// Empties the search field next to it.
 #[derive(Component)]
-struct Clear(pub Entity);
+struct Clear(Entity);
 
 pub(super) fn mastered(entry: &Entry) -> bool {
     entry.experience >= mastery_target(entry)

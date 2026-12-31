@@ -29,7 +29,7 @@ struct Timers;
 struct Control {
     generation: u64,
     serial: u64,
-    pub kind: Kind,
+    kind: Kind,
 }
 #[derive(Resource, Default)]
 struct State {

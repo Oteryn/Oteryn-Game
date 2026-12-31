@@ -18,7 +18,7 @@ pub struct HoverState {
 }
 
 #[derive(Component)]
-pub(super) struct HoverRoot(pub String);
+pub(super) struct HoverRoot(String);
 
 pub fn resolve(
     owner: Option<NonSend<HostOwner>>,

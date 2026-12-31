@@ -35,7 +35,7 @@ fn listing_captions() -> [fn() -> &'static str; LISTING_FIELDS] {
 }
 
 #[derive(Component)]
-pub(super) struct Caption(pub fn() -> &'static str);
+pub(super) struct Caption(fn() -> &'static str);
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {

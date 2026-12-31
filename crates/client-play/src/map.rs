@@ -45,6 +45,9 @@ pub struct World {
     pub first_visible_floor: i16,
     // Phase updates share immutable pixels while replacing projected tile draws.
     atlas: std::sync::Arc<AtlasImage>,
+    /// The sprites are in `atlas`. Otherwise it has only the builtin cells, and the sprites are
+    /// in the cell store of the scene.
+    own_atlas: bool,
     animations: std::sync::Arc<[live_map::TileAnimation]>,
     tiles: HashMap<(i32, i32), MapTile>,
     /// Other floors keep independent stacks at coordinates projected onto the own-floor plane.
@@ -80,6 +83,7 @@ impl World {
             raised_items: BTreeMap::new(),
             first_visible_floor: i16::from(START_FLOOR),
             atlas: std::sync::Arc::new(atlas),
+            own_atlas: false,
             animations: Default::default(),
             layers: BTreeMap::new(),
             tiles: HashMap::new(),
@@ -160,6 +164,7 @@ impl World {
             raised_items: BTreeMap::new(),
             first_visible_floor: center.2,
             atlas: std::sync::Arc::new(atlas),
+            own_atlas: true,
             animations: Default::default(),
             tiles,
             layers: BTreeMap::new(),
@@ -171,6 +176,21 @@ impl World {
     #[must_use]
     pub fn atlas(&self) -> &AtlasImage {
         &self.atlas
+    }
+
+    /// The atlas of a world that did not get its cells from a cell store.
+    pub(crate) fn own_atlas(&self) -> Option<&std::sync::Arc<AtlasImage>> {
+        self.own_atlas.then_some(&self.atlas)
+    }
+
+    /// An empty world that stands in while the shown one is changed.
+    pub(crate) fn vacant() -> Result<std::sync::Arc<Self>, BatchError> {
+        static VACANT: std::sync::OnceLock<std::sync::Arc<World>> = std::sync::OnceLock::new();
+        if let Some(world) = VACANT.get() {
+            return Ok(std::sync::Arc::clone(world));
+        }
+        let world = std::sync::Arc::new(Self::builtin()?);
+        Ok(std::sync::Arc::clone(VACANT.get_or_init(|| world)))
     }
 
     #[cfg(any(test, feature = "test-support"))]

@@ -15,7 +15,7 @@ use bevy::{
 use oteryn_client_ui::market::CoinPanel;
 use oteryn_client_ui_bevy as source;
 #[derive(Component)]
-struct Field(pub usize);
+struct Field(usize);
 #[derive(Component)]
 struct Control {
     generation: u64,

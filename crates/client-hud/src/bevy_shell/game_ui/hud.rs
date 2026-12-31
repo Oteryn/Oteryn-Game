@@ -61,7 +61,7 @@ pub struct CombatControl;
 #[derive(Component)]
 pub struct ExpertControls;
 #[derive(Resource, Default)]
-struct ExpertVisibility(pub Option<u64>);
+struct ExpertVisibility(Option<u64>);
 
 /// Combat controls outside the expert group.
 type ExpertToggles<'w, 's> = Query<

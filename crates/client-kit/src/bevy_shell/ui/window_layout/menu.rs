@@ -31,7 +31,7 @@ pub enum Entry {
 }
 
 #[derive(Component)]
-struct MenuTarget(pub &'static str);
+struct MenuTarget(&'static str);
 
 /// A press on one of these acts on the control, not on the window behind it.
 // Battle rows own secondary clicks through their custom pointer observer.

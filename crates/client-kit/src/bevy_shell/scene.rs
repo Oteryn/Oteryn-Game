@@ -12,11 +12,12 @@ use oteryn_renderer::{AtlasImage, QuadInstance, lighting::QuadLayer};
 pub mod picture;
 pub mod smooth;
 pub mod typing;
+pub mod upload;
 
 #[derive(Resource, Default)]
 pub struct SceneCache {
     pub smooth: smooth::Cache,
-    pub atlas: Option<AtlasImage>,
+    upload: upload::Upload,
     pub image: Option<Handle<Image>>,
     pub entities: Vec<Entity>,
     pub floor_alpha: std::collections::BTreeMap<i16, f32>,
@@ -66,29 +67,7 @@ pub fn project(
         return;
     };
     let scene = play.view.scene();
-    if cache.atlas.as_ref() != Some(scene.atlas()) {
-        cache.smooth.invalidate_atlas();
-        let atlas = scene.atlas();
-        let image = Image::new(
-            Extent3d {
-                width: atlas.width(),
-                height: atlas.height(),
-                depth_or_array_layers: 1,
-            },
-            TextureDimension::D2,
-            atlas.rgba().to_vec(),
-            TextureFormat::Rgba8UnormSrgb,
-            RenderAssetUsages::default(),
-        );
-        if let Some(handle) = &cache.image {
-            if let Some(mut existing) = images.get_mut(handle) {
-                *existing = image;
-            }
-        } else {
-            cache.image = Some(images.add(image));
-        }
-        cache.atlas = Some(atlas.clone());
-    }
+    cache.follow_atlas(scene, &mut images);
     let Some(image) = cache.image.clone() else {
         return;
     };

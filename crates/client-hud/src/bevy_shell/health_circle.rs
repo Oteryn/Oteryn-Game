@@ -19,7 +19,7 @@ const SERENE_GAP: f32 = 17.;
 
 #[derive(Clone, PartialEq)]
 struct CircleSegment {
-    pub mana: bool,
+    mana: bool,
     position: Vec2,
     /// The direction in which the arc fills.
     along: Vec2,
@@ -27,7 +27,7 @@ struct CircleSegment {
     ends: [bool; 2],
     length: f32,
     thickness: f32,
-    pub colour: Color,
+    colour: Color,
 }
 
 #[derive(Resource, Default)]
@@ -146,8 +146,8 @@ struct ArcOverlay;
 
 /// The middle line of the arcs around the player.
 struct Ellipse {
-    pub width: f32,
-    pub height: f32,
+    width: f32,
+    height: f32,
     distance: f32,
 }
 

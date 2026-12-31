@@ -55,8 +55,8 @@ struct SavedEntry {
 }
 #[derive(Serialize, Deserialize)]
 struct Saved {
-    pub left: bool,
-    pub extra: bool,
+    left: bool,
+    extra: bool,
     modules: Vec<SavedEntry>,
     /// The floating regions (minimap, chat).
     #[serde(default)]
@@ -346,7 +346,7 @@ pub struct Persistence {
 
 struct DockWrite {
     snapshot: SidebarWidgets,
-    pub reset: bool,
+    reset: bool,
     due: Duration,
     task: Option<bevy_tasks::Task<io::Result<SidebarWidgets>>>,
     submitted: SidebarWidgets,

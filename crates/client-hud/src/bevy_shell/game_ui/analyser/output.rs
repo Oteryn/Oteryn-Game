@@ -57,7 +57,7 @@ pub(super) fn finish_copy(mut copy: ResMut<CopyTask>, owner: NonSend<HostOwner>)
 }
 
 #[derive(Resource, Default)]
-pub(super) struct ExportTask(pub Option<Export>);
+pub(super) struct ExportTask(Option<Export>);
 struct Export {
     generation: u64,
     /// The file that the client named itself, to tell the player.

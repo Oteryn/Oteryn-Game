@@ -36,8 +36,8 @@ const MAX_VALUE: u64 = 999_999_999;
 /// What the player asked the list to show: a category, or a name in all of them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Want {
-    pub category: String,
-    pub search: String,
+    category: String,
+    search: String,
 }
 impl Want {
     fn is_empty(&self) -> bool {
@@ -451,10 +451,10 @@ fn loot_mode(loot: &oteryn_client_ui::quick_loot::Panel) -> Mode {
 /// What the chosen item is worth, and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Prices {
-    pub market: Option<u64>,
+    market: Option<u64>,
     merchant: Option<u64>,
     own: Option<u64>,
-    pub source: PriceSource,
+    source: PriceSource,
 }
 impl Prices {
     fn read(link: &crate::play::PlayLink, id: u32, by_market: bool) -> Self {

@@ -342,7 +342,9 @@ mod tests {
         let pixels = skin.data.as_deref().ok_or("missing frame pixels")?;
         assert!(
             pixels
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .all(|p| p[0] == p[1] && p[1] == p[2] && p[3] == 255)
         );
         assert!(pixels[4 * (10 * 104 + 12)] < pixels[4 * (35 * 104 + 12)]);

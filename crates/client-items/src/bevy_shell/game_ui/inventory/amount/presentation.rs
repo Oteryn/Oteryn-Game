@@ -16,7 +16,7 @@ type AmountLabelRole = Or<(With<Feedback>, With<Range>)>;
 
 /// The slider of the amount window and the prompt it belongs to.
 #[derive(Component)]
-pub(super) struct Amounts(pub Prompt);
+pub(super) struct Amounts(Prompt);
 /// The picture shows the chosen count of the stack.
 #[derive(Component)]
 pub(super) struct Picture;

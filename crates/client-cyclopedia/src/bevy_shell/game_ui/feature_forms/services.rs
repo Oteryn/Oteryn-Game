@@ -214,7 +214,7 @@ struct Row {
     /// Stays the same when a new page moves the row.
     id: String,
     value: String,
-    pub cells: Vec<String>,
+    cells: Vec<String>,
     picture: Picture,
     /// A colour that fills the cell.
     colour: Option<[u8; 3]>,
@@ -233,7 +233,7 @@ struct Rows {
 /// Everything a native window shows of the session: its texts and its lists, by number.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Content {
-    pub lines: Vec<String>,
+    lines: Vec<String>,
     lists: Vec<Rows>,
 }
 

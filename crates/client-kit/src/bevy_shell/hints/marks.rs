@@ -11,7 +11,6 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
     window::PrimaryWindow,
 };
-use oteryn_renderer::AtlasImage;
 
 /// Corners in physical pixels of the window.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,7 +35,7 @@ pub struct TileCrosshair;
 /// The shape that the highlight shows now.
 #[derive(Default)]
 pub struct Shape {
-    of: Option<(AtlasImage, Vec<Draw>)>,
+    of: Option<(u64, Vec<Draw>)>,
     corner: [i32; 2],
     size: [u32; 2],
 }
@@ -157,14 +156,15 @@ pub fn present(
         place(&mut node, None, factor);
         return;
     };
-    let atlas = play.view.scene().atlas();
+    let scene = play.view.scene();
+    let revision = scene.artwork_revision(&highlight.draws);
     let same = shape
         .of
         .as_ref()
-        .is_some_and(|(of, draws)| *draws == highlight.draws && of == atlas);
+        .is_some_and(|(of, draws)| *draws == highlight.draws && *of == revision);
     if !same {
-        let next = silhouette(atlas, &highlight.draws);
-        shape.of = Some((atlas.clone(), highlight.draws.clone()));
+        let next = silhouette(scene.atlas(), &highlight.draws);
+        shape.of = Some((revision, highlight.draws.clone()));
         shape.size = [0; 2];
         if let Some(Silhouette { corner, size, rgba }) = next {
             shape.corner = corner;

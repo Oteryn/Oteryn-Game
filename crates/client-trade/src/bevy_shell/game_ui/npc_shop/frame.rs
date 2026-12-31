@@ -36,7 +36,7 @@ pub struct Widgets {
 
 /// Stands in an empty text field.
 #[derive(Component)]
-pub(super) struct Hint(pub Entity);
+pub(super) struct Hint(Entity);
 
 type Drawn = (Option<Artwork>, Option<Vec<u8>>);
 

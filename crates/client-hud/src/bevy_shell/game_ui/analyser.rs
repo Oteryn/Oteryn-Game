@@ -72,9 +72,9 @@ pub fn refresh(
 }
 #[derive(PartialEq, Eq)]
 struct IdentityProgress {
-    pub generation: u64,
+    generation: u64,
     resolved: usize,
-    pub next: u32,
+    next: u32,
 }
 
 fn resolve_items(
@@ -158,7 +158,7 @@ pub struct ConfigControl {
     pub kind: ConfigKind,
 }
 #[derive(Resource, Default)]
-struct ConfigPending(pub VecDeque<(Entity, u64, Tool, ConfigKind)>);
+struct ConfigPending(VecDeque<(Entity, u64, Tool, ConfigKind)>);
 fn configure(
     event: On<Activate>,
     controls: Query<&ConfigControl>,

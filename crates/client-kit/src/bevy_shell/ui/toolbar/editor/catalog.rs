@@ -48,7 +48,7 @@ pub(super) struct Catalog {
 #[derive(Component)]
 struct Info;
 #[derive(Component)]
-struct Step(pub isize, pub bool);
+struct Step(isize, bool);
 fn change(ev: On<Activate>, q: Query<&Step>, mut cat: ResMut<Catalog>) {
     let Ok(Step(delta, file)) = q.get(ev.entity) else {
         return;

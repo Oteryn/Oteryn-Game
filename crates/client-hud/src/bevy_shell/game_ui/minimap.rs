@@ -305,8 +305,8 @@ fn image_position(cursor: &RelativeCursorPosition) -> Option<Vec2> {
 
 #[derive(Component)]
 struct NavigationControl {
-    pub generation: u64,
-    pub action: crate::play::MinimapNavigation,
+    generation: u64,
+    action: crate::play::MinimapNavigation,
 }
 /// OTClient game_minimap/minimap.otui. See OTCLIENT-LICENSE.txt.
 use super::otui;
@@ -470,7 +470,7 @@ fn navigation_controls(
 }
 /// The full map button of one session generation.
 #[derive(Component)]
-struct FullMap(pub u64);
+struct FullMap(u64);
 /// The marker of the shown floor on the layer track.
 #[derive(Component)]
 pub struct LayerKnob;

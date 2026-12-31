@@ -24,7 +24,7 @@ use bevy::{
 use oteryn_client_ui::spell_action_bar::CooldownIcon;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
-struct Key(pub bool, pub u32);
+struct Key(bool, u32);
 #[derive(Component)]
 struct Remaining;
 #[derive(Component)]

@@ -13,7 +13,7 @@ struct ChannelFrame;
 #[derive(Component)]
 struct Entries;
 #[derive(Component)]
-struct EntryIndex(pub usize);
+struct EntryIndex(usize);
 #[derive(Resource, Default)]
 struct Rows {
     open: bool,

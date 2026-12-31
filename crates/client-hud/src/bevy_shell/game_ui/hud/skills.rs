@@ -73,7 +73,7 @@ pub struct Track(pub usize);
 #[derive(Component)]
 pub struct Fill(pub usize);
 #[derive(Component)]
-struct SkillIcon(pub usize);
+struct SkillIcon(usize);
 use crate::bevy_shell::game_ui::{
     art::{LocalIcons, skill_icon},
     shared::grouped,

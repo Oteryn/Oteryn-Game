@@ -32,25 +32,25 @@ pub use widgets::fixture_transcript_text;
 pub struct ChatState {
     pub generation: Option<u64>,
     pub mode: Mode,
-    tabs: Vec<commands::Tab>,
-    labels: Vec<String>,
-    focus: bool,
+    pub tabs: Vec<commands::Tab>,
+    pub labels: Vec<String>,
+    pub focus: bool,
     pub value: String,
     /// The console's count of ended drafts that the message editor has followed.
-    drafts: u64,
+    pub drafts: u64,
     pub pending: Option<submission::Pending>,
     pub history: SentHistory,
     /// The sent lines the server has not answered yet, oldest first.
     pub awaiting: Vec<submission::Awaiting>,
-    rows: Vec<widgets::RenderedRow>,
+    pub rows: Vec<widgets::RenderedRow>,
     pub row_entities: Vec<Entity>,
     pub source: Option<(u64, ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>)>,
-    npc_target: Option<oteryn_session::EntityRef>,
+    pub npc_target: Option<oteryn_session::EntityRef>,
     /// The NPCs that spoke in this session; one that left the view stays an NPC in the log.
-    npcs: Vec<oteryn_session::ChatSpeaker>,
+    pub npcs: Vec<oteryn_session::ChatSpeaker>,
     pub menu: Option<Entity>,
     /// The highlighted entry of the channel dialog. Its row number can change under it.
-    chosen: Option<ChannelEntry>,
+    pub chosen: Option<ChannelEntry>,
 }
 impl Default for ChatState {
     fn default() -> Self {
@@ -351,7 +351,7 @@ type MirrorTarget = (u64, ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>
 /// What the read-only copy of a tab shows now.
 #[derive(Default)]
 struct Mirrored {
-    pub target: Option<MirrorTarget>,
+    target: Option<MirrorTarget>,
     panel: Option<oteryn_client_ui::chat::ChatPanel>,
     npcs: usize,
     rows: Vec<widgets::RenderedRow>,

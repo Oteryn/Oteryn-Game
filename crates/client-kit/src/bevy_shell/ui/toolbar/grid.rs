@@ -584,7 +584,7 @@ fn open_extra(
 
 #[cfg(any(test, feature = "test-support"))]
 #[derive(Resource)]
-struct TestPath(pub std::path::PathBuf);
+struct TestPath(std::path::PathBuf);
 
 pub struct GridPreview(pub super::live::Preview);
 impl FromWorld for GridPreview {

@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 #[derive(Default)]
 struct TutorialSteps {
     generation: u64,
-    pub revision: u64,
+    revision: u64,
     seen: VecDeque<String>,
     cursor: usize,
 }

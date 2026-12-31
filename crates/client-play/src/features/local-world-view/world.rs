@@ -2,6 +2,7 @@
 use super::*;
 use oteryn_client_assets::world::{MANIFEST_PATH, MANIFEST_SHA256};
 use oteryn_client_assets::{AppearanceIndex, AssetStore, Catalog, Hook, Placement, SpriteSheets};
+use oteryn_renderer::CellStore;
 use oteryn_session::world_map::WorldMapViewSnapshot;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -47,7 +48,12 @@ impl LiveAssets {
 }
 
 impl World {
-    pub(crate) fn from_live_map(map: &WorldMapViewSnapshot) -> Result<Self, BatchError> {
+    /// The world of a server window. Its sprites get cells in `store`, or in an atlas of its
+    /// own without one.
+    pub(crate) fn from_live_map(
+        map: &WorldMapViewSnapshot,
+        store: Option<&mut CellStore>,
+    ) -> Result<Self, BatchError> {
         let mut world = Self::builtin()?;
         let origin = map.header.origin;
         world.center = (origin.x, origin.y, origin.floor);
@@ -70,23 +76,37 @@ impl World {
             );
         }
         if let Some(root) = std::env::var_os(ASSET_DIR_ENV)
-            && let Ok(resolved) = Self::resolve_live_map(Path::new(&root), map)
+            && let Ok(resolved) = Self::resolve_from(Path::new(&root), map, store)
         {
             return Ok(resolved);
         }
         Ok(world)
     }
 
+    /// A world with an atlas of its own.
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn resolve_live_map(
         root: &Path,
         map: &WorldMapViewSnapshot,
     ) -> Result<Self, String> {
-        let assets = LiveAssets::shared(root)?;
-        let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
-        Self::resolve_with(&mut assets, map)
+        Self::resolve_from(root, map, None)
     }
 
-    fn resolve_with(assets: &mut LiveAssets, map: &WorldMapViewSnapshot) -> Result<Self, String> {
+    pub(crate) fn resolve_from(
+        root: &Path,
+        map: &WorldMapViewSnapshot,
+        store: Option<&mut CellStore>,
+    ) -> Result<Self, String> {
+        let assets = LiveAssets::shared(root)?;
+        let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
+        Self::resolve_with(&mut assets, map, store)
+    }
+
+    fn resolve_with(
+        assets: &mut LiveAssets,
+        map: &WorldMapViewSnapshot,
+        store: Option<&mut CellStore>,
+    ) -> Result<Self, String> {
         let LiveAssets {
             effects,
             index,
@@ -245,22 +265,29 @@ impl World {
                 .cells;
             within_draw_cap(cells.len())?;
         }
-        let atlas = WorldAtlas::prepare(
-            entries
-                .iter()
-                .flat_map(|(_, items, _)| {
-                    items
-                        .iter()
-                        .flat_map(|(.., frames)| frames.iter().flat_map(|(_, cells)| cells))
-                })
-                .chain(player.iter().flatten()),
-            |sprite, x, y| {
-                sheets
-                    .cell_rgba(sprite, x, y)
-                    .map_err(|error| error.to_string())
-            },
-        )?;
-        let slot = |cell: &oteryn_client_assets::DrawCell| atlas.slot(cell);
+        let shown = entries
+            .iter()
+            .flat_map(|(_, items, _)| {
+                items
+                    .iter()
+                    .flat_map(|(.., frames)| frames.iter().flat_map(|(_, cells)| cells))
+            })
+            .chain(player.iter().flatten());
+        let read = |sprite, x, y| {
+            sheets
+                .cell_rgba(sprite, x, y)
+                .map_err(|error| error.to_string())
+        };
+        let (slots, own) = match store {
+            Some(store) => (store.place_world(shown, read)?, None),
+            None => (BTreeMap::new(), Some(WorldAtlas::prepare(shown, read)?)),
+        };
+        let slot = |cell: &oteryn_client_assets::DrawCell| match &own {
+            Some(atlas) => atlas.slot(cell),
+            None => slots
+                .get(&(cell.sprite_id, cell.cell_x, cell.cell_y))
+                .copied(),
+        };
         let animations: Vec<_> = entries
             .iter()
             .map(|(position, items, lying)| {
@@ -314,6 +341,12 @@ impl World {
                 .filter_map(|cell| project_cell(cell, 0, slot))
                 .collect()
         });
+        let own_atlas = own.is_some();
+        let atlas = match own {
+            Some(atlas) => atlas.into_image(),
+            None => atlas_from_cells(builtin_rgba(), BUILTIN_CELLS)
+                .map_err(|error| error.to_string())?,
+        };
         let mut world = Self {
             effects: Default::default(),
             #[cfg(any(test, feature = "test-support"))]
@@ -329,7 +362,8 @@ impl World {
             tiles: HashMap::new(),
             layers: BTreeMap::new(),
             player,
-            atlas: std::sync::Arc::new(atlas.into_image()),
+            atlas: std::sync::Arc::new(atlas),
+            own_atlas,
             animations: animations
                 .into_iter()
                 .filter(|tile| tile.items.iter().any(|item| item.frames.len() > 1))
@@ -449,15 +483,19 @@ impl World {
         *ANIMATION_EPOCH.get_or_init(|| now)
     }
 
-    /// Sample every item's own duration sequence, skipping elapsed frames after a stall.
-    pub(crate) fn animated_at(&self, now: std::time::Instant) -> Option<Self> {
+    /// The tiles that look different now. Samples every item's own duration sequence, skipping
+    /// elapsed frames after a stall.
+    pub(crate) fn animated_tiles(
+        &self,
+        now: std::time::Instant,
+    ) -> Vec<(oteryn_session::ActorPosition, MapTile)> {
+        let mut changed = Vec::new();
         if self.animations.is_empty() {
-            return None;
+            return changed;
         }
         let elapsed = now
             .saturating_duration_since(Self::animation_epoch(now))
             .as_millis();
-        let mut next = None;
         // Reuse storage across unchanged animated cells, including static
         // overlays on animated ground. Only a changed cell takes ownership.
         let mut tile = MapTile::default();
@@ -468,11 +506,26 @@ impl World {
             };
             animation.sample_into(elapsed, &mut tile);
             if self.floor_tile(position.floor, x, y) != Some(&tile) {
-                next.get_or_insert_with(|| self.clone())
-                    .insert_floor_tile(position, std::mem::take(&mut tile));
+                changed.push((position, std::mem::take(&mut tile)));
             }
         }
-        next
+        changed
+    }
+
+    pub(crate) fn set_tiles(&mut self, tiles: Vec<(oteryn_session::ActorPosition, MapTile)>) {
+        for (position, tile) in tiles {
+            self.insert_floor_tile(position, tile);
+        }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn animated_at(&self, now: std::time::Instant) -> Option<Self> {
+        let tiles = self.animated_tiles(now);
+        (!tiles.is_empty()).then(|| {
+            let mut next = self.clone();
+            next.set_tiles(tiles);
+            next
+        })
     }
 }
 

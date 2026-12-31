@@ -133,6 +133,7 @@ pub(super) fn build_app(
     crate::play::set_npc_mark(local_art::npc_talk_mark);
     scene::picture::install(&mut app);
     scene::smooth::install(&mut app);
+    scene::upload::install(&mut app);
     preview_selection::install(&mut app);
     text_messages::install(&mut app);
     updater::install(&mut app, Some(options.ui_assets.clone()));

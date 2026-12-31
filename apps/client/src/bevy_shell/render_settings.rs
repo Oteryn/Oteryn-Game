@@ -251,6 +251,14 @@ pub(super) fn project_window(
             apply_window(&owner.settings.preferences, &mut window);
             *previous_vsync = Some(graphics.vsync);
         }
+        // With two clients open the taskbar tells the characters apart.
+        let title = owner
+            .play
+            .as_ref()
+            .map_or_else(|| "Oteryn".into(), |play| play.link.window_title());
+        if window.title != title {
+            window.title = title;
+        }
     }
     let zoom = owner.settings.preferences.interface_scale as f32 / 100.;
     let next = window

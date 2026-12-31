@@ -54,10 +54,10 @@ pub enum Picker {
 
 #[derive(Default)]
 pub struct Selection {
-    picker: Option<Picker>,
+    pub picker: Option<Picker>,
     pub slot: Option<u8>,
     pub offer: Option<usize>,
-    base_type: Option<u8>,
+    pub base_type: Option<u8>,
     pub confirmation: Option<(ImbuePanel, Intent)>,
 }
 impl Selection {
@@ -111,17 +111,17 @@ impl Selection {
 }
 #[derive(Resource, Default)]
 pub struct State {
-    polish: bool,
+    pub polish: bool,
     pub generation: u64,
     pub serial: u64,
     pub panel: Option<ImbuePanel>,
-    notice: Option<&'static str>,
+    pub notice: Option<&'static str>,
     pub items: Vec<ItemEntry>,
     pub selection: Selection,
-    root: Option<Entity>,
-    dirty: bool,
+    pub root: Option<Entity>,
+    pub dirty: bool,
     /// The last operation succeeded; the window says so until the next action.
-    succeeded: bool,
+    pub succeeded: bool,
 }
 pub fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(

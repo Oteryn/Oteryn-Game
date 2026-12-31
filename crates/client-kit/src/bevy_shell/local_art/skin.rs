@@ -153,7 +153,7 @@ pub struct Original(pub Handle<Image>);
 
 /// The up and down picture laid over a button.
 #[derive(Component)]
-struct States(pub [Handle<Image>; 2]);
+struct States([Handle<Image>; 2]);
 
 pub fn install(app: &mut App) {
     super::controls::install(app);

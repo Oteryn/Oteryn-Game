@@ -20,7 +20,7 @@ pub struct Control {
 pub struct TownField;
 /// The dialog's scroll areas in the order they are built.
 #[derive(Component)]
-struct Scroll(pub usize);
+struct Scroll(usize);
 
 #[derive(Resource, Default)]
 struct State {

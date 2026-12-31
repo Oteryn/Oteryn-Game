@@ -89,7 +89,7 @@ const DETAILS: f32 = 300.;
 
 /// The window's layer and the row of the eight blessings.
 #[derive(Component)]
-struct Panel(pub Entity);
+struct Panel(Entity);
 /// The part that tells the active blessings while the pointer is over it.
 #[derive(Component)]
 pub struct Owned;
@@ -118,7 +118,7 @@ pub struct Hover(pub bool);
 #[derive(Default)]
 struct State {
     generation: Option<u64>,
-    pub snapshot: Option<Vec<String>>,
+    snapshot: Option<Vec<String>>,
     copies: Vec<Option<(u8, u8)>>,
     last_refresh: Option<Duration>,
     hover_since: Option<Duration>,

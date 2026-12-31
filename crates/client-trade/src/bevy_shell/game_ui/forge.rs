@@ -98,7 +98,7 @@ pub enum Kind {
 pub struct Control(pub Kind);
 /// The text of the description box while the pointer is over this part.
 #[derive(Clone, Component, Debug, PartialEq)]
-struct Hint(pub String);
+struct Hint(String);
 
 pub struct Pending {
     generation: u64,
@@ -110,21 +110,21 @@ pub struct Pending {
 /// What the character owns, as far as the server has told it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Balance {
-    pub gold: Option<u64>,
-    pub dust: Option<u64>,
+    gold: Option<u64>,
+    dust: Option<u64>,
     limit: Option<u64>,
-    pub cores: Option<u64>,
-    pub slivers: Option<u64>,
+    cores: Option<u64>,
+    slivers: Option<u64>,
 }
 
 /// The items and the price of the attempt under way, for its result.
 #[derive(Clone, Debug, PartialEq)]
 struct Attempt {
-    pub operation: Operation,
+    operation: Operation,
     target: Option<wire::Item>,
-    pub donor: Option<wire::Item>,
-    pub tier: u8,
-    pub cost: wire::Cost,
+    donor: Option<wire::Item>,
+    tier: u8,
+    cost: wire::Cost,
 }
 
 #[derive(Resource, Default)]
@@ -200,8 +200,8 @@ pub struct Draw<'a> {
 
 /// A part of the window that is built again only when what it shows changes.
 struct Region<T> {
-    pub entity: Entity,
-    pub shown: Option<T>,
+    entity: Entity,
+    shown: Option<T>,
 }
 impl<T: PartialEq> Region<T> {
     pub fn new(entity: Entity) -> Self {

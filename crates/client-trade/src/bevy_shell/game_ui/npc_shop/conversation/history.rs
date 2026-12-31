@@ -32,11 +32,11 @@ pub(in crate::bevy_shell::game_ui::npc_shop) struct History {
 
 /// The line of the transcript that a piece of its text belongs to.
 #[derive(Component, Clone, Copy)]
-pub(super) struct Part(pub usize);
+pub(super) struct Part(usize);
 
 /// A keyword of the transcript and the words it says.
 #[derive(Component)]
-pub(super) struct Keyword(pub String);
+pub(super) struct Keyword(String);
 
 impl History {
     /// A conversation with another NPC starts a new transcript.

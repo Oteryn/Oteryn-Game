@@ -6,7 +6,7 @@ use crate::{
     },
     play::{PlayView, play_channel},
 };
-use bevy::{asset::AssetPlugin, prelude::*, ui_widgets::Activate};
+use bevy::{asset::AssetPlugin, ui_widgets::Activate};
 use oteryn_client_ui::analyser::Tool;
 use oteryn_session::{AppliedDelta, SessionEvent, analyser_transport::AnalyserFact};
 type TestResult = Result<(), Box<dyn std::error::Error>>;

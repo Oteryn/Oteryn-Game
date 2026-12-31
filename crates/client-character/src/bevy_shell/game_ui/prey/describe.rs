@@ -169,7 +169,7 @@ pub(super) enum Price {
 #[derive(Component)]
 pub struct Below(pub Entity);
 #[derive(Component)]
-pub(super) struct Countdown(pub u64);
+pub(super) struct Countdown(u64);
 
 /// Puts the action and its field into a column of the row.
 pub(super) fn priced(

@@ -106,9 +106,9 @@ impl View {
 #[derive(Clone, PartialEq)]
 struct Seen {
     panel: Panel,
-    pub view: View,
+    view: View,
     tracking: Option<Tracking>,
-    pub loot: String,
+    loot: String,
     level: Option<u32>,
 }
 #[derive(Resource, Default)]
@@ -219,7 +219,7 @@ pub fn install(app: &mut App) {
 #[derive(bevy::ecs::system::SystemParam)]
 struct Fields<'w, 's> {
     creature: Query<'w, 's, &'static mut EditableText, With<CreatureSearch>>,
-    pub target: Query<'w, 's, Entity, With<TargetSearch>>,
+    target: Query<'w, 's, Entity, With<TargetSearch>>,
     lists: Query<'w, 's, &'static mut List, With<TargetList>>,
 }
 

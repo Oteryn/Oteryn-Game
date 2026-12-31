@@ -13,12 +13,12 @@ pub struct MeshAssets<'w> {
 /// cover local changes such as camera interpolation and floor fades.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Input {
-    pub quad: QuadInstance,
+    pub(super) quad: QuadInstance,
     pub(super) fade: f32,
-    pub order: usize,
+    pub(super) order: usize,
     pub(super) source_index: usize,
     pub(super) source_layer: QuadLayer,
-    pub viewport: QuadViewport,
+    pub(super) viewport: QuadViewport,
 }
 /// What a test sees of a quad.
 #[cfg(any(test, feature = "test-support"))]
@@ -243,8 +243,8 @@ pub fn install(app: &mut App) {
 // exact world coordinates, brightness and opacity. Hash conflicts just evict.
 #[derive(Default)]
 struct Samples(
-    pub Vec<([f32; 4], [f32; 4])>,
-    pub oteryn_renderer::lighting::LightGridCache,
+    Vec<([f32; 4], [f32; 4])>,
+    oteryn_renderer::lighting::LightGridCache,
 );
 impl Samples {
     fn clear(&mut self) {

@@ -88,7 +88,7 @@ struct Dialog {
     cancel: bool,
 }
 #[derive(Component)]
-struct Answer(pub Entity, pub bool);
+struct Answer(Entity, bool);
 
 #[allow(clippy::too_many_arguments)] // The observer needs the modal guard, the report frame and the open dialogs.
 fn launch(

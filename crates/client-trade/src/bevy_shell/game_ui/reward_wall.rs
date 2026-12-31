@@ -91,10 +91,10 @@ pub struct Control {
 #[derive(Resource, Default)]
 struct State {
     generation: u64,
-    pub revision: u64,
+    revision: u64,
     snapshot: Option<DailyRewardPanel>,
     root: Option<Entity>,
-    pub history: bool,
+    history: bool,
     rendered_history: bool,
     help: Option<Help>,
     rendered_help: Option<Help>,

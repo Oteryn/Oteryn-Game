@@ -5,7 +5,7 @@ use super::super::StatusBar;
 use oteryn_client_ui::weapon_proficiency::{mastery_target, progress_level, progress_percent};
 
 #[derive(Component)]
-struct Track(pub u64, pub u32);
+struct Track(u64, u32);
 #[derive(Component)]
 struct TrackFill;
 use crate::bevy_shell::ui::toolbar::grid::UnusedPerk as Unused;

@@ -38,7 +38,7 @@ struct Shown {
     perks: Vec<Option<String>>,
     enabled: bool,
 }
-pub(super) struct View(pub Region<Shown>);
+pub(super) struct View(Region<Shown>);
 
 fn shaped(panel: &WeaponProficiencyPanel) -> Option<&Shaped> {
     panel

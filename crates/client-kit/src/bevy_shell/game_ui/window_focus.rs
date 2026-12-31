@@ -17,7 +17,7 @@ pub struct KeepFocus(pub &'static str);
 
 /// The field that lost its entity in this frame.
 #[derive(Resource, Default)]
-struct Left(pub Option<&'static str>);
+struct Left(Option<&'static str>);
 
 pub fn install(app: &mut App) {
     app.init_resource::<InputFocus>()

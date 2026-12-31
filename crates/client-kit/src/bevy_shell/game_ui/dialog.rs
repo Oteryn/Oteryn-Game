@@ -28,7 +28,7 @@ fn apply_dialog_skin(
 pub struct RememberScroll(pub &'static str, pub u32);
 
 #[derive(Component)]
-struct ScrollScope(pub u64);
+struct ScrollScope(u64);
 
 #[derive(Resource, Default)]
 struct ScrollMemory {

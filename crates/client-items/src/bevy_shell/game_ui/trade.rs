@@ -52,10 +52,10 @@ pub struct Action {
 #[derive(Resource, Default)]
 pub struct State {
     pub generation: u64,
-    revision: u64,
-    snapshot: Option<PlayerTradePanel>,
-    partner_name: Option<String>,
-    root: Option<Entity>,
+    pub revision: u64,
+    pub snapshot: Option<PlayerTradePanel>,
+    pub partner_name: Option<String>,
+    pub root: Option<Entity>,
 }
 pub fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(Update, project);

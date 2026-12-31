@@ -53,7 +53,7 @@ pub struct State {
     pub key: Option<Key>,
     pub selected: Option<u8>,
     pub remember: bool,
-    feedback: String,
+    pub feedback: String,
     pub panel: Option<Entity>,
     pub pending: Option<submission::Pending>,
 }

@@ -147,7 +147,7 @@ pub(super) fn stalls() -> u64 {
     STALLS.load(Relaxed)
 }
 #[derive(bevy::prelude::Resource)]
-pub(super) struct Watch(pub std::sync::Arc<std::sync::atomic::AtomicBool>);
+pub(super) struct Watch(std::sync::Arc<std::sync::atomic::AtomicBool>);
 impl Drop for Watch {
     fn drop(&mut self) {
         self.0.store(true, Relaxed);

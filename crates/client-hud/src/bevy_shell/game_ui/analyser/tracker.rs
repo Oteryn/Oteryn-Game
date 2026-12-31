@@ -25,7 +25,7 @@ pub struct TrackerControl {
     action: Action,
 }
 #[derive(Resource, Default)]
-struct Pending(pub VecDeque<(Entity, TrackerControl)>);
+struct Pending(VecDeque<(Entity, TrackerControl)>);
 
 pub fn install(app: &mut App) {
     app.init_resource::<Pending>()

@@ -57,13 +57,13 @@ pub struct State {
     draft: Option<[String; widgets::LISTING_FIELDS]>,
 }
 struct DeferredAction {
-    pub control: Control,
-    pub snapshot: Snapshot,
+    control: Control,
+    snapshot: Snapshot,
 }
 
 struct Submission {
     fields: [String; widgets::LISTING_FIELDS],
-    pub listing: Option<LeaderListing>,
+    listing: Option<LeaderListing>,
 }
 
 pub fn install(app: &mut App) {

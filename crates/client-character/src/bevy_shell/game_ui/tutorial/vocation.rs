@@ -27,7 +27,7 @@ pub struct Choice {
 }
 
 #[derive(Component)]
-struct RetryOffer(pub u64);
+struct RetryOffer(u64);
 
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(

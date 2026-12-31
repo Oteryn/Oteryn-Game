@@ -132,6 +132,11 @@ impl SettingsState {
         if mailbox.local_preferences.console.status != self.preferences.console.status {
             mailbox.chat.console.filters.status = self.preferences.console.status;
         }
+        if mailbox.local_preferences.console.others_status
+            != self.preferences.console.others_status
+        {
+            mailbox.chat.console.filters.others_status = self.preferences.console.others_status;
+        }
         if mailbox.local_preferences.console.timestamps != self.preferences.console.timestamps {
             mailbox.chat.console.display.time = self.preferences.console.timestamps;
         }

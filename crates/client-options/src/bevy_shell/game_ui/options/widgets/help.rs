@@ -2,7 +2,7 @@
 use super::*;
 
 #[derive(Component)]
-struct Help(pub Entity);
+struct Help(Entity);
 
 pub(super) fn wrap(commands: &mut Commands, skins: &Skins, field: Row, editor: Entity) -> Entity {
     let Some(explanation) = field.help() else {

@@ -96,7 +96,7 @@ pub struct SlotCaption(pub usize);
 #[derive(Component)]
 pub struct SlotIcon(pub usize, pub Option<projection::SlotArtwork>);
 #[derive(Component)]
-struct SlotCooldown(pub usize);
+struct SlotCooldown(usize);
 /// The time left in the middle of a slot.
 #[derive(Component)]
 pub struct SlotSeconds(pub usize);
@@ -367,7 +367,7 @@ pub fn setup(
 }
 
 #[derive(Component)]
-struct ArrowGroup(pub usize);
+struct ArrowGroup(usize);
 
 pub fn arrows(commands: &mut Commands, skins: &Skins, bar: usize, step: i8) -> Entity {
     let first = step < 0;

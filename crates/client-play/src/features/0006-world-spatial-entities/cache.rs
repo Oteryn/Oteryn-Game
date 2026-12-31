@@ -1,8 +1,11 @@
-//! Play-view lifetime assets and atlas cells. Recentring does not reload or repack them.
+//! Play-view lifetime assets and atlas cells. A new map window keeps both.
 use super::*;
 use oteryn_client_assets::world::{MANIFEST_PATH, MANIFEST_SHA256};
-use oteryn_client_assets::{AppearanceIndex, AssetStore, CELL_RGBA_BYTES, Catalog, SpriteSheets};
-use std::collections::BTreeMap;
+use oteryn_client_assets::{
+    AppearanceIndex, AssetStore, CELL_RGBA_BYTES, Catalog, DrawCell, SpriteSheets,
+};
+use oteryn_renderer::{CellStore, PlaceError};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
@@ -11,11 +14,12 @@ struct Assets {
     sheets: SpriteSheets,
 }
 
-/// Outfits and world items held at once.
-const MAX_PRESENTATIONS: usize = 1024;
+/// Entries of one kind held at once. An entry is small; the store bounds the pixels.
+const MAX_PRESENTATIONS: usize = 4096;
 
+/// Finished draws and the pass that last used them.
+type Drawn<K> = BTreeMap<K, (u64, Vec<Draw>)>;
 type ItemCacheKey = (u16, u32, i32, i32, i16);
-type ItemDrawCache = BTreeMap<ItemCacheKey, Option<Vec<Draw>>>;
 
 #[derive(Clone, Default)]
 pub(super) struct PresentationCache {
@@ -26,24 +30,25 @@ pub(super) struct PresentationCache {
     pub(super) npc_mark: Option<Vec<u8>>,
     npc_cell: Option<u16>,
     attempted: bool,
-    pixels: Vec<u8>,
+    store: Option<CellStore>,
+    /// The atlas the store began with, if it was not the builtin one.
+    base: Option<Arc<AtlasImage>>,
     /// By their character, fill and outline.
     glyphs: BTreeMap<(char, [u8; 3], [u8; 3]), u16>,
-    outfits: BTreeMap<OutfitKey, OutfitFrame>,
-    outfit_free: Vec<u16>,
+    /// Every phase of a look has cells of its own, which all actors with that look share.
+    outfits: Drawn<OutfitKey>,
     palette: Vec<[u8; 3]>,
     pub(super) starter_colours: bool,
-    world_items: ItemDrawCache,
-    image: Option<Arc<AtlasImage>>,
-    visuals: BTreeMap<(u32, bool, u32, [i32; 2]), Vec<Draw>>,
+    /// Without draws when there is no artwork.
+    world_items: Drawn<ItemCacheKey>,
+    visuals: Drawn<(u32, bool, u32, [i32; 2])>,
     /// The sprites of the item definitions seen so far.
     item_sprites: BTreeMap<u32, u16>,
-    item_looks: BTreeMap<(u16, u32), Vec<Draw>>,
-    packed_cells: usize,
+    item_looks: Drawn<(u16, u32)>,
     #[cfg(bevy_shell)]
-    items: BTreeMap<(u16, u32, u32), Vec<Draw>>,
+    items: Drawn<(u16, u32, u32)>,
     #[cfg(any(test, feature = "test-support"))]
-    counts: [usize; 3], // asset loads, base unpacks, atlas packs
+    counts: [usize; 2], // asset loads, stores opened
     /// Appearances a fixture without asset files declares as containers.
     #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
     pub(super) fixture_containers: std::collections::BTreeSet<u16>,
@@ -62,39 +67,119 @@ impl std::fmt::Debug for PresentationCache {
 }
 
 impl PresentationCache {
-    /// Map changes invalidate slots, but retain the verified index and decoded sheets.
-    pub(super) fn reset_atlas(&mut self) {
-        self.pixels.clear();
-        self.glyphs.clear();
-        self.outfits.clear();
-        self.outfit_free.clear();
-        self.visuals.clear();
-        self.item_looks.clear();
-        self.icon_cells = None;
-        self.npc_cell = None;
-        #[cfg(bevy_shell)]
-        self.items.clear();
-        self.world_items.clear();
-        self.image = None;
-        self.packed_cells = 0;
-    }
-
-    /// Items of tiles left behind stay cached, so the owner starts afresh at half the budget.
-    pub(super) fn crowded(&self) -> bool {
-        self.outfits.len() + self.world_items.len() >= MAX_PRESENTATIONS / 2
-            || self.count() >= oteryn_renderer::world::MAX_CELLS / 2
-    }
-
-    pub(super) fn begin(&mut self, base: &AtlasImage, root: Option<PathBuf>) {
-        if self.pixels.is_empty() {
-            self.pixels = unpack(base);
-            #[cfg(any(test, feature = "test-support"))]
-            {
-                self.counts[1] += 1;
-            }
+    /// The cells of the session. They start anew only for a world with an atlas of its own.
+    pub(super) fn open(&mut self, world: &World) -> &mut CellStore {
+        let same = match (&self.base, world.own_atlas()) {
+            (Some(base), Some(own)) => Arc::ptr_eq(base, own),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.store = None;
+            self.base = world.own_atlas().cloned();
+            self.glyphs.clear();
+            self.outfits.clear();
+            self.visuals.clear();
+            self.item_looks.clear();
+            self.icon_cells = None;
+            self.npc_cell = None;
+            #[cfg(bevy_shell)]
+            self.items.clear();
+            self.world_items.clear();
         }
+        #[cfg(any(test, feature = "test-support"))]
+        if self.store.is_none() {
+            self.counts[1] += 1;
+        }
+        self.store
+            .get_or_insert_with(|| CellStore::new(world.atlas()))
+    }
+
+    pub(super) fn atlas(&self) -> Option<&AtlasImage> {
+        self.store.as_ref().map(CellStore::atlas)
+    }
+
+    #[cfg(any(test, bevy_shell))]
+    pub(super) fn revision(&self) -> u64 {
+        self.store.as_ref().map_or(0, CellStore::revision)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(super) fn changed_since(&self, seen: u64) -> impl Iterator<Item = u16> {
+        self.store
+            .iter()
+            .flat_map(move |store| store.changed_since(seen))
+    }
+
+    #[cfg(bevy_shell)]
+    pub(super) fn revision_of(&self, draws: &[Draw]) -> u64 {
+        self.store.as_ref().map_or(0, |store| {
+            store.revision_of(draws.iter().map(|draw| draw.cell))
+        })
+    }
+
+    pub(super) fn undo_world(&mut self) {
+        if let Some(store) = &mut self.store {
+            store.undo_world();
+        }
+    }
+
+    /// Drops the entries whose cells the store gave to other sprites.
+    pub(super) fn forget_evicted(&mut self) {
+        let gone: BTreeSet<_> = match &mut self.store {
+            Some(store) => store.take_evicted().into_iter().collect(),
+            None => return,
+        };
+        if gone.is_empty() {
+            return;
+        }
+        self.glyphs.retain(|_, cell| !gone.contains(cell));
+        forget(&mut self.outfits, &gone);
+        forget(&mut self.world_items, &gone);
+        forget(&mut self.visuals, &gone);
+        forget(&mut self.item_looks, &gone);
+        #[cfg(bevy_shell)]
+        forget(&mut self.items, &gone);
+    }
+
+    /// The draws of some sprite cells, decoding only the sprites that have no cell yet.
+    fn place(
+        &mut self,
+        sheets: &mut SpriteSheets,
+        cells: &[DrawCell],
+    ) -> Result<Vec<Draw>, PlaceError> {
+        let store = self.store.as_mut().ok_or(PlaceError::Full)?;
+        let slots = store.place(cells, |(sprite, x, y)| sheets.cell_rgba(sprite, x, y).ok());
+        self.forget_evicted();
+        Ok(cells
+            .iter()
+            .zip(slots?)
+            .map(|(from, cell)| Draw {
+                cell,
+                offset: [from.offset_x, from.offset_y],
+            })
+            .collect())
+    }
+
+    pub(super) fn begin(&mut self, world: &World, root: Option<PathBuf>) {
+        self.open(world);
+        self.load(root);
+        if self.icon_cells.is_none() {
+            self.icon_cells = self.append_icons();
+        }
+        if self.npc_cell.is_none()
+            && let Some(mark) = self.npc_mark.take()
+        {
+            self.npc_cell = self.append_kept(&mark);
+            self.npc_mark = Some(mark);
+        }
+    }
+
+    /// Reads the asset files once.
+    pub(super) fn load(&mut self, root: Option<PathBuf>) {
         if !self.attempted {
             self.attempted = true;
+            #[cfg(bevy_shell)]
             if self.npc_mark.is_none() {
                 self.npc_mark = crate::play::npc_mark();
             }
@@ -126,28 +211,36 @@ impl PresentationCache {
                 })))
             });
         }
-        if self.icon_cells.is_none() {
-            self.icon_cells = self.append_icons();
-        }
-        if self.npc_cell.is_none()
-            && let Some(mark) = self.npc_mark.take()
-        {
-            self.npc_cell = self.append(&mark);
-            self.npc_mark = Some(mark);
-        }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn count(&self) -> usize {
-        self.pixels.len() / (32 * 32 * 4)
+        self.store.as_ref().map_or(0, CellStore::cells)
+    }
+
+    /// The pixels of some draws, one cell after another.
+    #[cfg(any(test, feature = "test-support"))]
+    fn pixels(&self, draws: &[Draw]) -> Vec<u8> {
+        let Some(store) = &self.store else {
+            return Vec::new();
+        };
+        draws
+            .iter()
+            .flat_map(|draw| store.pixels(draw.cell))
+            .collect()
     }
 
     fn append(&mut self, pixels: &[u8]) -> Option<u16> {
-        let count = self.count();
-        if count >= oteryn_renderer::world::MAX_CELLS {
-            return None;
-        }
-        self.pixels.extend_from_slice(pixels);
-        Some(count as u16)
+        let cell = self.store.as_mut()?.append(pixels);
+        self.forget_evicted();
+        cell
+    }
+
+    /// A cell for as long as the store lives.
+    fn append_kept(&mut self, pixels: &[u8]) -> Option<u16> {
+        let cell = self.append(pixels)?;
+        self.store.as_mut()?.keep(cell);
+        Some(cell)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -156,7 +249,7 @@ impl PresentationCache {
         look: Option<&oteryn_session::Look>,
         direction: u32,
     ) -> Vec<Draw> {
-        self.animated_outfit(look, direction, (0, None), 0, None)
+        self.animated_outfit(look, direction, (0, None), 0)
     }
 
     pub(super) fn animated_outfit(
@@ -165,7 +258,6 @@ impl PresentationCache {
         direction: u32,
         (elapsed_ms, foot): (u64, Option<u32>),
         mount: u32,
-        actor: Option<oteryn_session::EntityRef>,
     ) -> Vec<Draw> {
         if matches!(look, Some(oteryn_session::Look::EmptyOutfit)) {
             return Vec::new();
@@ -193,20 +285,9 @@ impl PresentationCache {
             )
         });
         let style = (*look_type, direction, *colours, *addons, mount);
-        let key = actor.map_or((None, Some(style)), |actor| (Some(actor), None));
-        let stamp = (phase, mount_phase, moving);
-        if let Some(frame) = self.outfits.get(&key)
-            && frame.stamp == stamp
-            && frame.style == style
-        {
-            return frame.draws.clone();
-        }
-        // Animation reuses this style's atlas cells rather than retaining every
-        // phase of every visible outfit for the lifetime of the connection.
-        if self.outfits.len() + self.world_items.len() >= MAX_PRESENTATIONS
-            && !self.outfits.contains_key(&key)
-        {
-            return marker();
+        let key = (style, (phase, mount_phase, moving));
+        if let Some(draws) = drawn(&mut self.outfits, &mut self.store, &key) {
+            return draws;
         }
         let resolved = self.assets.as_ref().and_then(|assets| {
             let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
@@ -258,62 +339,26 @@ impl PresentationCache {
             cells.extend(rider);
             Some(cells)
         });
-        let (mut slots, retired) = self.outfits.remove(&key).map_or_else(
-            || (Vec::new(), Vec::new()),
-            |frame| {
-                if frame.style == style {
-                    (frame.cells, Vec::new())
-                } else {
-                    (Vec::new(), frame.cells)
-                }
-            },
-        );
-        let draws = resolved
-            .and_then(|cells| {
-                if self.count()
-                    + cells
-                        .len()
-                        .saturating_sub(slots.len() + self.outfit_free.len())
-                    > oteryn_renderer::world::MAX_CELLS
-                {
-                    return None;
-                }
-                cells
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, (offset, rgba))| {
-                        let cell = if let Some(cell) = slots.get(index).copied() {
-                            let at = usize::from(cell) * CELL_RGBA_BYTES;
-                            self.pixels[at..at + CELL_RGBA_BYTES].copy_from_slice(&rgba);
-                            self.image = None;
-                            cell
-                        } else {
-                            let cell = if let Some(cell) = self.outfit_free.pop() {
-                                let at = usize::from(cell) * CELL_RGBA_BYTES;
-                                self.pixels[at..at + CELL_RGBA_BYTES].copy_from_slice(&rgba);
-                                self.image = None;
-                                cell
-                            } else {
-                                self.append(&rgba)?
-                            };
-                            slots.push(cell);
-                            cell
-                        };
-                        Some(Draw { cell, offset })
-                    })
-                    .collect()
-            })
-            .unwrap_or_else(marker);
-        self.outfit_free.extend(retired);
-        self.outfits.insert(
-            key,
-            OutfitFrame {
-                style,
-                stamp,
-                cells: slots,
-                draws: draws.clone(),
-            },
-        );
+        let Some(cells) = resolved else {
+            remember(&mut self.outfits, &self.store, key, marker());
+            return marker();
+        };
+        // Room for all of them first: a cell of this frame must not make way for the next one.
+        let room = self
+            .store
+            .as_mut()
+            .is_some_and(|store| store.make_room(cells.len()));
+        self.forget_evicted();
+        let draws = cells
+            .into_iter()
+            .filter(|_| room)
+            .map(|(offset, rgba)| self.append(&rgba).map(|cell| Draw { cell, offset }))
+            .collect::<Option<Vec<_>>>()
+            .filter(|_| room);
+        let Some(draws) = draws else {
+            return marker();
+        };
+        remember(&mut self.outfits, &self.store, key, draws.clone());
         draws
     }
 
@@ -330,62 +375,39 @@ impl PresentationCache {
             position.y,
             position.floor,
         );
-        if let Some(draws) = self.world_items.get(&key) {
-            return draws.clone();
+        if let Some(draws) = drawn(&mut self.world_items, &mut self.store, &key) {
+            return (!draws.is_empty()).then_some(draws);
         }
-        // Same presentation-cache budget as outfits; this never hides a target.
-        if self.outfits.len() + self.world_items.len() >= MAX_PRESENTATIONS {
-            return None;
+        let draws = self.resolve_world_item(appearance, position, count);
+        // Without room it is tried again; without artwork it is not.
+        if draws != Err(PlaceError::Full) {
+            let known = draws.clone().unwrap_or_default();
+            remember(&mut self.world_items, &self.store, key, known);
         }
-        let resolved = self.assets.as_ref().and_then(|assets| {
-            let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
-            let Assets { index, sheets } = &mut *assets;
-            let mut placement = oteryn_client_assets::Placement::at(
-                position.x,
-                position.y,
-                i32::from(position.floor),
-            );
-            placement.count = count;
-            let id = u32::from(appearance.get());
-            let phase = index.get(id)?.looped_phase(0);
-            let entry = index.resolve_phase(sheets, id, placement, phase).ok()?;
-            if entry.cells.is_empty() {
-                return None;
-            }
-            entry
-                .cells
-                .iter()
-                .map(|cell| {
-                    sheets
-                        .cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)
-                        .ok()
-                        .map(|rgba| ([cell.offset_x, cell.offset_y], rgba))
-                })
-                .collect::<Option<Vec<_>>>()
-        });
-        let draws = resolved.and_then(|cells| {
-            if self.count() + cells.len() > oteryn_renderer::world::MAX_CELLS {
-                return None;
-            }
-            cells
-                .into_iter()
-                .map(|(offset, rgba)| self.append(&rgba).map(|cell| Draw { cell, offset }))
-                .collect()
-        });
-        self.world_items.insert(key, draws.clone());
-        draws
+        draws.ok()
     }
 
-    pub(super) fn retain_outfit_actors(&mut self, entries: &[oteryn_session::VisibleAppearance]) {
-        let free = &mut self.outfit_free;
-        self.outfits.retain(|(actor, _), frame| {
-            let retained =
-                actor.is_none_or(|actor| entries.iter().any(|entry| entry.entity.entity == actor));
-            if !retained {
-                free.extend_from_slice(&frame.cells);
-            }
-            retained
-        });
+    fn resolve_world_item(
+        &mut self,
+        appearance: std::num::NonZeroU16,
+        position: oteryn_session::ActorPosition,
+        count: u32,
+    ) -> Result<Vec<Draw>, PlaceError> {
+        let assets = self.assets.clone().ok_or(PlaceError::Unreadable)?;
+        let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
+        let Assets { index, sheets } = &mut *assets;
+        let mut placement =
+            oteryn_client_assets::Placement::at(position.x, position.y, i32::from(position.floor));
+        placement.count = count;
+        let id = u32::from(appearance.get());
+        let phase = index.get(id).ok_or(PlaceError::Unreadable)?.looped_phase(0);
+        let entry = index
+            .resolve_phase(sheets, id, placement, phase)
+            .map_err(|_| PlaceError::Unreadable)?;
+        if entry.cells.is_empty() {
+            return Err(PlaceError::Unreadable);
+        }
+        self.place(sheets, &entry.cells)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -422,8 +444,12 @@ impl PresentationCache {
             let glyph = graphics
                 .as_deref()
                 .and_then(|graphics| graphics.font().glyph(character));
-            let cell = if let Some(cell) = self.glyphs.get(&(character, colour, outline)) {
-                *cell
+            let known = self.glyphs.get(&(character, colour, outline)).copied();
+            let cell = if let Some(cell) = known {
+                if let Some(store) = &mut self.store {
+                    store.touch(cell);
+                }
+                cell
             } else {
                 let pixels = glyph.map_or_else(
                     || {
@@ -448,25 +474,12 @@ impl PresentationCache {
         label
     }
 
-    pub(super) fn image(&mut self) -> Result<Arc<AtlasImage>, BatchError> {
-        let count = self.count();
-        if self.image.is_none() || self.packed_cells != count {
-            self.image = Some(Arc::new(oteryn_renderer::world::atlas_from_cells(
-                self.pixels.clone(),
-                count,
-            )?));
-            self.packed_cells = count;
-            #[cfg(any(test, feature = "test-support"))]
-            {
-                self.counts[2] += 1;
-            }
-        }
-        self.image.clone().ok_or(BatchError::InvalidAtlas)
-    }
-
+    /// Asset loads, opened stores and texture sizes.
     #[cfg(any(test, feature = "test-support"))]
     pub(super) fn counts(&self) -> [usize; 3] {
-        self.counts
+        let [loads, stores] = self.counts;
+        let layouts = self.store.as_ref().map_or(0, CellStore::layouts);
+        [loads, stores, layouts]
     }
 }
 
@@ -477,18 +490,37 @@ fn marker() -> Vec<Draw> {
     }]
 }
 
-fn unpack(atlas: &AtlasImage) -> Vec<u8> {
-    let px = atlas.cell_px() as usize;
-    let columns = atlas.width() as usize / px;
-    let mut cells = Vec::new();
-    for index in 0..atlas.cell_count() as usize {
-        for y in 0..px {
-            let at =
-                (((index / columns) * px + y) * atlas.width() as usize + index % columns * px) * 4;
-            cells.extend_from_slice(&atlas.rgba()[at..at + px * 4]);
+/// Known draws, noted as used in this pass.
+fn drawn<K: Ord>(
+    entries: &mut Drawn<K>,
+    store: &mut Option<CellStore>,
+    key: &K,
+) -> Option<Vec<Draw>> {
+    let (used, draws) = entries.get_mut(key)?;
+    if let Some(store) = store {
+        *used = store.pass();
+        for draw in draws.iter() {
+            store.touch(draw.cell);
         }
     }
-    cells
+    Some(draws.clone())
+}
+
+/// Notes new draws. When there are too many, the half that was used least recently goes; what
+/// is still on the screen is only looked up again.
+fn remember<K: Ord>(entries: &mut Drawn<K>, store: &Option<CellStore>, key: K, draws: Vec<Draw>) {
+    if entries.len() >= MAX_PRESENTATIONS {
+        let mut stamps: Vec<_> = entries.values().map(|(used, _)| *used).collect();
+        stamps.sort_unstable();
+        let middle = stamps[stamps.len() / 2];
+        entries.retain(|_, (used, _)| *used > middle);
+    }
+    let pass = store.as_ref().map_or(0, CellStore::pass);
+    entries.insert(key, (pass, draws));
+}
+
+fn forget<K: Ord>(entries: &mut Drawn<K>, gone: &BTreeSet<u16>) {
+    entries.retain(|_, (_, draws)| !draws.iter().any(|draw| gone.contains(&draw.cell)));
 }
 
 include!("cache_graphics.rs");
@@ -498,72 +530,68 @@ include!("cache_outfits.rs");
 #[cfg(any(test, feature = "test-support"))]
 mod outfit_tests {
     use super::*;
+    const LOOK: oteryn_session::Look = oteryn_session::Look::Outfit {
+        look_type: 128,
+        colours: [0; 4],
+        addons: 0,
+    };
+
+    /// Every step of a walk keeps its cells, so only the first cycle writes into the atlas.
     #[test]
-    fn actor_motion_same_outfit_keeps_independent_pixels_and_recycles_frame_cells()
-    -> Result<(), BatchError> {
-        fn pixels(cache: &PresentationCache, draws: &[Draw]) -> Vec<u8> {
-            draws
-                .iter()
-                .flat_map(|draw| {
-                    let at = usize::from(draw.cell) * CELL_RGBA_BYTES;
-                    cache.pixels[at..at + CELL_RGBA_BYTES].iter().copied()
-                })
-                .collect()
-        }
-        let mut cache = PresentationCache::default();
-        let world = World::builtin()?;
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        cache.begin(world.atlas(), Some(root));
-        let look = oteryn_session::Look::Outfit {
-            look_type: 128,
-            colours: [0; 4],
-            addons: 0,
-        };
-        let actor = |tag| oteryn_session::EntityRef {
-            identity: [tag; 16],
-            generation: 1,
-        };
-        let fast = cache.animated_outfit(Some(&look), 2, (100, Some(1)), 0, Some(actor(1)));
-        let fast_pixels = pixels(&cache, &fast);
-        let slow = cache.animated_outfit(Some(&look), 2, (100, Some(4)), 0, Some(actor(2)));
-        assert_eq!(pixels(&cache, &fast), fast_pixels);
-        assert_ne!(pixels(&cache, &slow), fast_pixels);
+    fn a_second_walk_cycle_changes_no_cell() -> Result<(), BatchError> {
+        let mut cache = with_artwork()?;
+        let mut steps = Vec::new();
         for foot in 1..=8 {
-            cache.animated_outfit(Some(&look), 2, (0, Some(foot)), 0, Some(actor(1)));
-        }
-        let cells = cache.count();
-        for step in 0..400 {
-            let gait = (u64::from(step) * 50, Some(step % 8 + 1));
-            let draws = cache.animated_outfit(Some(&look), 2, gait, 0, Some(actor(1)));
+            let draws = cache.animated_outfit(Some(&LOOK), 2, (0, Some(foot)), 0);
             assert!(draws.iter().any(|draw| draw.cell > MARKER_CELL));
+            steps.push((cache.pixels(&draws), draws));
         }
-        assert_eq!(cache.count(), cells);
-        cache.retain_outfit_actors(&[]);
-        cache.animated_outfit(Some(&look), 2, (0, Some(1)), 0, Some(actor(3)));
-        assert_eq!(cache.count(), cells);
+        assert!(steps[0].0 != steps[3].0, "the legs move");
+        let (cells, revision) = (cache.count(), cache.revision());
+        for step in 0..400_u32 {
+            let gait = (u64::from(step) * 50, Some(step % 8 + 1));
+            let draws = cache.animated_outfit(Some(&LOOK), 2, gait, 0);
+            let (pixels, first) = &steps[step as usize % 8];
+            assert_eq!(&draws, first);
+            assert!(&cache.pixels(&draws) == pixels);
+        }
+        assert_eq!((cache.count(), cache.revision()), (cells, revision));
         Ok(())
     }
+
+    /// Two actors of one look in different steps do not disturb each other, and in the same step
+    /// they are the same cells.
+    #[test]
+    fn actors_of_one_look_share_their_cells() -> Result<(), BatchError> {
+        let mut cache = with_artwork()?;
+        let first = cache.animated_outfit(Some(&LOOK), 2, (0, Some(1)), 0);
+        let pixels = cache.pixels(&first);
+        let ahead = cache.animated_outfit(Some(&LOOK), 2, (0, Some(4)), 0);
+        assert!(cache.pixels(&ahead) != pixels);
+        assert!(cache.pixels(&first) == pixels);
+        let (cells, revision) = (cache.count(), cache.revision());
+        let second = cache.animated_outfit(Some(&LOOK), 2, (0, Some(1)), 0);
+        assert_eq!(second, first);
+        assert_eq!((cache.count(), cache.revision()), (cells, revision));
+        Ok(())
+    }
+
     /// A mount without artwork is left out; its rider stays visible.
     #[test]
     fn an_unknown_mount_leaves_the_rider_visible() -> Result<(), BatchError> {
         let mut cache = PresentationCache::default();
         let world = World::builtin()?;
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        cache.begin(world.atlas(), Some(root));
+        cache.begin(&world, Some(root));
         let look = oteryn_session::Look::Outfit {
             look_type: 128,
             colours: [0; 4],
             addons: 0,
         };
         let mut drawn = |mount| {
-            let draws = cache.animated_outfit(Some(&look), 2, (0, None), mount, None);
-            draws
-                .iter()
-                .map(|draw| {
-                    let at = usize::from(draw.cell) * CELL_RGBA_BYTES;
-                    (draw.offset, cache.pixels[at..at + CELL_RGBA_BYTES].to_vec())
-                })
-                .collect::<Vec<_>>()
+            let draws = cache.animated_outfit(Some(&look), 2, (0, None), mount);
+            let places: Vec<_> = draws.iter().map(|draw| draw.offset).collect();
+            (places, cache.pixels(&draws))
         };
         let on_foot = drawn(0);
         assert!(on_foot == drawn(u32::MAX), "the rider is drawn on foot");
@@ -575,7 +603,7 @@ mod outfit_tests {
         let mut cache = PresentationCache::default();
         let world = World::builtin()?;
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        cache.begin(world.atlas(), Some(root));
+        cache.begin(&world, Some(root));
         cache.set_palette(&[[255, 0, 0], [0, 0, 255]]);
         let look = |colours, addons| oteryn_session::Look::Outfit {
             look_type: 128,
@@ -588,17 +616,8 @@ mod outfit_tests {
             plain[0].cell, coloured[0].cell,
             "colours need distinct atlas cells"
         );
-        let pixels = |draws: &[Draw]| {
-            draws
-                .iter()
-                .flat_map(|draw| {
-                    let at = usize::from(draw.cell) * CELL_RGBA_BYTES;
-                    cache.pixels[at..at + CELL_RGBA_BYTES].iter().copied()
-                })
-                .collect::<Vec<_>>()
-        };
         assert!(
-            pixels(&plain) != pixels(&coloured),
+            cache.pixels(&plain) != cache.pixels(&coloured),
             "outfit pixels must use the selected palette colours"
         );
         let added = cache.outfit(Some(&look([1; 4], 3)), 2);
@@ -621,7 +640,7 @@ mod outfit_tests {
     fn with_artwork() -> Result<PresentationCache, BatchError> {
         let mut cache = PresentationCache::default();
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        cache.begin(World::builtin()?.atlas(), Some(root));
+        cache.begin(&World::builtin()?, Some(root));
         Ok(cache)
     }
 
@@ -669,13 +688,7 @@ mod outfit_tests {
         };
         let id = std::num::NonZeroU16::new(COUNTED).ok_or(BatchError::InvalidView)?;
         let draws = cache.world_item(id, at, 1).ok_or(BatchError::InvalidView)?;
-        let shown: Vec<_> = draws
-            .iter()
-            .map(|draw| {
-                let from = usize::from(draw.cell) * CELL_RGBA_BYTES;
-                cache.pixels[from..from + CELL_RGBA_BYTES].to_vec()
-            })
-            .collect();
+        let shown = cache.pixels(&draws);
         let assets = cache.assets.clone().ok_or(BatchError::InvalidView)?;
         let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
         let Assets { index, sheets } = &mut *assets;
@@ -700,6 +713,7 @@ mod outfit_tests {
                     .cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)
                     .ok()
             })
+            .flatten()
             .collect();
         assert!(shown == expected);
         Ok(())
@@ -728,7 +742,7 @@ mod outfit_tests {
             colours: [0; 4],
             addons: 0,
         };
-        let draws = cache.animated_outfit(Some(&look), 2, (0, None), mount, None);
+        let draws = cache.animated_outfit(Some(&look), 2, (0, None), mount);
         let on_grid = |draw: Option<&Draw>, times: i32| {
             draw.is_some_and(|draw| {
                 [0, 1].map(|axis| (draw.offset[axis] + times * shift[axis]) % 32) == [0; 2]

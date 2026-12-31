@@ -11,12 +11,12 @@ pub struct Picker {
     loading: Option<Transfer>,
 }
 struct Transfer {
-    pub generation: u64,
+    generation: u64,
     logout_generation: u64,
-    pub source: ContainerView,
+    source: ContainerView,
     destination: ContainerView,
     move_nested: bool,
-    pub entries: Vec<ItemEntry>,
+    entries: Vec<ItemEntry>,
     total: Option<u16>,
 }
 pub struct Selection {
@@ -38,7 +38,7 @@ pub struct Open {
 }
 #[derive(Component)]
 struct Choice {
-    pub id: u64,
+    id: u64,
     destination: Destination,
 }
 #[derive(Clone, Copy)]

@@ -62,7 +62,7 @@ struct Funds {
 struct ResultWindow {
     dialog: Entity,
     pictures: Region<result::Shown>,
-    pub button: Region<Option<&'static str>>,
+    button: Region<Option<&'static str>>,
 }
 
 pub struct Window {

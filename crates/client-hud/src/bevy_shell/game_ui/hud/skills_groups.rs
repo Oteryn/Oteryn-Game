@@ -6,7 +6,7 @@ use crate::play::CombatLine;
 use std::time::Duration;
 
 #[derive(Component)]
-struct Group(pub usize);
+struct Group(usize);
 
 pub(super) fn install(app: &mut App) {
     app.add_systems(Startup, setup.after(super::super::setup))

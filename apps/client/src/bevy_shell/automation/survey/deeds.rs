@@ -9,7 +9,7 @@ use crate::{
     combat_input::CombatCommand,
 };
 use oteryn_client_ui::{
-    chat::{ConsoleTab, Mode},
+    chat::{ComposerMode, ConsoleTab, Mode},
     equipment::Slot,
     inventory::movement::DragItem,
     npc_shop::Quote,
@@ -149,6 +149,8 @@ impl Deeds {
             .is_some_and(|since| now.duration_since(since) >= ANSWER);
         match &self.stage {
             Stage::Say => {
+                // A player who has the chat switched off turns it on first.
+                play.link.chat_set_mode(ComposerMode::On);
                 play.link.chat_console_tab(ConsoleTab::All);
                 play.link.open_chat();
                 play.link.chat_text(SPEECH.into());

@@ -49,7 +49,7 @@ enum Action {
 #[derive(Component, Clone, Debug)]
 struct Control {
     generation: u64,
-    pub boss: bool,
+    boss: bool,
     action: Action,
 }
 /// One tracked creature or boss, with its stage goals.
@@ -90,7 +90,7 @@ pub fn install(app: &mut App) {
 }
 /// "Bestiary Tracker" in the footer of the Bestiary, for the session with this generation.
 #[derive(Component)]
-struct Toggle(pub u64);
+struct Toggle(u64);
 
 /// `BestiaryTrackerButton` of game_cyclopedia.otui.
 pub(super) fn toggle_button(

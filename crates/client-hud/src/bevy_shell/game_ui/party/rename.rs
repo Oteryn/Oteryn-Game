@@ -5,7 +5,7 @@ use oteryn_client_ui::party::ListAction;
 
 #[derive(Clone, Copy)]
 pub(super) struct Widgets {
-    pub row: Entity,
+    pub(super) row: Entity,
     pub(super) field: Entity,
     button: Entity,
 }

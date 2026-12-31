@@ -6,7 +6,7 @@ pub enum SupplySelection {
 
 #[derive(Default)]
 pub(super) struct SupplyFilter {
-    pub category: String,
+    pub(super) category: String,
     pub(super) exclude_delivery: bool,
     pub(super) exclude_imbuement: bool,
 }

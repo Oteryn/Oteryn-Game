@@ -438,7 +438,7 @@ fn entries(loot: &quick_loot::Panel, definition: u32) -> Vec<(String, quick_loot
 
 /// The layer of the open menu, removed by a choice or a click beside it.
 #[derive(Component)]
-struct MenuLayer(pub Entity);
+struct MenuLayer(Entity);
 
 #[allow(clippy::too_many_arguments)] // The menu needs the owner, the fence, its skins and scale.
 fn open_menu(

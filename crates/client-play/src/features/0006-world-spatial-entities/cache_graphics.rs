@@ -89,7 +89,7 @@ impl PresentationCache {
             for (row, line) in icon?.as_chunks::<{ ICON_PX * 4 }>().0.iter().enumerate() {
                 pixels[row * 32 * 4..row * 32 * 4 + line.len()].copy_from_slice(line);
             }
-            self.append(&pixels)
+            self.append_kept(&pixels)
         };
         let mut skulls = [0; SKULL_ICONS];
         for (index, slot) in skulls.iter_mut().enumerate() {

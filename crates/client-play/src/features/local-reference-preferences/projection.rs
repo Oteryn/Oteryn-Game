@@ -38,6 +38,11 @@ impl LocalPlayState {
     pub(crate) fn set_world(&mut self, world: Arc<World>) {
         self.world = world;
     }
+
+    /// The world to change in place. It is copied if somebody else holds it.
+    pub(in crate::play) fn world_mut(&mut self) -> &mut World {
+        Arc::make_mut(&mut self.world)
+    }
 }
 
 impl PlayView {

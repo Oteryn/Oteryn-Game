@@ -35,7 +35,7 @@ pub struct Place {
 
 /// The window that needs room.
 #[derive(Clone, Copy)]
-struct Fresh {
+pub struct Fresh {
     pub entity: Entity,
     left: u8,
     /// The player opened it. Else its content only got longer.
@@ -45,13 +45,13 @@ struct Fresh {
 #[derive(Default)]
 pub struct Watch {
     pub generation: Option<u64>,
-    login: u8,
-    settle: u8,
+    pub login: u8,
+    pub settle: u8,
     /// Frames in which a new tracker still stands for one that is gone.
-    gone: u8,
+    pub gone: u8,
     /// The windows on show.
     pub seen: HashMap<Entity, Place>,
-    fresh: Option<Fresh>,
+    pub fresh: Option<Fresh>,
 }
 
 impl Watch {

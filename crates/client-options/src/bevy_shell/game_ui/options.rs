@@ -40,12 +40,12 @@ pub struct OptionsState {
     /// Bumped by a page section's edit so the page is rebuilt from the edited draft.
     pub revision: u64,
     /// The action search and the key binding selected on the pages that list bindings.
-    search: String,
+    pub search: String,
     pub binding: Option<&'static str>,
     /// The key pressed for the selected key binding.
     pub chord: Option<String>,
     /// The hotkey preset whose removal waits for the player's answer.
-    removing: Option<String>,
+    pub removing: Option<String>,
     /// The help topic shown on the Help page.
     pub help_topic: Option<crate::play::help::Topic>,
 }
@@ -67,7 +67,7 @@ pub struct Indicator(pub Entity);
 #[derive(Component)]
 pub struct ChoiceCaption(pub &'static str);
 #[derive(Component)]
-struct NumberCaption(pub &'static str);
+struct NumberCaption(&'static str);
 #[derive(Component)]
 pub struct ChoicePopup(pub &'static str);
 #[derive(Component)]

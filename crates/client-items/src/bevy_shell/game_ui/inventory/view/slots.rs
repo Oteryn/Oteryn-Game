@@ -704,10 +704,10 @@ pub fn corpse(
 
 #[derive(Component)]
 struct PageButton {
-    pub generation: u64,
-    pub view: u8,
-    pub handle: oteryn_session::ItemHandle,
-    pub page: oteryn_session::container_tree::ContainerPage,
+    generation: u64,
+    view: u8,
+    handle: oteryn_session::ItemHandle,
+    page: oteryn_session::container_tree::ContainerPage,
     action: PageAction,
 }
 

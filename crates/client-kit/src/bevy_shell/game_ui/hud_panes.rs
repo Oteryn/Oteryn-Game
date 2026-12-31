@@ -111,9 +111,9 @@ pub struct SidebarWidgets {
     pub extra: bool,
     /// The regions (minimap, chat) floating in their own window.
     pub floating: Vec<&'static str>,
-    placements: Vec<(Widget, Dock, Option<Widget>)>,
-    reset_pending: bool,
-    saved_revision: Option<std::sync::Arc<[u8]>>,
+    pub placements: Vec<(Widget, Dock, Option<Widget>)>,
+    pub reset_pending: bool,
+    pub saved_revision: Option<std::sync::Arc<[u8]>>,
 }
 impl SidebarWidgets {
     #[cfg(feature = "live-ui")]
@@ -731,8 +731,8 @@ use heights::body_height;
 /// The container content seen on the last frame.
 #[derive(Default)]
 struct Seen {
-    pub views: Vec<u8>,
-    pub panel: Option<bool>,
+    views: Vec<u8>,
+    panel: Option<bool>,
 }
 /// Whether a container or corpse was opened, a new view appeared, or the inventory panel is shown
 /// again. Only that opens a closed Containers widget, so its close button stays in force.
@@ -857,11 +857,12 @@ fn project(
                 0.,
             )
         };
-        // Preserve manual resizing and the compact battle-list fallback.
+        // Preserve manual resizing, and the lower defaults where the sidebar has no room for these.
         let height = if !entry.floating
+            && available >= heights::TALL_WINDOW
             && !entry.minimised
             && entry.height == body.0.content_height()
-            && (body.0 != Widget::BattleList || (!compact && available >= 720.))
+            && (body.0 != Widget::BattleList || !compact)
             && let Some(outer) = styles
                 .as_deref()
                 .and_then(|sheet| sheet.height(body.0.title()))

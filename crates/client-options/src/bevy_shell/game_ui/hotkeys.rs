@@ -75,7 +75,7 @@ struct Editor {
     map_pick: bool,
 }
 #[derive(Component)]
-struct Field(pub usize);
+struct Field(usize);
 #[derive(Component)]
 struct Listing;
 #[derive(Component)]

@@ -208,6 +208,7 @@ pub fn caption(source: &'static str) -> &'static str {
         "Show Speaker Levels" => "Pokaż poziomy rozmówców",
         "Show Timestamp Seconds" => "Pokaż sekundy przy godzinie",
         "Show Own Status Messages" => "Pokaż komunikaty o własnym stanie",
+        "Show Status Messages of Others" => "Pokaż komunikaty o stanie innych",
         "Show Timestamps" => "Pokaż godzinę wiadomości",
         "Lock Floating Chat Position" => "Zablokuj położenie czatu",
         "Show Local Speech" => "Pokaż rozmowy lokalne",

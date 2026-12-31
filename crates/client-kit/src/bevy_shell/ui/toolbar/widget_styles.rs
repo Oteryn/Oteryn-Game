@@ -83,7 +83,7 @@ pub fn install_defaults(app: &mut App) {
 
 #[cfg(feature = "live-ui")]
 #[derive(Resource, Default)]
-struct Inbox(pub Arc<Mutex<Option<Sheet>>>);
+struct Inbox(Arc<Mutex<Option<Sheet>>>);
 
 #[cfg(feature = "live-ui")]
 pub(super) fn install(app: &mut App, path: PathBuf) {
@@ -143,21 +143,19 @@ struct Base {
     background: Option<Color>,
     fill: Option<FrameFill>,
 }
-fn apply(
-    mut commands: Commands,
-    sheet: Res<Current>,
-    mut widgets: Query<(
-        Entity,
-        Ref<Name>,
-        &mut Node,
-        Option<&mut TextColor>,
-        Option<&mut BackgroundColor>,
-        Option<&Base>,
-        Has<Frame>,
-        Option<&FrameFill>,
-        Has<DockHeight>,
-    )>,
-) {
+/// A named widget with everything a style can change.
+type Widget = (
+    Entity,
+    Ref<'static, Name>,
+    &'static mut Node,
+    Option<&'static mut TextColor>,
+    Option<&'static mut BackgroundColor>,
+    Option<&'static Base>,
+    Has<Frame>,
+    Option<&'static FrameFill>,
+    Has<DockHeight>,
+);
+fn apply(mut commands: Commands, sheet: Res<Current>, mut widgets: Query<Widget>) {
     if sheet.0.is_empty() && !sheet.is_changed() {
         return;
     }
@@ -233,8 +231,10 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    type TestResult = Result<(), &'static str>;
+
     #[test]
-    fn bundled_styles_apply_without_editor_or_disk_access() {
+    fn bundled_styles_apply_without_editor_or_disk_access() -> TestResult {
         let mut app = App::new();
         install_defaults(&mut app);
         let id = app
@@ -242,17 +242,18 @@ mod tests {
             .spawn((Name::new("quick_loot.right"), Node::default()))
             .id();
         app.update();
-        let node = app.world().get::<Node>(id).unwrap();
+        let node = app.world().get::<Node>(id).ok_or("node")?;
         assert_eq!(node.width, px(265.));
         assert_eq!(node.row_gap, px(5.));
         assert_eq!(
             app.world().resource::<Current>().height("Skills"),
             Some(348.)
         );
+        Ok(())
     }
 
     #[test]
-    fn frame_style_can_replace_and_restore_a_textured_centre() {
+    fn frame_style_can_replace_and_restore_a_textured_centre() -> TestResult {
         let mut app = App::new();
         app.init_resource::<Current>().add_systems(Update, apply);
         let id = app
@@ -264,7 +265,7 @@ mod tests {
             ))
             .id();
         app.world_mut().resource_mut::<Current>().0 =
-            parse(r#"{"prey.details":{"background":[73,73,73,255]}}"#).unwrap();
+            parse(r#"{"prey.details":{"background":[73,73,73,255]}}"#).ok_or("style")?;
         app.update();
         assert_eq!(
             app.world().get::<FrameFill>(id),
@@ -273,9 +274,10 @@ mod tests {
         app.world_mut().resource_mut::<Current>().0.clear();
         app.update();
         assert!(app.world().get::<FrameFill>(id).is_none());
+        Ok(())
     }
     #[test]
-    fn live_widget_rules_update_existing_and_new_nodes_and_restore_defaults() {
+    fn live_widget_rules_update_existing_and_new_nodes_and_restore_defaults() -> TestResult {
         let mut app = App::new();
         app.init_resource::<Current>().add_systems(Update, apply);
         let spawn = |app: &mut App| {
@@ -292,19 +294,20 @@ mod tests {
         let a = spawn(&mut app);
         app.update();
         let raw = r#"{"exit.panel":{"width":470,"padding":[12,4,4,4]}}"#;
-        app.world_mut().resource_mut::<Current>().0 = parse(raw).unwrap();
+        app.world_mut().resource_mut::<Current>().0 = parse(raw).ok_or("style")?;
         app.update();
         let b = spawn(&mut app);
         app.update();
         for e in [a, b] {
-            assert_eq!(app.world().get::<Node>(e).unwrap().width, px(470.));
+            assert_eq!(app.world().get::<Node>(e).ok_or("node")?.width, px(470.));
         }
         app.world_mut().resource_mut::<Current>().0.clear();
         app.update();
         for e in [a, b] {
-            assert_eq!(app.world().get::<Node>(e).unwrap().width, px(392.));
+            assert_eq!(app.world().get::<Node>(e).ok_or("node")?.width, px(392.));
         }
         assert!(parse(r#"{"exit.panel":{"width":0}}"#).is_none());
         assert!(parse(r#"{"exit.panel":{"script":"bad"}}"#).is_none());
+        Ok(())
     }
 }

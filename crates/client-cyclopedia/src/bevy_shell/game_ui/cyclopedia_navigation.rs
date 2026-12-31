@@ -90,7 +90,7 @@ impl History {
     }
 }
 #[derive(Component)]
-struct BossRoute(pub BossTab);
+struct BossRoute(BossTab);
 #[derive(Resource, Default)]
 pub struct CharmPage(pub bool);
 
@@ -129,7 +129,19 @@ pub(super) fn skin_window(commands: &mut Commands, parent: Entity) {
                 },
             ));
             if let Some(mut node) = window.get_mut::<Node>() {
-                node.border = UiRect::all(px(2.));
+                // The border takes its place from the padding, so the contents stay where they were.
+                let edge = 2.;
+                node.border = UiRect::all(px(edge));
+                let less = |side: Val| match side {
+                    Val::Px(value) => px((value - edge).max(0.)),
+                    other => other,
+                };
+                node.padding = UiRect {
+                    left: less(node.padding.left),
+                    right: less(node.padding.right),
+                    top: less(node.padding.top),
+                    bottom: less(node.padding.bottom),
+                };
             }
         }
     });
@@ -392,7 +404,7 @@ pub(super) struct StripIcon {
 }
 /// The name of the open tab in its icon.
 #[derive(Component)]
-pub(super) struct StripLabel(pub Hint);
+pub(super) struct StripLabel(Hint);
 
 /// The tab's picture in the player's own folder.
 fn own_picture(key: &str) -> Option<LocalPicture> {

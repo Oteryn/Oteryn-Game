@@ -48,12 +48,6 @@
     "width": 265,
     "row_gap": 5
   },
-  "openPrivateChannelWith": {
-    "height": 16
-  },
-  "channels.list_frame": {
-    "height": 146
-  },
   "window.quick_loot": {
     "width": 700,
     "height": 425
@@ -117,10 +111,6 @@
   "window.prey": {
     "width": 688,
     "height": 520
-  },
-  "channelsWindow": {
-    "width": 250,
-    "height": 285
   },
   "ruleViolationWindow": {
     "width": 400,

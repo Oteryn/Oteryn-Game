@@ -38,7 +38,7 @@ pub enum CommunicationPart {
 }
 
 #[derive(Component)]
-pub(super) struct CommunicationToggle(pub usize);
+pub(super) struct CommunicationToggle(usize);
 
 #[derive(Component)]
 pub(super) struct CommunicationButton;

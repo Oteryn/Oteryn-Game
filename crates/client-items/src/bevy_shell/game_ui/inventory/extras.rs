@@ -32,16 +32,16 @@ pub struct ItemExtras {
     /// The writing window (115), for an item that carries a text.
     pub write: bool,
     /// The timed item window (39), for an item that wears out or expires.
-    pub(super) timed: bool,
-    pub(super) manage: bool,
+    pub timed: bool,
+    pub manage: bool,
     /// The server supports trades between players.
-    pub(super) trade: bool,
+    pub trade: bool,
     /// Add to or remove from the active Loot List; `true` when the item is listed.
     pub loot: Option<(QuickLootFilterMode, bool)>,
-    pub(super) stow: bool,
-    pub(super) stow_matching: bool,
-    pub(super) stow_contents: bool,
-    pub(super) cyclopedia: bool,
+    pub stow: bool,
+    pub stow_matching: bool,
+    pub stow_contents: bool,
+    pub cyclopedia: bool,
     pub proficiency: bool,
 }
 

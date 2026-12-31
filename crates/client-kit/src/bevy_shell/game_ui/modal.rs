@@ -49,7 +49,7 @@ struct ModalTree<'w, 's> {
     stack: Option<Res<'w, UiStack>>,
 }
 #[derive(Resource, Default)]
-struct FrameModal(pub Mutex<Option<Snapshot>>);
+struct FrameModal(Mutex<Option<Snapshot>>);
 #[derive(Clone)]
 struct Snapshot {
     entity: Entity,

@@ -14,7 +14,7 @@ pub struct Widgets {
 }
 
 #[derive(Component)]
-struct Step(pub bool);
+struct Step(bool);
 
 pub fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Widgets {
     let row = commands

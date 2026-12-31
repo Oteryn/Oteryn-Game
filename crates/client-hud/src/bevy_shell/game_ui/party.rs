@@ -21,12 +21,12 @@ pub mod rename;
 mod widgets;
 #[derive(Resource, Default)]
 struct State {
-    pub generation: u64,
+    generation: u64,
     serial: u64,
     snapshot: Option<PartyPanel>,
     outgoing: Vec<(EntityRef, String)>,
-    pub root: Option<Entity>,
-    pub rename: Option<rename::Widgets>,
+    root: Option<Entity>,
+    rename: Option<rename::Widgets>,
     rename_pending: bool,
     refresh_elapsed: std::time::Duration,
 }

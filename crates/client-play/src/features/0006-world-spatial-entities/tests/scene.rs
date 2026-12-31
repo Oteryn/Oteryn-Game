@@ -350,10 +350,7 @@ fn recenter_reuses_loaded_assets_outfits_glyphs_and_packed_atlas() -> Result<(),
             .as_ref()
             .is_some_and(|draws| draws.iter().any(|draw| draw.cell > MARKER_CELL))
     );
-    let atlas = scene
-        .presentation_atlas
-        .clone()
-        .ok_or(BatchError::InvalidAtlas)?;
+    let revision = scene.atlas_revision();
     scene.recenter_with(
         world,
         None,
@@ -366,20 +363,15 @@ fn recenter_reuses_loaded_assets_outfits_glyphs_and_packed_atlas() -> Result<(),
     assert_eq!(
         scene.cache.counts(),
         [1, 1, 1],
-        "rebuild must not reload, unpack or repack"
+        "rebuild must not reload, open or resize"
     );
-    assert!(
-        scene
-            .presentation_atlas
-            .as_ref()
-            .is_some_and(|cached| Arc::ptr_eq(&atlas, cached))
-    );
+    assert_eq!(scene.atlas_revision(), revision);
     assert!(
         scene.actor_draws.is_empty(),
         "the own identity is drawn only in the player slot"
     );
     assert_eq!(scene.names[0].0, TileCoord::new(101, 200));
-    // A new map atlas needs new slots but uses the already loaded appearance index/sheets.
+    // A new map keeps the slots as well as the loaded appearance index and sheets.
     scene.recenter_with(
         Arc::new(World::builtin()?),
         None,
@@ -389,7 +381,8 @@ fn recenter_reuses_loaded_assets_outfits_glyphs_and_packed_atlas() -> Result<(),
         &[],
     )?;
     scene.set_presentations_from(&[entry], 0, Some(root))?;
-    assert_eq!(scene.cache.counts(), [1, 2, 2]);
+    assert_eq!(scene.cache.counts(), [1, 1, 1]);
+    assert_eq!(scene.atlas_revision(), revision);
     Ok(())
 }
 
@@ -425,20 +418,11 @@ fn play_view_rebuild_retains_the_same_cached_image() -> Result<(), BatchError> {
         look: None,
     };
     view.set_presentations(vec![entry.clone()])?;
-    let image = view
-        .scene()
-        .presentation_atlas
-        .clone()
-        .ok_or(BatchError::InvalidAtlas)?;
+    let revision = view.scene().atlas_revision();
     let counts = view.scene().cache.counts();
     view.set_presentations(vec![entry])?;
     assert_eq!(view.scene().cache.counts(), counts);
-    assert!(
-        view.scene()
-            .presentation_atlas
-            .as_ref()
-            .is_some_and(|cached| Arc::ptr_eq(&image, cached))
-    );
+    assert_eq!(view.scene().atlas_revision(), revision);
     Ok(())
 }
 
@@ -657,21 +641,24 @@ fn srx3_native_object_pixels_use_explicit_resource_not_opaque_definition_referen
         y: at.y - 1,
         floor: 7,
     };
-    let world = World::from_live_map(&oteryn_session::world_map::WorldMapViewSnapshot {
-        header: oteryn_session::world_map::MapViewHeader {
-            origin,
-            first_visible_floor: 6,
-            content_generation: [0; 32],
-            bundle_digest: [0; 32],
-            reset_epoch: 1,
+    let world = World::from_live_map(
+        &oteryn_session::world_map::WorldMapViewSnapshot {
+            header: oteryn_session::world_map::MapViewHeader {
+                origin,
+                first_visible_floor: 6,
+                content_generation: [0; 32],
+                bundle_digest: [0; 32],
+                reset_epoch: 1,
+            },
+            tiles: vec![oteryn_session::world_map::MapTile {
+                position: entry.entity.position,
+                ground_speed: 100,
+                more: false,
+                items: vec![],
+            }],
         },
-        tiles: vec![oteryn_session::world_map::MapTile {
-            position: entry.entity.position,
-            ground_speed: 100,
-            more: false,
-            items: vec![],
-        }],
-    })?;
+        None,
+    )?;
     let mut layered = Scene::centered_on(
         Arc::new(world),
         Some(TileCoord::new(0, 0)),
@@ -740,7 +727,7 @@ fn srx3_native_object_pixels_use_explicit_resource_not_opaque_definition_referen
         for cutoff in [6, 7] {
             map.header.first_visible_floor = cutoff;
             let mut frame = Scene::centered_on(
-                Arc::new(World::from_live_map(&map)?),
+                Arc::new(World::from_live_map(&map, None)?),
                 Some(TileCoord::new(0, 0)),
                 tile,
                 StepDir::South,
@@ -907,7 +894,7 @@ fn an_animation_phase_keeps_the_packed_cells() -> Result<(), BatchError> {
     };
     scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
     let counts = scene.cache.counts();
-    // `World::animated_at` also clones the world around the same atlas pixels.
+    // A changed world around the same atlas pixels keeps the cells.
     let phase = Arc::new((*world).clone());
     scene.recenter_with(phase, None, tile, StepDir::South, &[], &[])?;
     scene.set_presentations_from(&[entry], 0, None)?;

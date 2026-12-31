@@ -267,6 +267,29 @@ fn windowed_monitor_choice_centres_once_and_preserves_manual_moves() -> TestResu
 }
 
 #[test]
+fn the_window_title_names_the_character_that_plays() -> TestResult {
+    let mut app = App::new();
+    app.insert_non_send(HostOwner::new(None)?)
+        .init_resource::<UiScale>()
+        .add_systems(Update, crate::bevy_shell::project_window);
+    let window = app
+        .world_mut()
+        .spawn((bevy::window::PrimaryWindow, Window::default()))
+        .id();
+    app.update();
+    let title = |app: &App| app.world().get::<Window>(window).map(|w| w.title.clone());
+    assert_eq!(title(&app).as_deref(), Some("Oteryn"));
+    let (link, _commands, _events) = crate::play::play_channel();
+    link.party_own_character("Ari");
+    let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    app.world_mut().non_send_mut::<HostOwner>().play =
+        Some(crate::bevy_shell::owner::ActivePlay { view, link });
+    app.update();
+    assert_eq!(title(&app).as_deref(), Some("Oteryn - Ari"));
+    Ok(())
+}
+
+#[test]
 fn applying_graphics_reconfigures_camera_and_present_mode() -> TestResult {
     use bevy::window::{PresentMode, PrimaryWindow};
     let mut app = super::tests::app(Page::Graphics, None)?;

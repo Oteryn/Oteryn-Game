@@ -57,46 +57,30 @@ impl PresentationCache {
 
     pub(super) fn prepare_item(&mut self, key: (u16, u32, u32)) {
         let (appearance_id, count, sub_type) = key;
-        if self.items.contains_key(&key) {
+        if drawn(&mut self.items, &mut self.store, &key).is_some() {
             return;
         }
-        let resolved = self.assets.as_ref().and_then(|assets| {
-            let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
-            let Assets { index, sheets } = &mut *assets;
-            let mut placement = oteryn_client_assets::Placement::at(0, 0, 0);
-            placement.count = count;
-            placement.sub_type = sub_type;
-            let entry = index
-                .resolve(sheets, u32::from(appearance_id), placement)
-                .ok()?;
-            entry
-                .cells
-                .iter()
-                .map(|cell| {
-                    sheets
-                        .cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)
-                        .ok()
-                        .map(|rgba| ([cell.offset_x, cell.offset_y], rgba))
-                })
-                .collect::<Option<Vec<_>>>()
-        });
-        let Some(cells) = resolved else {
+        let Some(assets) = self.assets.clone() else {
             return;
         };
-        if cells.is_empty() || self.count() + cells.len() > oteryn_renderer::world::MAX_CELLS {
+        let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
+        let Assets { index, sheets } = &mut *assets;
+        let mut placement = oteryn_client_assets::Placement::at(0, 0, 0);
+        placement.count = count;
+        placement.sub_type = sub_type;
+        let Ok(entry) = index.resolve(sheets, u32::from(appearance_id), placement) else {
             return;
+        };
+        if let Ok(draws) = self.place(sheets, &entry.cells)
+            && !draws.is_empty()
+        {
+            remember(&mut self.items, &self.store, key, draws);
         }
-        let draws = cells
-            .into_iter()
-            .filter_map(|(offset, rgba)| self.append(&rgba).map(|cell| Draw { cell, offset }))
-            .collect();
-        self.items.insert(key, draws);
     }
 
     pub(super) fn item(&self, key: (u16, u32, u32)) -> Option<&[Draw]> {
         self.items
             .get(&key)
-            .filter(|draws| !draws.is_empty())
-            .map(Vec::as_slice)
+            .map(|(_, draws)| draws.as_slice())
     }
 }

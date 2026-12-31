@@ -13,7 +13,7 @@ pub struct Symbol {
 }
 
 #[derive(Component)]
-pub(super) struct Shown(pub [Handle<Image>; 2]);
+pub(super) struct Shown([Handle<Image>; 2]);
 
 pub type Words<'w, 's> = Query<
     'w,

@@ -101,33 +101,14 @@ impl PresentationCache {
             appearance.effect_pattern(vector)
         };
         let key = (id, missile, phase, variant);
-        if let Some(draws) = self.visuals.get(&key) {
-            return Some(draws.clone());
-        }
-        if self.visuals.len() >= 4096 {
-            return None;
+        if let Some(draws) = drawn(&mut self.visuals, &mut self.store, &key) {
+            return Some(draws);
         }
         let entry = index
             .resolve_visual(sheets, id, missile, phase, vector)
             .ok()?;
-        let cells: Vec<_> = entry
-            .cells
-            .iter()
-            .map(|cell| {
-                sheets
-                    .cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)
-                    .ok()
-                    .map(|rgba| ([cell.offset_x, cell.offset_y], rgba))
-            })
-            .collect::<Option<_>>()?;
-        if self.count() + cells.len() > oteryn_renderer::world::MAX_CELLS {
-            return None;
-        }
-        let draws: Vec<_> = cells
-            .into_iter()
-            .map(|(offset, rgba)| self.append(&rgba).map(|cell| Draw { cell, offset }))
-            .collect::<Option<_>>()?;
-        self.visuals.insert(key, draws.clone());
+        let draws = self.place(sheets, &entry.cells).ok()?;
+        remember(&mut self.visuals, &self.store, key, draws.clone());
         Some(draws)
     }
 
@@ -173,34 +154,19 @@ impl PresentationCache {
         let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
         let Assets { index, sheets } = &mut *assets;
         let phase = index.get(u32::from(appearance))?.looped_phase(clock_ms);
-        if let Some(draws) = self.item_looks.get(&(appearance, phase)) {
-            return Some(draws.clone());
-        }
-        if self.item_looks.len() >= 1024 {
-            return None;
+        let key = (appearance, phase);
+        if let Some(draws) = drawn(&mut self.item_looks, &mut self.store, &key) {
+            return Some(draws);
         }
         let placement = oteryn_client_assets::Placement::at(0, 0, 7);
         let entry = index
             .resolve_phase(sheets, u32::from(appearance), placement, phase)
             .ok()?;
-        let cells = entry
-            .cells
-            .iter()
-            .map(|cell| {
-                sheets
-                    .cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)
-                    .ok()
-                    .map(|rgba| ([cell.offset_x, cell.offset_y], rgba))
-            })
-            .collect::<Option<Vec<_>>>()?;
-        if cells.is_empty() || self.count() + cells.len() > oteryn_renderer::world::MAX_CELLS {
+        if entry.cells.is_empty() {
             return None;
         }
-        let draws = cells
-            .into_iter()
-            .map(|(offset, rgba)| self.append(&rgba).map(|cell| Draw { cell, offset }))
-            .collect::<Option<Vec<_>>>()?;
-        self.item_looks.insert((appearance, phase), draws.clone());
+        let draws = self.place(sheets, &entry.cells).ok()?;
+        remember(&mut self.item_looks, &self.store, key, draws.clone());
         Some(draws)
     }
 

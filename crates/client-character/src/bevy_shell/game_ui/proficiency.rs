@@ -111,8 +111,8 @@ pub struct Draw<'a> {
 
 /// A part of the window that is built again only when what it shows changes.
 struct Region<T> {
-    pub entity: Entity,
-    pub shown: Option<T>,
+    entity: Entity,
+    shown: Option<T>,
 }
 impl<T: PartialEq> Region<T> {
     pub fn new(entity: Entity) -> Self {
