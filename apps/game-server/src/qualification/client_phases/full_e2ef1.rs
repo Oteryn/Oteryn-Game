@@ -795,6 +795,9 @@ mod e2ef1 {
             let result: TestResult = async {
                 let from = tile(client.world_spatial().actor_position)?;
                 let outside = |at: TilePos| world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone());
+                // The exhaust runs from the moment the server moves the character, which is before
+                // the answer arrives: its age is measured from sending that one step.
+                let changed;
                 if teleport {
                     let object = approach(
                         client, world, objects,
@@ -813,6 +816,7 @@ mod e2ef1 {
                             pump(client).await?;
                         }
                     }
+                    changed = std::time::Instant::now();
                     walk_with_landings(client, &[direction], |origin, step| {
                         (origin == at && step == direction).then_some(expected)
                     }).await?;
@@ -826,13 +830,15 @@ mod e2ef1 {
                     let goal = |at: TilePos| at.floor != from.floor && outside(at);
                     let path = route_with_landings(from, goal, |_| true, landing)
                         .ok_or("no reachable outside-PZ stair transition")?;
-                    walk_with_landings(client, &path, landing).await?;
+                    let (last, approach) = path.split_last().ok_or("empty stair route")?;
+                    walk_with_landings(client, approach, landing).await?;
+                    changed = std::time::Instant::now();
+                    walk_with_landings(client, std::slice::from_ref(last), landing).await?;
                     if !goal(tile(client.world_spatial().actor_position)?) {
                         return Err("stairs did not reach another floor outside protection".into());
                     }
                     checks.pass("stairs", client.world_spatial());
                 }
-                let changed = std::time::Instant::now();
                 let before = client.actor_vitals().copied().ok_or("floor exhaust vitals")?;
                 let result = client.cast_spell(index, SpellTarget::None, false).await?;
                 if result.disposition != SpellCastDisposition::CoolingDown || result.actor_vitals_delta.is_some() || client.actor_vitals() != Some(&before) { return Err(format!("floor action did not refuse without resource spend: {result:?}").into()); }
@@ -842,7 +848,7 @@ mod e2ef1 {
                     client.take_events();
                     let result = client.cast_spell(index, SpellTarget::None, false).await?;
                     if result.disposition == SpellCastDisposition::Cast {
-                        if changed.elapsed() < Duration::from_millis(1800) || client.actor_vitals().is_none_or(|v| v.mana >= before.mana) || result.actor_vitals_delta.is_none() { return Err("floor exhaust expired early or post-window cast spent no mana".into()); }
+                        if changed.elapsed() < Duration::from_millis(1800) || client.actor_vitals().is_none_or(|v| v.mana >= before.mana) || result.actor_vitals_delta.is_none() { return Err(format!("floor exhaust expired early or post-window cast spent no mana: elapsed={:?}; before={before:?}; now={:?}; {result:?}", changed.elapsed(), client.actor_vitals()).into()); }
                         ready = tokio::time::Instant::now() + cooldown;
                         break;
                     }
