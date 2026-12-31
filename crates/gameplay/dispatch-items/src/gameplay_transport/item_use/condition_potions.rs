@@ -9,6 +9,7 @@ use crate::foundation::{
     ApplicationFacts, ConditionDefinition, ConditionSourceKind, ConditionStore,
 };
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
+use crate::gameplay_transport::item_use::cues;
 use crate::spell::Vocation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::owner_commit::{
     check_committed_owner_batch, install_owner_batch,
@@ -186,6 +187,16 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     &attempt.request.source_definition,
                     1,
                 );
+                if let Some(potion) = potion {
+                    cues::publish(
+                        &self.states.chat,
+                        &runtime,
+                        &mut states,
+                        actor,
+                        receipt.command.game_session_id(),
+                        cues::of_condition(potion),
+                    );
+                }
             }
             UseDisposition::Committed
         } else {

@@ -83,7 +83,7 @@ impl DurabilityRoot {
         generation: ScopeOwnershipGeneration,
     ) -> Result<bool, DurabilityError> {
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_due_step_pass().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             if !effects::world_current(&mut tx,firing).await? || !effects::current(&mut tx,&node,firing,channel,generation).await?{return Err(DurabilityError::Unavailable)}
             let complete:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_world_raid_channel_runs r JOIN game_world_raid_firings f USING(firing_id) JOIN game_world_raid_schedule_sources s USING(world_id,raid_key) WHERE r.firing_id=encode($1,'hex')::uuid AND r.channel_id=encode($2,'hex')::uuid AND r.owner_generation=$3::text::numeric AND r.state=2 AND s.source_kind=4)").bind(firing.as_slice()).bind(channel.as_bytes().as_slice()).bind(generation.get().to_string()).fetch_one(&mut *tx).await?;
@@ -101,7 +101,7 @@ impl DurabilityRoot {
     ) -> Result<ClaustrophobicNext, DurabilityError> {
         let now = u64::try_from(now_ms).map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_due_step_pass().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let Some((raid,state,steps))=locked_state(&mut tx,&node,firing,channel,generation).await? else{commit_semantic_transaction(tx,deadline).await?;return Ok(ClaustrophobicNext::Ended)};
             let retained:Option<String>=sqlx::query_scalar("SELECT source_cue::text FROM game_world_raid_effects WHERE firing_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND step_ordinal=$3 AND action_kind=5 AND state=1 FOR UPDATE")
@@ -135,7 +135,7 @@ impl DurabilityRoot {
         let now = u64::try_from(now_ms).map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let cue = cue.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_due_step_pass().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let id=cue.identity;
             let Some((raid,mut state,steps))=locked_state(&mut tx,&node,id.firing_id,id.channel,id.generation).await? else{
