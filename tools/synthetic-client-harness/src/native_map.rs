@@ -62,6 +62,11 @@ impl Stepper for MapSession {
     }
 }
 
+/// A light cell of the minimap or one of the two bars of the player's cross.
+fn minimap_quad(size: [f32; 2]) -> bool {
+    [[4.0; 2], [6.0, 2.0], [2.0, 6.0]].contains(&size)
+}
+
 #[test]
 fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -111,7 +116,7 @@ fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
                             .sprites()
                             .instances()
                             .iter()
-                            .filter(|q| [[4.0; 2], [6.0, 2.0], [2.0, 6.0]].contains(&q.size))
+                            .filter(|q| minimap_quad(q.size))
                             .count(),
                         31 * 25 + 2 // Light cells and the two bars of the player's cross; the live item has no duplicate target-marker glyph.
                     );
@@ -163,7 +168,7 @@ fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
                                     .sprites()
                                     .instances()
                                     .iter()
-                                    .filter(|q| q.size != [4.0; 2] && q.size != [12.0; 2])
+                                    .filter(|q| !minimap_quad(q.size))
                                     .count()
                                     == expected
                                 {
