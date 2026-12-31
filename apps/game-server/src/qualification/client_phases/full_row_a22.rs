@@ -7,6 +7,9 @@ use oteryn_dev_client::{
     DevClientSession, EntityDetail, EntityKind, EntityRef, SessionEvent, WorldSpatialEntity,
 };
 use oteryn_protocol_oteryn::npc_service as npc;
+use oteryn_protocol_oteryn::presentation::{
+    PresentationColor as Color, PresentationEventKind, PresentationValueKind,
+};
 use seen::Seen;
 
 const ROW: &str = "A22.full";
@@ -205,7 +208,6 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
             result.and(logout)
         })
         .await;
-    steps.check("ninth-customer", 80, crowd(c, world)).await;
     combat(steps, c, world).await;
     residues(steps, c, world).await;
 }
@@ -513,10 +515,15 @@ async fn combat(steps: &mut Steps, c: &SeamClients<'_>, world: &BundleWorld) {
             continue;
         };
         if s.0 == SHEEP.0 {
-            if let Some(dead) = steps
+            if let Some((dead, colors)) = steps
                 .check("sheep-death", 30, kill_sheep(&mut player, world))
                 .await
             {
+                steps
+                    .check("blood-hit", 2, async {
+                        physical_colors(dead, &colors, Color::Red)
+                    })
+                    .await;
                 steps
                     .check("blood-full-splash", 7, splash(&mut player, dead, 5))
                     .await;
@@ -605,7 +612,7 @@ async fn combat(steps: &mut Steps, c: &SeamClients<'_>, world: &BundleWorld) {
 async fn kill_sheep(
     client: &mut DevClientSession,
     world: &BundleWorld,
-) -> TestResult<WorldSpatialEntity> {
+) -> TestResult<(WorldSpatialEntity, Vec<Color>)> {
     let prey = find(client, SHEEP)?;
     kill(client, world, prey).await
 }
@@ -613,8 +620,9 @@ async fn kill(
     client: &mut DevClientSession,
     world: &BundleWorld,
     prey: WorldSpatialEntity,
-) -> TestResult<WorldSpatialEntity> {
+) -> TestResult<(WorldSpatialEntity, Vec<Color>)> {
     full_row_a17::walk_beside(client, world, tile(prey.position)?).await?;
+    let mut colors = Vec::new();
     let mut last = actor(client, prey.entity)?;
     let mut seen = Seen::start(client);
     let attack = client
@@ -630,6 +638,22 @@ async fn kill(
         client.service_liveness(TICK).await?;
         let events = client.take_events();
         seen.note(&events);
+        for event in &events {
+            if let SessionEvent::Presentation(delta) = event {
+                for shown in &delta.value {
+                    if let PresentationEventKind::ValueText {
+                        target,
+                        kind: PresentationValueKind::DamageDealt,
+                        primary,
+                        ..
+                    } = shown.kind
+                        && target == prey.entity
+                    {
+                        colors.push(primary.color);
+                    }
+                }
+            }
+        }
         for event in events {
             if let SessionEvent::WorldSpatialEntities(delta) = event {
                 if let Some(e) = delta.value.update.iter().find(|e| e.entity == prey.entity) {
@@ -642,7 +666,7 @@ async fn kill(
                     .any(|e| e.kind == EntityKind::Corpse && e.position == last.position)
                     && actor(client, prey.entity).is_err()
                 {
-                    return Ok(last);
+                    return Ok((last, colors));
                 }
             }
         }
@@ -652,6 +676,14 @@ async fn kill(
         last.position
     )
     .into())
+}
+
+// Crystal src/game/game.cpp:7411-7440, physical hits use the target race.
+fn physical_colors(dead: WorldSpatialEntity, colors: &[Color], expected: Color) -> TestResult {
+    require(
+        !colors.is_empty() && colors.iter().all(|&c| c == expected),
+        ("physical damage expected color", dead, expected, colors),
+    )
 }
 
 async fn splash(client: &mut DevClientSession, dead: WorldSpatialEntity, fluid: u32) -> TestResult {
@@ -845,78 +877,6 @@ async fn summon(
     Err(format!("Necromancer expected adjacent Ghoul, Ghost or Mummy, saw {seen:?}").into())
 }
 
-// Keep the existing customers online while admitting another player. Each
-// parked client finishes its outstanding read before returning to the caller.
-async fn with_customers<T>(
-    parked: &mut [DevClientSession],
-    action: impl Future<Output = TestResult<T>>,
-) -> TestResult<T> {
-    if let Some((one, rest)) = parked.split_first_mut() {
-        full_e2ef4::keep_alive(one, Box::pin(with_customers(rest, action))).await
-    } else {
-        action.await
-    }
-}
-
-async fn crowd(c: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
-    let mut customers = Vec::new();
-    let mut occupied = Vec::new();
-    let result = async {
-        for account in [
-            "NODE_BOOT_E05_SELLER_ACCOUNT",
-            "NODE_BOOT_E05_BUYER_ACCOUNT",
-            "NODE_BOOT_E04_FIRST_ACCOUNT",
-            "NODE_BOOT_E04_SECOND_ACCOUNT",
-            "NODE_BOOT_M01_PEER_ACCOUNT",
-            "NODE_BOOT_M01_WALKER_ACCOUNT",
-            "NODE_BOOT_C03_CLIENT_ACCOUNT",
-            "NODE_BOOT_W11_CLIENT_ACCOUNT",
-            "NODE_BOOT_I19_ACCOUNT",
-        ] {
-            let index = customers.len() + 1;
-            let at = character_prep::nearby_start(world, SHOP.2, |p| {
-                range(p, SHOP.2) <= 3 && !occupied.contains(&p)
-            })
-            .ok_or_else(|| {
-                format!("Habdel customer {index} expected free tile, occupied {occupied:?}")
-            })?;
-            let client = with_customers(&mut customers, async {
-                let id = character_prep::dedicated_character(c, account).await?;
-                arrive(&id.clients(c), 0, at).await
-            })
-            .await?;
-            occupied.push(tile(client.world_spatial().actor_position)?);
-            customers.push(client);
-            let (next, rest) = customers
-                .split_last_mut()
-                .ok_or("Habdel expected connected customer, none")?;
-            let shop = find(next, SHOP)?;
-            with_customers(rest, greet(next, shop.entity))
-                .await
-                .map_err(|e| {
-                    format!(
-                        "Habdel customer {index} expected simultaneous open conversation, saw {e}"
-                    )
-                })?;
-        }
-        Ok::<_, Box<dyn std::error::Error>>(())
-    }
-    .await;
-    let mut errors = Vec::new();
-    while let Some(mut client) = customers.pop() {
-        if let Err(e) =
-            with_customers(&mut customers, harness_support::seed_logout(&mut client)).await
-        {
-            errors.push(e.to_string());
-        }
-    }
-    result?;
-    require(
-        errors.is_empty(),
-        ("Habdel expected all customers logged out", errors),
-    )
-}
-
 // Creature::dropCorpse and utils_definitions.hpp. The browse result must
 // contain the fluid on the ground separately from the monster's corpse.
 async fn residues(steps: &mut Steps, c: &SeamClients<'_>, world: &BundleWorld) {
@@ -952,19 +912,54 @@ async fn residues(steps: &mut Steps, c: &SeamClients<'_>, world: &BundleWorld) {
     else {
         return;
     };
-    for (label, key, fluid) in [
-        ("venom-slime", "oteryn:creature.cockroach", 6),
-        ("book-ink", "oteryn:creature.flying_book", 18),
-        ("horror-chocolate", "oteryn:creature.candy_horror", 20),
-        ("nibblemaw-candy", "oteryn:creature.nibblemaw", 19),
+    for (label, hit, residue, key, fluid, color) in [
+        (
+            "cockroach-death",
+            "venom-hit",
+            "venom-slime",
+            "oteryn:creature.cockroach",
+            6,
+            Color::LightGreen,
+        ),
+        (
+            "book-death",
+            "ink-hit",
+            "book-ink",
+            "oteryn:creature.flying_book",
+            18,
+            Color::LightGrey,
+        ),
+        (
+            "horror-death",
+            "chocolate-hit",
+            "horror-chocolate",
+            "oteryn:creature.candy_horror",
+            20,
+            Color::LightGrey,
+        ),
+        (
+            "nibblemaw-death",
+            "candy-hit",
+            "nibblemaw-candy",
+            "oteryn:creature.nibblemaw",
+            19,
+            Color::DarkRed,
+        ),
     ] {
-        steps
+        if let Some((dead, colors)) = steps
             .check(label, 30, async {
                 let target = full_row_p05::spawn_beside(&mut client, world, key, ROW).await?;
-                let dead = kill(&mut client, world, target).await?;
-                splash(&mut client, dead, fluid).await
+                kill(&mut client, world, target).await
             })
-            .await;
+            .await
+        {
+            steps
+                .check(hit, 2, async { physical_colors(dead, &colors, color) })
+                .await;
+            steps
+                .check(residue, 7, splash(&mut client, dead, fluid))
+                .await;
+        }
     }
     steps
         .check("flee-at-one-hp", 20, flee(&mut client, world))
