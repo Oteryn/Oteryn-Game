@@ -46,7 +46,7 @@ pub(in crate::bevy_shell::game_ui) fn chord(held: &ButtonInput<KeyCode>) -> Opti
             out.push_str(name);
         }
     }
-    let raw = format!("{key:?}").to_ascii_uppercase();
+    let raw = crate::bevy_shell::input::side_buttons::key_name(*key);
     out.push_str(
         raw.strip_prefix("KEY")
             .or_else(|| raw.strip_prefix("DIGIT"))
@@ -138,6 +138,10 @@ mod tests {
         assert_eq!(chord(&keys).as_deref(), Some("CTRL+3"));
         keys.press(KeyCode::KeyA);
         assert!(chord(&keys).is_none());
+        let mut buttons = ButtonInput::default();
+        buttons.press(KeyCode::ShiftLeft);
+        buttons.press(KeyCode::F35);
+        assert_eq!(chord(&buttons).as_deref(), Some("SHIFT+MOUSE5"));
         for key in ["ARROWLEFT", "KEYPAD7", "NUMPAD3", "ALT+F4", "ENTER"] {
             assert!(reserved(key));
         }

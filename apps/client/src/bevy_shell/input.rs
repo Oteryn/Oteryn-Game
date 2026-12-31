@@ -1,5 +1,6 @@
 //! Reuse the production winit normalizer; world pointers use the current physical viewport.
 pub(super) mod hits;
+pub(super) mod side_buttons;
 use super::{
     game_ui::{GameRegions, modal::ModalGuard, viewport::WorldViewport},
     owner::HostOwner,
@@ -116,7 +117,7 @@ pub(super) fn route(
             Ok(events) => events,
             Err(_) => input.adapter.notify_device_lost(),
         };
-        for event in events {
+        for event in events.into_iter().map(side_buttons::as_key) {
             #[cfg(feature = "live-ui")]
             if ui.editor.is_some() && live_editor_key(&event) {
                 continue;

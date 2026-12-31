@@ -3,6 +3,11 @@ use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, Normalized
 
 include!(concat!(env!("OUT_DIR"), "/registered_keys.rs"));
 
+/// The key code that stands for the "back" button of the mouse.
+pub const MOUSE_BACK: u16 = 232;
+/// The key code that stands for the "forward" button of the mouse.
+pub const MOUSE_FORWARD: u16 = 233;
+
 /// The default chord of a supported key registration, upper case.
 #[must_use]
 pub fn default_chord(id: &str) -> Option<&'static str> {
@@ -84,6 +89,9 @@ pub fn parse(value: &str) -> Option<(KeyCode, Modifiers)> {
             "KEYPAD7" | "NUMPAD7" => 95,
             "KEYPAD8" | "NUMPAD8" => 96,
             "KEYPAD9" | "NUMPAD9" => 97,
+            // The side buttons of the mouse act as keys; no keyboard sends these two codes.
+            "MOUSE4" => MOUSE_BACK,
+            "MOUSE5" => MOUSE_FORWARD,
             "SPACE" => 44,
             "TAB" => 43,
             "0" => 39,

@@ -106,6 +106,10 @@ pub(super) fn build_app(
             .before(ui::keyboard)
             .before(ui::project),
     );
+    app.add_systems(
+        PreUpdate,
+        input::side_buttons::press_keys.before(bevy::input::InputSystems),
+    );
     account_services::install(&mut app);
     audio::install(&mut app);
     creature_bars::install(&mut app);
