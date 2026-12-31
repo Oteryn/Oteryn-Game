@@ -421,7 +421,7 @@ fn the_character_button_and_the_vip_cross_work_beside_the_options() -> TestResul
     use crate::bevy_shell::ui::Control as Toolbar;
     use crate::bevy_shell::{
         game_ui::hud_panes::{SkillsHeader, TitleButton, Widget},
-        ui::toolbar::open_toolbar,
+        ui::toolbar::{grid::ControlButton, open_toolbar},
     };
     scenario(|| {
         let folder = tempfile::tempdir()?;
@@ -446,13 +446,21 @@ fn the_character_button_and_the_vip_cross_work_beside_the_options() -> TestResul
             .iter(world)
             .find_map(|(entity, button)| (*button == SkillsHeader::Character).then_some(entity))
             .ok_or("the character button")?;
-        for entity in [cross, character] {
+        let party = world
+            .query::<(Entity, &ControlButton)>()
+            .iter(world)
+            .find_map(|(entity, button)| {
+                matches!(button, ControlButton::Grid(Toolbar::Party)).then_some(entity)
+            })
+            .ok_or("the party button")?;
+        for entity in [cross, character, party] {
             client.app.world_mut().trigger(Activate { entity });
         }
         let owner = client.app.world().non_send::<HostOwner>();
         assert!(!owner.settings.preferences.panel_visible("vip"));
         let play = owner.play.as_ref().ok_or("play")?;
         assert!(play.link.cyclopedia_character_panel().open);
+        assert!(play.link.party_panel().open);
         Ok(())
     })
 }

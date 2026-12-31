@@ -318,7 +318,7 @@ fn sell_all_asks_again_for_the_stacks_in_a_closed_bag() -> Result {
         next(&mut commands),
         Some(PlayCommand::NpcShop(request)) if request.0.offer_index == 0
     ));
-    // It held none: the player still reads what was sold.
+    // It held none: the player still reads what was sold, and that it was all.
     outbox.bevy_npc_sale_rejected();
     app.update();
     app.update();
@@ -327,7 +327,7 @@ fn sell_all_asks_again_for_the_stacks_in_a_closed_bag() -> Result {
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "Sold 20 units for 140 gold")
+            .any(|text| text.0 == "Sold 20 units for 140 gold No more was sold.")
     );
     Ok(())
 }

@@ -72,6 +72,10 @@ fn two_quick_lines_are_both_sent_and_kept_for_the_next_start() -> TestResult {
             // The server has answered neither line when the next key is pressed.
             say(&mut first, PlayerKey::W, "w")?;
             say(&mut first, PlayerKey::O, "o")?;
+            // With Ctrl the key is a hotkey of the player, not the history.
+            first.key(KeyCode::ControlLeft, Key::Control, ButtonState::Pressed)?;
+            assert_eq!(older(&mut first)?.as_deref(), Some(""));
+            first.key(KeyCode::ControlLeft, Key::Control, ButtonState::Released)?;
             assert_eq!(older(&mut first)?.as_deref(), Some("o"));
             assert_eq!(older(&mut first)?.as_deref(), Some("w"));
             first.app.world_mut().write_message(AppExit::Success);

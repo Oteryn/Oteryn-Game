@@ -24,6 +24,16 @@ fn analyser_settings_come_back_at_the_next_login_of_the_character() -> TestResul
     click_caption(&mut app, "Set loot/h target")?;
     click_caption(&mut app, "Loot rate graph")?;
     click_caption(&mut app, "Close")?;
+    let configured = |app: &mut App| {
+        let world = app.world_mut();
+        world.query::<&ConfigField>().iter(world).next().is_some()
+    };
+    for _ in 0..3 {
+        if configured(&mut app) {
+            app.update();
+        }
+    }
+    assert!(!configured(&mut app), "the closed analyser is gone");
     select(&mut app, Tool::LootTracker)?;
     tracker_item(&mut app, "202")?;
     click_caption(&mut app, "Track item")?;

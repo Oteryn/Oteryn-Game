@@ -63,9 +63,7 @@ impl Pasted {
         }
         if self.alone {
             // The same text pasted over itself changes nothing either.
-            return after == self.before
-                && self.text != self.before
-                && self.selected.as_ref() != Some(&self.text);
+            return after == self.before && self.selected.as_ref() != Some(&self.text);
         }
         !after.contains(&self.text)
     }

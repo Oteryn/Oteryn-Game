@@ -545,6 +545,25 @@ fn primary_window_resize_recenters_without_persisting_geometry() -> Result {
     );
     Ok(())
 }
+/// A locked window can not be dragged, but it still comes back into a smaller viewport.
+#[test]
+fn a_locked_window_stays_inside_a_smaller_viewport() -> Result {
+    let (mut app, window, panel) = app(1., 1.);
+    app.update();
+    app.world_mut()
+        .entity_mut(panel)
+        .remove::<DraggableDialog>()
+        .insert(UiTransform::from_translation(Val2::px(5000., 0.)));
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .ok_or("window")?
+        .resolution
+        .set_physical_resolution(500, 400);
+    app.update();
+    app.update();
+    assert!(translation(&app, panel)?.x < 500.);
+    Ok(())
+}
 #[test]
 fn a_saved_window_position_survives_a_new_window_size_or_login() -> Result {
     use super::super::ui::window_layout::{WindowId, WindowLayouts, project};

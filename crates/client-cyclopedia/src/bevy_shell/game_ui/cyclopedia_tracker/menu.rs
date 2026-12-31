@@ -20,7 +20,7 @@ const SORT_MENU: f32 = 304.;
 /// Whether the player may act in a tracker window of this session now.
 fn acts(owner: &HostOwner) -> bool {
     owner.phase == Phase::Playing
-        && !owner.modal_active()
+        && !owner.input_locked()
         && (owner.play.as_ref()).is_some_and(|play| !play.view.gameplay_input_blocked(&play.link))
 }
 
@@ -186,7 +186,7 @@ pub(super) fn activate(
     };
     if !guard.allows(event.entity)
         || control.generation != owner.generation()
-        || owner.modal_active()
+        || owner.input_locked()
     {
         return;
     }

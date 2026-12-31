@@ -474,12 +474,20 @@ fn activate(
     mut widgets: ResMut<SidebarWidgets>,
     mut manager: ResMut<super::Manager>,
 ) {
-    if owner.modal_active() || owner.play.is_none() {
-        return;
-    }
     let Ok(button) = buttons.get(event.entity) else {
         return;
     };
+    // The windows of the game open beside the options.
+    let dialog = matches!(
+        button,
+        ControlButton::Options
+            | ControlButton::Logout
+            | ControlButton::Manage
+            | ControlButton::Extra(Extra::ManageShortcuts)
+    );
+    if owner.input_locked() || dialog && owner.modal_active() || owner.play.is_none() {
+        return;
+    }
     let beside = matches!(
         button,
         ControlButton::Grid(_) | ControlButton::Extra(_) | ControlButton::Store

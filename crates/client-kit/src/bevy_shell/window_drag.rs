@@ -359,16 +359,14 @@ fn clear(panels: &mut Panels, pointer: PointerId, button: Option<PointerButton>)
 // Independent panel geometry and transient offsets are injected by Bevy ECS.
 #[allow(clippy::type_complexity)]
 fn maintain(
-    mut panels: Query<
-        (
-            Entity,
-            &ComputedNode,
-            &UiGlobalTransform,
-            &mut UiTransform,
-            &mut DragState,
-        ),
-        With<DraggableDialog>,
-    >,
+    // A locked window has no `DraggableDialog` but stays inside the viewport, too.
+    mut panels: Query<(
+        Entity,
+        &ComputedNode,
+        &UiGlobalTransform,
+        &mut UiTransform,
+        &mut DragState,
+    )>,
     environment: Environment,
     mut focus: MessageReader<WindowFocused>,
     saved: Query<(), With<WindowId>>,

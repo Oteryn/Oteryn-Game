@@ -40,14 +40,7 @@ pub(super) fn activate(
         if owner.modal_active()
             && matches!(
                 control,
-                Control::Options
-                    | Control::ChangeChannel
-                    | Control::Market
-                    | Control::Party
-                    | Control::Quests
-                    | Control::Spells
-                    | Control::Login
-                    | Control::CancelLogin
+                Control::Options | Control::ChangeChannel | Control::Login | Control::CancelLogin
             )
         {
             return;

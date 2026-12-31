@@ -328,7 +328,14 @@ pub fn keyboard(
             }
             KeyCode::ArrowUp | KeyCode::ArrowDown
                 if pressed.as_ref().is_some_and(|keys| {
-                    keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight)
+                    // Shift alone; with another modifier the key is the player's own hotkey.
+                    keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+                        && !keys.any_pressed([
+                            KeyCode::ControlLeft,
+                            KeyCode::ControlRight,
+                            KeyCode::AltLeft,
+                            KeyCode::AltRight,
+                        ])
                 }) =>
             {
                 if state.pending.is_none()

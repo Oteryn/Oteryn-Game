@@ -107,9 +107,16 @@ pub(super) fn advance(
         }
         // The server refuses one type it will not take (an equipped tiered or imbued item,
         // shop_options.rs), which the inventory view cannot tell apart; sell the other types.
-        // A closed bag without more of the goods is refused as well, and is no news.
+        // A closed bag without more of the goods is refused with the same answer.
         oteryn_session::NpcIntentDisposition::Rejected => {
-            said = state.sale_inventory.take().and_then(|sale| sale.before);
+            said = state
+                .sale_inventory
+                .take()
+                .and_then(|sale| sale.before)
+                .map(|before| {
+                    let end = context_caption("No more was sold.", "Więcej nie sprzedano.");
+                    format!("{before} {end}")
+                });
         }
         _ => {
             state.stop_sales();
