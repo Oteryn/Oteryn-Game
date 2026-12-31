@@ -285,6 +285,12 @@ fn reset_sections(
             .special_condition_order
             .clone_from(&defaults.special_condition_order);
         draft.skill_order.clone_from(&defaults.skill_order);
+        // The Skills window lists its rows from the saved layout.
+        let order = &defaults.skills_layout.order;
+        draft
+            .skills_layout
+            .order
+            .sort_by_key(|field| order.iter().position(|row| row == field));
     }
     if page == Page::Sound {
         draft.audio_device.clone_from(&defaults.audio_device);

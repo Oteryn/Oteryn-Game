@@ -37,14 +37,17 @@ pub(super) fn open(
 ) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
     let panel = &mut mailbox.item_forge;
     // OTClient's window opens on an empty Fusion tab; an unresolved attempt keeps its choice.
-    if panel.retry.is_none() && !panel.pending {
+    // An outcome that came while the window was closed is told now, with its own choice.
+    if panel.retry.is_none() && !panel.pending && !panel.forged() {
         panel.operation = oteryn_client_runtime::cui3::item_forge::Operation::Fusion;
         panel.first_item = 0;
         panel.second_item = 0;
         panel.boost = false;
         panel.protect = false;
-        panel.feedback = None;
-        panel.resource_dialog.reset();
+        if !panel.paid_feedback {
+            panel.feedback = None;
+            panel.resource_dialog.reset();
+        }
     }
     panel.open = true;
     controller::preview_command(panel, controller::Action::Refresh)

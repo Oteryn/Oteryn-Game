@@ -37,3 +37,31 @@ fn skill_rows_move_apply_and_reach_the_skills_window_order() -> TestResult {
     fixture.close()?;
     result
 }
+
+#[test]
+fn reset_puts_the_rows_of_the_skills_window_back() -> TestResult {
+    let mut app = super::super::tests::app(Page::Hud, None)?;
+    let button = app
+        .world_mut()
+        .spawn(Move {
+            index: 0,
+            down: true,
+        })
+        .observe(shift)
+        .id();
+    app.world_mut().trigger(Activate { entity: button });
+    let reset = app
+        .world_mut()
+        .spawn(super::super::Control::Reset)
+        .observe(super::super::activate)
+        .id();
+    let rows = |app: &App| -> Result<Vec<_>, Box<dyn std::error::Error>> {
+        let owner = app.world().non_send::<HostOwner>();
+        let draft = owner.preferences_draft().ok_or("draft")?;
+        Ok(draft.skills_layout.order[..3].to_vec())
+    };
+    assert_eq!(rows(&app)?, [1, 0, 2]);
+    app.world_mut().trigger(Activate { entity: reset });
+    assert_eq!(rows(&app)?, [0, 1, 2]);
+    Ok(())
+}

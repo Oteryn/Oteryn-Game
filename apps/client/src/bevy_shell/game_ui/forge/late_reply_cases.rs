@@ -170,3 +170,100 @@ fn lane03_forge_effects_button_queries_selected_receiver() -> Result<(), Error> 
     }
     Ok(())
 }
+
+fn answered(status: CommandStatus, payload: &[u8]) -> ServerMechanicResponse {
+    ServerMechanicResponse {
+        command_id: 1,
+        server_sequence: 1,
+        status,
+        payload: payload.to_vec(),
+    }
+}
+
+/// The player presses the key of the Forge.
+fn press_forge_key(app: &mut App) -> Result<(), Error> {
+    use oteryn_input_actions::{ButtonState, NormalizedInputEvent};
+    let (code, modifiers) =
+        crate::play::feature_local_reference_preferences::settings::parse_action_chord(
+            "CTRL+SHIFT+F",
+        )
+        .ok_or("chord")?;
+    let opened = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .item_forge_input(&[NormalizedInputEvent::Key {
+            code,
+            state: ButtonState::Pressed,
+            modifiers,
+            repeat: false,
+        }]);
+    assert!(opened);
+    app.update();
+    Ok(())
+}
+
+#[test]
+fn a_result_that_came_while_the_window_was_closed_is_told_when_it_opens() -> Result<(), Error> {
+    use oteryn_client_runtime::cui3::item_forge::RefusalReason;
+    let receipt = br#"{"operation":"fusion","succeeded":true,"applied":true,"reason":null,"bonus":0,"result":{"first_item":2,"first_tier":2,"second_item":3,"second_tier":null,"dust":0,"dust_limit":100,"gold_spent":100,"cores_spent":0,"slivers_spent":0,"slivers_created":0,"cores_created":0}}"#;
+    let refusal = RefusalReason::InsufficientDust.encode();
+    for (status, payload, told) in [
+        (CommandStatus::Accepted, &receipt[..], "Fusion Result"),
+        (
+            CommandStatus::Rejected,
+            &refusal[..],
+            "You do not have enough Forge dust.",
+        ),
+    ] {
+        let (mut app, _commands, outbox) = fixture(Panel {
+            open: true,
+            ..panel()?
+        })?;
+        click(&mut app, Kind::Submit)?;
+        click(&mut app, Kind::Close)?;
+        assert!(!current(&app)?.open);
+        outbox.bevy_forge_test_result(&answered(status, payload));
+        app.update();
+        press_forge_key(&mut app)?;
+        assert!(current(&app)?.open);
+        assert!(has_text(&mut app, told), "{told}");
+    }
+    Ok(())
+}
+
+#[test]
+fn reading_the_history_keeps_the_refusal_of_a_paid_attempt() -> Result<(), Error> {
+    use oteryn_client_runtime::cui3::item_forge::RefusalReason;
+    let busy = "The Forge is busy. Retry the same attempt.";
+    let (mut app, mut commands, outbox) = fixture(Panel {
+        open: true,
+        ..panel()?
+    })?;
+    click(&mut app, Kind::Submit)?;
+    open(&mut app, Tab::History)?;
+    while commands.try_recv().is_ok() {}
+    outbox.bevy_forge_test_result(&answered(
+        CommandStatus::Rejected,
+        &RefusalReason::Busy.encode(),
+    ));
+    app.update();
+    let mut asked = false;
+    while let Ok(command) = commands.try_recv() {
+        asked |= matches!(
+            command,
+            PlayCommand::ServerMechanic(c)
+                if Request::decode(&c.payload).is_some_and(|r| r.operation == Operation::QueryHistory)
+        );
+    }
+    assert!(asked, "the history is read after the answer");
+    assert!(has_text(&mut app, busy));
+    outbox.bevy_forge_test_result(&answered(CommandStatus::Accepted, b"[]"));
+    app.update();
+    assert!(!current(&app)?.pending);
+    assert!(has_text(&mut app, busy));
+    Ok(())
+}

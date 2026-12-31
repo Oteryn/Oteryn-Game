@@ -82,6 +82,8 @@ pub fn project(
         state.generation = None;
         state.choice = None;
         state.removing = None;
+        // A key that was waited for is not waited for when the window opens again.
+        state.binding = None;
         *held = None;
         if focus
             .get()
