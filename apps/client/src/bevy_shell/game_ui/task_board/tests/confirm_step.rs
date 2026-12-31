@@ -202,7 +202,7 @@ fn another_page_does_not_open_where_the_last_one_was_scrolled_to() -> TestResult
     let shop = page(&mut app)?;
     app.world_mut()
         .entity_mut(shop)
-        .insert(ScrollPosition(Vec2::new(0., 120.)));
+        .insert(bevy::ui::ScrollPosition(Vec2::new(0., 120.)));
     for (tab, expected) in [(Tab::Weekly, 0.), (Tab::Shop, 120.)] {
         extra_click(
             &mut app,
@@ -211,7 +211,7 @@ fn another_page_does_not_open_where_the_last_one_was_scrolled_to() -> TestResult
         let page = page(&mut app)?;
         let at = app
             .world()
-            .get::<ScrollPosition>(page)
+            .get::<bevy::ui::ScrollPosition>(page)
             .map_or(0., |at| at.0.y);
         assert_eq!(at, expected);
     }
