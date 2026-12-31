@@ -115,13 +115,16 @@ impl Engagements {
                         .legacy_unpaired
                         .iter()
                         .filter(|&&(signal, hit_at)| {
-                            matches!(signal, LegacySignal::Hit(_)) && within_delivery_grace(hit_at, at)
+                            matches!(signal, LegacySignal::Hit(_))
+                                && within_delivery_grace(hit_at, at)
                         })
                         .count();
                     if !replaced && hits.len() + recent_hits <= 1 {
                         // The analyser coalesces anonymous hits. One such receipt can
                         // account for one capture in a batch of new legacy situations.
-                        let signal = LegacySignal::Status { multiple: added > 1 };
+                        let signal = LegacySignal::Status {
+                            multiple: added > 1,
+                        };
                         started -= usize::from(!self.start_legacy(signal, at));
                     }
                 }
@@ -143,13 +146,13 @@ impl Engagements {
     }
 
     fn start_legacy(&mut self, signal: LegacySignal, at: Instant) -> bool {
-        let mut candidates = self
-            .legacy_unpaired
-            .iter()
-            .enumerate()
-            .filter(|&(_, &(other, received_at))| {
-                signal.pairs_with(other) && within_delivery_grace(at, received_at)
-            });
+        let mut candidates =
+            self.legacy_unpaired
+                .iter()
+                .enumerate()
+                .filter(|&(_, &(other, received_at))| {
+                    signal.pairs_with(other) && within_delivery_grace(at, received_at)
+                });
         if let Some((index, _)) = candidates.next() {
             if candidates.next().is_none() {
                 self.legacy_unpaired.remove(index);

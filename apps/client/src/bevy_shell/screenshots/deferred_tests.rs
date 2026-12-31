@@ -278,3 +278,65 @@ fn restored_crop_and_trigger_do_not_reuse_a_cancelled_readback() -> TestResult {
     assert_eq!(std::fs::read_dir(folder.path())?.count(), 1);
     Ok(())
 }
+
+#[test]
+fn a_failed_capture_is_told_to_the_player_in_the_game() -> TestResult {
+    let folder = TestDir::new()?;
+    let blocked = folder.join("file");
+    std::fs::write(&blocked, b"occupied")?;
+    for backlog in [0, 1] {
+        let mut app = app(&blocked, false)?;
+        let (link, _, _) = crate::play::play_channel();
+        {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            owner.settings.preferences.screenshots.backlog_frames = backlog;
+            owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+                link,
+                view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(0, 0), 0, &[])?,
+            });
+        }
+        super::tests::capture(&mut app)?;
+        let owner = app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        let notice = play.link.chat_panel().feedback.unwrap_or_default();
+        assert!(notice.starts_with("Screenshot failed:"), "{notice}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_death_during_an_older_readback_gets_a_screenshot_of_its_own() -> TestResult {
+    let folder = TestDir::new()?;
+    let mut app = app(folder.path(), false)?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .screenshots
+        .on_death = true;
+    let (outbox, low_health) = pending_low_health_capture(&mut app)?;
+    publish_health(&outbox, 3, 0);
+    app.update();
+    let mut entity = low_health;
+    for saved in 1..=2 {
+        app.world_mut().trigger(ScreenshotCaptured {
+            entity,
+            image: frame(),
+        });
+        app.world_mut().despawn(entity);
+        wait_for_writes(&mut app)?;
+        assert_eq!(std::fs::read_dir(folder.path())?.count(), saved);
+        app.update();
+        let next = app
+            .world_mut()
+            .query_filtered::<Entity, With<Screenshot>>()
+            .iter(app.world())
+            .next();
+        if saved == 1 {
+            entity = next.ok_or("the death got no screenshot")?;
+        } else {
+            assert_eq!(next, None);
+        }
+    }
+    Ok(())
+}

@@ -522,7 +522,7 @@ fn apply_navigation(owner: &mut HostOwner, action: crate::play::MinimapNavigatio
         return;
     }
     if let Err(error) = play.view.navigate_minimap(action) {
-        owner.status = format!("Minimap navigation failed: {error}");
+        owner.report_failure(format!("Minimap navigation failed: {error}"));
     }
 }
 fn navigate(

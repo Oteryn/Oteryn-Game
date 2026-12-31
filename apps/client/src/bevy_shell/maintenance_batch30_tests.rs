@@ -67,6 +67,9 @@ fn a_damaged_file_is_found_and_repaired_without_touching_the_client_in_use() -> 
 
             let mut client = open(directory)?;
             assert!(button_captioned(&mut client.app, REPAIR).is_none());
+            // Only the left button presses a choice.
+            client.player_right_click(VERIFY, |app| button_captioned(app, VERIFY))?;
+            assert!(report(&mut client.app)?.contains("Installed: "));
             press(&mut client, VERIFY)?;
             reads(&mut client, "Verification failed.")?;
             assert_eq!(read_release_pointer(directory)?.trim(), RELEASE);

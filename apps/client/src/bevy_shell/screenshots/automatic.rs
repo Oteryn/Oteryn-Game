@@ -57,15 +57,15 @@ impl Completed {
                 if current && consumed {
                     owner.settings.restore_screenshot_batch(batch);
                 }
-                owner.status = format!("Screenshot failed: {error}");
+                owner.report_failure(format!("Screenshot failed: {error}"));
             }
             AutomaticResult::Situation(id, Err(error)) => {
                 // A failed save is reported once, not retried every frame.
                 owner.settings.complete_pvp_situation(id);
-                owner.status = format!("Screenshot failed: {error}");
+                owner.report_failure(format!("Screenshot failed: {error}"));
             }
             AutomaticResult::Buffered(Err(error)) => {
-                owner.status = format!("Screenshot failed: {error}");
+                owner.report_failure(format!("Screenshot failed: {error}"));
             }
         }
     }
@@ -163,7 +163,7 @@ pub(in crate::bevy_shell) fn observe(
                 let same_crop = current(&owner, generation, game_only, readback_epoch);
                 if writes.is_full() {
                     if manual {
-                        owner.status = "Screenshot failed: write queue is full".into();
+                        owner.report_failure("Screenshot failed: write queue is full".into());
                     }
                     return;
                 }
@@ -208,7 +208,10 @@ pub(in crate::bevy_shell) fn observe(
                             Readback::Save(batch, consumed)
                         } else {
                             let pvp = triggers[3].is_some() && triggers[3] == current_triggers[3];
-                            Readback::Save(owner.settings.submit_screenshot(at, pvp), true)
+                            Readback::Save(
+                                owner.settings.submit_screenshot(at, pvp, triggers),
+                                true,
+                            )
                         }
                     }
                 };

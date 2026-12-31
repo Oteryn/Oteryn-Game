@@ -5,7 +5,7 @@ pub(super) fn channel_click(
     click: On<PointerClick>,
     targets: Query<&Target, Without<InteractionDisabled>>,
     guard: ModalGuard,
-    owner: NonSend<HostOwner>,
+    mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<PickerState>,
     settings: Option<Res<bevy::picking::PickingSettings>>,
 ) {
@@ -20,23 +20,54 @@ pub(super) fn channel_click(
     else {
         return;
     };
-    let Some(request) = owner
-        .selection
-        .pending()
-        .filter(|r| state.request == Some(r.id) && target.request == r.id)
-    else {
+    if state.request != Some(target.request) {
         return;
-    };
+    }
     if state.route.stage == Stage::Characters || !state.route.channels.contains(&entry) {
         return;
     }
+    // The worlds and channels of the server, chosen before the characters are known.
+    let topology = owner
+        .selection
+        .topology_pending()
+        .is_some_and(|request| request.id == target.request);
+    if topology {
+        if let Entry::Channel(world, channel) = entry
+            && double_click(&click, entry, &mut state, settings.as_deref())
+        {
+            owner
+                .selection
+                .respond_topology(target.request, world, channel);
+        }
+        return;
+    }
+    let Some(request) = owner
+        .selection
+        .pending()
+        .filter(|request| request.id == target.request)
+    else {
+        return;
+    };
     if let Entry::Channel(i, j) = entry
         && blocked(request.id, Some(&request.rows[i].channels[j].id))
     {
         return;
     }
+    if double_click(&click, entry, &mut state, settings.as_deref()) {
+        state.choose(entry, &request.rows);
+        state.proceed(&request.rows);
+        state.revision = state.revision.wrapping_add(1);
+    }
+}
+
+fn double_click(
+    click: &PointerClick,
+    entry: Entry,
+    state: &mut PickerState,
+    settings: Option<&bevy::picking::PickingSettings>,
+) -> bool {
     let now = std::time::Instant::now();
-    let interval = settings.as_deref().map_or_else(
+    let interval = settings.map_or_else(
         || bevy::picking::PickingSettings::default().multi_click_interval,
         |s| s.multi_click_interval,
     );
@@ -44,13 +75,9 @@ pub(super) fn channel_click(
         .route
         .last_click
         .is_some_and(|(previous, at)| previous == entry && now.duration_since(at) <= interval);
-    state.route.last_click = Some((entry, now));
-    if double || click.count >= 2 {
-        state.choose(entry, &request.rows);
-        state.proceed(&request.rows);
-        state.route.last_click = None;
-        state.revision = state.revision.wrapping_add(1);
-    }
+    let double = double || click.count >= 2;
+    state.route.last_click = (!double).then_some((entry, now));
+    double
 }
 
 pub(super) fn load_cell(

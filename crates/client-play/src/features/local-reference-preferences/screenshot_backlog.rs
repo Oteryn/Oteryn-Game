@@ -510,8 +510,22 @@ impl SettingsState {
     }
 
     #[cfg(bevy_shell)]
-    pub fn submit_screenshot(&mut self, now: Instant, pvp: bool) -> ScreenshotBatch {
+    /// Takes the batch for the image asked for by `captured`. A trigger that fired after the
+    /// image was requested is not in it and waits for its own.
+    pub fn submit_screenshot(
+        &mut self,
+        now: Instant,
+        pvp: bool,
+        captured: [Option<u64>; 18],
+    ) -> ScreenshotBatch {
+        let pending = self.pending_screenshot_triggers();
         self.consume_screenshot(now, pvp);
+        for (i, pending) in pending.into_iter().enumerate() {
+            // The PvP count of trigger 3 is kept by `consume_screenshot`.
+            if i != 3 && pending.is_some() && captured[i] != pending {
+                self.screenshot_runtime.automatic_pending[i] = true;
+            }
+        }
         self.take_screenshot_batch()
     }
 

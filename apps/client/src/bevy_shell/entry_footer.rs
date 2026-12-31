@@ -102,9 +102,18 @@ fn protect_names(
     }
 }
 
+/// The open world, channel or character choice.
+fn choice(owner: &HostOwner) -> Option<u64> {
+    let selection = &owner.selection;
+    selection
+        .pending()
+        .map(|request| request.id)
+        .or_else(|| selection.topology_pending().map(|request| request.id))
+}
+
 fn shown(owner: &HostOwner, external: bool) -> bool {
     !owner.settings.open
-        && (owner.selection.pending().is_some()
+        && (choice(owner).is_some()
             || (owner.login.visible
                 && !external
                 && !owner.login.advanced
@@ -118,7 +127,7 @@ fn sync(
     mut gateway: ResMut<latency::LoginGateway>,
     mut lang: ResMut<language::LauncherLanguage>,
 ) {
-    let on_login = owner.login.visible || owner.selection.pending().is_some();
+    let on_login = owner.login.visible || choice(&owner).is_some();
     let address = on_login.then_some(owner.login.form.settings.gateway_url.as_str());
     if gateway.0.as_deref() != address {
         gateway.0 = address.map(str::to_owned);
@@ -197,9 +206,10 @@ fn layout(
     mut focus: ResMut<InputFocus>,
     mut previous: Local<Option<(bool, Option<u64>)>>,
 ) {
-    let selecting = owner.selection.pending().is_some();
+    let choice = choice(&owner);
+    let selecting = choice.is_some();
     let visible = shown(&owner, launcher.is_some());
-    let route = (visible, owner.selection.pending().map(|r| r.id));
+    let route = (visible, choice);
     if *previous != Some(route) || !visible {
         *previous = Some(route);
         dialog.hide(&mut commands, &mut focus);

@@ -98,6 +98,8 @@ fn run_window(directory: &Path, args: &[OsString], state: Maintenance) {
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
+            .build()
+            .disable::<bevy::ui_widgets::ButtonPlugin>()
             .set(AssetPlugin {
                 file_path: assets
                     .as_deref()
@@ -162,7 +164,8 @@ fn start(directory: PathBuf, channel: &str, action: Action) -> Receiver<Outcome>
 }
 
 fn install(app: &mut App, state: Maintenance) {
-    app.add_message::<AppExit>()
+    app.add_plugins(super::primary_button::PrimaryButtonPlugin)
+        .add_message::<AppExit>()
         .add_message::<WindowCloseRequested>()
         .insert_non_send(state)
         .add_systems(Startup, setup)

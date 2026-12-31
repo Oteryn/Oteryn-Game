@@ -11,8 +11,12 @@ impl Client {
     ) -> TestResult<Self> {
         let (_, commands, outbox) = play_channel();
         let mut app = App::new();
-        app.add_plugins(no_gui_plugins().disable::<bevy::log::LogPlugin>())
-            .add_message::<RawWinitWindowEvent>();
+        app.add_plugins(
+            no_gui_plugins()
+                .disable::<bevy::log::LogPlugin>()
+                .disable::<bevy::ui_widgets::ButtonPlugin>(),
+        )
+        .add_message::<RawWinitWindowEvent>();
         install(&mut app);
         let world = app.world_mut();
         world

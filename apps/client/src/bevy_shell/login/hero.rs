@@ -17,6 +17,9 @@ pub(super) struct Scene(usize);
 struct Gallery([Handle<Image>; 4]);
 #[derive(Component)]
 struct SceneTitle;
+/// A button of the login page that opens a sample world.
+#[derive(Component)]
+struct SampleWorld;
 #[derive(Component)]
 enum Part {
     Panel,
@@ -27,7 +30,21 @@ enum Part {
 }
 pub(super) fn install(app: &mut App) {
     quick::install(app);
-    app.add_systems(Update, (fit, animate_actions));
+    app.add_systems(Update, (fit, animate_actions, sample_worlds));
+}
+fn sample_worlds(
+    mut commands: Commands,
+    owner: NonSend<crate::bevy_shell::owner::HostOwner>,
+    buttons: Query<(Entity, Has<InteractionDisabled>), With<SampleWorld>>,
+) {
+    let disabled = !crate::bevy_shell::preview_selection::available(&owner);
+    for (button, shown) in &buttons {
+        if disabled && !shown {
+            commands.entity(button).insert(InteractionDisabled);
+        } else if !disabled && shown {
+            commands.entity(button).remove::<InteractionDisabled>();
+        }
+    }
 }
 fn fit(
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
@@ -427,6 +444,7 @@ pub(super) fn spawn(
         } else {
             for (j, world) in ["Veyra", "Nerath"].iter().enumerate() {
                 let b = control(commands, body, px(112.), 43., 7 + j as i32);
+                commands.entity(b).insert(SampleWorld);
                 let shield = png(images, include_bytes!("../selection/world-shield.png"))?;
                 let mut shield =
                     commands.spawn((shield, row(px(22.), 25.), Pickable::IGNORE, ChildOf(b)));

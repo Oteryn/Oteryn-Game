@@ -126,9 +126,9 @@ pub(super) fn capture_on_key(
         }
     }
     if rejected {
-        owner.status = "Screenshot failed: capture queue is full".into();
+        owner.report_failure("Screenshot failed: capture queue is full".into());
     } else if expired {
-        owner.status = "Screenshot failed: timed out waiting for capture".into();
+        owner.report_failure("Screenshot failed: timed out waiting for capture".into());
     }
 }
 #[derive(Resource)]

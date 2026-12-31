@@ -48,9 +48,13 @@ impl Writes {
             self.active = None;
             match result {
                 Completion::Manual(generation, result) if generation == owner.generation() => {
-                    owner.status = match result {
-                        Ok(path) => format!("Screenshot saved: {}", path.display()),
-                        Err(error) => format!("Screenshot failed: {error}"),
+                    match result {
+                        Ok(path) => {
+                            owner.status = format!("Screenshot saved: {}", path.display());
+                        }
+                        Err(error) => {
+                            owner.report_failure(format!("Screenshot failed: {error}"));
+                        }
                     }
                 }
                 Completion::Audit(Err(error)) => {
@@ -103,7 +107,7 @@ pub(super) fn request(
             if !writes.push(Box::new(move || {
                 Completion::Manual(generation, save(image, &directory, crop))
             })) {
-                owner.status = "Screenshot failed: write queue is full".into();
+                owner.report_failure("Screenshot failed: write queue is full".into());
             }
         },
     );

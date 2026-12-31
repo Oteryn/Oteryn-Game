@@ -23,6 +23,14 @@ impl HostOwner {
             self.web_link_failed();
         }
     }
+    /// Reports a refused action. The status line is drawn only during sign-in, so in play the
+    /// message goes where the player reads notices.
+    pub fn report_failure(&mut self, message: String) {
+        if let Some(play) = &self.play {
+            play.link.local_persistence_notice(message.clone());
+        }
+        self.status = message;
+    }
     fn web_link_failed(&mut self) {
         let message = tr!("Correct the connection settings to open Platform pages in the browser.");
         // The login window is hidden in play.

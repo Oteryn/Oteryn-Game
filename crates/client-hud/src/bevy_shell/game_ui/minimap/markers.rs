@@ -356,7 +356,7 @@ pub(super) fn remove(owner: &mut HostOwner, (generation, at, binding): MarkerKey
     }
     if let Some(index) = remembered_index(&play.view, &owner.settings, at) {
         if let Err(error) = play.view.require_minimap_preferences_writer() {
-            owner.status = error.to_string();
+            owner.report_failure(error.to_string());
             return false;
         }
         let mut preferences = owner.settings.preferences.clone();
@@ -368,7 +368,7 @@ pub(super) fn remove(owner: &mut HostOwner, (generation, at, binding): MarkerKey
             .view
             .set_preferences(owner.settings.preferences.clone())
         {
-            owner.status = error.to_string();
+            owner.report_failure(error.to_string());
         }
     }
     true
@@ -415,13 +415,15 @@ fn finish(
         && let Some(index) = remembered_index(&play.view, &owner.settings, at)
     {
         if let Err(error) = play.view.require_minimap_preferences_writer() {
-            owner.status = error.to_string();
+            owner.report_failure(error.to_string());
             return;
         }
         let mut preferences = owner.settings.preferences.clone();
         preferences.minimap.marks[index].label = label;
         if !preferences.minimap.valid() {
-            owner.status = "Invalid marker: use a label of up to 64 bytes and a valid floor".into();
+            owner.report_failure(
+                "Invalid marker: use a label of up to 64 bytes and a valid floor".into(),
+            );
             return;
         }
         owner
@@ -432,7 +434,7 @@ fn finish(
             .set_preferences(owner.settings.preferences.clone())
         {
             Ok(()) => editor.at = None,
-            Err(error) => owner.status = error.to_string(),
+            Err(error) => owner.report_failure(error.to_string()),
         }
     } else if play
         .view
