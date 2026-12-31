@@ -119,6 +119,8 @@ pub(super) fn skill_caption(label: &'static str) -> &'static str {
         "Shielding" => "Tarcza",
         "Fishing" => "Wędkarstwo",
         "Attack Value" => "Wartość ataku",
+        "Converted Damage" => "Zamienione obrażenia",
+        "Converted Element" => "Żywioł zamiany",
         "Defence Value" => "Wartość obrony",
         "Armor Value" => "Wartość pancerza",
         "Mitigation" => "Redukcja obrażeń",

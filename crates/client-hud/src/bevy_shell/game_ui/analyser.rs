@@ -575,6 +575,12 @@ fn project(
                 commands.entity(regions.analyzers).add_child(window.overlay);
             }
             windows.push(window);
+        } else if *tool == Tool::Party
+            && !panel.party_pending
+            && panel.party_pending_revision != panel.party_revision
+        {
+            // Somebody joined or left since the last question.
+            play.link.analyser_party_refresh();
         }
         let Some(window) = windows
             .iter_mut()

@@ -667,3 +667,75 @@ fn refused_analyser_catalogue_page_retries_the_same_observed_items() -> TestResu
     assert_eq!(take_query(&mut app), Some(payload));
     Ok(())
 }
+
+#[test]
+fn the_open_party_analyser_asks_again_when_the_members_change() -> TestResult {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::analyser::party::{Member, encode_reply};
+    let (mut app, outbox) = app()?;
+    outbox.bevy_party_selected(true, true, "Leader");
+    select(&mut app, Tool::Party)?;
+    let queries = |app: &mut App| -> Vec<_> {
+        let mut commands = app
+            .world_mut()
+            .non_send_mut::<tokio::sync::mpsc::UnboundedReceiver<PlayCommand>>();
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter_map(|command| match command {
+                PlayCommand::Feature(query) if query.kind == 735 => Some(query),
+                _ => None,
+            })
+            .collect()
+    };
+    let asked = queries(&mut app);
+    let [query] = asked.as_slice() else {
+        return Err(format!("{} questions", asked.len()).into());
+    };
+    outbox.bevy_party_accounting_result(
+        query,
+        &oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 2,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: encode_reply(&[Member {
+                handle: 1,
+                name: "Alice".into(),
+                available: true,
+                ..default()
+            }])?,
+        },
+    );
+    app.update();
+    app.update();
+    assert!(queries(&mut app).is_empty());
+
+    // The roster no longer holds Alice.
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .party_request(oteryn_client_ui::party::Intent::Refresh);
+    let held = {
+        let mut commands = app
+            .world_mut()
+            .non_send_mut::<tokio::sync::mpsc::UnboundedReceiver<PlayCommand>>();
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .any(|command| outbox.fixture_party_command(command).is_some())
+    };
+    assert!(held);
+    let view = oteryn_session::party::encode_party_result(
+        &oteryn_session::party::PartyResult::refused(oteryn_session::party::PartyDisposition::Ok),
+    )
+    .map_err(|_| "party view")?;
+    outbox.bevy_party_response(&oteryn_client_runtime::party::PartyResponse {
+        status: oteryn_session::CommandStatus::Accepted,
+        operation: view.clone(),
+        view: Some(view),
+    });
+    app.update();
+    app.update();
+    // One question, while its answer is on the way.
+    assert_eq!(queries(&mut app).len(), 1);
+    Ok(())
+}
