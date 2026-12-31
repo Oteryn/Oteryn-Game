@@ -26,7 +26,12 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
         .add_systems(Update, place.after(super::project));
 }
 
-fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+fn setup(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+) {
     let mut image = Image::new_target_texture(
         SCENE_COLUMNS * SPRITE_PX,
         SCENE_ROWS * SPRITE_PX,
@@ -48,7 +53,10 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         PictureCamera,
     ));
     commands.spawn((
-        Sprite::from_image(image),
+        // Not a sprite: beside the tiled sprite of the background Bevy did not draw it (seen live
+        // on Direct3D 12). The rectangle is scaled to the size of the view.
+        Mesh2d(meshes.add(Rectangle::new(1., 1.))),
+        MeshMaterial2d(materials.add(ColorMaterial::from(image))),
         // Over the client background, under names, bars and texts.
         Transform::from_xyz(0., 0., -1.),
         Visibility::Hidden,
@@ -63,9 +71,9 @@ fn place(
     window: Query<&Window, With<PrimaryWindow>>,
     viewport: Res<WorldViewport>,
     mut camera: Query<(&mut Camera, &mut Projection, &mut Transform), With<PictureCamera>>,
-    mut picture: Query<(&mut Sprite, &mut Visibility, &mut Transform), PictureOnly>,
+    mut picture: Query<(&mut Visibility, &mut Transform), PictureOnly>,
 ) {
-    let (Ok((mut camera, mut projection, mut eye)), Ok((mut sprite, mut visibility, mut at))) =
+    let (Ok((mut camera, mut projection, mut eye)), Ok((mut visibility, mut at))) =
         (camera.single_mut(), picture.single_mut())
     else {
         return;
@@ -93,8 +101,8 @@ fn place(
     };
     let extent = scene / scale;
     let centre = Vec2::new(centre.x, -centre.y) / scale;
-    if sprite.custom_size != Some(extent) {
-        sprite.custom_size = Some(extent);
+    if at.scale.truncate() != extent {
+        at.scale = extent.extend(1.);
         *projection = Projection::Orthographic(OrthographicProjection {
             scaling_mode: ScalingMode::Fixed {
                 width: extent.x,
@@ -169,14 +177,41 @@ mod tests {
         assert_eq!(Vec2::new(seen_width, seen_height), extent);
 
         // The picture lies where the camera looks, which is where the map is.
-        let (sprite, visibility, at) = world
-            .query_filtered::<(&Sprite, &Visibility, &Transform), With<Picture>>()
+        let (mesh, material, visibility, at, sprite) = world
+            .query_filtered::<(
+                &Mesh2d,
+                &MeshMaterial2d<ColorMaterial>,
+                &Visibility,
+                &Transform,
+                Has<Sprite>,
+            ), With<Picture>>()
             .single(world)?;
+        assert!(!sprite, "a sprite is not drawn beside the tiled background");
         assert_eq!(*visibility, Visibility::Visible);
-        assert_eq!(sprite.custom_size, Some(extent));
+        assert_eq!(at.scale, extent.extend(1.));
         assert_eq!(at.translation.truncate(), eye);
         assert_eq!(eye, Vec2::new(-0.5, 0.));
-        let picture = sprite.image.clone();
+        let (mesh, material) = (mesh.0.clone(), material.0.clone());
+        let corners = world
+            .resource::<Assets<Mesh>>()
+            .get(&mesh)
+            .and_then(|mesh| mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3())
+            .ok_or("the rectangle")?;
+        assert!(
+            corners.len() == 4
+                && corners
+                    .iter()
+                    .all(|[x, y, _]| x.abs() == 0.5 && y.abs() == 0.5)
+        );
+        let picture = world
+            .resource::<Assets<ColorMaterial>>()
+            .get(&material)
+            .and_then(|material| material.texture.clone())
+            .ok_or("the texture of the map")?;
+        let target = world
+            .query_filtered::<&RenderTarget, With<PictureCamera>>()
+            .single(world)?;
+        assert_eq!(target.as_image(), Some(&picture));
         let image = world
             .resource::<Assets<Image>>()
             .get(&picture)

@@ -125,6 +125,7 @@ pub(super) fn build_app(
     text_messages::install(&mut app);
     updater::install(&mut app, Some(options.ui_assets.clone()));
     window_drag::install(&mut app);
+    window_surface::install(&mut app);
     // These schedules contain hundreds of short systems, many serialized on
     // HostOwner. Avoid per-system worker handoffs while retaining the render
     // thread and parallel jobs inside each system.

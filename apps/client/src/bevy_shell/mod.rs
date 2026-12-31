@@ -45,6 +45,7 @@ mod ui;
 pub(crate) use ui::{BuiltInFont, install_font_fallback, ui_font};
 mod updater;
 mod window_drag;
+mod window_surface;
 
 #[cfg(test)]
 use app_build::smoke_exit;
