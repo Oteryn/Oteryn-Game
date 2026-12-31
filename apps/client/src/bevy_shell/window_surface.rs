@@ -3,9 +3,9 @@
 //! Direct3D sometimes rejects the new size while the window changes. The old surface is lost
 //! then, but the device and everything loaded on it are fine, so a new surface is enough.
 //!
-//! It rejects it whenever anything still holds the last picture of the window, and the cameras
-//! do: Bevy lets go of it only when the window changes its size, not when Windows itself calls
-//! the surface outdated. So the cameras let go of it before every frame.
+//! It rejects it whenever anything still holds the last picture of the window, and a camera that
+//! was switched off does: the camera of the map is off until the map has its place on the screen.
+//! Bevy lets only the drawing cameras go of the window, so here every camera lets go of it.
 use bevy::{
     camera::NormalizedRenderTarget,
     prelude::*,
@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn every_camera_that_can_hold_the_window_lets_go_of_it() {
-        // Switched off, for example the camera of the login screen during the game.
+        // Switched off, like the camera of the map before the map has its place.
         assert!(may_hold_a_window(None));
         let window = WindowRef::Primary.normalize(Some(Entity::PLACEHOLDER));
         assert!(window.is_some_and(|window| may_hold_a_window(Some(&camera(
