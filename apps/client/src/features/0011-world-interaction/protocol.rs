@@ -1,4 +1,5 @@
 use crate::play::feature_0152_item_forge::protocol::world_open::{self, UseOutcome};
+use crate::play::feature_local_spell_action_bar::view::drink;
 use crate::play::{Outbox, Stepper, mailbox::lock};
 use oteryn_client_runtime::world_interaction::{Command, Response};
 impl Outbox {
@@ -16,6 +17,7 @@ impl Outbox {
         session: &mut impl Stepper,
         command: &Command,
     ) -> Result<(), oteryn_session::SessionError> {
+        let command = &drink(&lock(&self.0), command.clone());
         if !matches!(
             command.action,
             oteryn_client_runtime::world_interaction::Action::Look

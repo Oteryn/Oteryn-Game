@@ -322,7 +322,7 @@ impl Scene {
                 ) && (shift == 0 || object_floors.contains(&draw_floor))
                     && let Some(draws) =
                         self.cache
-                            .world_item(appearance_id, entity.position, quantity)
+                            .world_item(appearance_id, entity.position, quantity, clock_ms)
                 {
                     let projected = oteryn_session::ActorPosition {
                         x,
@@ -569,8 +569,12 @@ impl Scene {
             &self.world,
             std::env::var_os(crate::map::ASSET_DIR_ENV).map(std::path::PathBuf::from),
         );
+        let now = std::time::Instant::now();
+        let clock_ms = now
+            .saturating_duration_since(World::animation_epoch(now))
+            .as_millis() as u64;
         for item in items {
-            self.cache.prepare_item(item);
+            self.cache.prepare_item(item, clock_ms);
         }
         let resized = self.follow_atlas()?;
         if resized {

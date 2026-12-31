@@ -828,3 +828,56 @@ fn mimar_crystal_targets_the_current_native_cannon() -> Result<(), Box<dyn std::
     assert!(view.inputs.is_empty());
     Ok(())
 }
+
+/// Clicking the own character with a potion drinks it, and so does "use on yourself".
+#[test]
+fn a_potion_aimed_at_the_own_character_is_drunk() -> Result<(), Box<dyn std::error::Error>> {
+    use super::super::feature_local_spell_action_bar::view::drink;
+    const HEALTH_POTION: u32 = 266;
+    let potion = crate::play::PreferenceStore::item_definition_ref(HEALTH_POTION)
+        .ok_or("no health potion")?;
+    for (definition, drunk) in [(potion, true), (1, false)] {
+        let mut view = item_map_view()?;
+        let (link, mut commands, outbox) = play_channel();
+        outbox.targeting_initialize(true);
+        let mut item = carried(2)?;
+        item.item_definition_ref = definition.try_into()?;
+        outbox.inventory_initialize(
+            Some(oteryn_session::CharacterInventory {
+                main_backpack: Some(item),
+                ..Default::default()
+            }),
+            false,
+        );
+        let position = ActorPosition {
+            x: view.own.x,
+            y: view.own.y,
+            floor: view.floor,
+        };
+        outbox.hotkey_own_actor(Some(oteryn_session::WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            kind: oteryn_session::EntityKind::Player,
+            entity: oteryn_session::EntityRef {
+                identity: [3; 16],
+                generation: 1,
+            },
+            position,
+            detail: oteryn_session::EntityDetail::Actor {
+                direction: oteryn_session::StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        }));
+        assert!(link.inventory_select(item.handle));
+        assert!(link.inventory_use_with());
+        view.primary_click(view.own, &link)?;
+        let crate::combat_input::PlayCommand::WorldContext(command) = commands.try_recv()? else {
+            return Err("unexpected command".into());
+        };
+        let sent = drink(&super::super::mailbox::lock(&link.mailbox), command);
+        assert_eq!(sent.action == Action::Use, drunk, "{sent:?}");
+        assert_eq!(sent.target == Target::Item(item.handle), drunk, "{sent:?}");
+    }
+    Ok(())
+}

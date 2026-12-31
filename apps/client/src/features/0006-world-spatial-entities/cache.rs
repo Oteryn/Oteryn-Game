@@ -19,7 +19,8 @@ const MAX_PRESENTATIONS: usize = 4096;
 
 /// Finished draws and the pass that last used them.
 type Drawn<K> = BTreeMap<K, (u64, Vec<Draw>)>;
-type ItemCacheKey = (u16, u32, i32, i32, i16);
+/// An appearance and its phase, a count and a position.
+type ItemCacheKey = ((u16, u32), u32, i32, i32, i16);
 
 #[derive(Clone, Default)]
 pub(super) struct PresentationCache {
@@ -46,7 +47,10 @@ pub(super) struct PresentationCache {
     item_sprites: BTreeMap<u32, u16>,
     item_looks: Drawn<(u16, u32)>,
     #[cfg(bevy_shell)]
-    items: Drawn<(u16, u32, u32)>,
+    items: Drawn<((u16, u32, u32), u32)>,
+    /// The phase each item of a window shows now.
+    #[cfg(bevy_shell)]
+    item_phases: BTreeMap<(u16, u32, u32), u32>,
     #[cfg(test)]
     counts: [usize; 2], // asset loads, stores opened
     /// Appearances a fixture without asset files declares as containers.
@@ -84,7 +88,10 @@ impl PresentationCache {
             self.icon_cells = None;
             self.npc_cell = None;
             #[cfg(bevy_shell)]
-            self.items.clear();
+            {
+                self.items.clear();
+                self.item_phases.clear();
+            }
             self.world_items.clear();
         }
         #[cfg(test)]
@@ -367,9 +374,11 @@ impl PresentationCache {
         appearance: std::num::NonZeroU16,
         position: oteryn_session::ActorPosition,
         count: u32,
+        clock_ms: u64,
     ) -> Option<Vec<Draw>> {
+        let phase = self.item_phase(appearance.get(), clock_ms);
         let key = (
-            appearance.get(),
+            (appearance.get(), phase),
             count,
             position.x,
             position.y,
@@ -378,7 +387,7 @@ impl PresentationCache {
         if let Some(draws) = drawn(&mut self.world_items, &mut self.store, &key) {
             return (!draws.is_empty()).then_some(draws);
         }
-        let draws = self.resolve_world_item(appearance, position, count);
+        let draws = self.resolve_world_item(appearance, position, count, phase);
         // Without room it is tried again; without artwork it is not.
         if draws != Err(PlaceError::Full) {
             let known = draws.clone().unwrap_or_default();
@@ -392,6 +401,7 @@ impl PresentationCache {
         appearance: std::num::NonZeroU16,
         position: oteryn_session::ActorPosition,
         count: u32,
+        phase: u32,
     ) -> Result<Vec<Draw>, PlaceError> {
         let assets = self.assets.clone().ok_or(PlaceError::Unreadable)?;
         let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
@@ -400,7 +410,6 @@ impl PresentationCache {
             oteryn_client_assets::Placement::at(position.x, position.y, i32::from(position.floor));
         placement.count = count;
         let id = u32::from(appearance.get());
-        let phase = index.get(id).ok_or(PlaceError::Unreadable)?.looped_phase(0);
         let entry = index
             .resolve_phase(sheets, id, placement, phase)
             .map_err(|_| PlaceError::Unreadable)?;
@@ -644,6 +653,9 @@ mod outfit_tests {
         Ok(cache)
     }
 
+    /// The lit torch of `decay_to.lua`.
+    const LIT_TORCH: u16 = 2921;
+
     /// `Creature::draw`: effect 13 without its first and last phase, 75 ms for each.
     #[test]
     fn an_invisible_actor_shimmers_without_an_end() -> Result<(), BatchError> {
@@ -687,7 +699,9 @@ mod outfit_tests {
             floor: 7,
         };
         let id = std::num::NonZeroU16::new(COUNTED).ok_or(BatchError::InvalidView)?;
-        let draws = cache.world_item(id, at, 1).ok_or(BatchError::InvalidView)?;
+        let draws = cache
+            .world_item(id, at, 1, 0)
+            .ok_or(BatchError::InvalidView)?;
         let shown = cache.pixels(&draws);
         let assets = cache.assets.clone().ok_or(BatchError::InvalidView)?;
         let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
@@ -716,6 +730,90 @@ mod outfit_tests {
             .flatten()
             .collect();
         assert!(shown == expected);
+        Ok(())
+    }
+
+    /// What lies on the ground burns on: its picture follows the clock.
+    #[test]
+    fn a_dropped_torch_burns() -> Result<(), BatchError> {
+        let mut cache = with_artwork()?;
+        let torch = std::num::NonZeroU16::new(LIT_TORCH).ok_or(BatchError::InvalidView)?;
+        let at = oteryn_session::ActorPosition {
+            x: 0,
+            y: 0,
+            floor: 7,
+        };
+        let mut pictures = std::collections::BTreeSet::new();
+        for clock_ms in (0..2_000).step_by(20) {
+            let draws = cache
+                .world_item(torch, at, 1, clock_ms)
+                .ok_or(BatchError::InvalidView)?;
+            pictures.insert(draws.iter().map(|draw| draw.cell).collect::<Vec<_>>());
+        }
+        assert!(pictures.len() > 1, "{pictures:?}");
+        Ok(())
+    }
+
+    /// Every item a character can carry moves in a slot or a container window as its data says,
+    /// the lit torch among them.
+    #[cfg(bevy_shell)]
+    #[test]
+    fn every_animated_item_moves_in_a_window() -> Result<(), BatchError> {
+        let mut cache = with_artwork()?;
+        let assets = cache.assets.clone().ok_or(BatchError::InvalidView)?;
+        let (mut animated, mut still) = (Vec::new(), Vec::new());
+        for id in 100..=u16::MAX {
+            // The moments at which the item shows another sprite than at first.
+            let changes: Vec<u64> = {
+                let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
+                let Assets { index, sheets } = &mut *assets;
+                let Some(item) = index.get(u32::from(id)).filter(|item| item.pickupable) else {
+                    continue;
+                };
+                let mut cells = |clock_ms| {
+                    let phase = item.looped_phase(clock_ms);
+                    let at = oteryn_client_assets::Placement::at(0, 0, 0);
+                    let entry = index.resolve_phase(sheets, u32::from(id), at, phase);
+                    entry.ok().map(|entry| {
+                        let cells = entry.cells.iter();
+                        cells
+                            .filter_map(|cell| {
+                                sheets
+                                    .cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)
+                                    .ok()
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                };
+                let mut clock_ms = 0;
+                let starts = item.phase_ms.iter().map(|ms| {
+                    clock_ms += u64::from(*ms);
+                    clock_ms - u64::from(*ms)
+                });
+                let first = cells(0);
+                starts.filter(|start| cells(*start) != first).collect()
+            };
+            let Some(change) = changes.first() else {
+                continue;
+            };
+            let key = (id, 1, 0);
+            let mut picture = |clock_ms| {
+                if let Some(store) = &mut cache.store {
+                    store.begin_pass();
+                }
+                cache.prepare_item(key, clock_ms);
+                cache.item(key).map(|draws| cache.pixels(draws))
+            };
+            let first = picture(0);
+            if first.is_none() || first == picture(*change) {
+                still.push(id);
+            }
+            animated.push(id);
+        }
+        assert!(
+            animated.contains(&LIT_TORCH) && still.is_empty(),
+            "{still:?}"
+        );
         Ok(())
     }
 

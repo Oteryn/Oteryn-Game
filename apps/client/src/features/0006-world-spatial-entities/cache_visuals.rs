@@ -148,6 +148,15 @@ impl PresentationCache {
         self.item_sprites.insert(definition, appearance);
     }
 
+    /// The phase of an item's animation at `clock_ms`; 0 without artwork.
+    pub(super) fn item_phase(&self, appearance: u16, clock_ms: u64) -> u32 {
+        self.assets.as_ref().map_or(0, |assets| {
+            let assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
+            let item = assets.index.get(u32::from(appearance));
+            item.map_or(0, |item| item.looped_phase(clock_ms))
+        })
+    }
+
     fn item_look(&mut self, definition: u32, clock_ms: u64) -> Option<Vec<Draw>> {
         let appearance = *self.item_sprites.get(&definition)?;
         let assets = self.assets.clone()?;
