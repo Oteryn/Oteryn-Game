@@ -60,14 +60,14 @@ fn each_menu_entry_opens_its_own_small_window() -> TestResult {
         for (entry, title, own, foreign, wide) in [
             (
                 "Assign Spell",
-                "Assign Spell",
+                "Assign Spell to Action Button 1.01",
                 "Light Healing",
                 "Send automatically",
                 374.,
             ),
             (
                 "Assign Text",
-                "Assign Text",
+                "Assign Text to Action Button 1.01",
                 "Send automatically",
                 "Light Healing",
                 274.,
@@ -81,7 +81,7 @@ fn each_menu_entry_opens_its_own_small_window() -> TestResult {
             ),
             (
                 "Assign Passive Ability",
-                "Assign Passive",
+                "Assign Passive to Action Button 1.01",
                 "Instinct",
                 "Light Healing",
                 274.,

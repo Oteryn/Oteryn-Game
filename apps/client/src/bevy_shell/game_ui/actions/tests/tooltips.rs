@@ -34,7 +34,7 @@ fn a_slot_tooltip_beside_the_pointer_names_the_action_and_the_key() -> TestResul
         let item = client.tooltip_of("slot 1", |app| slot(app, 0).ok())?;
         assert!(
             item.starts_with(
-                "Action Button 1.1\n\n       Action:  Use Object 43 on Yourself\n    Amount:  1"
+                "Action Button 1.01\n\n       Action:  Use Object 43 on Yourself\n    Amount:  1"
             ),
             "{item}"
         );
@@ -47,7 +47,7 @@ fn a_slot_tooltip_beside_the_pointer_names_the_action_and_the_key() -> TestResul
         assert!(spell.ends_with("   Hotkeys:  F2"), "{spell}");
         let empty = client.tooltip_of("slot 3", |app| slot(app, 2).ok())?;
         assert!(
-            empty.starts_with("Action Button 1.3\n\nAction:  None\nHotkeys:  "),
+            empty.starts_with("Action Button 1.03\n\nAction:  None\nHotkeys:  "),
             "{empty}"
         );
         Ok(())
@@ -91,7 +91,7 @@ fn action_hint_obeys_the_tooltip_delay() -> TestResult {
         let start = Instant::now();
         client.reach("slot 1", |app| slot(app, 0).ok())?;
         client.wait("the tooltip", |app| {
-            shown_text(app).is_some_and(|text| text.contains("1.1"))
+            shown_text(app).is_some_and(|text| text.contains("1.01"))
         })?;
         assert!(start.elapsed() >= Duration::from_millis(300));
         Ok(())

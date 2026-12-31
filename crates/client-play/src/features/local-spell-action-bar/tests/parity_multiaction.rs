@@ -628,3 +628,43 @@ fn a_fully_cooling_multiaction_tries_the_action_that_is_ready_first()
         Ok(())
     })
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn the_slot_hint_tells_the_cooldown_of_a_spell_and_a_rune() -> Result<(), Box<dyn std::error::Error>>
+{
+    on_rune_scenario_stack(|| {
+        use crate::play::{BarAction, SpellAim};
+        let (link, _commands, _, _) = rune_fixture(false)?;
+        assert!(link.assign_bar_action(
+            3,
+            BarAction::Spell {
+                name: "Spell".into(),
+                words: "spell".into(),
+                aim: SpellAim::Target,
+            }
+        ));
+        for (cast_index, cooldown_ms) in [(71, 2000), (72, 1500)] {
+            crate::play::mailbox::lock(&link.mailbox)
+                .spell_catalog
+                .info
+                .insert(
+                    cast_index,
+                    oteryn_client_ui::server_info::SpellInfo {
+                        cast_index,
+                        description: None,
+                        cooldown_ms,
+                        group_cooldowns_ms: Vec::new(),
+                    },
+                );
+        }
+        let rune = link.slot_hint(1, 50, "", false);
+        assert!(rune.starts_with("Action Button 1.02\n"), "{rune}");
+        assert!(rune.contains("\n Cooldown:  2s\n"), "{rune}");
+        let spell = link.slot_hint(3, 50, "", false);
+        assert!(spell.contains("\n Cooldown:  1.5s\n"), "{spell}");
+        let polish = link.slot_hint(3, 50, "", true);
+        assert!(polish.contains("\n Odnowienie:  1,5s\n"), "{polish}");
+        Ok(())
+    })
+}
