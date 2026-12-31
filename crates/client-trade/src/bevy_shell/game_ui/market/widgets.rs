@@ -178,6 +178,7 @@ fn footer(
             grouped(bank)
         )));
     }
+    purse::draw(commands, skin, footer, key, state.purse, drafts);
     button(
         commands,
         skin,
@@ -903,7 +904,7 @@ fn check(commands: &mut Commands, entity: Entity, checked: bool) {
         commands.entity(entity).try_remove::<bevy::ui::Checked>();
     }
 }
-fn enable(commands: &mut Commands, entity: Entity, enabled: bool) {
+pub(super) fn enable(commands: &mut Commands, entity: Entity, enabled: bool) {
     if enabled {
         commands.entity(entity).try_remove::<InteractionDisabled>();
     } else {
@@ -966,6 +967,7 @@ pub(super) fn term(value: &str) -> &str {
         "My Offers" => "Moje oferty",
         "Current Offers" => "Bieżące oferty",
         "Offer History" => "Historia ofert",
+        "Get Coins" => "Kup monety",
         "Coin Market" => "Rynek monet",
         "Close" => "Zamknij",
         "Sell Offers" => "Oferty sprzedaży",

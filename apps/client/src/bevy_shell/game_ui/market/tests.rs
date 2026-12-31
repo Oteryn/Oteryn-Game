@@ -599,6 +599,7 @@ mod lifecycle;
 
 mod offers;
 mod purchase;
+mod purse;
 
 mod r59_navigation;
 mod r59_refusals;
@@ -652,6 +653,9 @@ fn market_window_has_global_geometry_bottom_row_and_category_icon_slots() -> Tes
         buttons,
         [
             ("?", 130.),
+            // The coins, unknown without a Store, and the way to more of them.
+            ("?", 110.),
+            ("Get Coins", 80.),
             ("Coin Market", 90.),
             // Tibia's own buttons of this row are 75 wide; a longer caption grows them.
             ("Offers", 75.),

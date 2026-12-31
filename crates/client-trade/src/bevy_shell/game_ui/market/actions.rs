@@ -6,6 +6,7 @@ pub enum Kind {
     Close,
     Coins,
     Funds,
+    GetCoins,
     Hands(u8),
     MyLevel,
     MyVocation,
@@ -337,6 +338,7 @@ fn command(
 ) -> bool {
     match action.kind {
         Kind::Funds => return play.link.market_request_funds(),
+        Kind::GetCoins => return play.link.open_coin_checkout(),
         Kind::Potions => return play.link.market_open_potions(),
         Kind::Coins => {
             return owner.phase == crate::bevy_shell::owner::Phase::Playing
