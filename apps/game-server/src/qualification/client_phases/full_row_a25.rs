@@ -40,13 +40,13 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
     };
     character_prep::declare_seeded(
         ROW,
-        "knight-near-level8,rat",
-        "cross a level with a live attack",
+        "knight-near-level8,rat,intense healing rune",
+        "check an underlevel rune and cross a level with a live attack",
     );
     if let Some(mut client) = steps
         .check("novice", 100, async {
             character_prep::prepare_build(clients, 1, 7, "knight-near-level8").await?;
-            connect_world(clients, 0xa5).await
+            character_prep::connect_world_with_items(clients, 0xa5, &[(3152, 1)]).await
         })
         .await
     {
@@ -82,6 +82,9 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
                     true,
                 ),
             )
+            .await;
+        steps
+            .check("rune-requirement", 15, underlevel_rune(&mut client))
             .await;
         steps
             .check("advance", 85, advance(&mut client, clients))
@@ -148,6 +151,38 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
             .await;
     }
     steps.check("hunter-logout", 90, release(&mut client)).await;
+}
+
+// Crystal data/scripts/runes/intense_healing_rune.lua requires level 15.
+// Oteryn server decision: all rune requirements share REQUIREMENT_NOT_MET
+// (crates/protocol-oteryn/src/world_object.rs, UseDisposition).
+async fn underlevel_rune(client: &mut DevClientSession) -> TestResult {
+    let reference = provisioning::item_reference(&provisioning::item_index()?, 3152)?;
+    let entities = client
+        .world_entities()
+        .ok_or("rune 3152 expected visible caster, no entities")?;
+    let caster = entities
+        .iter()
+        .find(|entry| &entry.entity.identity == entities.own_identity())
+        .map(|entry| entry.entity)
+        .ok_or("rune 3152 expected visible caster, self absent")?;
+    let before = full_row_p11::inventory_count(client.inventory(), reference);
+    let mut seen = Seen::start(client);
+    let (reply, _) = full_row_c06::use_rune(client, reference, Some(caster)).await?;
+    seen.watch(client, SETTLE).await?;
+    let after = full_row_p11::inventory_count(client.inventory(), reference);
+    let expected = oteryn_protocol_oteryn::world_object::UseDisposition::RequirementNotMet;
+    require(
+        reply == expected && before.is_some_and(|n| n > 0) && after == before,
+        (
+            "rune 3152 expected refusal and unchanged count",
+            expected,
+            before,
+            reply,
+            after,
+            seen,
+        ),
+    )
 }
 
 async fn mode(
@@ -309,7 +344,9 @@ async fn physical(
         .is_some_and(|v| v.get(&target.entity).is_none());
     let lock = client.session_mut().combat_state().map(|s| s.in_fight);
     require(
-        dead && lock == Some(true) && seen.missing(&cues).is_empty(),
+        dead && lock == Some(true) && seen.missing(&cues).is_empty()
+            // Crystal game.cpp:7406. Only blood targets take red physical numbers.
+            && seen.values.iter().all(|(kind, _, actual)| *kind != Kind::DamageDealt || *actual == color),
         (key, "expected dead and in fight", cues, dead, lock, seen),
     )
 }
