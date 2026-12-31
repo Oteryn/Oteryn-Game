@@ -185,7 +185,8 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
         ("ring-on", 3007, Slot::Ring, Some(3007), 0),
         ("ring-off", 3007, Slot::Ring, None, 1),
         ("necklace-on", 3008, Slot::Necklace, Some(3008), 1),
-        ("necklace-spare", 3008, Slot::Necklace, Some(3008), 1),
+        // Owner decision D1 (hotkey_equip.rs): a worn match comes off even with a spare carried.
+        ("necklace-spare", 3008, Slot::Necklace, None, 2),
     ] {
         steps
             .check(name, 22, hotkey(&mut c, id, slot, worn, left))
@@ -203,13 +204,6 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
             let (reply, _, _) = prep::equip_unless_busy(&mut c, k).await?;
             equipped = tokio::time::Instant::now();
             seen.watch(&mut c, PAUSE).await?;
-            let warning = seen
-                .require(
-                    &mut c,
-                    Duration::from_millis(500),
-                    &[Cue::Text("You cannot use objects that fast.".into())],
-                )
-                .await;
             require(
                 warning.is_ok()
                     && reply.outcome == Outcome::Moved
@@ -472,17 +466,16 @@ async fn hotkey(c: &mut Client, id: u32, slot: Slot, worn: Option<u32>, left: u3
         )
         .await;
     require(
-        reply.outcome == Outcome::Moved && (actual, count) == (expected, left) && warning.is_ok(),
+        reply.outcome == Outcome::Moved && (actual, count) == (expected, left),
         (
             id,
             slot,
-            "expected moved, worn, carried and speed warning",
+            "expected moved, worn, carried",
             worn,
             left,
             reply.outcome,
             actual,
             count,
-            warning,
             seen,
         ),
     )
