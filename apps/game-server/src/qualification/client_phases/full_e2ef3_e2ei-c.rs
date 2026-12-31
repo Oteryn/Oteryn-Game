@@ -1219,13 +1219,15 @@ async fn loot_policy(
         .await?;
     *step = "manual-click";
     click_corpse_item(live, &mut corpse).await?;
-    if corpse.entries.is_empty() {
-        corpse = hunt
-            .lootable(live, step, "loot-all", "loot-all", deadline)
-            .await?;
-    }
-    *step = "accept-skip-filters";
+    // LootAll also takes from the other corpses beside the player: empty them, so that only the
+    // next rat has loot for the filters.
     filter(live, Action::FilterClear, Filter::Skip, None).await?;
+    let (status, taken) = quick(live, request(Action::LootAll)).await?;
+    evidence(&format!("I07 clear-corpses status={status:?} result={taken:?}"));
+    corpse = hunt
+        .lootable(live, step, "loot-all", "loot-all", deadline)
+        .await?;
+    *step = "accept-skip-filters";
     let refs: std::collections::BTreeSet<_> = corpse
         .entries
         .iter()

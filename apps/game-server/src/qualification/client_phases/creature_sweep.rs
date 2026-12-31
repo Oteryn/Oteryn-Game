@@ -529,14 +529,15 @@ pub(super) async fn run(
         }
         seconds.push(started.elapsed().as_secs_f64());
     }
-    if let Some(mut client) = hunter.session.take()
-        && let Err(error) = release(&mut client).await
-    {
-        tally.fail += 1;
-        evidence(&format!(
-            "creature_sweep release_failed error={}",
-            token(&error.to_string())
-        ));
+    if let Some(mut client) = hunter.session.take() {
+        let released = release(&mut client, Duration::from_secs(930)).await;
+        if !matches!(released, Ok(true)) {
+            tally.fail += 1;
+            evidence(&format!(
+                "creature_sweep release_failed answer={}",
+                token(&format!("{released:?}"))
+            ));
+        }
     }
     let mean = seconds.iter().sum::<f64>() / seconds.len().max(1) as f64;
     evidence(&format!(
@@ -641,7 +642,15 @@ impl Hunter {
             // A creature that died or left is refused.
             evidence(&format!("creature_sweep dismiss answer={answer:?}"));
         }
-        self.session = None;
+        // A dropped connection leaves a character in a fight in the world, where any wild
+        // creature keeps it. A usable session logs out, or stays when it is still in a fight.
+        if let Some(mut client) = self.session.take() {
+            match release(&mut client, Duration::from_secs(90)).await {
+                Ok(true) => {}
+                Ok(false) => self.session = Some(client),
+                Err(error) => evidence(&format!("creature_sweep abandon error={error}")),
+            }
+        }
     }
 }
 
@@ -1200,7 +1209,26 @@ async fn hunt(
         Err(error) => rows.fail("battle_look", "look", &error.to_string()),
     }
     let kill_deadline = combat_started + Duration::from_secs(KILL_SECONDS);
+    let healing = native_spell_book()
+        .and_then(|book| client_spell_journey::spell_index(book, "exura ico"))
+        .map_err(|error| failure("kill", "precondition", format!("healing:{error}")))?;
+    let mut heal_at = combat_started;
     let gone = loop {
+        if tokio::time::Instant::now() >= heal_at
+            && client.actor_vitals().is_some_and(|vitals| {
+                vitals.health > 0 && vitals.health * 10 < vitals.max_health * 7
+            })
+        {
+            heal_at = tokio::time::Instant::now() + Duration::from_millis(1_100);
+            client
+                .cast_spell(
+                    healing,
+                    oteryn_protocol_oteryn::actor_spell::SpellTarget::None,
+                    false,
+                )
+                .await
+                .map_err(|error| failure("kill", "protocol", format!("healing:{error}")))?;
+        }
         client
             .service_liveness(Duration::from_millis(50))
             .await
@@ -1239,6 +1267,22 @@ async fn hunt(
             format!(
                 "no death within {KILL_SECONDS}s;damage_observed={damaged};health_percent={last_health};last_position={last_position:?};player={player:?};vitals={:?}",
                 client.actor_vitals()
+            ),
+        ));
+    }
+    // The dead hunter stands at the temple of the home town.
+    if player
+        .x
+        .abs_diff(u32::from(here.x))
+        .max(player.y.abs_diff(u32::from(here.y)))
+        > 100
+    {
+        return Err(failure(
+            "kill",
+            "hunter-died",
+            format!(
+                "seconds={:.1};damage_observed={damaged};health_percent={last_health}",
+                combat_started.elapsed().as_secs_f64()
             ),
         ));
     }
@@ -1783,18 +1827,19 @@ async fn read_stats(client: &mut DevClientSession) -> TestResult<(u64, u32, Opti
 }
 
 /// Logout with the combat lock honoured: wait it out with keep-alive Turns, never clear it.
-async fn release(client: &mut DevClientSession) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(930);
+/// False: the character is still in a fight at the end of the bound.
+async fn release(client: &mut DevClientSession, bound: Duration) -> TestResult<bool> {
+    let deadline = tokio::time::Instant::now() + bound;
     let mut activity_due = tokio::time::Instant::now();
     loop {
         verdict::Harness::global().progress("creature-sweep-logout");
         let (result, reply, attempts, busy_timed_out) =
             fixture_logout_retrying_busy(client).await?;
         match result {
-            Some(LogoutResult::Accepted) => return Ok(()),
+            Some(LogoutResult::Accepted) => return Ok(true),
             Some(LogoutResult::InFight { .. }) => {
                 if tokio::time::Instant::now() >= deadline {
-                    return Err("logout combat lock outlasted 930s".into());
+                    return Ok(false);
                 }
                 evidence("FIXTURE_RETRY step=creature-sweep-logout reason=in-fight");
                 client.service_liveness(Duration::from_millis(50)).await?;
