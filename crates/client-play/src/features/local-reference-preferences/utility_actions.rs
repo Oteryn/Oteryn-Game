@@ -231,7 +231,15 @@ impl ReferencePreferences {
             .get((position + 1) % names.len())
             .ok_or(PreferenceError)?
             .clone();
-        self.select_hotkey_profile(&next)
+        self.switch_hotkey_preset(&next)
+    }
+
+    /// Another preset, with the player's own choice about automatic chat switching kept.
+    pub fn switch_hotkey_preset(&mut self, name: &str) -> Result<(), PreferenceError> {
+        let manual = self.manual_hotkey_profile;
+        self.select_hotkey_profile(name)?;
+        self.manual_hotkey_profile = manual;
+        Ok(())
     }
 }
 

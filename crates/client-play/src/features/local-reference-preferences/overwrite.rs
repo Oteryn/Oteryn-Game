@@ -31,6 +31,20 @@ impl ReferencePreferences {
         maps
     }
 
+    /// The keys of the presets and chat modes that are not the active one.
+    fn stored_key_maps(&self) -> Vec<(&KeyMap, &KeyMap)> {
+        let contexts = &self.hotkey_contexts;
+        let mut maps = Vec::new();
+        for (name, preset) in &contexts.presets {
+            for (chat_on, context) in [(true, &preset.chat_on), (false, &preset.chat_off)] {
+                if *name != contexts.selected || chat_on != contexts.chat_on {
+                    maps.push((&context.primary, &context.secondary));
+                }
+            }
+        }
+        maps
+    }
+
     /// What else uses `chord`, or `None` when the bar slot `id` can simply take it.
     pub fn chord_use(&self, id: &str, chord: &str) -> Option<ChordUse> {
         let chord = parse(chord).ok()?;
@@ -73,18 +87,22 @@ impl ReferencePreferences {
             .0
             .iter()
             .any(|(slot, value)| same(value, chord) && !u32::try_from(slot + 1).is_ok_and(own));
-        let by_binding = REGISTERED_BINDINGS
-            .iter()
-            .filter(|(other, _)| other.starts_with(BAR_SLOT) && *other != id)
-            .any(|&(other, default)| {
-                effective_chord(&self.keybindings, other, default)
-                    .is_some_and(|value| same(value, chord))
-            });
-        let by_secondary = self
-            .secondary_keybindings
-            .iter()
-            .any(|(other, value)| other.starts_with(BAR_SLOT) && other != id && same(value, chord));
-        (by_slot_key || by_binding || by_secondary).then_some(ChordUse::ActionBar)
+        let in_map = |(primary, secondary): (&KeyMap, &KeyMap)| {
+            REGISTERED_BINDINGS
+                .iter()
+                .filter(|(other, _)| other.starts_with(BAR_SLOT) && *other != id)
+                .any(|&(other, default)| {
+                    effective_chord(primary, other, default).is_some_and(|value| same(value, chord))
+                })
+                || secondary.iter().any(|(other, value)| {
+                    other.starts_with(BAR_SLOT) && other != id && same(value, chord)
+                })
+        };
+        // A later slot takes its key in every preset and chat mode, so all of them count.
+        let by_binding = in_map((&self.keybindings, &self.secondary_keybindings))
+            || bar_hotkeys::extra_slot(id).is_some()
+                && self.stored_key_maps().into_iter().any(in_map);
+        (by_slot_key || by_binding).then_some(ChordUse::ActionBar)
     }
 
     /// Gives the bar slot `id` this key and leaves its former owner without one.

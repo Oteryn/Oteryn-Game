@@ -100,8 +100,13 @@ pub(super) fn capture(
     } else if reserved(&value) {
         Some(ChordUse::Keybind)
     } else {
-        slot_binding(slot)
-            .and_then(|binding| owner.settings.preferences.chord_use(binding.id, &value))
+        let live = owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.preference_chat_open());
+        slot_binding(slot).and_then(|binding| {
+            assign::chord_use(&owner.settings.preferences, binding.id, &value, live)
+        })
     };
     state.key_blocked = value.is_empty() || used == Some(ChordUse::Keybind);
     state.message = warning(used).into();

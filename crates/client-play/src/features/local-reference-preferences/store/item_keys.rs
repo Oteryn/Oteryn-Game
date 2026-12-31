@@ -131,7 +131,7 @@ pub(super) enum Operation {
 }
 
 impl Operation {
-    // A missing key invalidates only the shortcut containing it.
+    // A missing key, saved or loaded, invalidates only the shortcut containing it.
     fn resolve(self, value: &mut Value) -> io::Result<bool> {
         let keys = catalogue()?;
         let index = value
@@ -140,9 +140,10 @@ impl Operation {
             .and_then(|n| usize::try_from(n).ok());
         match self {
             Self::Save => {
-                let key = index
-                    .and_then(|i| keys.active.get(i))
-                    .ok_or_else(|| io::Error::other("Unknown item shortcut definition"))?;
+                // An item this build does not know would not load again: only its shortcut goes.
+                let Some(key) = index.and_then(|i| keys.active.get(i)) else {
+                    return Ok(false);
+                };
                 *value = Value::from(*key);
             }
             Self::Load => {

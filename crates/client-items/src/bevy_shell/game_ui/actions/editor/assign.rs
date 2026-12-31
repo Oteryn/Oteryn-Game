@@ -214,10 +214,8 @@ pub fn apply(
                 }
             };
             let options_context = prefs.hotkey_contexts.chat_on;
-            let switch_context = !binding.is_extra_action_bar_slot()
-                && !prefs.manual_hotkey_profile
-                && !prefs.chat_context_hotkeys
-                && options_context != live_context;
+            let switch_context =
+                !binding.is_extra_action_bar_slot() && other_context(&prefs, live_context);
             if (switch_context && prefs.select_hotkey_context(live_context).is_err())
                 || bind(&mut prefs).is_err()
                 || (switch_context && prefs.select_hotkey_context(options_context).is_err())
@@ -313,4 +311,26 @@ pub fn spell_catalogue() -> Result<Vec<u8>, String> {
         target_or_direction: None,
     }])
     .map_err(|error| format!("{error:?}"))
+}
+
+/// Whether the keys that answer now are not the ones the options page shows.
+fn other_context(prefs: &crate::play::ReferencePreferences, live: bool) -> bool {
+    !prefs.manual_hotkey_profile
+        && !prefs.chat_context_hotkeys
+        && prefs.hotkey_contexts.chat_on != live
+}
+
+/// Who loses `chord` when the slot takes it, in the chat mode the slot is assigned in.
+pub(super) fn chord_use(
+    prefs: &crate::play::ReferencePreferences,
+    id: &str,
+    chord: &str,
+    live: bool,
+) -> Option<crate::play::ChordUse> {
+    if !other_context(prefs, live) {
+        return prefs.chord_use(id, chord);
+    }
+    let mut candidate = prefs.clone();
+    let _ = candidate.select_hotkey_context(live);
+    candidate.chord_use(id, chord)
 }
