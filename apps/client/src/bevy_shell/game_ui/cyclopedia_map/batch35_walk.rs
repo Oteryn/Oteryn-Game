@@ -76,3 +76,70 @@ fn a_map_opened_again_before_an_answer_gets_its_regions() -> TestResult {
         })
     })
 }
+
+/// The tiles of the harbour, one more row than a page holds.
+fn harbour_page(page: u16) -> TestResult<Vec<u8>> {
+    let rows = wire::RUN_PAGE as u16;
+    let shown = if page == 0 { 0..rows } else { rows..rows + 1 };
+    encode(&wire::Reply::Geometry(wire::GeometryPage {
+        area: HARBOUR,
+        floor: 7,
+        page,
+        next: (page == 0).then_some(1),
+        total: u32::from(rows) + 1,
+        bounds: [100, 0, 100, rows],
+        runs: shown
+            .map(|y| wire::Run {
+                y,
+                begin: 100,
+                end: 101,
+                subarea: QUAYS,
+            })
+            .collect(),
+    }))
+}
+
+/// An answer that comes after the session was read in a frame and before the window is drawn.
+#[derive(Resource, Default)]
+struct Late(Option<(FeatureCommand, Vec<u8>)>);
+
+/// The next page of the tiles takes the one request that may be open; the coloured areas the
+/// player asked for in the meantime still come after it.
+#[test]
+fn the_areas_are_asked_for_after_the_pages_of_the_tiles() -> TestResult {
+    scenario(|| {
+        let mut client = tab(SIZES[0])?;
+        let outbox = client.outbox.clone();
+        client.app.init_resource::<Late>().add_systems(
+            PreUpdate,
+            (move |mut late: ResMut<Late>| {
+                if let Some((command, payload)) = late.0.take() {
+                    outbox.bevy_cyclopedia_map_reply(
+                        &command,
+                        &GatedCommandResult {
+                            command_id: 1,
+                            server_sequence: 1,
+                            status: CommandStatus::Accepted,
+                            payload,
+                        },
+                    );
+                }
+            })
+            .after(crate::bevy_shell::poll_owner),
+        );
+        pick(&mut client, REGION, "Harbour")?;
+        let list = atlas(&mut client, HARBOUR, 127, 0)?;
+        answer(
+            &client,
+            &list,
+            areas(HARBOUR, 0, None, &[(QUAYS, "Quays")])?,
+        );
+        let first = atlas(&mut client, HARBOUR, 7, 0)?;
+        press(&mut client, Control::Areas)?;
+        client.app.world_mut().resource_mut::<Late>().0 = Some((first, harbour_page(0)?));
+        let second = atlas(&mut client, HARBOUR, 7, 1)?;
+        answer(&client, &second, harbour_page(1)?);
+        operation(&mut client, 5, 0)?;
+        Ok(())
+    })
+}

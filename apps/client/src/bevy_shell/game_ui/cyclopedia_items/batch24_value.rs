@@ -109,6 +109,22 @@ fn the_price_source_of_an_earlier_login_is_chosen_on_the_page() -> TestResult {
         choose_sword(&mut client, Some(19))?;
         client.wait("the market price", |app| {
             is_checked(app, "Market Average Value") && !is_checked(app, "NPC Buy Value")
+        })?;
+        // An own value covers the source, and an emptied field returns to it.
+        client.option_type("own value", |app| named(app, OWN), "250")?;
+        client.wait("the own value", |app| reads(app, RESULT) == "250")?;
+        let own = named(&mut client.app, OWN).ok_or("own value")?;
+        client
+            .app
+            .world_mut()
+            .get_mut::<EditableText>(own)
+            .ok_or("own value")?
+            .editor_mut()
+            .set_text("");
+        client.wait("the market price again", |app| {
+            reads(app, RESULT) == "19"
+                && is_checked(app, "Market Average Value")
+                && !is_checked(app, "NPC Buy Value")
         })
     })
 }

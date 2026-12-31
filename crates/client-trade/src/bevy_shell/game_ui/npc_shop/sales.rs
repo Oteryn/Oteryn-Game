@@ -9,11 +9,12 @@ const BATCH_STACKS: u32 = 20;
 const COUNT_FOLLOWS: Duration = Duration::from_secs(1);
 
 /// One sale of the running Sell All.
-#[derive(Clone, Copy)]
 pub struct Sale {
     quote: Quote,
     owned: u64,
     answered: Option<Instant>,
+    /// Asked only for what a closed bag may still hold: how the sale before it went.
+    before: Option<String>,
 }
 impl Sale {
     pub(super) fn new(quote: Quote, owned: u64) -> Self {
@@ -21,6 +22,7 @@ impl Sale {
             quote,
             owned,
             answered: None,
+            before: None,
         }
     }
 }
@@ -73,6 +75,8 @@ pub(super) fn advance(
     if panel.pending {
         return;
     }
+    let mut follow_up = None;
+    let mut said = None;
     let rejected = oteryn_session::NpcIntentDisposition::Rejected;
     let Some(result) = panel
         .result
@@ -92,14 +96,21 @@ pub(super) fn advance(
                 }
                 let quote = sale.quote;
                 state.sale_inventory = None;
-                if result.sold_units >= BATCH_STACKS && left > 0 {
+                // The server sells out of closed bags too, whose stacks no count here shows.
+                if result.sold_units >= BATCH_STACKS
+                    && (left > 0 || amount::hides_stock(owner, &panel.live))
+                {
                     state.sales.push_front(quote);
+                    follow_up = Some((quote, oteryn_client_ui::npc_shop::panel_text(panel)));
                 }
             }
         }
         // The server refuses one type it will not take (an equipped tiered or imbued item,
         // shop_options.rs), which the inventory view cannot tell apart; sell the other types.
-        oteryn_session::NpcIntentDisposition::Rejected => state.sale_inventory = None,
+        // A closed bag without more of the goods is refused as well, and is no news.
+        oteryn_session::NpcIntentDisposition::Rejected => {
+            said = state.sale_inventory.take().and_then(|sale| sale.before);
+        }
         _ => {
             state.stop_sales();
             return;
@@ -113,12 +124,23 @@ pub(super) fn advance(
             state.stop_sales();
             return;
         }
-        if panel.live.sale_owned(quote.item) > 0 {
-            state.sale_inventory = Some(Sale::new(quote, panel.live.sale_owned(quote.item)));
+        let owned = panel.live.sale_owned(quote.item);
+        let before = follow_up
+            .take()
+            .filter(|(again, _)| owned == 0 && *again == quote)
+            .map(|(_, before)| before);
+        if owned > 0 || before.is_some() {
+            state.sale_inventory = Some(Sale {
+                before,
+                ..Sale::new(quote, owned)
+            });
             if !link.npc_sell_all_request(quote) {
                 state.stop_sales();
             }
             return;
         }
+    }
+    if let Some(said) = said {
+        state.feedback = said;
     }
 }

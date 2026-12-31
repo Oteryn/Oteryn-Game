@@ -570,6 +570,10 @@ fn the_window_button_opens_the_bestiary_and_the_bosstiary() -> TestResult {
     assert!(!app.world().resource::<CharmPage>().0);
     click(&mut app, true, &Action::Open)?;
     assert_eq!(open(&app)?, (true, true));
+    // Pressed again, neither is closed.
+    click(&mut app, true, &Action::Open)?;
+    click(&mut app, false, &Action::Open)?;
+    assert_eq!(open(&app)?, (true, true));
     Ok(())
 }
 

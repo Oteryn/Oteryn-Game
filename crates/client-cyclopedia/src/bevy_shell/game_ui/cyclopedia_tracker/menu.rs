@@ -196,7 +196,10 @@ pub(super) fn activate(
         Action::Close => toggle(&mut owner, boss),
         Action::Open => {
             let panel = if boss { "bosstiary" } else { "bestiary" };
+            // The toolbar would close a Bosstiary that is already open.
+            let shown = boss && owner.settings.preferences.panel_visible(panel);
             if acts(&owner)
+                && !shown
                 && open_toolbar(&mut owner, ToolbarControl::Panel(panel))
                 && !boss
                 && let Some(charms) = &mut charms

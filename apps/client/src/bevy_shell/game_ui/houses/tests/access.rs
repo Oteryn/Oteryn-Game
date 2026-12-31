@@ -318,6 +318,34 @@ fn the_guilds_of_a_list_are_saved_after_the_window_closed() -> TestResult {
     })
 }
 
+/// The window closes after the only command of a list went out; the chat says how it went.
+#[test]
+fn a_list_on_its_way_says_how_it_was_saved_after_the_window_closed() -> TestResult {
+    scenario(|| {
+        for disposition in [HouseDisposition::Ok, HouseDisposition::Rejected] {
+            let accepted = matches!(disposition, HouseDisposition::Ok);
+            let mut live = guests(SIZES[0])?;
+            typed(&mut live, MEMBERS, FRIEND_ID)?;
+            press(&mut live, Act::Submit)?;
+            let (id, _) = live.request(COMMAND_TYPE_HOUSE_INTENT)?;
+            live.client
+                .option_press("Close", |app| button_captioned(app, "Close"))?;
+            live.client
+                .wait("the closed window", |app| window(app).is_none())?;
+            let result = encode_house_result(disposition, 5);
+            live.reply(id, CommandStatus::Accepted, &result)?;
+            live.client.wait("the outcome in the chat", |app| {
+                let Some(play) = Live::play(app) else {
+                    return false;
+                };
+                let said = play.link.chat_panel().feedback;
+                said.is_some_and(|said| (said == "The access list has been saved.") == accepted)
+            })?;
+        }
+        Ok(())
+    })
+}
+
 /// The door is the one the player stands at.
 #[test]
 fn the_door_list_is_saved_for_the_door_that_was_named() -> TestResult {

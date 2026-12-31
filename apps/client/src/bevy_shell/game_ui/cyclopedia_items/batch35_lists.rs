@@ -51,6 +51,71 @@ fn a_refused_search_goes_back_to_the_name_whose_items_are_listed() -> TestResult
     })
 }
 
+/// The search "bl" with its first ten items, read to the end of the first one's details.
+fn blades_listed(client: &mut Client) -> TestResult {
+    search_for(client, "bl")?;
+    assert_eq!(request(client, "search")?, browse(0, 0, "bl")?);
+    page(client, blades(10))?;
+    assert_eq!(request(client, "details")?, Request::Catalogue(1));
+    reply(client, vec![item(1, "Blade 1", &[("Attack", "35")])])?;
+    request(client, "drops")?;
+    reply(client, vec![item(1, "Blade 1", &[])])?;
+    client.wait("the blade", |app| visible(app).contains("Attack: 35"))
+}
+
+/// The search "bl" is listed again, and its end still asks for the next page.
+fn list_goes_on(client: &mut Client) -> TestResult {
+    client.wait("the list of before", |app| {
+        let field = named(app, SEARCH)
+            .and_then(|field| app.world().get::<EditableText>(field))
+            .map(|field| field.value().to_string());
+        row(app, "Blade 1").is_some() && field.as_deref() == Some("bl")
+    })?;
+    for _ in 0..60 {
+        if row(&mut client.app, "Blade 10").is_some() {
+            break;
+        }
+        let list = |app: &mut App| named(app, "cyclopedia.items.list");
+        client.wheel_over("the item list", list, -1.)?;
+    }
+    assert_eq!(request(client, "next page")?, browse(10, 0, "bl")?);
+    Ok(())
+}
+
+#[test]
+fn a_list_goes_on_after_a_second_search_before_the_first_refusal() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = tab(size)?;
+            blades_listed(&mut client)?;
+            search_for(&mut client, "plate")?;
+            assert_eq!(request(&mut client, "search")?, browse(0, 0, "plate")?);
+            search_for(&mut client, "axe")?;
+            respond(&client, CommandStatus::Rejected, Vec::new())?;
+            assert_eq!(request(&mut client, "search")?, browse(0, 0, "axe")?);
+            respond(&client, CommandStatus::Rejected, Vec::new())?;
+            list_goes_on(&mut client)?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_list_goes_on_after_the_player_returns_to_it_before_a_refusal() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = tab(size)?;
+            blades_listed(&mut client)?;
+            search_for(&mut client, "plate")?;
+            assert_eq!(request(&mut client, "search")?, browse(0, 0, "plate")?);
+            search_for(&mut client, "bl")?;
+            respond(&client, CommandStatus::Rejected, Vec::new())?;
+            list_goes_on(&mut client)?;
+        }
+        Ok(())
+    })
+}
+
 #[test]
 fn a_list_with_too_many_items_says_that_there_are_more() -> TestResult {
     scenario(|| {

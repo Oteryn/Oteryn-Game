@@ -66,17 +66,18 @@ impl PlayLink {
         true
     }
 
-    pub fn cyclopedia_atlas_pump(&self) {
+    /// Asks for the next page of tiles; `true` while an answer about the map is awaited.
+    pub fn cyclopedia_atlas_pump(&self) -> bool {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.properties.cyclopedia_map;
         if panel.pending || !panel.geometry.open || !panel.geometry.auto_load {
-            return;
+            return panel.pending;
         }
         let Some(after) = panel.geometry.next_geometry else {
-            return;
+            return false;
         };
         let Some(area) = panel.geometry.selected else {
-            return;
+            return false;
         };
         let floor = panel.geometry.floor;
         send(
@@ -84,6 +85,7 @@ impl PlayLink {
             &self.commands,
             wire::Request { area, floor, after },
         );
+        mailbox.properties.cyclopedia_map.pending
     }
     pub fn cyclopedia_atlas_input(
         &self,

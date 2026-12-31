@@ -31,7 +31,7 @@ pub(crate) const MOVE_DIRECTIONS: u8 = 4;
 
 /// How long a survey may outlive its time to put a taken-off item back on. It covers both server
 /// answers that the survey waits for.
-pub(crate) const RESTORE_GRACE: Duration = Duration::from_secs(15);
+pub(crate) const RESTORE_GRACE: Duration = Duration::from_secs(25);
 
 /// The server's step replies seen by the play view: how many, and whether the latest one was an
 /// accepted command that moved the character. Never inferred from local input or prediction.

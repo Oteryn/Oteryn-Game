@@ -29,6 +29,14 @@ impl State {
         if self.familiar.confirming {
             return;
         }
+        if self.familiar.enabled && self.familiar.wanted.is_some() {
+            // The familiar of the preset waits for the owned ones, and a refused read is repeated.
+            self.familiar.requested &= self.familiar.pending;
+            self.familiar.error = None;
+            self.familiar.confirming = true;
+            self.dirty = true;
+            return;
+        }
         if let Some(change) = self.familiar.change()
             && link.familiar_request(Some(change))
         {
@@ -64,9 +72,6 @@ impl State {
             let confirming = std::mem::take(&mut self.familiar.confirming);
             match reply {
                 Ok(view) => {
-                    if confirming {
-                        presets::accept(link, self.preset_riding);
-                    }
                     let look = view.selected.as_ref().map(|choice| choice.look_type);
                     self.familiar.draft = view.selected.as_ref().map(|choice| choice.key.clone());
                     self.familiar.view = Some(view);
@@ -74,11 +79,18 @@ impl State {
                     if let Some(key) = self.familiar.wanted.take() {
                         self.want_familiar(Some(&key));
                     }
+                    if confirming {
+                        self.confirm(link);
+                    }
                 }
                 Err(message) => {
                     self.familiar.error = Some(message);
                     self.familiar.view = None;
                     self.familiar.draft = None;
+                    if confirming {
+                        // Told once; the next OK saves the outfit without the familiar.
+                        self.familiar.wanted = None;
+                    }
                     self.preview_familiar(None);
                 }
             }
@@ -123,8 +135,13 @@ impl Editor {
     pub(super) fn chosen(&self) -> Option<String> {
         self.draft.as_deref().map(appearance_name)
     }
-    pub(super) fn draft(&self) -> Option<&str> {
-        self.draft.as_deref()
+    /// The chosen familiar, or the one of an applied preset until the owned ones are known.
+    pub(super) fn kept(&self) -> Option<&str> {
+        self.draft.as_deref().or(self.wanted.as_deref())
+    }
+    /// Whether the server has said which familiars are owned.
+    pub(super) fn known(&self) -> bool {
+        self.view.is_some()
     }
     /// Whether another owned familiar than the one of a preset is chosen.
     pub(super) fn left(&self, key: &str) -> bool {

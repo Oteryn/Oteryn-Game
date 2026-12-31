@@ -49,9 +49,11 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<State>) {
         state.regions_again = true;
         state.lists.insert(0, (0, 0));
     }
-    link.cyclopedia_atlas_pump();
+    let paging = link.cyclopedia_atlas_pump();
     link.cyclopedia_raid_warnings_refresh(false);
-    if let Some(&(parent, after)) = state.lists.first() {
+    if paging {
+        // The next page of the tiles took the one request; everything else waits for its answer.
+    } else if let Some(&(parent, after)) = state.lists.first() {
         if link.cyclopedia_atlas_areas(parent, after) {
             state.lists.remove(0);
         }
@@ -64,7 +66,7 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<State>) {
             }
             None => state.want_footprint = false,
         }
-    } else if !state.explored && !state.regions.is_empty() {
+    } else if !state.explored && !state.regions.is_empty() && !state.panel.speed_pending {
         link.cyclopedia_map_request(Intent::Query);
         state.explored = true;
         state.explored_at = state.player;
