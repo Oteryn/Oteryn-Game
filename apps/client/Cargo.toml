@@ -26,6 +26,9 @@ required-features = ["bevy-shell"]
 
 [features]
 live-ui = ["bevy-shell", "oteryn-client-play/live-ui"]
+# Developer builds only: the running client answers Bevy Remote Protocol requests about its
+# interface on 127.0.0.1 when OTERYN_DEV_REMOTE_PORT is set. See HUD_PREVIEW.md.
+dev-remote = ["live-ui", "bevy/bevy_remote"]
 system-profile = ["bevy-shell", "bevy_ecs/trace", "dep:bevy_utils", "dep:tracing"]
 parallel-ecs = ["bevy-shell", "bevy/multi_threaded"]
 bevy-shell = ["oteryn-client-play/bevy-shell", "dep:bevy_ecs", "dep:bevy", "dep:bevy_tasks", "dep:oteryn-client-ui-bevy", "dep:rodio", "dep:winit", "oteryn-input-platform/native-winit"]

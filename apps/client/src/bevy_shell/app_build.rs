@@ -113,6 +113,10 @@ pub(super) fn build_app(
     if !options.no_gui && !options.smoke {
         ui::toolbar::editor::install(&mut app);
     }
+    #[cfg(feature = "dev-remote")]
+    if !options.no_gui && !options.smoke {
+        dev_remote::install(&mut app, |name| std::env::var(name).ok());
+    }
     app.add_plugins(diagnostics::DiagnosticsPlugin);
     if !options.no_gui && !options.smoke {
         diagnostics::gpu::install(&mut app);
