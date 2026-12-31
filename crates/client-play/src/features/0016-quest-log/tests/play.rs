@@ -183,6 +183,7 @@ fn tracker_read_only_reply_preserves_the_current_quest_and_revision() -> Result<
             },
         })]);
     }
+    mailbox::lock(&outbox.0).quest_reply_before = None;
     link.quest_request(&QuestLogQuery::ListOnly);
     assert!(matches!(commands.try_recv(), Ok(PlayCommand::QuestLog(_))));
     outbox.quest_result(&oteryn_session::GatedCommandResult {

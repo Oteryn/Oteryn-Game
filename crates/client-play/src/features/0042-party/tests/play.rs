@@ -910,3 +910,29 @@ fn refresh_during_a_quiet_poll_clears_the_last_action_feedback() -> Result<(), E
     assert_eq!(pressed.server_feedback, None);
     Ok(())
 }
+
+/// Members get hurt and walk all the time; a click names one of them, not that moment.
+#[cfg(bevy_shell)]
+#[test]
+fn a_click_on_a_member_holds_while_the_member_is_hurt_but_not_for_another() -> Result<(), Error> {
+    use crate::play::feature_0042_party::view::PartyViewAction;
+    use crate::play::mailbox::lock;
+
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.party_initialize(true, false);
+    {
+        let party = &mut lock(&outbox.0).party;
+        party.open = true;
+        party.state = Some(audit_party_state(Some(90), Some(100), 2, Some(0)));
+    }
+    let shown = link.party_panel();
+    lock(&outbox.0).party.state = Some(audit_party_state(Some(40), Some(55), 2, Some(1)));
+    assert!(link.party_action_bound(&shown, PartyViewAction::Member(2)));
+    assert_eq!(link.party_panel().selected_member, Some(2));
+
+    let mut replaced = audit_party_state(Some(40), Some(55), 2, Some(1));
+    replaced.members.last_mut().ok_or("member")?.name = "Someone else".into();
+    lock(&outbox.0).party.state = Some(replaced);
+    assert!(!link.party_action_bound(&shown, PartyViewAction::Member(2)));
+    Ok(())
+}

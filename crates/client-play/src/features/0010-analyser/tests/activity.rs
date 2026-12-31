@@ -58,3 +58,19 @@ fn a_handoff_and_a_recovery_keep_the_remembered_analyser_settings()
     assert_eq!(link.analyser_settings(), Some(saved));
     Ok(())
 }
+
+/// One number that is no item makes the server refuse the whole price list of the party.
+#[cfg(bevy_shell)]
+#[test]
+fn a_price_is_kept_only_for_an_item_the_analyser_has_seen() {
+    let (link, _commands, outbox) = play_channel();
+    outbox.analyser_initialize(true);
+    let mut item = mailbox::lock(&outbox.0);
+    item.analyser.loot.insert(3031, Default::default());
+    drop(item);
+    let tool = oteryn_client_ui::analyser::Tool::Loot;
+    assert!(!link.analyser_item_price_for(tool, "99999999", "5"));
+    let refused = mailbox::lock(&outbox.0).analyser.feedback.take();
+    assert!(refused.is_some(), "the player is told why");
+    assert!(link.analyser_item_price_for(tool, "3031", "5"));
+}

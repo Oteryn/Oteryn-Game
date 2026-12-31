@@ -254,6 +254,22 @@ mod tests {
         Ok(())
     }
 
+    /// The window opened while the friend list of the character was still on its way.
+    #[test]
+    fn account_friends_opened_during_another_answer_are_read_after_it() {
+        let (link, mut commands, outbox) = crate::play::play_channel();
+        outbox.vip_initialize(true);
+        lock(&outbox.0).vip.pending = true;
+        link.account_friends_open();
+        assert!(commands.try_recv().is_err());
+        lock(&outbox.0).drain_panel_reads();
+        assert!(commands.try_recv().is_err(), "the answer is still awaited");
+        lock(&outbox.0).vip.pending = false;
+        lock(&outbox.0).drain_panel_reads();
+        assert!(matches!(commands.try_recv(), Ok(PlayCommand::Vip(_))));
+        assert!(commands.try_recv().is_err());
+    }
+
     #[test]
     fn account_friends_form_sends_group_public_and_block_commands()
     -> Result<(), Box<dyn std::error::Error>> {

@@ -253,3 +253,30 @@ fn death_discards_a_queued_stow_of_a_whole_container() -> Result<(), String> {
     assert_eq!(link.stash_panel().container_stow, ContainerStow::Idle);
     Ok(())
 }
+
+#[test]
+fn death_closes_the_question_how_many_to_move() -> Result<(), String> {
+    use crate::play::mailbox::lock;
+    use oteryn_client_ui::inventory::movement::DragItem;
+    let (link, _commands, outbox) = play_channel();
+    let item = DragItem {
+        equipped: false,
+        handle: 7_u64.try_into().map_err(|_| "handle")?,
+        count: 20,
+    };
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.item_movement.prompt =
+            Some((item, oteryn_session::ItemMoveDestination::MainBackpack));
+    }
+    for health in [150, 0] {
+        outbox.vitals(Some(ActorVitals {
+            health,
+            max_health: 150,
+            ..Default::default()
+        }));
+    }
+    let movement = &lock(&link.mailbox).item_movement;
+    assert!(movement.prompt.is_none() && movement.dragged.is_none());
+    Ok(())
+}
