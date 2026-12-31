@@ -1273,8 +1273,8 @@ async fn hunt(
     // The dead hunter stands at the temple of the home town.
     if player
         .x
-        .abs_diff(u32::from(here.x))
-        .max(player.y.abs_diff(u32::from(here.y)))
+        .abs_diff(i32::from(here.x))
+        .max(player.y.abs_diff(i32::from(here.y)))
         > 100
     {
         return Err(failure(
