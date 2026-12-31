@@ -150,14 +150,25 @@ pub fn words<'a>(parts: impl Iterator<Item = &'a str>) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
-/// OTClient's `%Y-%m-%d, %H:%M:%S`, in UTC, of seconds since 1970. The coin ledger may count
-/// milliseconds, which are far above any date in seconds.
+/// `convert_timestamp`: seconds since 1970 as the time of the player's computer. The coin
+/// ledger may count milliseconds, which are far above any date in seconds.
 pub fn date(time: u64) -> String {
+    date_in(&jiff::tz::TimeZone::system(), time)
+}
+fn date_in(zone: &jiff::tz::TimeZone, time: u64) -> String {
     let seconds = if time > 100_000_000_000 {
         time / 1000
     } else {
         time
     };
+    let shift = i64::try_from(seconds)
+        .ok()
+        .and_then(|seconds| jiff::Timestamp::from_second(seconds).ok())
+        .map_or(0, |at| zone.to_offset(at).seconds());
+    calendar(seconds.saturating_add_signed(shift.into()))
+}
+/// OTClient's `%Y-%m-%d, %H:%M:%S`.
+fn calendar(seconds: u64) -> String {
     let (days, rest) = (seconds / 86_400, seconds % 86_400);
     // Howard Hinnant's civil_from_days for days since 1970.
     let shifted = days + 719_468;
@@ -180,4 +191,16 @@ pub fn date(time: u64) -> String {
         rest / 60 % 60,
         rest % 60
     )
+}
+
+#[test]
+fn a_date_is_the_time_of_the_players_computer() {
+    use jiff::tz::{TimeZone, offset};
+    let utc = &TimeZone::UTC;
+    assert_eq!(date_in(utc, 0), "1970-01-01, 00:00:00");
+    assert_eq!(date_in(utc, 951_782_399), "2000-02-28, 23:59:59");
+    assert_eq!(date_in(utc, 951_868_800), "2000-03-01, 00:00:00");
+    assert_eq!(date_in(utc, 1_700_000_000_000), "2023-11-14, 22:13:20");
+    let warsaw = &TimeZone::fixed(offset(2));
+    assert_eq!(date_in(warsaw, 1_700_000_000), "2023-11-15, 00:13:20");
 }

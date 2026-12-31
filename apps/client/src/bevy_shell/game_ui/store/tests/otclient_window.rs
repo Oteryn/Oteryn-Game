@@ -238,11 +238,7 @@ fn only_amounts_of_one_product_share_a_row() {
 }
 
 #[test]
-fn history_dates_and_names_are_words_for_the_player() {
-    assert_eq!(offers::date(0), "1970-01-01, 00:00:00");
-    assert_eq!(offers::date(951_782_399), "2000-02-28, 23:59:59");
-    assert_eq!(offers::date(951_868_800), "2000-03-01, 00:00:00");
-    assert_eq!(offers::date(1_700_000_000_000), "2023-11-14, 22:13:20");
+fn history_names_are_words_for_the_player() {
     let titles = BTreeMap::from([("store:a".to_owned(), "Known".to_owned())]);
     assert_eq!(offers::title(&titles, "store:a"), "Known");
     assert_eq!(
