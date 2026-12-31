@@ -44,7 +44,8 @@ fn a_handoff_and_a_recovery_keep_the_remembered_analyser_settings()
     let saved = serde_json::json!({
         "targets": {}, "hidden": [], "impact_session": true, "input_session": false,
         "boss_name_order": true, "auto_track_value": 500, "tracked": [6, 7],
-        "only_tracked": true,
+        "only_tracked": true, "supply_prices": {"8": 40},
+        "loot_prices": {"6": ["Own", 25], "7": ["Market", null]},
     });
     link.analyser_restore_settings(saved.clone());
     assert_eq!(link.analyser_settings(), Some(saved.clone()));
@@ -104,7 +105,10 @@ fn a_price_is_kept_only_for_an_item_the_analyser_has_seen() {
     drop(item);
     let tool = oteryn_client_ui::analyser::Tool::Loot;
     assert!(!link.analyser_item_price_for(tool, "99999999", "5"));
-    let refused = crate::play::mailbox::lock(&outbox.0).analyser.feedback.take();
+    let refused = crate::play::mailbox::lock(&outbox.0)
+        .analyser
+        .feedback
+        .take();
     assert!(refused.is_some(), "the player is told why");
     assert!(link.analyser_item_price_for(tool, "3031", "5"));
 }

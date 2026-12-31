@@ -77,6 +77,7 @@ pub(super) fn resize(
 
 #[path = "summary.rs"]
 mod summary;
+pub use summary::LevelBar;
 
 #[derive(Component)]
 pub struct Reading;
@@ -87,7 +88,9 @@ pub(super) struct Summary {
     rows: Vec<(Entity, String)>,
     pub polish: Option<bool>,
     meters: [Meter; 2],
-    goal_bar: Option<Entity>,
+    level_bar: Option<Entity>,
+    /// Hundredths of a percent of the current level, which the Experience bar shows.
+    pub level: Option<u16>,
 }
 
 impl Summary {
@@ -97,7 +100,9 @@ impl Summary {
         skins: &Skins,
         panel: oteryn_client_ui::analyser::Panel,
         polish: bool,
+        level: Option<u16>,
     ) {
+        self.level = level;
         let title = title(panel.tool);
         let options = [
             (Section::DpsGauge, Section::DpsGraph, Rate::Dps),
@@ -138,7 +143,6 @@ impl Summary {
             (goal, section.is_none_or(|s| panel.display.visible(s)))
         });
         let targets = [Rate::Dps, Rate::Hps].map(|r| panel.display.targets.get(&r).copied());
-        let goal_xp = panel.goal_xp;
         let currency_target = panel
             .display
             .targets
@@ -156,18 +160,6 @@ impl Summary {
             oteryn_client_ui::analyser::compact_with_history(panel, polish)
         };
         let row_count = data.len();
-        let gained = data
-            .iter()
-            .find(|(k, _)| matches!(*k, "XP Gain" | "Zdobyte PD"))
-            .and_then(|(_, v)| v.parse::<u64>().ok())
-            .unwrap_or_default();
-        let progress = goal_xp.map_or(0., |goal| {
-            if goal == 0 {
-                100.
-            } else {
-                100. * gained as f32 / gained.saturating_add(goal) as f32
-            }
-        });
         let chart_rate = data
             .iter()
             .find(|(k, _)| matches!(*k, "XP/h" | "PD/h" | "Per Hour" | "Na godzinę"))
@@ -208,7 +200,7 @@ impl Summary {
             self.polish = Some(polish);
             self.rows.clear();
             self.meters = default();
-            self.goal_bar = None;
+            self.level_bar = None;
             commands.entity(self.root).despawn_children();
             for (index, (mut label, value)) in data.into_iter().enumerate() {
                 if (impact && index % 4 == 0) || (tool == Tool::Input && index == 0) {
@@ -283,7 +275,7 @@ impl Summary {
             }
             if !self.rows.is_empty() {
                 if tool == Tool::Xp {
-                    self.goal_bar = Some(summary::goal_bar(commands, self.root));
+                    self.level_bar = Some(summary::level_bar(commands, self.root));
                 }
                 if chart.is_some() {
                     self.meters[0] = Meter::spawn(commands, self.root, tool, 0, skins, None);
@@ -300,7 +292,9 @@ impl Summary {
                 }
             }
         }
-        if let Some(bar) = self.goal_bar {
+        if let Some(bar) = self.level_bar {
+            // `XPAnalyser:setupLevel` counts whole percents.
+            let progress = f32::from(level.unwrap_or_default() / 100);
             commands
                 .entity(bar)
                 .entry::<Node>()
@@ -832,7 +826,8 @@ pub(super) fn build(
             rows: Vec::new(),
             polish: None,
             meters: default(),
-            goal_bar: None,
+            level_bar: None,
+            level: None,
         },
         key: (generation, tool),
         overlay,

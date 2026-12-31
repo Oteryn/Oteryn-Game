@@ -288,7 +288,7 @@ pub fn recover(panel: &mut Panel) {
         tracked_loot_receipts: panel.tracked_loot_receipts,
         pending_drop_alerts: std::mem::take(&mut panel.pending_drop_alerts),
         feedback: Some(tr!(
-            "Server state replaced; a fresh measurement interval and item settings were started"
+            "Server state replaced; a fresh measurement interval was started"
         )),
         ..preferences
     };

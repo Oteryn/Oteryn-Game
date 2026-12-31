@@ -622,10 +622,16 @@ fn project(
         }
         let polish = oteryn_client_ui::localization::current()
             == oteryn_client_ui::localization::Language::Pl;
-        if window.text != text || window.summary.polish != Some(polish) {
+        let level = (*tool == Tool::Xp)
+            .then(|| play.link.skills_widget().level_progress)
+            .flatten();
+        if window.text != text
+            || window.summary.polish != Some(polish)
+            || window.summary.level != level
+        {
             window
                 .summary
-                .update(&mut commands, &skins, report_panel, polish);
+                .update(&mut commands, &skins, report_panel, polish, level);
             commands.entity(window.report).try_insert(Text::new(&text));
             window.text = text;
         }

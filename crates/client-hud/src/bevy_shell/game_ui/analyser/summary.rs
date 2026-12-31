@@ -100,7 +100,10 @@ pub(super) fn row_height(tool: Tool, index: usize, count: usize) -> f32 {
     }
 }
 
-pub(super) fn goal_bar(commands: &mut Commands, parent: Entity) -> Entity {
+#[derive(Component)]
+pub struct LevelBar;
+
+pub(super) fn level_bar(commands: &mut Commands, parent: Entity) -> Entity {
     let track = commands
         .spawn((
             ChildOf(parent),
@@ -120,6 +123,7 @@ pub(super) fn goal_bar(commands: &mut Commands, parent: Entity) -> Entity {
     commands
         .spawn((
             ChildOf(track),
+            LevelBar,
             Node {
                 width: percent(0.),
                 height: percent(100.),

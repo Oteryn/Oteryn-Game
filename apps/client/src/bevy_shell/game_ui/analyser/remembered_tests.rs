@@ -91,3 +91,43 @@ fn the_right_button_removes_items_from_the_drop_tracker() -> TestResult {
         Ok(())
     })
 }
+
+/// `items.lua` keeps the player's own values and the price source of each item.
+#[test]
+fn item_prices_come_back_at_the_next_login_of_the_character() -> TestResult {
+    use oteryn_client_ui::analyser::PriceSource;
+    let folder = tempfile::tempdir()?;
+    let profile = folder.path().join("client.json");
+    let (mut app, _outbox) = app_at(Some(profile.clone()))?;
+    {
+        let owner = app.world().non_send::<HostOwner>();
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        assert!(link.analyser_item_price_for(Tool::Loot, "202", "25"));
+        assert!(link.analyser_item_price_for(Tool::Supply, "203", "40"));
+    }
+    for _ in 0..2 {
+        app.update();
+    }
+
+    let (next, _outbox) = app_at(Some(profile))?;
+    let panel = panel(&next)?;
+    assert_eq!(panel.loot_prices.get(&202), Some(&25));
+    assert_eq!(panel.loot_sources.get(&202), Some(&PriceSource::Own));
+    assert_eq!(panel.supply_prices.get(&203), Some(&40));
+    Ok(())
+}
+
+/// `XPAnalyser:setupLevel`: the bar is the part of the current level, whatever the hunt gave.
+#[test]
+fn the_experience_bar_shows_the_part_of_the_current_level() -> TestResult {
+    let (mut app, outbox) = app()?;
+    outbox.bevy_hud_skills_fixture()?;
+    select(&mut app, Tool::Xp)?;
+    app.update();
+    let bar = app
+        .world_mut()
+        .query_filtered::<&Node, With<widgets::LevelBar>>()
+        .single(app.world())?;
+    assert_eq!(bar.width, percent(23.));
+    Ok(())
+}
