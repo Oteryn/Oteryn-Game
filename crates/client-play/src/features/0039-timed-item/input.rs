@@ -81,13 +81,18 @@ fn offered_repair(mailbox: &Mailbox) -> Option<EntityRef> {
     })
 }
 
+/// The boots Aldo repairs (content item 6530, `content/npcs/aldo-repair.json`).
+const WORN_SOFT_BOOTS: u32 = 6530;
+
+/// The worn boots of the selected item's kind; no other item can be repaired.
 /// The main backpack projection is newest first, in descending placement ordinal.
 pub(super) fn preferred_repair_target(mailbox: &Mailbox, selected: &str) -> Option<ItemHandle> {
     let entries = &mailbox.inventory.inventory.as_ref()?.entries;
     let handle = selected.trim().parse::<ItemHandle>().ok()?;
     let definition = entries
         .iter()
-        .find(|item| item.handle == handle)?
+        .find(|item| item.handle == handle)
+        .filter(|item| item.item_definition_ref.get() == WORN_SOFT_BOOTS)?
         .item_definition_ref;
     entries
         .iter()

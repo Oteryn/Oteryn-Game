@@ -183,12 +183,14 @@ fn pc06_timed_item_scenario() -> Result<(), Error> {
                     assert!(!link.timed_item_panel().summary.is_empty());
 
                     outbox.entities(vec![repair_wire::aldo()?]);
-                    outbox.push(vec![SessionEvent::NpcConversation(oteryn_session::AppliedDelta {
-                        server_sequence: 1,
-                        base_revision: 0,
-                        new_revision: 1,
-                        value: repair_wire::conversation(),
-                    })]);
+                    outbox.push(vec![SessionEvent::NpcConversation(
+                        oteryn_session::AppliedDelta {
+                            server_sequence: 1,
+                            base_revision: 0,
+                            new_revision: 1,
+                            value: repair_wire::conversation(),
+                        },
+                    )]);
                     for action in [Intent::Use, Intent::Repair] {
                         let request = wire::TimedItemIntent {
                             action: if action == Intent::Use {
@@ -220,7 +222,8 @@ fn pc06_timed_item_scenario() -> Result<(), Error> {
                         target: oteryn_session::ItemHandle::new(7).ok_or("handle")?,
                         expected_revision: 2,
                         npc: None,
-                    }).checked()?;
+                    })
+                    .checked()?;
                     for disposition in [
                         wire::TimedDisposition::Rejected,
                         wire::TimedDisposition::Stale,
@@ -353,6 +356,46 @@ impl<T, E: std::fmt::Debug> Checked<T> for Result<T, E> {
 #[path = "repair_wire.rs"]
 mod repair_wire;
 
+/// Aldo takes worn soft boots only; the server refuses every other item of the backpack.
+#[test]
+fn only_worn_soft_boots_are_offered_for_repair() -> Result<(), Error> {
+    use crate::play::{FeatureForm, mailbox::lock};
+    let (link, mut commands, _outbox) = play_channel();
+    let form = FeatureForm::all()
+        .iter()
+        .copied()
+        .find(|form| form.title(&link) == "Timed items")
+        .ok_or("timed item form")?;
+    let boots = repair_wire::boots()?;
+    for (definition, sent) in [(3264, false), (6530, true)] {
+        {
+            let mut mailbox = lock(&link.mailbox);
+            mailbox.properties.timed_item.selected = true;
+            mailbox.properties.timed_item.open = true;
+            mailbox.properties.timed_item.fields[0] = boots.to_string();
+            mailbox.properties.timed_item.feedback.clear();
+            mailbox.inventory.inventory = Some(oteryn_session::CharacterInventory {
+                entries: vec![oteryn_session::ItemEntry {
+                    appearance_id: 0,
+                    handle: boots,
+                    item_definition_ref: u32::try_into(definition)?,
+                    count: std::num::NonZeroU32::MIN,
+                    sub_type: 0,
+                }],
+                ..Default::default()
+            });
+        }
+        let fields = link.timed_item_panel().fields.to_vec();
+        link.feature_form_submit(form, 2, fields);
+        assert!(commands.try_recv().is_err());
+        // Boots reach the next question, whether Aldo is there.
+        let refused =
+            "Choose Timed item from the worn soft boots' item menu in your main backpack.";
+        assert_eq!(link.timed_item_panel().feedback != refused, sent);
+    }
+    Ok(())
+}
+
 #[cfg_attr(not(bevy_shell), test)]
 pub fn repair_from_aldo_conversation_uses_live_npc_identity() -> Result<(), Error> {
     repair_from_aldo(0, false)
@@ -379,8 +422,7 @@ fn repair_from_aldo(expired_revision: u64, two_pairs: bool) -> Result<(), Error>
             runtime
                 .block_on(async {
                     let (client, server) = tokio::io::duplex(64 * 1024);
-                    let peer =
-                        tokio::spawn(repair_wire::peer(server, expired_revision, two_pairs));
+                    let peer = tokio::spawn(repair_wire::peer(server, expired_revision, two_pairs));
                     let session = Session::admit(
                         client,
                         Admission {
