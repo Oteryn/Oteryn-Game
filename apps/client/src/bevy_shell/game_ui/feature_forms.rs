@@ -373,10 +373,10 @@ fn finish(
     }
     if let Some(form) = shown.layout.host.window_form() {
         play.link.feature_form_submit(form, action, values);
-        native.sent();
     } else {
         play.link.embedded_titles_submit(action, values);
     }
+    native.sent();
 }
 
 fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, Entity) {
@@ -516,12 +516,13 @@ fn build(
         build_communication(commands, skin, root, content, generation, layout);
         return (root, panel);
     }
-    if let (Some(window), Host::Window(_)) = (native::window(layout.title), layout.host) {
+    if let Some(window) = native::window(layout.title) {
         let target = native::Target {
             window,
             generation,
             root,
             pending,
+            page: matches!(layout.host, Host::TitlesTab(_)),
         };
         let body = native::Body {
             commands,
@@ -551,7 +552,7 @@ fn build(
     let caption = |source: &'static str| {
         if layout.title == "Communication lists" {
             communication_caption(source)
-        } else if layout.localized_captions || matches!(layout.host, Host::TitlesTab(_)) {
+        } else if layout.localized_captions {
             oteryn_client_ui::localization::tr(source)
         } else {
             source
@@ -605,7 +606,7 @@ fn build(
         .iter()
         .enumerate()
         .map(|(index, caption)| (Some(index), *caption))
-        .chain(matches!(layout.host, Host::Window(_)).then_some((None, "Close")));
+        .chain([(None, "Close")]);
     for (action, label) in actions {
         let button = commands
             .spawn((
@@ -787,7 +788,7 @@ mod services;
 
 mod native;
 #[cfg(test)]
-pub(super) use native::shown_lines;
+pub(super) use native::{pick_row, shown_lines};
 
 #[cfg(test)]
 mod batch25;

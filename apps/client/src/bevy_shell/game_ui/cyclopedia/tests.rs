@@ -236,7 +236,6 @@ fn cyclopedia_character_tabs_include_titles() -> TestResult {
 
 #[test]
 fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
-    use bevy::text::EditableText;
     use oteryn_client_runtime::character_info_panel::{
         CharacterInfoOperation, CharacterTitle, encode_operation,
     };
@@ -274,8 +273,8 @@ fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
     );
     app.update();
 
-    let fields = parent_of_caption(&mut app, "Title row").ok_or("Title row label missing")?;
-    let mut ancestors = std::iter::successors(Some(fields), |entity| {
+    let caption = parent_of_caption(&mut app, "Use selected").ok_or("Use selected missing")?;
+    let mut ancestors = std::iter::successors(Some(caption), |entity| {
         app.world().get::<ChildOf>(*entity).map(ChildOf::parent)
     });
     assert!(ancestors.any(|entity| {
@@ -283,22 +282,10 @@ fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
             .get::<Name>(entity)
             .is_some_and(|name| name.as_str() == "cyclopedia.page")
     }));
-    assert!(
-        texts(&mut app)
-            .iter()
-            .any(|text| text.contains(&format!("\n1. {} — Earned", title.name())))
-    );
-    let row = app
-        .world()
-        .get::<Children>(fields)
-        .ok_or("form fields missing")?
-        .iter()
-        .filter(|entity| app.world().get::<EditableText>(*entity).is_some())
-        .nth(2)
-        .ok_or("title row field missing")?;
-    *app.world_mut()
-        .get_mut::<EditableText>(row)
-        .ok_or("title row field missing")? = EditableText::new("1");
+    let rows = super::feature_forms::shown_lines(app.world());
+    let first = format!("{} | Earned | ", title.name());
+    assert_eq!(rows.get(2), Some(&first), "{rows:?}");
+    assert!(super::feature_forms::pick_row(&mut app, 0, 0));
 
     let use_selected = parent_of_caption(&mut app, "Use selected").ok_or("Use selected missing")?;
     app.world_mut().trigger(Activate {

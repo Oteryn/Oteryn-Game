@@ -1,10 +1,13 @@
 //! The Account achievements window: its key, its pages, the whole list and the completion filter.
-use super::{press, reads, window};
+use super::{fits, pick, press, reads, shows, window};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::{
-        batch17_script::{Answer, Played, fault},
-        texts,
+    game_ui::{
+        feature_forms::shown_lines,
+        live_client_tests::{
+            batch17_script::{Answer, Played, fault},
+            texts,
+        },
     },
 };
 use oteryn_protocol_oteryn::account_achievements::{
@@ -48,12 +51,9 @@ fn page(name: &str, page: u32) -> Result<Answer, String> {
 
 /// The rows the window lists, by name.
 fn listed(played: &mut Played) -> Vec<String> {
-    let app = &mut played.client.app;
-    let shown = window(app).map(|root| texts(app.world(), root));
-    shown
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| line.split_once(" — Grade "))
+    shown_lines(played.client.app.world())
+        .iter()
+        .filter_map(|line| line.split_once(" | "))
         .map(|(name, _)| name.to_owned())
         .collect()
 }
@@ -87,6 +87,9 @@ fn the_pages_come_one_by_one_and_the_whole_list_holds_no_row_twice() -> TestResu
                 "258 points · 129 earned · 64 shown; load all to filter · Page 1",
             )?;
             assert_eq!(listed(&mut played), named("Award", 0..64));
+            fits(&mut played.client, 480.)?;
+            pick(&mut played.client, "Award 001")?;
+            reads(&mut played.client, "Found in play")?;
             press(&mut played.client, "Next")?;
             assert_eq!(played.sent(kind)?, [8, 1]);
             reads(&mut played.client, REFUSAL)?;
@@ -98,7 +101,7 @@ fn the_pages_come_one_by_one_and_the_whole_list_holds_no_row_twice() -> TestResu
             ] {
                 press(&mut played.client, button)?;
                 assert_eq!(played.sent(kind)?, [8, number]);
-                reads(&mut played.client, &format!("· Page {}\n", number + 1))?;
+                reads(&mut played.client, &format!("· Page {}", number + 1))?;
                 assert_eq!(listed(&mut played), named("Award", shown));
             }
             let queries: [&[u8]; 3] = [&[], &[8, 1], &[8, 2]];
@@ -157,11 +160,11 @@ fn a_completion_filter_starts_at_the_first_page_of_its_own_list() -> TestResult 
             played.client.press_chord("Ctrl+Shift+A")?;
             // The completion (0 completed, 1 not) stands before the page.
             assert_eq!(played.sent(kind)?, [0]);
-            reads(&mut played.client, "Show completed\nDone 000")?;
+            shows(&mut played.client, &["Done 000 |  | 1 | 2"])?;
             for number in [1_u8, 2] {
                 press(&mut played.client, "Next")?;
                 assert_eq!(played.sent(kind)?, [0, 8, number]);
-                reads(&mut played.client, &format!("· Page {}\n", number + 1))?;
+                reads(&mut played.client, &format!("· Page {}", number + 1))?;
             }
             press(&mut played.client, "Hide completed achievements")?;
             assert_eq!(played.sent(kind)?, [1]);
@@ -170,14 +173,14 @@ fn a_completion_filter_starts_at_the_first_page_of_its_own_list() -> TestResult 
             assert!(listed(&mut played).is_empty());
             press(&mut played.client, "Hide completed achievements")?;
             assert_eq!(played.sent(kind)?, [1]);
-            reads(&mut played.client, "Hide completed achievements\nOpen 000")?;
+            shows(&mut played.client, &["Open 000 |  | 1 | 2"])?;
             assert_eq!(listed(&mut played), named("Open", 0..64));
             press(&mut played.client, "Next")?;
             assert_eq!(played.sent(kind)?, [1, 8, 1]);
-            reads(&mut played.client, "· Page 2\n")?;
+            reads(&mut played.client, "· Page 2")?;
             press(&mut played.client, "Show completed")?;
             assert_eq!(played.sent(kind)?, [0]);
-            reads(&mut played.client, "Show completed\nDone 000")?;
+            shows(&mut played.client, &["Done 000 |  | 1 | 2"])?;
             assert_eq!(listed(&mut played), named("Done", 0..64));
             assert!(played.unread(kind).is_empty());
         }

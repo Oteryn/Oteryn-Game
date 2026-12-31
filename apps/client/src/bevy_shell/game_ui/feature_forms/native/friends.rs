@@ -197,24 +197,13 @@ fn build(body: &mut Body, page: Entity) {
     body.button(main, Some(1));
 
     let friends = body.panel(page, 0., "");
-    let header = body.row(friends, 6.);
-    body.commands
-        .entity(header)
-        .entry::<Node>()
-        .and_modify(|mut node| {
-            node.flex_wrap = FlexWrap::NoWrap;
-            node.padding = px(4.).horizontal();
-        });
     let titles = [
         local("Name", "Imię"),
         local("Status", "Stan"),
         local("Group", "Grupa"),
         local("Main character", "Główna postać"),
     ];
-    for (title, width) in titles.into_iter().zip(COLUMNS) {
-        let cell = body.column(header, *width, 0.);
-        body.label(cell, title);
-    }
+    body.header(friends, &titles, COLUMNS);
     let rows = Rows {
         list: 0,
         columns: COLUMNS,

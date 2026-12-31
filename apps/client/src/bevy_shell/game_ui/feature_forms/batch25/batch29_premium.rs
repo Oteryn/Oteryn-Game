@@ -1,6 +1,6 @@
 //! The Premium overview of the game: the days it shows are those of the last answer, and a
 //! failed refresh leaves nothing that reads as current.
-use super::{press, reads};
+use super::{fits, press, reads, shows};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
@@ -82,13 +82,16 @@ fn the_premium_overview_shows_the_days_of_the_last_answer_and_no_failed_one_as_c
             played.open("premium")?;
             asked(&mut played)?;
             reads(&mut played.client, "Remaining: 12 days, 3 hours")?;
-            reads(&mut played.client, "Premium channels [available]")?;
+            shows(&mut played.client, &["Premium channels | Available"])?;
+
+            reads(&mut played.client, "Other channel rules still apply.")?;
+            fits(&mut played.client, 420.)?;
 
             set(&current, Some(active(8, 42 * 24 + 5)));
             press(&mut played.client, REFRESH)?;
             asked(&mut played)?;
             reads(&mut played.client, "Remaining: 42 days, 5 hours")?;
-            reads(&mut played.client, "Premium channels [available]")?;
+            shows(&mut played.client, &["Premium channels | Available"])?;
 
             // Neither failure lets the old answer stand as the present one.
             for (answer, notice) in [
@@ -103,16 +106,13 @@ fn the_premium_overview_shows_the_days_of_the_last_answer_and_no_failed_one_as_c
                 asked(&mut played)?;
                 reads(&mut played.client, notice)?;
                 reads(&mut played.client, STALE)?;
-                reads(
-                    &mut played.client,
-                    "Premium channels [not confirmed available]",
-                )?;
+                shows(&mut played.client, &["Premium channels | Not confirmed"])?;
             }
 
             set(&current, Some(active(9, 24)));
             press(&mut played.client, REFRESH)?;
             reads(&mut played.client, "Remaining: 1 days, 0 hours")?;
-            reads(&mut played.client, "Premium channels [available]")?;
+            shows(&mut played.client, &["Premium channels | Available"])?;
         }
         Ok(())
     })

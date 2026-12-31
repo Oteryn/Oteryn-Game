@@ -17,6 +17,9 @@ pub(super) fn species(key: &str) -> Option<&'static Species> {
         .ok()
         .map(|i| &SPECIES[i])
 }
+pub(super) fn creatures() -> impl Iterator<Item = (&'static str, &'static str)> {
+    SPECIES.iter().map(|species| (species.key, species.name))
+}
 const MARK: Color = Color::srgb(0.345, 0.345, 0.345);
 #[derive(Component)]
 pub(super) struct Results {

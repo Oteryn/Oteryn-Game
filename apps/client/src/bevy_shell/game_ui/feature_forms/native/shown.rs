@@ -17,3 +17,20 @@ pub(in crate::bevy_shell::game_ui) fn shown_lines(world: &World) -> Vec<String> 
     }
     lines
 }
+
+/// Picks a row of list `list`, as a press on the row does; false without such a list.
+pub(in crate::bevy_shell::game_ui) fn pick_row(app: &mut App, list: usize, row: usize) -> bool {
+    let source = app
+        .world_mut()
+        .query::<(Entity, &Rows)>()
+        .iter(app.world())
+        .find_map(|(entity, rows)| (rows.list == list).then_some(entity));
+    if let Some(source) = source {
+        app.world_mut().trigger(ValueChange {
+            source,
+            value: row,
+            is_final: true,
+        });
+    }
+    source.is_some()
+}

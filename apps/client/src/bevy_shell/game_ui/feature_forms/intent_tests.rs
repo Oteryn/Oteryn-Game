@@ -45,17 +45,9 @@ fn set(app: &mut App, index: usize, value: &str) {
 /// Picks a row of list `list` in a window with its own body, as a press on the row does.
 fn pick(app: &mut App, list: usize, row: usize) -> TestResult {
     app.update();
-    let source = app
-        .world_mut()
-        .query::<(Entity, &native::Rows)>()
-        .iter(app.world())
-        .find_map(|(entity, rows)| (rows.list == list).then_some(entity))
-        .ok_or("no such list")?;
-    app.world_mut().trigger(bevy::ui_widgets::ValueChange {
-        source,
-        value: row,
-        is_final: true,
-    });
+    if !native::pick_row(app, list, row) {
+        return Err("no such list".into());
+    }
     app.update();
     Ok(())
 }
@@ -68,6 +60,12 @@ fn summary(app: &mut App) -> String {
         .iter(app.world())
         .map(|text| text.0.clone())
         .collect()
+}
+
+/// All that a window with its own body tells.
+fn shown(app: &mut App) -> String {
+    app.update();
+    native::shown_lines(app.world()).join("\n")
 }
 
 fn with_link<T>(
@@ -855,10 +853,10 @@ fn gap_0612_achievement_completion_filter_restarts_server_paging() -> TestResult
                     app.update();
                     click(&mut app, Some(2)).map_err(|e| e.to_string())?;
                     wait_for(&app, Some("Earned secret")).await?;
-                    assert!(summary(&mut app).contains("Page 2"));
+                    assert!(shown(&mut app).contains("Page 2"));
                     click(&mut app, Some(5)).map_err(|e| e.to_string())?;
                     wait_for(&app, Some("Public goal")).await?;
-                    let text = summary(&mut app);
+                    let text = shown(&mut app);
                     assert!(text.contains("42 points · 65 earned"));
                     assert!(text.contains("Page 1"));
                     assert!(text.contains("Public goal"));
@@ -868,7 +866,7 @@ fn gap_0612_achievement_completion_filter_restarts_server_paging() -> TestResult
                     app.update();
                     click(&mut app, Some(4)).map_err(|e| e.to_string())?;
                     wait_for(&app, Some("Earned again")).await?;
-                    assert!(summary(&mut app).contains("Page 1"));
+                    assert!(shown(&mut app).contains("Page 1"));
                     for payload in [&[0][..], &[0, 8, 1], &[1], &[1, 8, 1], &[0]] {
                         assert_eq!(commands.try_recv()?, (6387, payload.to_vec()));
                     }

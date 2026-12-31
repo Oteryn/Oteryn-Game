@@ -15,6 +15,9 @@ pub(in super::super) fn title(source: &str) -> &str {
         "Timed items" => tr!("Timed items"),
         "Cast settings" => tr!("Cast settings"),
         "Live cast chat" => tr!("Live cast chat"),
+        "Character information" => tr!("Character information"),
+        "Rule violation record" => tr!("Rule violation record"),
+        "Oteryn Premium overview" => local("Oteryn Premium overview", "Oteryn Premium"),
         _ => source.split(" — ").next().unwrap_or(source),
     }
 }
@@ -83,6 +86,9 @@ pub(super) fn caption(label: &'static str) -> &'static str {
         "Train Sword" => "Trenuj walkę mieczem",
         "Train Axe" => "Trenuj walkę toporem",
         "Train Distance" => "Trenuj walkę dystansową",
+        // What the server knows of a character.
+        "Self" => "Moje dane",
+        "Visible" => "Dane gracza",
         "Find public main" => "Znajdź główną postać",
         _ => oteryn_client_ui::localization::tr(label),
     };

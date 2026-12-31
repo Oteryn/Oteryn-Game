@@ -29,6 +29,7 @@ mod batch34_status;
 mod boss_difficulty;
 mod boss_rewards;
 mod channels;
+mod character;
 mod cooldowns;
 mod effects;
 mod every_form;
@@ -44,6 +45,7 @@ mod guildhall;
 mod items;
 mod move_out;
 mod titles;
+mod tracked;
 mod welcome_back;
 
 /// A UUIDv7 of this byte.
@@ -125,6 +127,18 @@ fn press_own(client: &mut Client, caption: &str) -> TestResult {
 /// Clicks the button of the shown form that reads this.
 fn press(client: &mut Client, caption: &str) -> TestResult {
     client.option_press(caption, |app| captioned(app, caption))
+}
+
+/// Waits until the shown window tells these lines, in this order; the cells of a row have bars
+/// between them.
+fn shows(client: &mut Client, lines: &[&str]) -> TestResult {
+    let mut last = Vec::new();
+    let read = client.wait("the window's lines", |app| {
+        last = super::shown_lines(app.world());
+        let mut found = last.iter();
+        lines.iter().all(|line| found.any(|shown| shown == line))
+    });
+    read.map_err(|error| format!("{error}: {lines:?} are not in\n{}", last.join("\n")).into())
 }
 
 /// Types over the field of this number in the shown form.

@@ -72,11 +72,23 @@ impl Panel {
         self.view.feedback = message.into();
     }
 }
-pub(super) fn text(view: &View, status: &Overview) -> String {
-    let mut text = format!(
-        "{}\nLast accepted Premium state: {:?}.\nAuthority revision: {}",
-        view.feedback, status.state, status.authority_revision
-    );
+/// What an accepted overview says at this moment.
+pub(crate) struct Facts {
+    pub state: State,
+    /// The access is confirmed now.
+    pub current: bool,
+    pub until_ms: Option<i64>,
+    pub left_seconds: i64,
+    /// The name, whether it is confirmed as available, and the description.
+    pub features: Vec<(String, bool, String)>,
+}
+impl View {
+    #[cfg(bevy_shell)]
+    pub(crate) fn facts(&self) -> Option<Facts> {
+        self.game_status.as_ref().map(|status| facts(self, status))
+    }
+}
+fn facts(view: &View, status: &Overview) -> Facts {
     let elapsed = view.requested_at.map_or(0, |at| {
         u64::try_from(at.elapsed().as_micros()).unwrap_or(u64::MAX)
     });
@@ -86,11 +98,31 @@ pub(super) fn text(view: &View, status: &Overview) -> String {
     let current = view.fresh()
         && status.state == State::Active
         && status.expires_at_us.is_some_and(|t| t > now);
-    if let Some(until) = status.expires_at_us {
-        let seconds = until.saturating_sub(now).max(0) / 1_000_000;
+    Facts {
+        state: status.state,
+        current,
+        until_ms: status.expires_at_us.map(|until| until / 1_000),
+        left_seconds: status
+            .expires_at_us
+            .map_or(0, |until| until.saturating_sub(now).max(0) / 1_000_000),
+        features: status
+            .features
+            .iter()
+            .map(|f| (f.title.clone(), current && f.enabled, f.description.clone()))
+            .collect(),
+    }
+}
+pub(super) fn text(view: &View, status: &Overview) -> String {
+    let facts = facts(view, status);
+    let mut text = format!(
+        "{}\nLast accepted Premium state: {:?}.\nAuthority revision: {}",
+        view.feedback, facts.state, status.authority_revision
+    );
+    if let Some(until) = facts.until_ms {
+        let seconds = facts.left_seconds;
         text.push_str(&format!(
             "\nSubscription expiry: {} UTC Unix seconds. Remaining: {} days, {} hours, {} minutes.",
-            until / 1_000_000,
+            until / 1_000,
             seconds / 86400,
             seconds / 3600 % 24,
             seconds / 60 % 60
@@ -98,20 +130,20 @@ pub(super) fn text(view: &View, status: &Overview) -> String {
     } else {
         text.push_str("\nNo subscription expiry is confirmed.");
     }
-    if !current {
+    if !facts.current {
         text.push_str("\nCurrent access is not confirmed; refresh for a new observation.");
     }
     text.push_str("\n\nOteryn Premium features:");
-    for f in &status.features {
+    for (title, available, description) in &facts.features {
         text.push_str(&format!(
             "\n{} [{}]\n{}",
-            f.title,
-            if current && f.enabled {
+            title,
+            if *available {
                 "available"
             } else {
                 "not confirmed available"
             },
-            f.description
+            description
         ));
     }
     text.push_str(

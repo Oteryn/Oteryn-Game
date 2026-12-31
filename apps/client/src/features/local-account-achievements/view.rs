@@ -4,7 +4,7 @@ use super::{
 };
 use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_runtime::account_achievements::{
-    ACCOUNT_ACHIEVEMENTS_PAGE_ROWS, AchievementCompletion,
+    ACCOUNT_ACHIEVEMENTS_PAGE_ROWS, AccountAchievementRow, AchievementCompletion,
 };
 use oteryn_client_ui::account_achievements::AchievementsPanel;
 impl PlayLink {
@@ -12,11 +12,20 @@ impl PlayLink {
     pub fn achievements_panel(&self) -> AchievementsPanel {
         lock(&self.mailbox).achievements.clone()
     }
+    /// The completion list the server was asked for, and the rows of the shown page.
+    #[cfg(bevy_shell)]
+    pub(crate) fn achievement_rows(
+        &self,
+    ) -> (Option<AchievementCompletion>, Vec<AccountAchievementRow>) {
+        let panel = &lock(&self.mailbox).achievements;
+        let rows = page_rows(panel).into_iter().cloned().collect();
+        (panel.completion, rows)
+    }
 }
 
 fn shown_rows(
     panel: &AchievementsPanel,
-) -> Vec<&oteryn_client_runtime::account_achievements::AccountAchievementRow> {
+) -> Vec<&AccountAchievementRow> {
     if panel.catalog.ready {
         oteryn_client_ui::account_achievements::catalog_rows(&panel.catalog)
     } else {
@@ -27,9 +36,25 @@ fn shown_rows(
     }
 }
 
+/// The rows of the shown page.
+fn page_rows(panel: &AchievementsPanel) -> Vec<&AccountAchievementRow> {
+    let skip = if panel.catalog.ready {
+        panel
+            .catalog
+            .page
+            .saturating_mul(ACCOUNT_ACHIEVEMENTS_PAGE_ROWS)
+    } else {
+        0
+    };
+    shown_rows(panel)
+        .into_iter()
+        .skip(skip)
+        .take(ACCOUNT_ACHIEVEMENTS_PAGE_ROWS)
+        .collect()
+}
+
 fn achievements_text(panel: &AchievementsPanel) -> String {
-    let rows = shown_rows(panel);
-    let matching = rows.len();
+    let matching = shown_rows(panel).len();
     let ready = panel.catalog.ready;
     let status = if !panel.selected {
         tr!("Feature unavailable in this session")
@@ -73,19 +98,7 @@ fn achievements_text(panel: &AchievementsPanel) -> String {
         text.push_str(label);
         text.push('\n');
     }
-    let skip = if ready {
-        panel
-            .catalog
-            .page
-            .saturating_mul(ACCOUNT_ACHIEVEMENTS_PAGE_ROWS)
-    } else {
-        0
-    };
-    for row in rows
-        .into_iter()
-        .skip(skip)
-        .take(ACCOUNT_ACHIEVEMENTS_PAGE_ROWS)
-    {
+    for row in page_rows(panel) {
         let secret = if row.secret {
             tr!(" — Secret achievement")
         } else {

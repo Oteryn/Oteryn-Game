@@ -645,7 +645,7 @@ fn titles_window(
     Ok((app, commands, outbox))
 }
 
-/// A row number typed next to an unapplied Search draft names the displayed row: Use
+/// A row picked next to an unapplied Search draft names the displayed row: Use
 /// selected and Unlock selected act on that title, not on row 1 of the draft-filtered list.
 #[test]
 fn title_row_actions_resolve_the_displayed_row_not_the_unapplied_search() -> TestResult {
@@ -674,23 +674,22 @@ fn title_row_actions_resolve_the_displayed_row_not_the_unapplied_search() -> Tes
         (2, vec![], CharacterInfoOperation::Unlock(first)),
     ] {
         let (mut app, mut commands, _outbox) = titles_window(Some(&earned))?;
+        let rows = shown_lines(app.world());
         assert!(
-            app.world_mut()
-                .query::<&Text>()
-                .iter(app.world())
-                .any(|text| text.0.contains(&format!("\n1. {} — ", first.name())))
+            rows.get(2)
+                .is_some_and(|row| row.starts_with(&format!("{} | ", first.name()))),
+            "{rows:?}"
         );
         for (field, mut text) in app
             .world_mut()
             .query::<(&Field, &mut EditableText)>()
             .iter_mut(app.world_mut())
         {
-            match field.0 {
-                0 => *text = EditableText::new(last.name()),
-                2 => *text = EditableText::new("1"),
-                _ => {}
+            if field.0 == 0 {
+                *text = EditableText::new(last.name());
             }
         }
+        assert!(pick_row(&mut app, 0, 0));
         click(&mut app, Some(action))?;
         let PlayCommand::Feature(command) = commands.try_recv()? else {
             return Err("title action missing".into());
@@ -709,20 +708,19 @@ fn refused_title_actions_show_why_instead_of_doing_nothing() -> TestResult {
         .iter()
         .min_by_key(|title| title.name())
         .ok_or("no titles")?;
-    for (earned, action, row, expected) in [
-        (Some(vec![first]), 2, "1", "Already owned"),
-        (Some(vec![]), 3, "1", "Locked or ineligible"),
-        (None, 4, "", "Refresh first and settle any pending request"),
+    for (earned, action, picked, expected) in [
+        (Some(vec![first]), 2, true, "Already owned"),
+        (Some(vec![]), 3, true, "Locked or ineligible"),
+        (
+            None,
+            4,
+            false,
+            "Refresh first and settle any pending request",
+        ),
     ] {
         let (mut app, mut commands, _outbox) = titles_window(earned.as_deref())?;
-        for (field, mut text) in app
-            .world_mut()
-            .query::<(&Field, &mut EditableText)>()
-            .iter_mut(app.world_mut())
-        {
-            if field.0 == 2 {
-                *text = EditableText::new(row);
-            }
+        if picked {
+            assert!(pick_row(&mut app, 0, 0));
         }
         assert!(!has_summary(&mut app, expected));
         click(&mut app, Some(action))?;

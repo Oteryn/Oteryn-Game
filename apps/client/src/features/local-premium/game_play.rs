@@ -23,6 +23,12 @@ impl PlayLink {
     pub fn premium_overview_text(&self) -> String {
         lock(&self.mailbox).premium_game.view.status_text()
     }
+    /// The last answer in words, and what the last accepted overview says now.
+    #[cfg(bevy_shell)]
+    pub(crate) fn premium_overview_facts(&self) -> (String, Option<crate::premium::game::Facts>) {
+        let view = &lock(&self.mailbox).premium_game.view;
+        (view.feedback.clone(), view.facts())
+    }
     pub fn premium_overview_refresh(&self) {
         submit(&mut lock(&self.mailbox), &self.commands);
     }

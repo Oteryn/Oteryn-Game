@@ -15,6 +15,7 @@ mod boss_difficulty;
 mod captions;
 mod cast;
 mod channels;
+mod character;
 mod cooldowns;
 mod effects;
 mod exiva;
@@ -24,13 +25,15 @@ mod hotkeys;
 mod items;
 mod memorial;
 mod podium;
+mod records;
 mod returner;
 #[cfg(test)]
 mod shown;
+mod tracked;
 use captions::caption;
 pub(super) use captions::title;
 #[cfg(test)]
-pub(in crate::bevy_shell::game_ui) use shown::shown_lines;
+pub(in crate::bevy_shell::game_ui) use shown::{pick_row, shown_lines};
 
 /// One form's own body.
 pub(super) struct Window {
@@ -84,10 +87,26 @@ pub(super) fn window(title: &str) -> Option<&'static Window> {
         (tr!("Private channels"), &channels::PRIVATE),
         (tr!("Public Channels"), &channels::PUBLIC),
         (tr!("Party Chat"), &channels::PARTY),
+        ("Character information", &character::INFO),
+        (
+            tr!("Character titles — Ctrl+Alt+Shift+Y"),
+            &character::TITLES,
+        ),
+        (
+            tr!("Account achievements — Ctrl+Shift+A"),
+            &records::ACHIEVEMENTS,
+        ),
+        ("Rule violation record", &records::SANCTIONS),
+        ("Oteryn Premium overview", &records::PREMIUM),
+        (tr!("Cyclopedia tracker"), &tracked::WINDOW),
     ]
     .into_iter()
     .find_map(|(known, window)| (known == title).then_some(window))
 }
+
+/// A row that counts now, and one that does not.
+const GOLD: Color = Color::srgb_u8(247, 215, 110);
+const GREY: Color = Color::srgb_u8(136, 136, 136);
 
 /// The space between the window's edge and its content, below the caption.
 pub(super) const PADDING: UiRect = UiRect {
@@ -553,6 +572,8 @@ pub(super) struct Target {
     pub generation: u64,
     pub root: Entity,
     pub pending: bool,
+    /// The body is a page of another window, which has its own Close.
+    pub page: bool,
 }
 
 /// Places the parts of one body.
@@ -844,6 +865,22 @@ impl Body<'_, '_, '_> {
         list
     }
 
+    /// The names of a list's columns, above the list.
+    pub fn header(&mut self, parent: Entity, titles: &[&str], columns: &[f32]) {
+        let header = self.row(parent, 6.);
+        self.commands
+            .entity(header)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.flex_wrap = FlexWrap::NoWrap;
+                node.padding = px(4.).horizontal();
+            });
+        for (title, width) in titles.iter().zip(columns) {
+            let cell = self.column(header, *width, 0.);
+            self.label(cell, title);
+        }
+    }
+
     pub fn hover(&mut self, entity: Entity, text: &str) {
         self.commands
             .entity(entity)
@@ -940,6 +977,8 @@ impl Body<'_, '_, '_> {
         for action in self.target.window.footer {
             self.button(footer, Some(*action));
         }
-        self.button(footer, None);
+        if !self.target.page {
+            self.button(footer, None);
+        }
     }
 }

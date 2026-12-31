@@ -39,7 +39,7 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
     Form {
         title: "Rule violation record",
         labels: &[],
-        buttons: &["Refresh", "Close"],
+        buttons: &["Refresh"],
         snapshot: |mailbox| {
             let panel = &mailbox.sanctions;
             let now_ms = std::time::SystemTime::now()
@@ -54,14 +54,9 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
         },
         set_open: |mailbox, open| mailbox.sanctions.open = open,
         submit: |mailbox, commands, action, _| {
-            if action == 1 {
-                mailbox.sanctions.open = false;
-                return;
+            if action == 0 {
+                submit(mailbox, commands);
             }
-            if action != 0 {
-                return;
-            }
-            submit(mailbox, commands);
         },
     }
 }

@@ -28,6 +28,10 @@ use view::project;
 pub(super) fn species_name(key: &str) -> Option<&'static str> {
     catalogue::species(key).map(|species| species.name)
 }
+/// The key and the name of every creature that can be hunted.
+pub(super) fn species_names() -> impl Iterator<Item = (&'static str, &'static str)> {
+    catalogue::creatures()
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Kind {
     Close,
