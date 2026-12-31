@@ -233,6 +233,7 @@ impl PlayView {
         tile: TileCoord,
         link: &PlayLink,
     ) -> Result<(), oteryn_renderer::BatchError> {
+        self.drop_replaced_cursor_spell(link);
         if !self.hireling_pick(tile, link) && !self.use_with_click(tile, link) {
             self.click(tile)?;
         }

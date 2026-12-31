@@ -470,6 +470,7 @@ impl PlayView {
         if self.gameplay_input_blocked(link) {
             return true;
         }
+        self.drop_replaced_cursor_spell(link);
         if scheme == crate::play::MouseScheme::LeftSmart
             && (self.hireling_pick(tile, link)
                 || self.use_with_click(tile, link)
@@ -596,13 +597,13 @@ impl PlayView {
         else {
             return false;
         };
-        let Some(item) = ground_handle(binding).map(|handle| {
-            oteryn_client_ui::inventory::movement::DragItem {
+        let Some(item) =
+            ground_handle(binding).map(|handle| oteryn_client_ui::inventory::movement::DragItem {
                 equipped: false,
                 handle,
                 count: binding.quantity(),
-            }
-        }) else {
+            })
+        else {
             return false;
         };
         if self.gameplay_input_blocked(link)

@@ -390,3 +390,47 @@ fn a_gesture_of_the_old_world_does_nothing_in_the_next_one() -> Result<(), Batch
     assert_eq!(view.touch.direction, None);
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn a_tap_on_an_npc_casts_the_aimed_spell() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::{CombatCommand, PlayCommand};
+    // A plain tap, and a tap with the Use button on.
+    for mode in [None, Some(3)] {
+        let mut view = view()?.with_entities(vec![WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            kind: oteryn_session::EntityKind::Npc,
+            entity: EntityRef {
+                identity: [3; 16],
+                generation: 7,
+            },
+            position: ActorPosition {
+                x: 101,
+                y: 200,
+                floor: 0,
+            },
+            detail: oteryn_session::EntityDetail::Actor {
+                direction: StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        }])?;
+        let (link, mut commands, outbox) = play_channel();
+        outbox.world_context_initialize(true, true);
+        view.touch.mode = mode;
+        view.cursor_spell = Some(std::num::NonZeroU32::MIN);
+        let [x, y] = view.scene().view().tile_to_screen(TileCoord::new(101, 200));
+        let at = [f64::from(x) + 2.0, f64::from(y) + 2.0];
+        touch(&mut view, &link, 1, Phase::Started, at);
+        touch(&mut view, &link, 1, Phase::Ended, at);
+        view.tick(&link).map_err(|_| "play ended")?;
+        assert!(matches!(
+            commands.try_recv()?,
+            PlayCommand::Combat(CombatCommand::CastAt { position, .. })
+                if (position.x, position.y) == (101, 200)
+        ));
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
