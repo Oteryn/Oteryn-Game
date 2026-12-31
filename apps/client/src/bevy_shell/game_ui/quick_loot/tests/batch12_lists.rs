@@ -260,8 +260,16 @@ fn the_skip_list_and_the_gold_container_are_set_by_clicks() -> TestResult {
             .map_err(|error| format!("{error:?}"))?;
             live.server.accept(2, &saved)?;
             live.client.wait("the skipped item", |app| {
-                button_captioned(app, &format!("Remove {skipped} from skip")).is_some()
+                button_captioned(app, &skipped).is_some()
             })?;
+            for words in [
+                "Skipped loot: 1",
+                "Everything is looted except the items on this list.",
+                "Accepted loot: 0",
+                "Only the items on this list are looted.",
+            ] {
+                live.shows(words)?;
+            }
             let row = named(&mut live.client.app, "quick_loot.remove.skip.2002").ok_or("row")?;
             assert_eq!(
                 item_facts::pictures_in(&live.client.app, row),
