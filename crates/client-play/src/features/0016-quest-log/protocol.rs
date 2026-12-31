@@ -278,6 +278,7 @@ pub(in crate::play) fn reduce(
 ) {
     let panel = &mut mailbox.quest;
     for delta in deltas {
+        let shown = panel.journal_line().map(|line| line.quest_index);
         #[cfg(any(bevy_shell, test, feature = "test-support"))]
         let prior = matches!(&delta, QuestUpdate::Delta(_))
             .then(|| before_list(panel))
@@ -375,12 +376,14 @@ pub(in crate::play) fn reduce(
         if panel.tracker_selection.is_some() && panel.tracker_line().is_none() {
             panel.tracker_selection = None;
         }
-        let missions = panel
-            .journal_line()
-            .map_or(&[][..], |line| line.missions.as_slice());
-        if !missions
-            .iter()
-            .any(|m| Some(m.mission_index) == panel.mission)
+        let line = panel.journal_line();
+        // Mission numbers repeat in each quest: another quest starts at its first mission.
+        let moved = shown.is_some() && line.is_some_and(|line| Some(line.quest_index) != shown);
+        let missions = line.map_or(&[][..], |line| line.missions.as_slice());
+        if moved
+            || !missions
+                .iter()
+                .any(|m| Some(m.mission_index) == panel.mission)
         {
             panel.mission = missions.first().map(|m| m.mission_index);
         }

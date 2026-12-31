@@ -357,6 +357,8 @@ pub(crate) struct SpokenSpell {
     pub caster: oteryn_session::EntityRef,
     pub position: oteryn_session::ActorPosition,
     pub spell: u32,
+    /// The caster was a player in view when the words came.
+    pub player: bool,
 }
 
 /// The light and the projectile use one trajectory. A zero-length shot

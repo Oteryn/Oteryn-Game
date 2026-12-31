@@ -38,3 +38,24 @@ fn guild_composer_requires_live_membership() {
     super::replace_state(&mut panel, true, GuildRoomState::Absent);
     assert!(request(&mut panel, Mode::Guild, "").is_none());
 }
+
+#[test]
+fn the_message_of_the_day_follows_the_guild() {
+    let member = |motd: &str| GuildRoomState::Member {
+        guild_id: [1; 16],
+        rank: 1,
+        motd: motd.into(),
+    };
+    let mut panel = ChatPanel {
+        selected: true,
+        guild_selected: true,
+        guild: member("Welcome"),
+        guild_motd_notice: Some("Welcome".into()),
+        ..Default::default()
+    };
+    super::replace_state(&mut panel, true, member("Raid at eight"));
+    let shown = super::motd_notice_text(&panel).unwrap_or_default();
+    assert_eq!(shown, "Message of the Day: Raid at eight");
+    super::replace_state(&mut panel, true, member(""));
+    assert_eq!(super::motd_notice_text(&panel), None);
+}

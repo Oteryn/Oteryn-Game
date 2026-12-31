@@ -139,6 +139,8 @@ impl BattleListPreferences {
                     || (row.kind == EntityKind::Creature && self.creatures)
                     || (row.kind == EntityKind::Npc && !self.hide_npcs))
                     && health(row) <= self.max_health
+                    // The server still tells of an actor that has just died; nobody fights it.
+                    && (row.kind == EntityKind::Npc || health(row) > 0)
                     && (search.is_empty() || name(row).to_lowercase().contains(&search))
             })
             .copied()
@@ -205,9 +207,11 @@ impl BattleListsState {
 
 impl BattleListPreferences {
     pub fn needs_metadata(&self) -> bool {
-        !self.hidden_vocations.is_empty()
-            || self.vocation.is_some()
-            || self.guild != GuildFilter::Any
+        // A list without players has nobody whose vocation or guild matters.
+        self.players
+            && (!self.hidden_vocations.is_empty()
+                || self.vocation.is_some()
+                || self.guild != GuildFilter::Any)
     }
     pub fn rows_with_metadata(
         &self,

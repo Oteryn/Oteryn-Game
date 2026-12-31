@@ -33,4 +33,11 @@ fn midnight_and_white_light() {
         }),
         [255, 0, 0]
     );
+    assert_eq!(
+        ambient_rgb(WorldClock {
+            light_color: 216,
+            ..clock
+        }),
+        [0; 3]
+    );
 }

@@ -280,6 +280,36 @@ fn t012_spell_words_use_server_catalog_only_after_server_success()
     actor_without_cast.rebuild()?;
     assert_eq!(view.scene().sprites().instances(), actor_without_cast.scene().sprites().instances(), "only the actor remains");
 
+    #[cfg(bevy_shell)]
+    {
+        // The caster is gone before the words show: it stays another player's spell.
+        let heard = view.spells_heard();
+        outbox.push(vec![SessionEvent::Presentation(AppliedDelta {
+            server_sequence: 2,
+            base_revision: 1,
+            new_revision: 2,
+            value: vec![PresentationEvent {
+                decision_ordinal: 2,
+                emission_ordinal: 1,
+                kind: PresentationEventKind::SpellWords {
+                    caster: oteryn_session::EntityRef { identity: [1; 16], generation: 1 },
+                    position: ActorPosition { x: 0, y: 0, floor: 0 },
+                    spell: 19,
+                },
+            }],
+        })]);
+        assert!(view.tick(&link).is_ok());
+        assert_eq!(view.spells_heard(), heard + 1);
+        view.entities.clear();
+        assert!(view.spells_since(heard, &link).is_empty());
+        let mut prefs = view.preferences().clone();
+        prefs.game_window.other_spells = true;
+        view.set_preferences(prefs.clone())?;
+        assert_eq!(view.spells_since(heard, &link).len(), 1);
+        prefs.game_window.other_spells = false;
+        view.set_preferences(prefs)?;
+    }
+
     view.entities.clear();
     view.rebuild()?;
     outbox.spell_catalog_initialize(false, None)?;
