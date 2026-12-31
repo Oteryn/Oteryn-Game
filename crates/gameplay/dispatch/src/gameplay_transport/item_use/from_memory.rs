@@ -259,7 +259,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return refused(UseDisposition::Rejected);
             };
             if !requirements_met(&record.semantics.use_requirements, state.character_facts()) {
-                return refused(UseDisposition::RequirementNotMet);
+                return cues::unmet(&self.states.chat, &runtime, (actor, session), item)
+                    .unwrap_or_else(refused);
             }
             if let Effect::Food { seconds, .. } = effect
                 && eat_food(&mut state.clone(), *seconds, now).is_err()

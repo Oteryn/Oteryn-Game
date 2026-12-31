@@ -855,6 +855,23 @@ mod key_tests {
     }
 
     #[test]
+    fn a_held_key_opening_is_open_only_after_its_commit() {
+        for committed in [true, false] {
+            let mut doors = DoorBook::default();
+            doors.push(7, true, false, open_facts(), true, Some(4321), None, None);
+            doors.set_key_forms(Some([open_facts(); 2]));
+            doors.finish();
+            let (_, opening) =
+                doors.use_key_with_opening(7, 0, 4321, false, |_| KeyDoorOpeningDecision::Hold);
+            assert!(opening.is_some() && !doors.open_at(7));
+            if let Some(opening) = opening {
+                doors.settle_key_opening(opening, committed);
+            }
+            assert_eq!(doors.open_at(7), committed);
+        }
+    }
+
+    #[test]
     fn key_opened_door_can_close_then_open_without_the_key() {
         let mut doors = DoorBook::default();
         doors.push(7, true, false, open_facts(), true, Some(4321), None, None);

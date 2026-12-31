@@ -68,7 +68,6 @@ impl AdmissionOwners<'_, '_, '_> {
             })
         })()
         .ok_or(None)?;
-        let mut door = None;
         let turned = map_door::use_key_checked(
             &map.overlay,
             &map.facts,
@@ -77,10 +76,7 @@ impl AdmissionOwners<'_, '_, '_> {
             action,
             target,
             (
-                |pos| {
-                    door = Some(pos);
-                    map_door::doorway_occupied(&runtime, actor, actor_tile, pos)
-                },
+                |pos| map_door::doorway_occupied(&runtime, actor, actor_tile, pos),
                 || {
                     self.states.world_gate.lock().is_ok_and(|mut gate| {
                         gate.admit_use_with(actor, self.clock_origin.elapsed())
@@ -89,16 +85,14 @@ impl AdmissionOwners<'_, '_, '_> {
                 before_open,
             ),
         );
-        match (turned.0.disposition, turned.1.is_some(), door) {
-            (UseDisposition::Committed, true, Some(door)) => {
-                map_door::play_door_sound(&mut states, &runtime, actor, door, true);
-            }
+        if let Some(opening) = turned.1 {
+            map_door::play_key_opening(&mut states, &runtime, actor, &map.facts, opening);
+        }
+        if turned.0.disposition == UseDisposition::KeyMismatch {
             // key_door.lua:46.
-            (UseDisposition::KeyMismatch, ..) => self
-                .states
+            self.states
                 .chat
-                .push_system_feedback(command.game_session_id, "The key does not match."),
-            _ => {}
+                .push_system_feedback(command.game_session_id, "The key does not match.");
         }
         Ok(turned)
     }
