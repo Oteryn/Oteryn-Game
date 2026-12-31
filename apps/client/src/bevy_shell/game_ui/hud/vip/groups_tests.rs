@@ -85,7 +85,7 @@ fn vip_groups_add_rename_delete_use_the_existing_canonical_actions_without_optim
 #[test]
 fn vip_group_limit_is_told_before_the_name_is_asked() -> TestResult {
     let (mut app, mut commands, outbox) = super::super::tests::app()?;
-    let groups: Vec<_> = (1..=8)
+    let groups: Vec<_> = (4..=8)
         .map(|group| format!(r#"{{"group":{group},"name":"Group {group}"}}"#))
         .collect();
     let full = CONTACTS.replace(r#"{"group":1,"name":"Friends"}"#, &groups.join(","));
