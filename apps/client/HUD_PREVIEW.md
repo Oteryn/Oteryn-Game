@@ -50,6 +50,20 @@ F10 opens the live inspector. Select a widget and check its source file, line, g
 
 Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, unclipped glyphs and both states of a filter. Collapse and restore Battle List by clicking its scaled header control. Recheck after returning to the baseline. Record the commit, backend, resolution, zoom and reference revision with each result. Keep captures, local profiles, scratch files and credentials out of Git.
 
+## Read and change nodes of the running client
+
+A developer build with the `dev-remote` feature (it includes `live-ui`) answers Bevy Remote Protocol requests about its interface. It listens on 127.0.0.1 only, and only when OTERYN_DEV_REMOTE_PORT is set. It works in the preview and on the game screen of a signed-in client. It refuses everything on the login and character screens. Never put the feature into a build for players.
+
+```powershell
+$env:OTERYN_DEV_REMOTE_PORT = '15702'   # before starting the client and in the terminal with the script
+python -B "$tools/live_nodes.py" list Skills
+python -B "$tools/live_nodes.py" show Skills
+python -B "$tools/live_nodes.py" set Skills width 220px
+python -B "$tools/live_nodes.py" set Skills background "#40302080"
+```
+
+`list` prints entity number, Name, size in physical pixels and text. A target is an exact Name (every node with it) or an entity number. Fields are those of Node (`width`, `padding.left`, `padding` for all sides, `display`), and `background`, `border_color`, `text`, `text_color`, `font_size` and `visibility`. Values are `12px`, `50%`, `auto`, `#rrggbb`, `#rrggbbaa`, JSON or a word such as `None`. A change lasts until the client writes that field again or rebuilds the window, and nothing is saved: copy a value that looks right into the source or the preset. The components that can be read or changed are listed in `src/bevy_shell/dev_remote.rs`. Do not add EditableText or a type with account data there.
+
 ## Native PNG without replacing the running preview
 
 To verify recent Rust changes, use the ignored library test with the same asset and sidebar environment as the preview. From the repository root in PowerShell, choose a new absolute PNG path in an existing directory.

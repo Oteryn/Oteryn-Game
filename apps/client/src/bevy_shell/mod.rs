@@ -9,6 +9,8 @@ mod automation;
 mod click_harness;
 mod controls;
 mod creature_bars;
+#[cfg(feature = "dev-remote")]
+mod dev_remote;
 pub(crate) mod diagnostics;
 mod entry_footer;
 mod exit;
