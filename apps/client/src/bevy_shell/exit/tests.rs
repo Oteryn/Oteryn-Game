@@ -360,3 +360,42 @@ fn exit_dialog_uses_hud_skin_and_logout_keeps_application_open() -> TestResult {
     assert_eq!(exits(&mut app), 0);
     Ok(())
 }
+
+#[test]
+fn an_open_exit_question_follows_the_character_into_and_out_of_the_game() -> TestResult {
+    use crate::play::{PlayView, play_channel};
+    let (mut app, window) = app(true)?;
+    close(&mut app, window);
+    let offline = button(&mut app, true)?;
+    let (link, _commands, _outbox) = play_channel();
+    let view = PlayView::new(oteryn_renderer::TileCoord::new(0, 0), 0, &[])?;
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
+        owner.phase = Phase::Playing;
+    }
+    app.update();
+    let logout = app
+        .world_mut()
+        .query_filtered::<Entity, With<widgets::Logout>>()
+        .single(app.world())
+        .map_err(|_| "no Logout after entering the game")?;
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(logout));
+    assert!(app.world().get_entity(offline).is_err());
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.play = None;
+        owner.phase = Phase::Offline;
+    }
+    app.update();
+    let logouts = app
+        .world_mut()
+        .query_filtered::<Entity, With<widgets::Logout>>()
+        .iter(app.world())
+        .count();
+    assert_eq!(logouts, 0);
+    let exit = button(&mut app, true)?;
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(exit));
+    assert_eq!(exits(&mut app), 0);
+    Ok(())
+}

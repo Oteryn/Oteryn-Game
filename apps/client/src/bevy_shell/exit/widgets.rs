@@ -60,6 +60,17 @@ pub(super) fn project(
     replies: ReplyButtons,
     mut focus: ResMut<InputFocus>,
 ) {
+    let playing = owner.play.is_some() && owner.phase == crate::bevy_shell::owner::Phase::Playing;
+    let asked_for = Some((playing, owner.generation()));
+    // Entering or leaving the game changes the answers, so the question is asked anew.
+    if state.pending.is_some()
+        && state.rendered == state.pending
+        && state.asked_for != asked_for
+        && let Some(id) = state.next.checked_add(1)
+    {
+        state.next = id;
+        state.pending = Some(id);
+    }
     let mut root = None;
     for (entity, mut node) in &mut overlays {
         let display = if state.pending.is_some() {
@@ -82,10 +93,10 @@ pub(super) fn project(
         focus.clear();
     }
     state.rendered = state.pending;
+    state.asked_for = asked_for;
     let (Some(id), Some(root)) = (state.pending, root) else {
         return;
     };
-    let playing = owner.play.is_some() && owner.phase == crate::bevy_shell::owner::Phase::Playing;
     let pl = current() == Language::Pl;
     let panel = commands
         .spawn((
