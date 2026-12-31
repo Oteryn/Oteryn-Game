@@ -184,11 +184,13 @@ fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
                             31 * 25 + 1
                         );
                         if revision == 2 {
-                            view.click(TileCoord::new(added_position.x, added_position.y))?;
+                            // A plain click walks there and selects nothing on the ground.
+                            let tile = TileCoord::new(added_position.x, added_position.y);
+                            view.click(tile)?;
+                            assert!(view.scene().target().and_then(|t| t.item).is_none());
                             let item = view
                                 .scene()
-                                .target()
-                                .and_then(|target| target.item)
+                                .item_target_at(tile)
                                 .ok_or("live ground item was not selectable")?;
                             assert_eq!(item.definition(), 1);
                             assert_eq!(item.quantity(), 7);
@@ -204,6 +206,8 @@ fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
                             ));
                         } else {
                             assert_eq!(view.scene().target(), None);
+                            let tile = TileCoord::new(added_position.x, added_position.y);
+                            assert!(view.scene().item_target_at(tile).is_none());
                         }
                     }
                     drop(link);

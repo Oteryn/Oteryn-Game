@@ -608,12 +608,12 @@ fn reused_assets_draw_every_step_like_a_fresh_load() -> Result<(), Box<dyn std::
     ];
     assert!(!removed.items.is_empty());
     for (name, map) in &steps {
-        let world = World::resolve_with(&mut reused, map)?;
-        let fresh = World::resolve_with(&mut LiveAssets::open(&root)?, map)?;
+        let world = World::resolve_with(&mut reused, map, None)?;
+        let fresh = World::resolve_with(&mut LiveAssets::open(&root)?, map, None)?;
         assert!(world.tile_count() > 0, "{name}");
         assert_same_world(&world, &fresh, name)?;
         // A refused window must not disturb the next one.
-        assert!(World::resolve_with(&mut reused, &overfull).is_err());
+        assert!(World::resolve_with(&mut reused, &overfull, None).is_err());
     }
     Ok(())
 }
