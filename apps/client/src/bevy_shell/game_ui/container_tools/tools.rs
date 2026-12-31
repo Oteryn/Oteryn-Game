@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::game_ui::dialog::RememberScroll;
 pub(super) fn project_tools(
     mut commands: Commands,
     mut owner: NonSendMut<HostOwner>,
@@ -64,7 +65,7 @@ pub(super) fn project_tools(
                 Name::new(request.tool.title()),
                 bevy::ui_widgets::ScrollArea,
                 RememberScroll("container_tools", request.tool as u32),
-                crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+                crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
                 Node {
                     position_type: PositionType::Absolute,
                     left: percent(20.),

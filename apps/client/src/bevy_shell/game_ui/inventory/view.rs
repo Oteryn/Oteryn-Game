@@ -22,7 +22,7 @@ struct Snapshot {
     monk: bool,
     /// The soul points of the status widget's vitals and the inventory widget state.
     soul: Option<u32>,
-    widget: super::super::hud::EquipmentWidget,
+    widget: super::super::shared::EquipmentWidget,
     more: ItemExtras,
     /// Tibia Global's Manual Sort Mode: orange container titles, and drops name their slot.
     manual_sort: bool,
@@ -89,12 +89,12 @@ impl Panes<'_, '_> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn project(
     mut commands: Commands,
-    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     regions: Res<GameRegions>,
     mut ui: ResMut<InventoryUi>,
-    widget: Option<Res<super::super::hud::EquipmentWidget>>,
+    widget: Option<Res<super::super::shared::EquipmentWidget>>,
     mut previous: Local<ProjectionState>,
     roots: Query<Entity, With<Projection>>,
     mut cells: Query<(&Slot, &mut BorderColor)>,
@@ -401,7 +401,7 @@ fn known_item(
     now: &oteryn_client_ui::container_tree::ContainerPanel,
     before: Option<&oteryn_client_ui::container_tree::ContainerPanel>,
 ) -> Option<ItemEntry> {
-    carried_items(&play.link)
+    crate::bevy_shell::game_ui::shared::carried_items(&play.link)
         .into_iter()
         .chain(
             play.link
@@ -429,7 +429,7 @@ fn panel(commands: &mut Commands, skins: &Skins, parent: Entity, title: &str) ->
     let entity = commands
         .spawn((
             Projection,
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: percent(100.),
                 flex_direction: FlexDirection::Column,
@@ -509,7 +509,7 @@ fn widget_button(
     buttons: Query<&WidgetButton>,
     guard: super::super::modal::ModalGuard,
     owner: NonSend<HostOwner>,
-    widget: Option<ResMut<super::super::hud::EquipmentWidget>>,
+    widget: Option<ResMut<super::super::shared::EquipmentWidget>>,
 ) {
     if !guard.allows(event.entity) || owner.modal_active() {
         return;

@@ -48,7 +48,7 @@ pub(super) fn build(
     let grids = row(commands, root);
     commands.entity(grids).try_insert((
         ScrollArea,
-        crate::bevy_shell::game_ui::install::RememberScroll("trade", 2),
+        crate::bevy_shell::game_ui::dialog::RememberScroll("trade", 2),
         Node {
             max_height: px(240.),
             overflow: Overflow::scroll_y(),
@@ -132,7 +132,7 @@ pub(super) fn build(
     let details = commands
         .spawn((
             ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("trade", 0),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("trade", 0),
             Node {
                 width: percent(100.),
                 max_height: px(80.),
@@ -173,7 +173,7 @@ pub(super) fn build(
         let list = commands
             .spawn((
                 ScrollArea,
-                crate::bevy_shell::game_ui::install::RememberScroll("trade", 1),
+                crate::bevy_shell::game_ui::dialog::RememberScroll("trade", 1),
                 Node {
                     width: percent(100.),
                     max_height: px(120.),

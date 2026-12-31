@@ -32,7 +32,7 @@ pub(in crate::bevy_shell) struct NamedControls<'w, 's> {
     hierarchy: Hierarchy<'w, 's>,
     checked: Query<'w, 's, (Entity, &'static Name), With<bevy::ui::Checked>>,
     focus: Option<Res<'w, InputFocus>>,
-    full_options: Option<Res<'w, crate::bevy_shell::game_ui::options::Installed>>,
+    full_options: Option<Res<'w, crate::bevy_shell::game_ui::OptionsInstalled>>,
 }
 impl NamedControls<'_, '_> {
     pub(super) fn focus(&self) -> Option<Entity> {

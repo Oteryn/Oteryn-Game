@@ -53,7 +53,7 @@ fn container_tool_shortcuts_present_the_retained_tools() -> Result<(), Box<dyn s
             (crate::bevy_shell::ui::setup, super::super::setup).chain(),
         )
         .add_systems(Update, super::super::project);
-        install(&mut app);
+        super::super::install(&mut app);
         app.update();
         app.world_mut().non_send_mut::<HostOwner>().route_input(
             &[NormalizedInputEvent::Key {
@@ -103,8 +103,8 @@ fn container_tool_depot_button_hands_off_to_the_dedicated_depot_window()
         .insert_non_send(owner)
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
-    install_container_tools(&mut app);
-    depot::install(&mut app);
+    install(&mut app);
+    super::super::depot::install(&mut app);
     app.update();
     let launcher = app
         .world_mut()
@@ -217,7 +217,7 @@ fn exercise_sort(
         .init_asset::<Image>()
         .insert_non_send(owner)
         .add_systems(Startup, crate::bevy_shell::ui::setup);
-    install_container_tools(&mut app);
+    install(&mut app);
     app.update();
     if recursive != preference {
         let nested = app
@@ -329,7 +329,7 @@ fn use_manual_sort_mode_checkbox_in_the_sort_menu_toggles_the_session_mode()
             .init_asset::<Image>()
             .insert_non_send(owner)
             .add_systems(Startup, crate::bevy_shell::ui::setup);
-        install_container_tools(&mut app);
+        install(&mut app);
         app.update();
         let checkbox = |app: &mut App| {
             app.world_mut()
@@ -446,7 +446,7 @@ fn depot_search_find_item_sends_the_search_and_shows_where_it_is_stored()
         .init_asset::<Image>()
         .insert_non_send(owner)
         .add_systems(Startup, crate::bevy_shell::ui::setup);
-    install_container_tools(&mut app);
+    install(&mut app);
     app.update();
     let find = app
         .world_mut()

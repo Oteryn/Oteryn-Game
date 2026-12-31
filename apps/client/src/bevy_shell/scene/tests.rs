@@ -148,7 +148,7 @@ fn real_edge_labels_reuse_dense_projected_entities() -> TestResult {
         .enumerate()
     {
         let clip = if minimap {
-            super::super::game_ui::minimap::SIZE.as_vec2()
+            super::super::game_ui::shared::MINIMAP_SIZE.as_vec2()
         } else {
             Vec2::new(width as f32, height as f32)
         };
@@ -252,7 +252,7 @@ fn clipping_crops_both_uv_axes_without_changing_tint_order_or_dpi() -> TestResul
 #[test]
 fn minimap_labels_clip_to_their_own_target_and_discard_invisible_glyphs() -> TestResult {
     let atlas = AtlasImage::new(32, 1, 1, vec![255; 32 * 32 * 4])?;
-    let size = super::super::game_ui::minimap::SIZE.as_vec2();
+    let size = super::super::game_ui::shared::MINIMAP_SIZE.as_vec2();
     let viewport = QuadViewport {
         scale: 1.,
         size,

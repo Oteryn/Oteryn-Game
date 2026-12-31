@@ -27,7 +27,7 @@ pub(super) fn build(
         .id();
     let frame = commands
         .spawn((
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
             TabGroup {
                 order: 6,
                 modal: true,

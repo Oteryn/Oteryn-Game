@@ -57,7 +57,7 @@ pub(super) fn setup(
     mut commands: Commands,
     regions: Res<GameRegions>,
     skins: Res<Skins>,
-    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
     #[cfg(feature = "live-ui")] assets: Option<Res<AssetServer>>,
     #[cfg(feature = "live-ui")] catalog: Option<Res<crate::bevy_shell::ui::OptionalArt>>,
 ) {

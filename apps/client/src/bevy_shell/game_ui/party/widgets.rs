@@ -395,7 +395,7 @@ fn list(commands: &mut Commands, parent: Entity, role: u32, rows: f32) -> Entity
     let entity = commands
         .spawn((
             ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("party", role),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("party", role),
             Node {
                 width: percent(100.),
                 max_height: px(rows),

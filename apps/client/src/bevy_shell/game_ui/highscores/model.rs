@@ -127,7 +127,7 @@ pub(super) fn table_rows<'a>(
                 widgets::term(&row.vocation).to_owned(),
                 world_label(reply.world, worlds),
                 row.level.to_string(),
-                super::super::hud::grouped(row.value),
+                super::super::shared::grouped(row.value),
             ],
             color: if reply
                 .own_row

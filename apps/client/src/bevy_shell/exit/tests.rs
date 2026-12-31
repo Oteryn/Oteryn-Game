@@ -222,7 +222,7 @@ fn one_escape_cancels_quit_without_reaching_the_underlying_modal() -> TestResult
 
 #[test]
 fn confirmed_quit_releases_the_pending_selector_callback_without_a_server() -> TestResult {
-    use crate::bevy_shell::selection::SelectionBridge;
+    use crate::bevy_shell::selection_bridge::SelectionBridge;
     use crate::character_selection::SelectionAction;
     use oteryn_foundation::CancellationToken;
     use std::{

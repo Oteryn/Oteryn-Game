@@ -2,7 +2,6 @@ use super::*;
 mod destinations;
 mod pick;
 mod search;
-pub(in crate::bevy_shell) use pick::LootPick;
 pub(super) use pick::watch as watch_pick;
 pub(super) use search::project as filter_items;
 
@@ -125,7 +124,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Widgets {
     let panel = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(super::super::otui::QUICKLOOT[0]),
                 height: px(super::super::otui::QUICKLOOT[1]),
@@ -234,7 +233,7 @@ pub(super) fn render(
         .spawn((
             ChildOf(middle),
             ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("quick_loot", 1),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("quick_loot", 1),
             Node {
                 width: percent(100.),
                 min_height: px(0.),
@@ -467,7 +466,7 @@ fn scrolling(commands: &mut Commands, parent: Entity, name: &'static str, index:
             ChildOf(outer),
             Name::new(name),
             ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("quick_loot", index),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("quick_loot", index),
             Node {
                 width: percent(100.),
                 padding: UiRect {

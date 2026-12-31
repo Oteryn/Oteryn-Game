@@ -246,7 +246,7 @@ pub(super) fn render(
     let rows = commands
         .spawn((
             ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("cyclopedia", rows_key(tab, panel)),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("cyclopedia", rows_key(tab, panel)),
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),

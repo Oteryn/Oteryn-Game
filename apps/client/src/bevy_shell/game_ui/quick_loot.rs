@@ -2,6 +2,7 @@
 #[cfg(test)]
 mod tests;
 mod widgets;
+use super::loot_pick::{Key, LootPick};
 use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal, item_facts,
@@ -17,12 +18,6 @@ use oteryn_client_ui::quick_loot::{
     Action, Panel, QuickLootCategory as Category, QuickLootFilterMode as Mode,
     QuickLootRecipient as Recipient,
 };
-pub(in crate::bevy_shell) use widgets::LootPick;
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Key {
-    generation: u64,
-    revision: u64,
-}
 #[derive(Component, Clone)]
 struct Control {
     key: Key,

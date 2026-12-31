@@ -55,7 +55,7 @@ pub(super) fn install(app: &mut App) {
             Update,
             (
                 keyboard.before(super::project),
-                escape.after(crate::bevy_shell::input::route),
+                escape.after(crate::bevy_shell::input::RouteInput),
             ),
         )
         .add_systems(

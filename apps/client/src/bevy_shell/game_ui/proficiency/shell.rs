@@ -144,7 +144,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
         .spawn((
             Name::new("proficiency.window"),
             crate::bevy_shell::window_drag::DraggableDialog,
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(WINDOW.x),
                 height: px(WINDOW.y),

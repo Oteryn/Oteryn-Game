@@ -1,6 +1,6 @@
 //! Generation-bound Bevy presentation for existing logout and world-context owners.
 use super::{
-    game_ui::{item_details, party, rule_violation},
+    game_ui::{inspect_player, party_target, rule_violation_target},
     owner::{HostOwner, Phase},
 };
 use bevy::{
@@ -40,9 +40,9 @@ enum Content {
     ChannelSwitch,
     Context {
         menu: Option<Box<Menu>>,
-        party: Option<Box<party::Target>>,
+        party: Option<Box<party_target::Target>>,
         inspection: Option<oteryn_session::EntityRef>,
-        report: Option<Box<rule_violation::Target>>,
+        report: Option<Box<rule_violation_target::Target>>,
         trade: Option<oteryn_session::EntityRef>,
         browse: Option<(TileCoord, i16)>,
         marker: Option<Box<viewport_marker::Target>>,
@@ -241,7 +241,7 @@ impl HostOwner {
                     ..
                 },
                 Choice::Inspect,
-            ) => item_details::inspect_player(self, entity),
+            ) => inspect_player::inspect_player(self, entity),
             (
                 Content::Context {
                     trade: Some(target),
@@ -397,7 +397,7 @@ impl HostOwner {
                     ..
                 },
                 Choice::Invite,
-            ) => party::invite(self, &target),
+            ) => party_target::invite(self, &target),
             (Content::Context { party: Some(_), .. }, Choice::Party) => {
                 if self.modal_active() {
                     return false;
@@ -416,7 +416,7 @@ impl HostOwner {
                     ..
                 },
                 Choice::Report,
-            ) => rule_violation::open(self, &target),
+            ) => rule_violation_target::open(self, &target),
             (Content::Context { .. }, Choice::RotateItem) => {
                 if self.modal_active() {
                     return false;
@@ -584,7 +584,10 @@ pub(super) fn install(app: &mut App) {
     app.add_message::<bevy::window::WindowResized>()
         .add_systems(Startup, setup)
         .add_systems(PostUpdate, close_context_on_resize)
-        .add_systems(Update, (escape.after(super::input::route), project).chain())
+        .add_systems(
+            Update,
+            (escape.after(super::input::RouteInput), project).chain(),
+        )
         .add_systems(
             PostUpdate,
             (

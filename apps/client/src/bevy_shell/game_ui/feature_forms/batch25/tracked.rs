@@ -5,7 +5,7 @@ use crate::bevy_shell::{
     game_ui::{
         feature_forms::shown_lines,
         live_client_tests::batch17_script::{Answer, Played, fault},
-        prey::species_names,
+        species::species_names,
     },
 };
 use crate::play::FeatureForm;

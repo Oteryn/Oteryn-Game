@@ -228,3 +228,27 @@ fn a_slider_has_a_step_at_each_end_that_moves_it_by_one() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn the_captions_of_lists_and_sliders_stay_in_one_line() -> TestResult {
+    scenario(|| {
+        for page in ["Graphics", "Effects", "Sound", "Controls"] {
+            let page = format!("options.page.{page}");
+            let mut client = opened(&["options.advanced", page.as_str()])?;
+            let world = client.app.world_mut();
+            let captions: Vec<(String, f32)> = world
+                .query::<(&Text, &bevy::text::TextLayoutInfo, &InheritedVisibility)>()
+                .iter(world)
+                .filter(|(text, layout, shown)| {
+                    shown.get() && text.0.ends_with(':') && layout.size.y > 0.
+                })
+                .map(|(text, layout, _)| (text.0.clone(), layout.size.y))
+                .collect();
+            assert!(!captions.is_empty(), "{page}");
+            for (caption, height) in captions {
+                assert!(height <= 16., "{page}: {caption} is {height} high");
+            }
+        }
+        Ok(())
+    })
+}

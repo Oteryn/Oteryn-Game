@@ -47,7 +47,6 @@ mod icon_tests;
 mod item_drag_tests;
 mod menu;
 mod skin;
-pub(super) use editor::pressed_chord;
 #[cfg(test)]
 use menu::{Filled, menu_items};
 use menu::{close_menu, edit_click};
@@ -56,7 +55,7 @@ mod projection;
 pub(super) mod tests;
 
 use super::otui::action_style::{self, ICON_SIZE, SCROLL_SIZE, SLOT_GAP, SLOT_SIZE};
-pub(super) const ROW_SLOTS: usize = 50;
+use super::shared::ROW_SLOTS;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum ActionControl {

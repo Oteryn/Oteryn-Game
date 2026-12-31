@@ -1,7 +1,11 @@
 //! The states bar of the status widget: one 9x9 condition icon per active state (Tibia
 //! Global StatesBar), read from the admitted play link's confirmed view models.
-use super::{HostOwner, Skins, source};
+use super::{
+    super::condition_icon::{Icon, slot_key},
+    HostOwner, Skins, source,
+};
 use crate::bevy_shell::hints::Hint;
+use crate::play::PlayLink;
 use bevy::{picking::hover::Hovered, prelude::*};
 use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key};
 use std::time::Duration;
@@ -16,28 +20,6 @@ static TIMER_LABELS: std::sync::LazyLock<[TimerLabel; 6]> = std::sync::LazyLock:
     .unwrap_or_else(|error| unreachable!("Invalid effect timer labels: {error}"))
 });
 
-#[derive(Clone, PartialEq, Eq)]
-struct Icon {
-    key: String,
-    label: String,
-    count: usize,
-    capacity: Option<String>,
-    hidden_on_bar: bool,
-    cell: Option<u8>,
-}
-impl Icon {
-    fn new(key: &str, label: &str, count: usize) -> Self {
-        Self {
-            key: key.into(),
-            label: label.into(),
-            count,
-            capacity: None,
-            hidden_on_bar: false,
-            cell: state_cell(key),
-        }
-    }
-}
-
 // Only the rendered labels/counts are retained, never an independent gameplay state.
 #[derive(Component, Default)]
 pub(super) struct StatusRow(Vec<Icon>);
@@ -47,34 +29,6 @@ pub(super) struct HudConditions;
 
 /// The size of one condition icon.
 const ICON: f32 = 9.;
-/// The cell of a condition in the Tibia `player-state-flags` strip, by its player-state bit
-/// (Poison 1 -> 0 ... Feared 1048576 -> 20; the new mana shield, Agony and Powerless sit at
-/// 26-28), and the hunger cell 31. The taints pick their cell by level. The other conditions
-/// have no cell and show a glyph.
-fn state_cell(key: &str) -> Option<u8> {
-    Some(match key {
-        "Poison" => 0,
-        "Burning" => 1,
-        "Energy" => 2,
-        "Drunk" => 3,
-        "Paralysed" => 5,
-        "Haste" => 6,
-        "In Fight" => 7,
-        "Drowning" => 8,
-        "Freezing" => 9,
-        "Dazzled" => 10,
-        "Cursed" => 11,
-        "Bleeding" => 15,
-        "Intense Hex" => 17,
-        "Rooted" => 19,
-        "Feared" => 20,
-        "Mana Shield" => 26,
-        "Agony" => 27,
-        "Powerless" => 28,
-        "Hungry" => 31,
-        _ => return None,
-    })
-}
 /// The tooltip of a state, `Icons` in modules/gamelib/player.lua of the reference client.
 fn state_hint(icon: &Icon) -> String {
     match icon.key.as_str() {
@@ -107,42 +61,6 @@ fn state_hint(icon: &Icon) -> String {
         }
     }
     .to_owned()
-}
-/// The art slot key of a state: its `player-state-flags-<cell>` strip cell, else `condition-`
-/// and the lowercase key with every other character turned into a dash.
-fn slot_key(icon: &Icon) -> String {
-    if let Some(cell) = icon.cell {
-        return format!("player-state-flags-{cell}");
-    }
-    let slug: String = icon
-        .key
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    format!("condition-{}", slug.trim_matches('-'))
-}
-
-/// The art slot of a condition by its number in the server's catalogue.
-pub(in crate::bevy_shell::game_ui) fn condition_art(icon: u8) -> &'static str {
-    static SLOTS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-        (0..=27)
-            .map(|icon| {
-                let key = icon_key(icon);
-                slot_key(&Icon::new(key, key, 1))
-            })
-            .collect()
-    });
-    // The first one stands for a condition the client does not know.
-    SLOTS
-        .get(usize::from(icon))
-        .or_else(|| SLOTS.first())
-        .map_or("", String::as_str)
 }
 
 pub(super) fn setup(commands: &mut Commands, vitals: Entity, world: Entity) {
@@ -217,9 +135,13 @@ pub(super) fn project_live_feedback(
 ) {
     let actor = owner.play.as_ref().map(|play| {
         let now = time.elapsed();
+        let live = play.link.actor_live_state();
+        let shown = live.follow_target().is_some() || live.shield_capacity().is_some();
+        let pause = Duration::from_secs(if shown { 3 } else { 12 });
         if refreshed.is_none_or(|(generation, last)| {
-            generation != owner.generation() || now.saturating_sub(last) >= Duration::from_secs(2)
-        }) && play.link.refresh_actor_live_state()
+            generation != owner.generation() || now.saturating_sub(last) >= pause
+        }) && play.link.quiet_read()
+            && play.link.refresh_actor_live_state()
         {
             *refreshed = Some((owner.generation(), now));
         }
@@ -247,12 +169,67 @@ pub(super) fn project_live_feedback(
     }
 }
 
+#[derive(Clone, Copy)]
+enum Read {
+    Conditions,
+    Rest,
+    Battle,
+    Mechanics,
+}
+
+/// The server pushes none of these states, and each read takes the one line to the server for a
+/// round trip. A new session reads all of them; later they take turns.
+#[derive(Default)]
+pub(super) struct Reads {
+    last: Option<(u64, Duration)>,
+    turn: usize,
+    vitals: Option<(u32, u32)>,
+    changed: bool,
+}
+
+impl Reads {
+    const ALL: [Read; 4] = [Read::Conditions, Read::Rest, Read::Battle, Read::Mechanics];
+    /// Between two reads; each state is so read every ten seconds.
+    const TURN: Duration = Duration::from_millis(2_500);
+    /// Lost health or spent mana may come with a new condition, and one that ran out has to go:
+    /// the conditions are then read this soon.
+    const CHANGED: Duration = Duration::from_secs(1);
+
+    fn due(&mut self, generation: u64, now: Duration, link: &PlayLink, ran_out: bool) -> Vec<Read> {
+        let vitals = link.actor_vitals().map(|own| (own.health, own.mana));
+        if let (Some(old), Some(new)) = (self.vitals, vitals) {
+            self.changed |= new.0 < old.0 || new.1 < old.1;
+        }
+        self.vitals = vitals;
+        let Some((_, last)) = self.last.filter(|(session, _)| *session == generation) else {
+            self.last = Some((generation, now));
+            return Self::ALL.to_vec();
+        };
+        let waited = now.saturating_sub(last);
+        let changed = (self.changed || ran_out) && waited >= Self::CHANGED;
+        if !changed && waited < Self::TURN || !link.quiet_read() {
+            return Vec::new();
+        }
+        self.last = Some((generation, now));
+        self.changed = false;
+        if changed {
+            return vec![Read::Conditions];
+        }
+        self.turn += 1;
+        Self::ALL
+            .get(self.turn % Self::ALL.len())
+            .copied()
+            .into_iter()
+            .collect()
+    }
+}
+
 pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     time: Res<Time<Real>>,
-    mut refreshed: Local<Option<(u64, Duration)>>,
+    mut reads: Local<Reads>,
     mut rows: Query<(Entity, &mut StatusRow, &mut Node, Has<HudConditions>)>,
 ) {
     let mut next = Vec::new();
@@ -262,18 +239,26 @@ pub(super) fn project(
         let battle = play.link.battle_instinct_status_panel();
         let mechanics = play.link.mechanics_status_panel();
         let now = time.elapsed();
-        if (conditions.selected || rest.selected || battle.selected || mechanics.selected)
-            && refreshed.is_none_or(|(generation, last)| {
-                generation != owner.generation()
-                    || now.saturating_sub(last) >= Duration::from_secs(2)
-            })
-        {
+        if conditions.selected || rest.selected || battle.selected || mechanics.selected {
             // Each existing request method owns capability selection and its pending guard.
-            play.link.condition_status_request();
-            play.link.rest_status_request();
-            play.link.battle_instinct_status_request();
-            play.link.mechanics_status_request();
-            *refreshed = Some((owner.generation(), now));
+            let link = &play.link;
+            let ran_out = conditions.last_query.is_some_and(|asked| {
+                conditions.snapshot.iter().any(|status| {
+                    status.conditions.iter().any(|condition| {
+                        u64::try_from(condition.remaining_ms).is_ok_and(|left| {
+                            left > 0 && asked.elapsed() >= Duration::from_millis(left)
+                        })
+                    })
+                })
+            });
+            for read in reads.due(owner.generation(), now, link, ran_out) {
+                match read {
+                    Read::Conditions => link.condition_status_request(),
+                    Read::Rest => link.rest_status_request(),
+                    Read::Battle => link.battle_instinct_status_request(),
+                    Read::Mechanics => link.mechanics_status_request(),
+                }
+            }
         }
         if conditions.selected
             && conditions.error.is_none()
@@ -402,7 +387,7 @@ pub(super) fn project(
             });
         }
     } else {
-        *refreshed = None;
+        *reads = Reads::default();
     }
     for (entity, mut shown, mut node, hud) in &mut rows {
         let visible: Vec<_> = next

@@ -5,6 +5,7 @@ use super::{
     game_ui::modal::ModalGuard,
     gameplay_dialogs::Reply,
     login::LoginControl,
+    login_state::keeps_sign_in,
     owner::{HostOwner, Phase},
     selection::{PickerControl, PickerState},
     ui::{Control, toolbar::grid::ControlButton},
@@ -442,12 +443,6 @@ struct Controls<'w, 's> {
     screen: survey::Screen<'w, 's>,
     windows: Query<'w, 's, Entity, With<PrimaryWindow>>,
     keys: MessageWriter<'w, KeyboardInput>,
-}
-
-/// `OTERYN_SCENARIO_KEEP_SIGN_IN=1` lets a run use the profile's remembered sign-in, so repeated
-/// runs of the live tester need no browser. Off by default: qualification exercises OAuth.
-pub(super) fn keeps_sign_in() -> bool {
-    std::env::var_os("OTERYN_SCENARIO_KEEP_SIGN_IN").is_some_and(|value| value == "1")
 }
 
 /// Quick login restores the last Channel without the chooser, which may not be the requested one.

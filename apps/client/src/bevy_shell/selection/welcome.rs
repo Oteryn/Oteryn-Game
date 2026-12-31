@@ -38,7 +38,7 @@ pub(super) fn render(
     root: Entity,
     skin: &Skin,
     art: &EntryArt,
-    request: &bridge::SelectionRequest,
+    request: &selection_bridge::SelectionRequest,
     state: &PickerState,
     focus: &mut InputFocus,
 ) {

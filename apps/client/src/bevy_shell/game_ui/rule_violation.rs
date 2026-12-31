@@ -18,48 +18,7 @@ use bevy::{
 use oteryn_client_runtime::player_report as wire;
 use oteryn_client_ui::player_report::{Intent, Panel};
 use oteryn_client_ui_bevy as source;
-use oteryn_session::EntityRef;
 
-pub(in crate::bevy_shell) struct Target {
-    generation: u64,
-    entity: EntityRef,
-    name: String,
-}
-pub(in crate::bevy_shell) fn context(
-    owner: &HostOwner,
-    player: Option<(EntityRef, Option<String>)>,
-) -> Option<Target> {
-    let play = owner.play.as_ref()?;
-    if owner.phase != Phase::Playing
-        || owner.input_locked()
-        || play.view.gameplay_input_blocked(&play.link)
-        || !play.link.player_report_panel().selected
-    {
-        return None;
-    }
-    let (entity, name) = player?;
-    Some(Target {
-        generation: owner.generation(),
-        entity,
-        name: name?,
-    })
-}
-pub(in crate::bevy_shell) fn open(owner: &HostOwner, target: &Target) -> bool {
-    let Some(play) = &owner.play else {
-        return false;
-    };
-    if owner.phase != Phase::Playing
-        || owner.input_locked()
-        || owner.generation() != target.generation
-        || play.view.gameplay_input_blocked(&play.link)
-        || play.view.party_context_entity(target.entity)
-            != Some((target.entity, Some(target.name.clone())))
-    {
-        return false;
-    }
-    play.link.rule_violation_open(&target.name);
-    play.link.player_report_panel().open
-}
 fn reasons() -> impl ExactSizeIterator<Item = (u8, String)> {
     (0..=wire::MAX_REPORT_REASON).map(|id| {
         let mut panel = Panel::default();
@@ -122,7 +81,7 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_systems(
             Update,
-            (escape.after(crate::bevy_shell::input::route), project).chain(),
+            (escape.after(crate::bevy_shell::input::RouteInput), project).chain(),
         )
         .add_systems(PostUpdate, sync.after(bevy::text::EditableTextSystems));
 }
@@ -204,7 +163,7 @@ fn project(
         .id();
     let window = commands
         .spawn((
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(super::otui::RULEVIOLATION[0]),
                 height: px(super::otui::RULEVIOLATION[1]),

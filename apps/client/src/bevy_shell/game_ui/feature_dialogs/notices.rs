@@ -132,7 +132,7 @@ fn notice_panel(commands: &mut Commands, skins: &Skins, overlay: Entity, title: 
                 order: 3,
                 modal: true,
             },
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(500.),
                 max_width: percent(95.),

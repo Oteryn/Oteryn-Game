@@ -1,5 +1,6 @@
 //! A local marker editor bound to the exact viewed minimap coordinate.
 use super::*;
+use crate::bevy_shell::game_ui::shared::palette_color;
 use crate::play::feature_local_minimap::state::Marker;
 use bevy::ui::Checked;
 use bevy::{
@@ -105,7 +106,7 @@ fn project(
                 row_gap: px(8.),
                 ..default()
             },
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
         ))
         .id();
     let caption = commands

@@ -129,7 +129,7 @@ pub(super) fn build(
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
             Name::new("team_finder.window"),
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(753.),
                 height: px(543.),

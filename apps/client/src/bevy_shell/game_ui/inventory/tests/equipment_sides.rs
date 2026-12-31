@@ -37,7 +37,7 @@ fn check(armed: bool) -> TestResult {
     .init_asset::<Image>()
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<ButtonInput<MouseButton>>()
-    .init_resource::<super::super::super::hud::EquipmentWidget>()
+    .init_resource::<super::super::super::shared::EquipmentWidget>()
     .insert_non_send(host(link)?)
     .add_systems(
         Startup,

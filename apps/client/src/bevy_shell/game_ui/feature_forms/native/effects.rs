@@ -1,7 +1,7 @@
 //! What works on the character now: conditions, rest, Battle Instinct, party bonuses and potions.
 //! Each window is one table; the server's names and values stay as the session reads them.
 use super::*;
-use crate::bevy_shell::game_ui::hud::condition_art;
+use crate::bevy_shell::game_ui::condition_icon::condition_art;
 use oteryn_client_ui::{
     battle_instinct_status, condition_status, mechanics_status, party_effects, potion_durations,
     rest_status,

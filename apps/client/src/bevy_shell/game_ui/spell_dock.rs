@@ -3,7 +3,14 @@
 #[cfg(test)]
 mod batch28_dock;
 mod full;
-use super::{Sidebar, modal::ModalGuard, spell_art};
+use super::{
+    Sidebar,
+    modal::ModalGuard,
+    spell_art,
+    spell_dock_state::{
+        Browser, Card, Dock, Entry, Root, ask_vocation, level_allowed, matches_search,
+    },
+};
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};
 use crate::play::feature_0287_actor_spell_catalog::view::{SPELLBOOK_GROUPS, SPELLBOOK_VOCATIONS};
 use bevy::{
@@ -15,8 +22,6 @@ use bevy::{
 use oteryn_client_ui::localization::tr;
 use oteryn_client_ui_bevy as source;
 use oteryn_session::spell_catalog::SpellCatalogEntry;
-#[derive(Component)]
-pub(super) struct Root;
 #[derive(Component)]
 struct Search;
 #[derive(Component)]
@@ -37,43 +42,6 @@ enum Action {
 /// The controls that the player holds down. A repaint replaces them, and a click counts only when
 /// its press and its release meet the same control, so the repaint waits for the release.
 type Held<'w, 's> = Query<'w, 's, (), (With<Action>, With<bevy::ui::Pressed>)>;
-#[derive(Resource, Default)]
-pub(in crate::bevy_shell) struct Dock {
-    generation: Option<u64>,
-    pub(super) minimised: bool,
-    level_only: bool,
-    index: usize,
-    search: String,
-    last: Option<std::time::Instant>,
-    painted: Option<Card>,
-    expanded: Option<full::Browser>,
-}
-impl Dock {
-    pub(in crate::bevy_shell) fn toggle(&mut self, owner: &HostOwner) {
-        if self.generation == Some(owner.generation()) {
-            self.generation = None;
-            return;
-        }
-        if let Some(play) = &owner.play {
-            *self = Self {
-                generation: Some(owner.generation()),
-                ..default()
-            };
-            ask_vocation(&play.link);
-            let book = play.link.spellbook_state();
-            if book.selected && book.pending.is_none() && !book.open {
-                play.link.spellbook_request(book.filter, 0);
-            }
-        }
-    }
-}
-/// Both lists start with the spells of the player's own vocation.
-fn ask_vocation(link: &crate::play::PlayLink) {
-    let (vocation, pending) = link.own_hud_vocation();
-    if vocation.is_none() && !pending {
-        link.request_hud_stamina();
-    }
-}
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Dock>()
         .add_systems(Update, (project, full::project).chain())
@@ -112,11 +80,7 @@ fn activate(
         Action::More => {
             if let Some(play) = owner.play.as_ref() {
                 ask_vocation(&play.link);
-                dock.expanded = Some(full::Browser::new(
-                    dock.level_only,
-                    &dock.search,
-                    dock.index,
-                ));
+                dock.expanded = Some(Browser::new(dock.level_only, &dock.search, dock.index));
             }
         }
         Action::Journal => {
@@ -304,18 +268,6 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
 struct Body;
 /// The height of the list in the dock: four spells.
 const LISTED: f32 = 4. * 36.;
-/// A line of a spell list: the spell, its name, its words and its picture.
-type Entry = (u32, String, String, Option<u8>);
-#[derive(Clone, PartialEq, Default)]
-struct Card {
-    rows: Vec<Entry>,
-    title: String,
-    fields: Vec<(&'static str, String)>,
-    position: usize,
-    count: usize,
-    level_only: bool,
-    actor_level: Option<u32>,
-}
 fn spell_term(value: &'static str) -> &'static str {
     use oteryn_client_ui::localization::{Language, current};
     if current() != Language::Pl {
@@ -353,14 +305,6 @@ impl Card {
             *current = value;
         }
     }
-}
-fn matches_search(name: &str, words: &str, needle: &str) -> bool {
-    needle.is_empty()
-        || name.to_lowercase().contains(needle)
-        || words.to_lowercase().contains(needle)
-}
-fn level_allowed(level: u32, actor: Option<u32>, enabled: bool) -> bool {
-    !enabled || actor.is_none_or(|current| level <= current)
 }
 fn listed(entry: &SpellCatalogEntry) -> Entry {
     (
@@ -494,7 +438,7 @@ fn paint(c: &mut Commands, s: &Skins, assets: &AssetServer, parent: Entity, show
         36,
     );
     c.entity(list)
-        .try_insert((ScrollArea, super::install::RememberScroll("spell-dock", 0)));
+        .try_insert((ScrollArea, super::dialog::RememberScroll("spell-dock", 0)));
     if shown.rows.is_empty() {
         label(c, s, list, &shown.title);
     }

@@ -323,7 +323,7 @@ fn every_window_opened_into_a_full_column_shows_its_header() -> TestResult {
         let steps: [(&str, Open); 4] = [
             ("the spell list", |client| {
                 client.app.world_mut().resource_scope(
-                    |world, mut dock: Mut<crate::bevy_shell::game_ui::spell_dock::Dock>| {
+                    |world, mut dock: Mut<crate::bevy_shell::game_ui::spell_dock_state::Dock>| {
                         dock.toggle(world.non_send::<HostOwner>());
                     },
                 );

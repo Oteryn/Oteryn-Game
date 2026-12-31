@@ -5,7 +5,7 @@ pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skin: Res<Skins>,
-    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
     mut state: ResMut<State>,
     clock: Res<RerollClock>,
 ) {
@@ -85,7 +85,7 @@ pub(super) fn project(
         .spawn((
             Name::new("prey.frame"),
             crate::bevy_shell::window_drag::DraggableDialog,
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
             Node {
                 width: px(super::super::otui::PREY[0]),
                 height: px(super::super::otui::PREY[1]),
@@ -120,7 +120,7 @@ pub(super) fn project(
                 ..default()
             },
             bevy::ui_widgets::ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("prey", 0),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("prey", 0),
         ))
         .id();
     let footer = commands

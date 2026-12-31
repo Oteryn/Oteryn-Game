@@ -627,7 +627,7 @@ pub(super) fn project(
     mut indicators: Query<(&Indicator, &mut ImageNode)>,
     mut focus: ResMut<InputFocus>,
     mut shown: Local<bool>,
-    full_options: Option<Res<super::game_ui::options::Installed>>,
+    full_options: Option<Res<super::game_ui::OptionsInstalled>>,
 ) {
     let open = owner.draft().is_some() && full_options.is_none();
     if open != *shown {
@@ -698,7 +698,7 @@ pub(super) fn project(
 pub(super) fn keyboard(
     mut keys: MessageReader<bevy::input::keyboard::KeyboardInput>,
     mut owner: NonSendMut<HostOwner>,
-    full_options: Option<Res<super::game_ui::options::Installed>>,
+    full_options: Option<Res<super::game_ui::OptionsInstalled>>,
     modal: super::game_ui::modal::ModalGuard,
     dialogs: Query<Entity, With<Dialog>>,
 ) {

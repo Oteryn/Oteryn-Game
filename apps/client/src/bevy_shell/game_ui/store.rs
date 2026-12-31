@@ -14,7 +14,6 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
-pub(super) use art::product;
 use bevy::{
     input_focus::InputFocus, prelude::*, text::EditableText, ui::InteractionDisabled,
     ui_widgets::Activate,

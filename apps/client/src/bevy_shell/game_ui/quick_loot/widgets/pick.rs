@@ -1,31 +1,14 @@
 //! "Set" of a category as `quickloot.lua` runs it: the window gives way to the target cursor and
 //! the next left click names the container. Any other button and Escape give up.
 use super::*;
-use crate::bevy_shell::game_ui::inventory::ItemUnder;
+use crate::bevy_shell::game_ui::{
+    inventory::ItemUnder,
+    loot_pick::{Picking, Target},
+};
 use bevy::picking::{events::PointerClick, hover::HoverMap, pointer::PointerButton};
 use oteryn_session::ItemHandle;
 
 const INVALID: &str = "You can only select containers you carry in your inventory.";
-
-#[derive(Clone, Copy)]
-pub(super) struct Target {
-    pub key: Key,
-    pub kind: DestinationKind,
-    pub category: Option<Category>,
-    /// Below the row of the category, for an answer to the player.
-    pub notes: Entity,
-}
-struct Picking {
-    target: Target,
-    overlay: Entity,
-}
-#[derive(Resource, Default)]
-pub(in crate::bevy_shell) struct LootPick(Option<Picking>);
-impl LootPick {
-    pub(in crate::bevy_shell) fn active(&self) -> bool {
-        self.0.is_some()
-    }
-}
 
 /// Why the category may not get a container of its own now.
 fn refused(play: &crate::bevy_shell::owner::ActivePlay, target: Target) -> Option<&'static str> {

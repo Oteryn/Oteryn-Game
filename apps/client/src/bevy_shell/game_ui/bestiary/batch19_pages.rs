@@ -1,6 +1,6 @@
 //! The names and pictures of the creatures on every page of the Bestiary, over a real session.
 use super::*;
-use crate::bevy_shell::game_ui::{outfit::preview::Assets, prey::portraits::Portrait};
+use crate::bevy_shell::game_ui::{outfit_preview::Assets, portraits::Portrait};
 
 /// The number on the page, then the name, class and look type of the creature records under
 /// `content/`.

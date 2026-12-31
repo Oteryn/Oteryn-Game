@@ -32,7 +32,7 @@ pub(super) fn build(
                 order: 2,
                 modal: true,
             },
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
             Node {
                 width: px(785.),
                 height: px(637.),
@@ -273,7 +273,7 @@ fn scroll(commands: &mut Commands, parent: Entity, grow: bool, role: u32) -> Ent
             ScrollArea,
             BackgroundColor(Color::srgb_u8(44, 44, 43)),
             BorderColor::all(Color::srgb_u8(28, 28, 27)),
-            crate::bevy_shell::game_ui::install::RememberScroll("journal", role),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("journal", role),
             Node {
                 width: percent(100.),
                 min_height: px(0.),

@@ -1,6 +1,6 @@
 //! The frame of the window: its place in the corner of the map, the NPC on its podium with the
 //! name beside it, and the two buttons of the title line.
-use super::{super::outfit::preview::Assets as Artwork, *};
+use super::{super::outfit_preview::Assets as Artwork, *};
 use crate::bevy_shell::{
     game_ui::{
         parts::{HoverText, LocalPicture, local_over},

@@ -442,7 +442,7 @@ fn activate(
     event: On<Activate>,
     buttons: Query<&ControlButton>,
     mut prey_tracker: Option<ResMut<crate::bevy_shell::game_ui::PreyTracker>>,
-    mut spell_dock: Option<ResMut<crate::bevy_shell::game_ui::spell_dock::Dock>>,
+    mut spell_dock: Option<ResMut<crate::bevy_shell::game_ui::spell_dock_state::Dock>>,
     mut owner: NonSendMut<HostOwner>,
     modal: crate::bevy_shell::game_ui::modal::ModalGuard,
     windows: crate::bevy_shell::ui::window_layout::OpenWindows,

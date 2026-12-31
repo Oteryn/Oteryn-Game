@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 fn login_window(app: &mut App, [width, height]: [u32; 2]) -> bool {
     let world = app.world_mut();
     let dialog = world
-        .query_filtered::<&Node, With<login::LoginDialog>>()
+        .query_filtered::<&Node, With<game_ui::LoginDialog>>()
         .iter(world)
         .any(|node| node.display != Display::None);
     let window = Rect::new(0., 0., width as f32, height as f32);

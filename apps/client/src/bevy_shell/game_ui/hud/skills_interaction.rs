@@ -177,8 +177,8 @@ fn project(
     if let Some(full) = panel.complete {
         state.observe(now, full.experience, full.level, full.level_percent);
     }
-    if !offline {
-        play.link.poll_skill_progress(Duration::from_secs(1));
+    if !offline && play.link.quiet_read() {
+        play.link.poll_skill_progress(Duration::from_secs(5));
     }
     if !offline
         && (headers.iter().any(|header| header.get())

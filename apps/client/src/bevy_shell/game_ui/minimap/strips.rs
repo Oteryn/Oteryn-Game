@@ -90,7 +90,7 @@ fn floor_crop(floor: i16) -> Rect {
 }
 pub(super) fn update(
     owner: NonSend<HostOwner>,
-    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::preview_mode::Preview>>,
     mut parts: Query<(&Strip, &mut Node, &mut ImageNode)>,
 ) {
     let Some(play) = &owner.play else { return };

@@ -5,14 +5,15 @@ use front_page::{full as layer, png};
 mod chrome;
 use super::{
     game_ui::{
-        GameModal,
+        GameModal, LoginDialog,
         modal::ModalGuard,
         options::theme::{Drawn, Paint, Role, Theme},
     },
+    login_state,
     owner::HostOwner,
     ui::Skins,
 };
-use crate::native_login::{LoginForm, LoginSettings};
+use crate::native_login::LoginSettings;
 use bevy::{
     input_focus::{
         FocusCause, InputFocus,
@@ -24,7 +25,6 @@ use bevy::{
     ui_widgets::{Activate, TextInput},
 };
 use oteryn_client_ui_bevy as source;
-use std::path::PathBuf;
 mod bulletin;
 mod front_page;
 pub(super) mod help;
@@ -32,89 +32,8 @@ mod hero;
 mod launcher_wait;
 pub(in crate::bevy_shell) use hero::EntryArt;
 pub(in crate::bevy_shell) mod masthead;
-mod persistence;
 mod submission;
 
-pub(super) struct LoginState {
-    pub form: LoginForm,
-    pub bulletin: bulletin::State,
-    pub visible: bool,
-    /// Shows the developer connection fields; off by default.
-    pub advanced: bool,
-    pub(in crate::bevy_shell) launcher_needs_configuration: bool,
-    pub revision: u64,
-    path: Option<PathBuf>,
-    shown_settings: LoginSettings,
-    edited_fields: [bool; 6],
-    env_fallback: [bool; 6],
-    pending_submit: Option<submission::Pending>,
-    saving: Option<persistence::PendingSave>,
-}
-impl Default for LoginState {
-    fn default() -> Self {
-        Self {
-            form: LoginForm::new(LoginSettings::default()),
-            bulletin: Default::default(),
-            visible: false,
-            advanced: false,
-            launcher_needs_configuration: false,
-            revision: 0,
-            path: None,
-            shown_settings: LoginSettings::default(),
-            edited_fields: [false; 6],
-            env_fallback: [false; 6],
-            pending_submit: None,
-            saving: None,
-        }
-    }
-}
-impl LoginState {
-    pub fn load(&mut self, path: Option<PathBuf>, lookup: impl Fn(&str) -> Option<String>) {
-        let loaded = path
-            .as_ref()
-            .map_or_else(|| Ok(LoginSettings::default()), |p| LoginSettings::load(p));
-        let error = loaded.as_ref().err().cloned();
-        (self.shown_settings, self.env_fallback) =
-            loaded.unwrap_or_default().with_env_fields(lookup);
-        self.form = LoginForm::new(self.shown_settings.clone());
-        self.edited_fields.fill(false);
-        if let Some(error) = error {
-            self.form.feedback(error);
-        }
-        self.path = path;
-        self.revision = self.revision.saturating_add(1);
-    }
-    /// A client without a saved or supplied server signs in to the test server.
-    pub(super) fn use_test_server_when_unconfigured(&mut self) {
-        // A file that could not be read keeps its error, and is never replaced by defaults.
-        if self.form.settings != LoginSettings::default() || self.form.alert().is_some() {
-            return;
-        }
-        if let Some(settings) = LoginSettings::test_server() {
-            self.shown_settings = settings.clone();
-            self.form.settings = settings;
-            self.revision = self.revision.saturating_add(1);
-        }
-    }
-    fn record_edits(&mut self) {
-        // Once edited, a field belongs to this form until reload, even after a revert or failed save.
-        for ((edited, shown), current) in self
-            .edited_fields
-            .iter_mut()
-            .zip(self.shown_settings.values())
-            .zip(self.form.settings.values())
-        {
-            *edited |= shown != current;
-        }
-    }
-
-    pub fn show(&mut self) {
-        self.visible = true;
-        self.revision = self.revision.saturating_add(1);
-    }
-}
-#[derive(Component)]
-pub(super) struct LoginDialog;
 #[derive(Component)]
 pub(super) struct LoginProgress;
 /// The developer connection fields, shown only while Advanced is on.

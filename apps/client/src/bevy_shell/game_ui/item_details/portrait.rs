@@ -36,7 +36,7 @@ pub(super) fn spawn(
         .id();
     commands.entity(parent).add_children(&[image, status]);
 }
-type Artwork = super::super::outfit::preview::Assets;
+type Artwork = super::super::outfit_preview::Assets;
 type RenderTask = bevy_tasks::Task<(Option<Artwork>, Option<Image>)>;
 #[derive(Resource, Default)]
 pub(super) struct Cache {

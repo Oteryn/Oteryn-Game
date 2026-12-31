@@ -562,7 +562,7 @@ fn combined_menu_preserves_base_look_and_real_name_and_old_choices_cannot_replac
             .play
             .as_ref()
             .and_then(|play| play.view.party_context_target(tile));
-        let target = party::context(&owner, clicked).ok_or("party context")?;
+        let target = party_target::context(&owner, clicked).ok_or("party context")?;
         let mut menu = Menu::new(
             oteryn_client_runtime::world_interaction::Target::Creature(player().entity),
             true,

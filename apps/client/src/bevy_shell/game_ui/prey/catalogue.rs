@@ -1,25 +1,12 @@
 //! The list of every creature behind a specific pick: its names follow the typed letters, the
 //! chosen one is shown and the slot's Choose button sends it. The server checks the pick.
 use super::*;
-use crate::bevy_shell::game_ui::window_focus::KeepFocus;
+use crate::bevy_shell::game_ui::{
+    species::{SPECIES, species},
+    window_focus::KeepFocus,
+};
 use bevy::ui_widgets::Button;
 
-pub(super) struct Species {
-    pub key: &'static str,
-    pub name: &'static str,
-    pub object: bool,
-    pub look: u32,
-}
-const SPECIES: &[Species] = include!(concat!(env!("OUT_DIR"), "/prey_species.rs"));
-pub(super) fn species(key: &str) -> Option<&'static Species> {
-    SPECIES
-        .binary_search_by_key(&key, |s| s.key)
-        .ok()
-        .map(|i| &SPECIES[i])
-}
-pub(super) fn creatures() -> impl Iterator<Item = (&'static str, &'static str)> {
-    SPECIES.iter().map(|species| (species.key, species.name))
-}
 const MARK: Color = Color::srgb(0.345, 0.345, 0.345);
 #[derive(Component)]
 pub(super) struct Results {

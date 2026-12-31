@@ -6,7 +6,7 @@ mod interaction;
 use crate::play::feature_0274_loyalty_skills::view::{SkillsBar, SkillsNumbers};
 
 #[cfg(feature = "live-ui")]
-use crate::bevy_shell::hud_preview::Preview;
+use crate::bevy_shell::preview_mode::Preview;
 
 // Project local example data through the same skill preferences as server snapshots.
 // Never publish it to the play mailbox or alter an admitted character.
@@ -74,7 +74,10 @@ struct Track(usize);
 struct Fill(usize);
 #[derive(Component)]
 struct SkillIcon(usize);
-use crate::bevy_shell::game_ui::art::{LocalIcons, skill_icon};
+use crate::bevy_shell::game_ui::{
+    art::{LocalIcons, skill_icon},
+    shared::grouped,
+};
 fn skill_color(family: u8) -> Color {
     if family == 0 {
         Color::srgb_u8(255, 0, 0)
@@ -415,18 +418,6 @@ fn progress(commands: &mut Commands) -> (Entity, Entity) {
 }
 /// Tibia Global skill row height.
 const ROW_HEIGHT: f32 = 15.;
-/// Thousands separators, as the Tibia client shows experience.
-pub(in crate::bevy_shell::game_ui) fn grouped(value: u64) -> String {
-    let digits = value.to_string();
-    let mut out = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}
 // Queries combine the three node roles and three text roles without aliasing mutable access.
 #[allow(clippy::type_complexity)]
 fn project(

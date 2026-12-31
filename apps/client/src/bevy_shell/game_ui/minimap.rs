@@ -9,6 +9,7 @@ use super::{
         ui::{Skins, window_layout::Scaled},
     },
     GameRegions, art,
+    shared::{MINIMAP_SIZE as SIZE, MINIMAP_TARGET_SIZE as TARGET_SIZE},
 };
 use crate::bevy_shell::hints::Hint;
 use crate::scene::Scene;
@@ -20,22 +21,6 @@ use bevy::{
     ui::RelativeCursorPosition,
 };
 use oteryn_client_ui_bevy as source;
-pub(in crate::bevy_shell) const SIZE: UVec2 = {
-    use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX};
-    UVec2::new(COLUMNS * TILE_PX, ROWS * TILE_PX)
-};
-pub(in crate::bevy_shell) const TARGET_SIZE: UVec2 = UVec2::new(
-    SIZE.x,
-    Scene::MINIMAP_CAPTION_TOP + Scene::MINIMAP_CAPTION_MAX_HEIGHT,
-);
-// The sidebar atlas uses the builtin six-level RGB palette (r * 36 + g * 6 + b).
-pub(super) fn palette_color(index: u8) -> Color {
-    Color::srgb_u8(
-        (index / 36 % 6) * 51,
-        (index / 6 % 6) * 51,
-        (index % 6) * 51,
-    )
-}
 #[derive(Resource)]
 struct State {
     image: Handle<Image>,

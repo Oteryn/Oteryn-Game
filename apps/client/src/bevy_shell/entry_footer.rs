@@ -46,7 +46,7 @@ fn spawn(
     mut commands: Commands,
     roots: Query<Entity, With<LoginFooterParent>>,
     art: Option<Res<EntryArt>>,
-    picker: Query<Entity, With<super::selection::Picker>>,
+    picker: Query<Entity, With<super::game_ui::CharacterPicker>>,
     alerts: Query<Entity, With<super::login::LoginAlert>>,
 ) {
     if let (Ok(parent), Some(art)) = (roots.single(), art) {

@@ -71,7 +71,7 @@ fn typed_search_and_its_focus_survive_a_reply() -> Result {
 fn scrolls(app: &mut App) -> Vec<(&'static str, u32)> {
     let world = app.world_mut();
     world
-        .query::<&crate::bevy_shell::game_ui::install::RememberScroll>()
+        .query::<&crate::bevy_shell::game_ui::dialog::RememberScroll>()
         .iter(world)
         .map(|scroll| (scroll.0, scroll.1))
         .collect()

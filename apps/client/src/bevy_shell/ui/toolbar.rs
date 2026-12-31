@@ -114,7 +114,7 @@ pub(in crate::bevy_shell) fn open_toolbar(owner: &mut HostOwner, control: Contro
         Control::Market => crate::bevy_shell::game_ui::open_market(owner),
         Control::Party => crate::bevy_shell::game_ui::open_party(owner),
         Control::Quests => crate::bevy_shell::game_ui::open_quests(owner),
-        Control::UnjustifiedPoints => crate::bevy_shell::game_ui::unjustified_points::open(owner),
+        Control::UnjustifiedPoints => crate::bevy_shell::game_ui::open_unjustified_points(owner),
         Control::Spells => crate::bevy_shell::game_ui::open_spells(owner),
         Control::Panel("bestiary") => {
             if let Some(play) = &owner.play {

@@ -48,7 +48,7 @@ pub(super) fn build(
     let root = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(super::super::otui::STASH[0]),
                 height: px(super::super::otui::STASH[1]),
@@ -280,7 +280,7 @@ pub(super) fn build(
             .spawn((
                 ChildOf(frame),
                 ScrollArea,
-                crate::bevy_shell::game_ui::install::RememberScroll("stash", 0),
+                crate::bevy_shell::game_ui::dialog::RememberScroll("stash", 0),
                 Node {
                     flex_grow: 1.,
                     flex_basis: px(0.),
@@ -316,7 +316,7 @@ pub(super) fn build(
             let carried = commands
                 .spawn((
                     ScrollArea,
-                    crate::bevy_shell::game_ui::install::RememberScroll("stash", 1),
+                    crate::bevy_shell::game_ui::dialog::RememberScroll("stash", 1),
                     Node {
                         max_height: px(90.),
                         overflow: Overflow::scroll_y(),

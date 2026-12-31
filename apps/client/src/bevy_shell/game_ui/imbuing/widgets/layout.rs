@@ -1,5 +1,5 @@
 use super::*;
-use crate::bevy_shell::game_ui::bestiary::model::thousands;
+use crate::bevy_shell::game_ui::shared::thousands;
 use oteryn_client_runtime::imbuement_details::Material;
 
 /// The height of the window before an item is chosen.

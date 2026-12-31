@@ -19,7 +19,6 @@ mod kinds;
 mod objects;
 mod picker;
 use assign::{REFUSED, SAVED, add_to_multi, apply, toggle_multi};
-pub(in crate::bevy_shell::game_ui) use capture::chord as pressed_chord;
 #[cfg(test)]
 pub(super) use kinds::Panel;
 use kinds::{EditorKind, ShownFor, section};
@@ -194,7 +193,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         .id();
     let panel = commands
         .spawn((
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             TabGroup {
                 order: 5,
                 modal: true,

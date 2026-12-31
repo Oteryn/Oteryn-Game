@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    bevy_shell::owner::Phase,
     combat_input::PlayCommand,
     play::{PlayView, play_channel},
 };
@@ -445,7 +446,7 @@ fn actual_member_and_invitation_controls_send_exact_handles_without_optimistic_m
         let (mut app, mut commands, outbox) = app()?;
         let roles: Vec<_> = app
             .world_mut()
-            .query::<&crate::bevy_shell::game_ui::install::RememberScroll>()
+            .query::<&crate::bevy_shell::game_ui::dialog::RememberScroll>()
             .iter(app.world())
             .map(|key| (key.0, key.1))
             .collect();

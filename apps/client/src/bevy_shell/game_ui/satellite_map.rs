@@ -261,7 +261,7 @@ fn project(
                             height: px(state.scale as f32),
                             ..default()
                         },
-                        BackgroundColor(super::minimap::palette_color(color)),
+                        BackgroundColor(super::shared::palette_color(color)),
                     ))
                     .id();
                 commands.entity(canvas).add_child(cell);
@@ -336,7 +336,7 @@ pub(super) fn spawn_local_marker(
 pub(super) fn marker_icon(commands: &mut Commands, parent: Entity, id: u8) -> Option<Color> {
     const PIXEL: f32 = 2.;
     let icon = Marker::ICONS.get(usize::from(id))?;
-    let color = super::minimap::palette_color(icon.palette);
+    let color = super::shared::palette_color(icon.palette);
     let preview = commands
         .spawn((
             ChildOf(parent),

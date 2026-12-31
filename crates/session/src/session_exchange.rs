@@ -24,10 +24,8 @@ async fn write_guarded_frame<S: SessionStream, G>(
     sent: impl FnOnce(),
 ) -> Result<Result<(), FirstWriteDenied>, SessionError> {
     let mut sent = Some(sent);
-    let prefix = FrameLength::new(
-        u32::try_from(body.len()).map_err(|_| FoundationProtocolError::FrameTooLarge)?,
-    )?
-    .to_prefix();
+    let frame = crate::framing::encode_frame(body)?;
+    let bytes = frame.as_slice();
     let writer = &mut *stream;
     let written = poll_fn(move |cx| {
         // A pending transport accepted no bytes. Recheck on its next poll, without
@@ -36,7 +34,7 @@ async fn write_guarded_frame<S: SessionStream, G>(
             Ok(guard) => guard,
             Err(denied) => return Poll::Ready(Ok(Err(denied))),
         };
-        let written = ready!(Pin::new(&mut *writer).poll_write(cx, &prefix))?;
+        let written = ready!(Pin::new(&mut *writer).poll_write(cx, bytes))?;
         if written == 0 {
             return Poll::Ready(Err(io::Error::from(io::ErrorKind::WriteZero)));
         }
@@ -50,8 +48,9 @@ async fn write_guarded_frame<S: SessionStream, G>(
         Ok(written) => written,
         Err(denied) => return Ok(Err(denied)),
     };
-    stream.write_all(&prefix[written..]).await?;
-    stream.write_all(body).await?;
+    stream
+        .write_all(frame.get(written..).unwrap_or_default())
+        .await?;
     stream.flush().await?;
     Ok(Ok(()))
 }

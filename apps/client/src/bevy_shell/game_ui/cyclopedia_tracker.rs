@@ -18,6 +18,7 @@ use super::{
     },
     modal::ModalGuard,
     parts::{self, Picture, picture},
+    toggle_cyclopedia_tracker as toggle, tracker_layout_id as layout_id,
 };
 use crate::{
     bevy_shell::gameplay_dialogs::popup::context_caption as loc,
@@ -85,14 +86,6 @@ struct State {
     /// The session whose saved open tracker windows were reopened.
     restored: Option<u64>,
 }
-/// The saved-layout panel id of a tracker window.
-fn layout_id(boss: bool) -> &'static str {
-    if boss {
-        "bosstiary-tracker"
-    } else {
-        "bestiary-tracker"
-    }
-}
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_systems(Update, (project, hover));
@@ -136,33 +129,6 @@ pub(super) fn toggle_button(
         );
 }
 
-/// Opens or closes a tracker window and records it in the saved layout, so the next session
-/// reopens it.
-pub(in crate::bevy_shell) fn toggle(owner: &mut HostOwner, boss: bool) {
-    let Some(play) = &owner.play else {
-        return;
-    };
-    play.link.cyclopedia_tracker_widget_toggle(boss);
-    let panel = play.link.cyclopedia_tracker_panel();
-    let open = if boss {
-        panel.bosstiary_widget_open
-    } else {
-        panel.bestiary_widget_open
-    };
-    if owner.settings.preferences.panel_visible(layout_id(boss)) == open {
-        return;
-    }
-    let mut preferences = owner.settings.preferences.clone();
-    if open {
-        preferences.visible_panels.push(layout_id(boss).into());
-    } else {
-        preferences
-            .visible_panels
-            .retain(|id| id != layout_id(boss));
-    }
-    owner.settings.apply(preferences);
-}
-
 /// `Cyclopedia.sortTrackerData`; rows that compare equal keep the order of their keys.
 fn sort(rows: &mut [Row], order: TrackerOrder) {
     let share = |row: &Row| match row.goals[2] {
@@ -203,7 +169,7 @@ fn view(
     let mut name = |key: &str| {
         listed
             .remove(key)
-            .or_else(|| super::prey::species_name(key).map(str::to_owned))
+            .or_else(|| super::species::species_name(key).map(str::to_owned))
             .unwrap_or_else(|| title(&creature_name(key)))
     };
     let mut rows: Vec<Row> = tracker_rows(panel, boss)

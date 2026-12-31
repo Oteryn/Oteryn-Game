@@ -33,7 +33,7 @@ pub(super) fn install(app: &mut App) {
 
 // The chat tree is created at startup, before the sidebar skin may be available.
 fn channel_frame(
-    frame: Option<Res<super::super::analyser::ReportFrame>>,
+    frame: Option<Res<super::super::dialog::ReportFrame>>,
     mut panels: Query<&mut ImageNode, With<ChannelFrame>>,
 ) {
     let Some(frame) = frame else { return };

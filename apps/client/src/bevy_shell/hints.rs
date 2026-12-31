@@ -92,7 +92,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Startup, (cursor::setup, marks::setup))
         .add_systems(Startup, setup.after(super::ui::setup))
         .add_systems(Update, projection::track_inputs)
-        .add_systems(Update, lens_project.after(super::input::route))
+        .add_systems(Update, lens_project.after(super::input::RouteInput))
         .add_systems(
             PostUpdate,
             (

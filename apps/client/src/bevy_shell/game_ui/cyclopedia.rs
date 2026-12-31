@@ -364,7 +364,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Update, super::cyclopedia_frame::balances)
         .add_systems(
             Update,
-            super::cyclopedia_frame::escape.after(crate::bevy_shell::input::route),
+            super::cyclopedia_frame::escape.after(crate::bevy_shell::input::RouteInput),
         )
         .add_systems(PostUpdate, super::cyclopedia_navigation::strip_feedback)
         .init_resource::<State>()
@@ -603,7 +603,7 @@ fn perform(
     owner: &HostOwner,
     state: &mut State,
     control: Control,
-    widget: Option<&mut super::hud::EquipmentWidget>,
+    widget: Option<&mut super::shared::EquipmentWidget>,
 ) {
     if control.generation != owner.generation()
         || control.serial != state.serial
@@ -806,7 +806,7 @@ fn activate(
     controls: Query<&Control>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
-    mut widget: Option<ResMut<super::hud::EquipmentWidget>>,
+    mut widget: Option<ResMut<super::shared::EquipmentWidget>>,
     mut state: ResMut<State>,
 ) {
     if guard.allows(event.entity)

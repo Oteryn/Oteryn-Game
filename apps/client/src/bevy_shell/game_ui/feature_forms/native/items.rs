@@ -1,7 +1,7 @@
 //! Writing and posting an item, training with one, and the time left on one. The items are picked
 //! by name from what the character carries and from the objects around the character.
 use super::*;
-use crate::bevy_shell::game_ui::inventory::carried_items;
+use crate::bevy_shell::game_ui::shared::carried_items;
 use bevy::text::LineBreak;
 use oteryn_session::ItemEntry;
 use std::collections::{BTreeMap, BTreeSet};

@@ -97,7 +97,7 @@ pub(super) fn build(
         .spawn((
             Name::new("reward_wall.window"),
             crate::bevy_shell::window_drag::DraggableDialog,
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
             Node {
                 width: px(super::super::otui::REWARDWALL[0]),
                 height: px(super::super::otui::REWARDWALL[1]),
@@ -125,7 +125,7 @@ pub(super) fn build(
     let scroll = commands
         .spawn((
             ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("reward_wall", 0),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("reward_wall", 0),
             Node {
                 width: percent(100.),
                 flex_basis: px(0.),

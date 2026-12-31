@@ -27,7 +27,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
                 order: 5,
                 modal: true,
             },
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(if add { 359. } else { 285. }),
                 min_height: if add { px(115.) } else { Val::Auto },

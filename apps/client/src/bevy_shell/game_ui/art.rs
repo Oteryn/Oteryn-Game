@@ -3,23 +3,17 @@
 //! the same way as the shared skin files; until that image has loaded (or when the file is
 //! absent) the slot shows its short text fallback instead.
 use bevy::prelude::*;
-#[path = "condition_art.rs"]
 mod condition_art;
-#[path = "cyclo_glyphs.rs"]
 mod cyclo_glyphs;
-#[path = "local_icons.rs"]
 mod local_icons;
 pub(in crate::bevy_shell) use local_icons::{Icons as LocalIcons, MapStrips};
 pub(in crate::bevy_shell) fn skill_icon(icons: &LocalIcons, family: u8) -> Option<&Handle<Image>> {
     let name = oteryn_client_ui::skill_progress::SKILL_LABELS.get(usize::from(family))?;
     icons.get(name).map(|(handle, _)| handle)
 }
-#[path = "own_icons.rs"]
 mod own_icons;
 pub(super) use own_icons::mark as own_mark;
-#[path = "pixel_controls.rs"]
 pub(super) mod pixel_controls;
-#[path = "sidebar_glyphs.rs"]
 mod sidebar_glyphs;
 use oteryn_client_ui_bevy as source;
 

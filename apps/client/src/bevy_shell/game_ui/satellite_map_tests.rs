@@ -392,7 +392,7 @@ pub(in crate::bevy_shell::game_ui) fn assert_local_marker_shapes(app: &mut App) 
                 world.get::<BackgroundColor>(*child),
             ) && let (Val::Px(x), Val::Px(y)) = (node.left, node.top)
             {
-                assert_eq!(color.0, super::super::minimap::palette_color(palette));
+                assert_eq!(color.0, super::super::shared::palette_color(palette));
                 rows[(y / 2.) as usize] |= 8 >> (x / 2.) as usize;
             }
         }

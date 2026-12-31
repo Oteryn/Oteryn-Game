@@ -8,7 +8,7 @@ use bevy::{
         settings::{Backends, WgpuSettings},
     },
 };
-use bevy::{prelude::*, window::PrimaryWindow};
+use bevy::{camera::RenderTarget, prelude::*, window::PrimaryWindow};
 use std::{ffi::OsString, time::Duration};
 
 pub(super) fn plugins(smoke: bool, engine: oteryn_renderer::GraphicsEngine) -> PluginGroupBuilder {
@@ -209,13 +209,18 @@ pub(super) fn project_window(
     owner: NonSend<HostOwner>,
     mut window: Query<&mut Window, With<PrimaryWindow>>,
     mut scale: ResMut<UiScale>,
-    mut sampling: Query<&mut Msaa, With<Camera2d>>,
+    mut sampling: Query<(&mut Msaa, &RenderTarget), With<Camera2d>>,
     mut previous_display: Local<Option<(bool, u16)>>,
     mut previous_vsync: Local<Option<bool>>,
 ) {
     let samples = Msaa::from_samples(owner.settings.preferences.graphics.antialiasing.samples());
-    for mut msaa in &mut sampling {
-        msaa.set_if_neq(samples);
+    for (mut msaa, target) in &mut sampling {
+        // The map and the minimap are pictures of cells that lie side by side in one atlas. A
+        // smoothed edge reads the colour of the cell beside it: lines between the tiles.
+        msaa.set_if_neq(match target {
+            RenderTarget::Window(_) => samples,
+            _ => Msaa::Off,
+        });
     }
     if let Ok(mut window) = window.single_mut() {
         let graphics = owner.settings.preferences.graphics;

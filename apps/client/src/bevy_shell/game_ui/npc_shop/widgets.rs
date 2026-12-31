@@ -44,7 +44,7 @@ pub(super) fn build(
                 modal: false,
             },
             GlobalZIndex(60),
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skin.frame.clone()),
             window(
                 "npc",
                 Node {

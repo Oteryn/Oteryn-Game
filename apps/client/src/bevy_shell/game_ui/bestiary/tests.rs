@@ -339,12 +339,12 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     let looks: Vec<_> = {
         let world = app.world_mut();
         world
-            .query::<&crate::bevy_shell::game_ui::prey::portraits::Portrait>()
+            .query::<&crate::bevy_shell::game_ui::portraits::Portrait>()
             .iter(world)
             .copied()
             .collect()
     };
-    let portrait = crate::bevy_shell::game_ui::prey::portraits::Portrait::new(false, 226);
+    let portrait = crate::bevy_shell::game_ui::portraits::Portrait::new(false, 226);
     assert!(looks.contains(&portrait), "the frog in its colours");
     assert!(
         looks.contains(&portrait.shadow()),

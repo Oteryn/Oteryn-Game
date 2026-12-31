@@ -37,9 +37,6 @@ pub(in crate::bevy_shell) mod theme;
 mod transfer;
 mod widgets;
 
-#[derive(Resource)]
-pub(in crate::bevy_shell) struct Installed;
-
 #[derive(Resource, Default)]
 struct OptionsState {
     page: Page,
@@ -100,7 +97,7 @@ enum Control {
 pub(super) fn install(app: &mut App) {
     theme::install(app);
     app.add_systems(Update, widgets::graphics_status.after(projection::project));
-    app.insert_resource(Installed)
+    app.insert_resource(super::OptionsInstalled)
         .init_resource::<OptionsState>()
         .init_resource::<screenshots::FolderLaunch>()
         .add_systems(Startup, widgets::setup.after(super::super::ui::setup))

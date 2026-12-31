@@ -1,4 +1,5 @@
 //! The Bevy desktop host over the production client owners; `oteryn-client.exe` on Windows.
+mod account_bridge;
 mod account_services;
 mod app_build;
 mod audio;
@@ -26,12 +27,17 @@ mod hints;
 #[cfg(feature = "live-ui")]
 mod hud_preview;
 mod input;
+mod input_route;
 mod live_assets;
 mod local_art;
 mod login;
+mod login_state;
 pub(crate) mod maintenance;
 mod owner;
+mod owner_poll;
 mod pending_text;
+#[cfg(feature = "live-ui")]
+mod preview_mode;
 mod preview_selection;
 mod primary_button;
 #[cfg(test)]
@@ -40,6 +46,7 @@ mod render_settings;
 mod scene;
 mod screenshots;
 mod selection;
+mod selection_bridge;
 mod speech_bubbles;
 mod text_messages;
 mod ui;
@@ -48,11 +55,14 @@ mod updater;
 mod window_drag;
 mod window_surface;
 
+use app_build::build_app;
 #[cfg(test)]
 use app_build::smoke_exit;
-use app_build::{build_app, poll_owner};
-use bevy::{asset::AssetPlugin, image::ImagePlugin, prelude::*, window::PrimaryWindow};
+#[cfg(test)]
+use bevy::window::PrimaryWindow;
+use bevy::{asset::AssetPlugin, image::ImagePlugin, prelude::*};
 use owner::HostOwner;
+use owner_poll::poll_owner;
 use render_settings::project_window;
 use std::{ffi::OsString, path::PathBuf};
 

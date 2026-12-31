@@ -43,7 +43,7 @@ pub(super) fn build(
     let window = commands
         .spawn((
             Name::new("imbuing.window"),
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            crate::bevy_shell::game_ui::dialog::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(super::super::otui::IMBUING[0]),
                 max_width: percent(95.),
@@ -649,7 +649,7 @@ fn column(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
     let entity = commands
         .spawn((
             ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("imbuing", role),
+            crate::bevy_shell::game_ui::dialog::RememberScroll("imbuing", role),
             Node {
                 // One slot stands where the original has it; more of them grow to the left.
                 min_width: px(if role == 0 { 132. } else { 0. }),

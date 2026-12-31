@@ -7,7 +7,7 @@ use oteryn_client_ui::party::{ListSort, party::PartyListEntity};
 use std::collections::BTreeMap;
 #[derive(Resource, Default)]
 pub(super) struct Artwork {
-    pub(super) assets: Option<super::super::outfit::preview::Assets>,
+    pub(super) assets: Option<super::super::outfit_preview::Assets>,
     pub(super) attempted: bool,
 }
 impl Artwork {
@@ -19,7 +19,7 @@ impl Artwork {
         if !self.attempted {
             self.attempted = true;
             self.assets = std::env::var_os(crate::map::ASSET_DIR_ENV).and_then(|root| {
-                super::super::outfit::preview::Assets::load(std::path::Path::new(&root)).ok()
+                super::super::outfit_preview::Assets::load(std::path::Path::new(&root)).ok()
             });
         }
         let mut result = BTreeMap::new();

@@ -2,13 +2,11 @@
 use super::{HostOwner, OptionsDialog};
 use crate::{
     bevy_shell::{
-        game_ui::hud_panes::WidgetFrame,
+        game_ui::{CharacterPicker as Picker, LoginDialog, hud_panes::WidgetFrame},
         local_art::{
             LocalArt,
             skin::{FRAME, Original},
         },
-        login::LoginDialog,
-        selection::Picker,
     },
     play::InterfaceTheme,
 };
@@ -204,7 +202,7 @@ type ThemedFrames<'w, 's> = Query<
     ),
     (
         With<source::Frame>,
-        Without<crate::bevy_shell::game_ui::analyser::Selector>,
+        Without<crate::bevy_shell::game_ui::AnalyserSelector>,
     ),
 >;
 
@@ -448,10 +446,8 @@ mod tests {
     fn rgb(v: u32) -> Color {
         Color::srgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)
     }
-    impl Surface {
-        fn color(self, theme: InterfaceTheme) -> Color {
-            sheet::embedded().style(theme, self.role()).fill()
-        }
+    fn fill_of(surface: Surface, theme: InterfaceTheme) -> Color {
+        sheet::embedded().style(theme, surface.role()).fill()
     }
 
     #[test]
@@ -483,7 +479,7 @@ mod tests {
                 .get::<source::FramePalette>(scoped)
                 .ok_or("missing Oteryn palette")?
                 .fill,
-            Surface::Button.color(InterfaceTheme::Oteryn)
+            fill_of(Surface::Button, InterfaceTheme::Oteryn)
         );
         assert!(app.world().get::<source::FramePalette>(unrelated).is_none());
         let custom = *app
@@ -501,7 +497,7 @@ mod tests {
                 .get::<source::FramePalette>(scoped)
                 .ok_or("missing active swatch")?
                 .fill,
-            Surface::Selected.color(InterfaceTheme::Soft)
+            fill_of(Surface::Selected, InterfaceTheme::Soft)
         );
         app.world_mut()
             .non_send_mut::<HostOwner>()

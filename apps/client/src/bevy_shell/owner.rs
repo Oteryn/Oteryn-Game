@@ -97,10 +97,10 @@ pub(super) struct HostOwner {
     reconnect: reconnect::Schedule,
     pub status: String,
     pub(super) bulletin: crate::bulletin::Browser,
-    pub(super) login: super::login::LoginState,
-    pub(super) selection: super::selection::SelectionBridge,
+    pub(super) login: super::login_state::LoginState,
+    pub(super) selection: super::selection_bridge::SelectionBridge,
     selector: crate::character_selection::CharacterSelector,
-    pub(super) services: super::account_services::Services,
+    pub(super) services: super::account_bridge::Services,
     pub(super) dialogs: super::gameplay_dialogs::Dialogs,
     /// chsw: the target Channel's row, shown as the arrival line after the fresh admission.
     arrival: Option<oteryn_client_ui::channel_switch::ChannelRow>,
@@ -139,7 +139,7 @@ impl HostOwner {
     }
     pub fn new(path: Option<PathBuf>) -> Result<Self, Box<dyn std::error::Error>> {
         let client = ClientBootstrap::new()?.with_shared_frontend();
-        let (selection, selector) = super::selection::SelectionBridge::new();
+        let (selection, selector) = super::selection_bridge::SelectionBridge::new();
         Ok(Self {
             automation_trace: None,
             entry: Some(Reentry::new(client)),
@@ -168,7 +168,7 @@ impl HostOwner {
             login: Default::default(),
             selection,
             selector,
-            services: super::account_services::Services::new(),
+            services: super::account_bridge::Services::new(),
             dialogs: Default::default(),
             arrival: None,
             arrival_advice: String::new(),
@@ -215,7 +215,7 @@ impl HostOwner {
         self.settings.preferences.graphics.vsync = true;
         self.settings.preferences.classic_status_bars = true;
         self.settings.preferences.toolbar_order =
-            Some(super::hud_preview::COMPACT.map(str::to_owned).to_vec());
+            Some(super::preview_mode::COMPACT.map(str::to_owned).to_vec());
         // The reference window has 215 physical pixels per 176px sidebar.
         self.settings.preferences.interface_scale = std::env::var("OTERYN_PREVIEW_SCALE")
             .ok()
@@ -355,7 +355,7 @@ impl HostOwner {
         let explicit_character = if let Some(trace) = &self.automation_trace {
             // Qualification exercises OAuth and the ordinary Play button on each run.
             config.automation_trace = Some(trace.clone());
-            if !super::automation::keeps_sign_in() {
+            if !super::login_state::keeps_sign_in() {
                 config.device_sessions = Default::default();
             }
             false

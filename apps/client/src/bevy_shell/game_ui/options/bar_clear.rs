@@ -1,6 +1,6 @@
 //! Action Bars page: "Clear ... Action Bars: Bar 1 / Bar 2 / Bar 3" buttons per side.
 use super::*;
-use crate::bevy_shell::game_ui::actions::ROW_SLOTS;
+use crate::bevy_shell::game_ui::shared::ROW_SLOTS;
 use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
 use bevy::ui_widgets::Activate;
 

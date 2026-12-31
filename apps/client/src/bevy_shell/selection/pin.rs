@@ -1,5 +1,5 @@
 //! Pinned characters: the roster order, the pin control of a row and its tooltip.
-use super::bridge::SelectionRequest;
+use super::super::selection_bridge::SelectionRequest;
 use super::*;
 use crate::play::ReferencePreferences;
 use bevy::picking::events::{PointerEnter, PointerLeave};

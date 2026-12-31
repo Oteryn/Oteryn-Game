@@ -186,10 +186,10 @@ pub(in crate::bevy_shell) fn setup(
     let equipment = region(&mut commands);
     let containers = region(&mut commands);
     let trade_dock = region(&mut commands);
-    commands.entity(trade_dock).try_insert(trade::TradeDock);
+    commands.entity(trade_dock).try_insert(TradeDock);
     let battle = region(&mut commands);
     let party_dock = region(&mut commands);
-    commands.entity(party_dock).try_insert(party::PartyDock);
+    commands.entity(party_dock).try_insert(PartyDock);
     let skills = region(&mut commands);
     let vip = region(&mut commands);
     let analyzers = region(&mut commands);
@@ -246,7 +246,7 @@ pub(in crate::bevy_shell) fn setup(
         .as_deref()
         .and_then(|assets| viewport::panel_texture(assets, catalog.as_deref(), local.as_deref()))
         .unwrap_or_else(|| skins.frame.clone());
-    commands.insert_resource(super::analyser::ReportFrame(frame.clone()));
+    commands.insert_resource(super::dialog::ReportFrame(frame.clone()));
     commands.entity(extra).add_child(extra_widgets);
     commands.entity(right).add_children(&[panel, right_widgets]);
     commands

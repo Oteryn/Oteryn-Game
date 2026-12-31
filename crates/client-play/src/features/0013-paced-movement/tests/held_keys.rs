@@ -4,6 +4,8 @@ use super::{
     *,
 };
 
+use std::time::Instant;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 /// The player at (100, 200) on floor 7 with a forecast of `ms` for each of the eight directions.
@@ -117,5 +119,30 @@ fn a_creature_that_takes_the_predicted_tile_ends_the_predicted_step() -> TestRes
     })?;
     assert_eq!(view.own(), TileCoord::new(100, 200));
     assert!(view.walk_started().is_none());
+    Ok(())
+}
+
+/// The session sends one command at a time: a read nobody waits for goes only in the gap
+/// between a step's answer and the next step, never ahead of a step.
+#[test]
+fn a_background_read_never_goes_ahead_of_a_step() -> TestResult {
+    let (link, _commands, _) = crate::play::play_channel();
+    let mut view = standing([900; 8], &[])?;
+    view.hold_quiet_reads(&link, Instant::now());
+    assert!(link.quiet_read(), "a standing player holds a read back");
+    view.arrow(StepDir::East);
+    view.hold_quiet_reads(&link, Instant::now());
+    assert!(!link.quiet_read(), "ahead of the step the player asks for");
+    assert_eq!(view.send_step()?, Some(StepDir::East));
+    view.hold_quiet_reads(&link, Instant::now());
+    assert!(!link.quiet_read(), "while the step waits for its answer");
+    let mut moved = moved_to(101, 200, 7);
+    moved.step_wait_ms = 900;
+    view.apply(&moved)?;
+    let answered = Instant::now();
+    view.hold_quiet_reads(&link, answered);
+    assert!(link.quiet_read(), "right after the answer");
+    view.hold_quiet_reads(&link, answered + std::time::Duration::from_millis(700));
+    assert!(!link.quiet_read(), "just before the next step");
     Ok(())
 }

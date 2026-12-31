@@ -6,6 +6,7 @@ mod tests;
 mod widgets;
 use super::{
     super::{owner::HostOwner, ui::Skins},
+    TradeDock,
     modal::ModalGuard,
 };
 use crate::play::feature_0060_player_trade::view::{
@@ -16,9 +17,6 @@ use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::player_trade::{Intent, PlayerTradePanel};
 use oteryn_client_ui_bevy as source;
 
-/// Dedicated dock anchor; its children are exclusively owned by this module.
-#[derive(Component)]
-pub(super) struct TradeDock;
 #[derive(Component)]
 struct OfferSlot;
 #[derive(Clone, Copy, PartialEq, Eq)]

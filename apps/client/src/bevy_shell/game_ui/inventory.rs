@@ -265,7 +265,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(
             Update,
             (
-                actions::escape.after(crate::bevy_shell::input::route),
+                actions::escape.after(crate::bevy_shell::input::RouteInput),
                 dialogs::close_on_resize,
                 view::project,
             )
@@ -332,11 +332,13 @@ pub(super) fn current_drag_item(
     if play.link.server_modal_active() {
         return None;
     }
-    carried_items(&play.link).into_iter().find(|item| {
-        item.handle == source.item.handle
-            && item.item_definition_ref == source.item.item_definition_ref
-            && item.sub_type == source.item.sub_type
-    })
+    super::shared::carried_items(&play.link)
+        .into_iter()
+        .find(|item| {
+            item.handle == source.item.handle
+                && item.item_definition_ref == source.item.item_definition_ref
+                && item.sub_type == source.item.sub_type
+        })
 }
 
 /// The item of a slot, for a window that lets the player point at one.
@@ -372,31 +374,6 @@ pub(super) fn slot_showing(app: &mut App, handle: oteryn_session::ItemHandle) ->
                 && node.size().cmpgt(Vec2::ZERO).all())
             .then_some(entity)
         })
-}
-
-/// Every item this session carries: the backpack, its entries, equipment and open containers.
-pub(super) fn carried_items(link: &crate::play::PlayLink) -> Vec<ItemEntry> {
-    let inventory = link.inventory_panel();
-    let containers = link.container_panel();
-    inventory
-        .inventory
-        .iter()
-        .flat_map(|inventory| {
-            inventory
-                .main_backpack
-                .iter()
-                .chain(&inventory.entries)
-                .chain(inventory.equipment.iter().map(|equipped| &equipped.item))
-        })
-        .chain(
-            containers
-                .views
-                .iter()
-                .flat_map(|views| &views.views)
-                .flat_map(|view| &view.entries),
-        )
-        .copied()
-        .collect()
 }
 
 use super::super::controls::ContainerTool;
