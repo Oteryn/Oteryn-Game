@@ -3018,38 +3018,61 @@ impl DurabilityRoot {
     pub(crate) fn issue_overdue_background_semantic_pass(
         &self,
     ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> + Send + '_ {
+        self.issue_waiting_background_pass_at(std::panic::Location::caller(), false)
+    }
+
+    /// One pass of a World step that is due now and made of several passes, such as a raid wave.
+    /// Refused at any of them, the whole step starts again, so on a busy World it never ended:
+    /// a refused pass waits for the holder's next return. A foreground caller has one attempt.
+    #[track_caller]
+    pub(crate) fn issue_due_step_pass(
+        &self,
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> + Send + '_ {
         let caller = std::panic::Location::caller();
         async move {
-            let first =
-                Self::legacy_checkout(self.checkout_background_semantic_pass_at(caller, None));
-            let now = Instant::now();
-            if !matches!(first, Err(DurabilityError::RootNotReady))
-                || holder_wait_forbidden()
-                || !self.holder_priority.refused_too_long(caller, now)
-            {
-                if first.is_ok() {
-                    self.holder_priority.had_turn(caller);
-                }
-                return first;
+            if holder_queue::is_background() {
+                self.issue_waiting_background_pass_at(caller, true).await
+            } else {
+                self.try_issue_semantic_pass_at(caller)
             }
-            let end = now + foreground::OVERDUE_WAIT;
-            loop {
-                let mut returned = std::pin::pin!(self.recovery.readiness.notified());
-                returned.as_mut().enable();
-                self.holder_priority
-                    .claim_background_turn(Instant::now(), end);
-                let pass =
-                    Self::legacy_checkout(self.checkout_background_semantic_pass_at(caller, None));
-                if !matches!(pass, Err(DurabilityError::RootNotReady)) {
-                    self.holder_priority.had_turn(caller);
-                    return pass;
-                }
-                if tokio::time::timeout_at(TokioInstant::from_std(end), returned)
-                    .await
-                    .is_err()
-                {
-                    return pass;
-                }
+        }
+    }
+
+    /// `due`: the first refused attempt waits already.
+    async fn issue_waiting_background_pass_at(
+        &self,
+        caller: Site,
+        due: bool,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
+        let first =
+            Self::legacy_checkout(self.checkout_background_semantic_pass_at(caller, None));
+        let now = Instant::now();
+        if !matches!(first, Err(DurabilityError::RootNotReady))
+            || holder_wait_forbidden()
+            || !(due || self.holder_priority.refused_too_long(caller, now))
+        {
+            if first.is_ok() {
+                self.holder_priority.had_turn(caller);
+            }
+            return first;
+        }
+        let end = now + foreground::OVERDUE_WAIT;
+        loop {
+            let mut returned = std::pin::pin!(self.recovery.readiness.notified());
+            returned.as_mut().enable();
+            self.holder_priority
+                .claim_background_turn(Instant::now(), end);
+            let pass =
+                Self::legacy_checkout(self.checkout_background_semantic_pass_at(caller, None));
+            if !matches!(pass, Err(DurabilityError::RootNotReady)) {
+                self.holder_priority.had_turn(caller);
+                return pass;
+            }
+            if tokio::time::timeout_at(TokioInstant::from_std(end), returned)
+                .await
+                .is_err()
+            {
+                return pass;
             }
         }
     }

@@ -100,7 +100,8 @@ fn single_sound_preserves_source_and_identity_and_is_consumed_once() -> TestResu
             id: 101,
             source: PresentationSource::Own,
             ambient: false,
-            place: SoundPlace::Away { east: 8, south: 9 },
+            // The player's own sounds stay in the middle while he walks.
+            place: SoundPlace::Here,
         }]
     );
     play.events(vec![spatial])?;

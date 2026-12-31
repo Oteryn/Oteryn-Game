@@ -342,11 +342,37 @@ impl SessionItemView {
     /// Domain 9 carries at most 30 items, and a backpack of up to 26 slots with nine worn items
     /// holds more. It shows the first ones; the container view of the backpack shows them all.
     fn shown_inventory(mut inventory: InventoryItems) -> InventoryItems {
+        Self::drop_repeated(&mut inventory);
         let others = usize::from(inventory.main_backpack.is_some()) + inventory.equipment.len();
         inventory.entries.truncate(
             oteryn_protocol_oteryn::item_view::MAX_CHARACTER_INVENTORY_ITEMS.saturating_sub(others),
         );
         inventory
+    }
+
+    /// The wire refuses a picture that names one item or one slot twice, and a refused picture
+    /// ends the join of every later login. The repeated copy is left out and logged instead;
+    /// the stored item is not changed.
+    fn drop_repeated(inventory: &mut InventoryItems) {
+        let before = inventory.entries.len() + inventory.equipment.len();
+        let mut keys: std::collections::HashSet<ItemKey> = inventory
+            .main_backpack
+            .iter()
+            .map(|backpack| backpack.key)
+            .collect();
+        inventory.equipment.sort_by_key(|(slot, _)| *slot);
+        inventory.equipment.dedup_by_key(|(slot, _)| *slot);
+        inventory
+            .equipment
+            .retain(|(_, item)| keys.insert(item.key));
+        inventory.entries.retain(|item| keys.insert(item.key));
+        let left = inventory.entries.len() + inventory.equipment.len();
+        if left != before {
+            super::operator_event(&format!(
+                "event=item_view_repeated_item left_out={}",
+                before - left
+            ));
+        }
     }
 
     pub const fn equip_drop(&self) -> bool {

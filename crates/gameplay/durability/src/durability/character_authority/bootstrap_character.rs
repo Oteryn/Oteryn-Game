@@ -107,9 +107,12 @@ impl DurabilityRoot {
                 Some(_) => return Ok(Err(CharacterAuthorityError::Rejected)),
                 None => return Err(DurabilityError::Unavailable),
             }
-            // Independent prerequisite: current allowed Platform account security.
-            if !current_account_security_allows(&mut tx, &account, now).await? {
-                return Ok(Err(CharacterAuthorityError::Rejected));
+            // Independent prerequisite: current allowed Platform account security. Evidence
+            // that went stale while this pass waited is no answer: the operation is asked again.
+            match account_security(&mut tx, &account, now).await? {
+                Security::Allowed => {}
+                Security::Refused => return Ok(Err(CharacterAuthorityError::Rejected)),
+                Security::Unknown => return Err(DurabilityError::Unavailable),
             }
             // A new name only: a committed bootstrap was answered above.
             if crate::domain::character_name_policy::check_new_name(requested.requested_name()).is_err() {

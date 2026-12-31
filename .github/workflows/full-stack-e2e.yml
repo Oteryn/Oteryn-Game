@@ -194,7 +194,10 @@ jobs:
           context: game
           file: game/deploy/oracle/game.Dockerfile
           target: runtime
-          build-args: GAME_SOURCE_SHA=${{ github.sha }}
+          # The runner has four CPUs; the swap above covers the memory of four parallel code units.
+          build-args: |
+            GAME_SOURCE_SHA=${{ github.sha }}
+            GAME_BUILD_JOBS=4
           tags: oteryn-full-stack-game:${{ github.sha }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}

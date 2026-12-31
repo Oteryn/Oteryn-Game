@@ -147,7 +147,10 @@ impl HostOwner {
         if close {
             self.settings.open = false;
         } else {
+            // The window stays open and says how the save went.
+            let said = std::mem::take(&mut self.settings.feedback);
             self.begin_options_draft();
+            self.settings.feedback = said;
         }
     }
     pub(super) fn rebase_transferred_preferences(&mut self) {

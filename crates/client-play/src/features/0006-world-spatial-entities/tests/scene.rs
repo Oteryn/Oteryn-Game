@@ -518,6 +518,8 @@ fn item_icons_reuse_loaded_assets_and_packed_cells() -> Result<(), Box<dyn std::
         count: 3.try_into()?,
         sub_type: 0,
     };
+    // The first picture of the map opens the cells, before any window asks for an icon.
+    scene.cache.open(&scene.world);
     let before = scene.cache.counts();
     scene.prepare_item_icons(std::iter::once(&item))?;
     assert!(scene.item_icon(&item).is_some());
