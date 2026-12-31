@@ -392,6 +392,7 @@ impl PlayView {
                 if motion.step_duration_ms == 0 {
                     self.prewalk = None;
                     self.walk = None;
+                    self.drop_walks_of_the_old_place();
                     self.place(own.entity.position);
                 } else if !was_prewalk
                     && before.1 == self.floor

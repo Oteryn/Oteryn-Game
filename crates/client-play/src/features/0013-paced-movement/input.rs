@@ -129,7 +129,7 @@ impl PlayView {
     /// the server forecasts none and an object does. The forecast is as old as the player's last
     /// step, so a creature that came since closes a way it still shows. Raised items under the
     /// player may let it climb.
-    fn step_blocked(&self, direction: StepDir) -> bool {
+    pub(in crate::play) fn step_blocked(&self, direction: StepDir) -> bool {
         let Some(own) = self.own_forecast() else {
             return false;
         };
@@ -160,9 +160,9 @@ impl PlayView {
         })
     }
 
-    /// The arrow-key step to send now. Ground clicks use server target walking.
-    pub fn next_step(&mut self) -> Option<StepDir> {
-        if self.in_flight
+    /// Whether the last step, its answer or a lock still holds the next one.
+    pub(in crate::play) fn step_waits(&self) -> bool {
+        self.in_flight
             || self.steps.locked(Instant::now())
             || (self.appearances.iter().any(|entry| {
                 Some(entry.entity.entity.identity) == self.scene.own_identity()
@@ -170,7 +170,11 @@ impl PlayView {
             }) && self
                 .walk
                 .is_some_and(|(_, start)| start.elapsed() < self.steps.wait))
-        {
+    }
+
+    /// The arrow-key step to send now. Ground clicks use server target walking.
+    pub fn next_step(&mut self) -> Option<StepDir> {
+        if self.step_waits() {
             return None;
         }
         // A wall takes the key press without a turn or a message.
@@ -224,7 +228,8 @@ impl PlayView {
             // A step still waiting follows the keys held when it goes.
             if self.steps.wanted.is_some() {
                 self.steps.wanted = Some(direction);
-            } else if self.steps.held.repeats(Instant::now()) {
+            } else if !self.step_waits() && self.steps.held.repeats(Instant::now()) {
+                // Only a step that goes now: one that waited would go after the key is up.
                 self.arrow(direction);
             }
         }

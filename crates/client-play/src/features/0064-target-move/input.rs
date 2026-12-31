@@ -80,8 +80,15 @@ impl PlayView {
                 return !manual;
             }
             self.cancel_target_move_input(link);
-            // The step command cancels the server's route when keypad movement is routed.
+            // The step command cancels the server's route when keypad movement is routed. A key
+            // that sends no step has to stop the route itself.
             if keypad_diagonal {
+                let sends_no_step =
+                    oteryn_client_ui::diagonal_movement::keypad_step(event, true)
+                        .is_some_and(|direction| self.step_blocked(direction));
+                if !*repeat && (sends_no_step || self.steps.locked(Instant::now())) {
+                    link.send_target_move(TargetMoveIntent::Stop);
+                }
                 return false;
             }
             if !manual
@@ -197,6 +204,13 @@ impl PlayView {
         }
     }
 
+    /// A click made before the player was moved elsewhere on its floor does not walk it back.
+    pub(in crate::play) fn drop_walks_of_the_old_place(&mut self) {
+        self.steps.long_walk = None;
+        self.inputs
+            .retain(|input| !matches!(input, Input::TargetWalk(_)));
+    }
+
     pub(in crate::play) fn walk_to(&mut self, tile: TileCoord) {
         self.steps.wanted = None;
         self.steps.long_walk = None;
@@ -277,6 +291,8 @@ impl PlayView {
             }
             Next::NoWay => {
                 lock(&link.mailbox).target_walk.feedback = Some(tr!("No path to that tile"));
+                crate::play::feature_local_minimap::state::lock(&self.minimap).feedback =
+                    tr!("There is no way.").into();
             }
             Next::End => {}
         }

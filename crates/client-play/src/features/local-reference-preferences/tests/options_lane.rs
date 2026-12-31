@@ -301,3 +301,31 @@ fn binding_snapshots_and_chat_profiles_survive_the_same_settings_transfer()
     assert_eq!(restored.keybindings[id], "ALT+H");
     Ok(())
 }
+
+/// W and the up arrow are one direction: letting one of them go does not end the other.
+#[test]
+fn two_keys_of_one_direction_are_released_together() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
+    let mut settings = crate::play::SettingsState::new(None);
+    let mut prefs = settings.preferences.clone();
+    prefs.controls.movement = crate::play::MovementKeys::ArrowsAndWasd;
+    settings.apply(prefs);
+    let mut send = |code, state| {
+        settings.control_events_at(
+            &[NormalizedInputEvent::Key {
+                code,
+                modifiers: Modifiers::NONE,
+                state,
+                repeat: false,
+            }],
+            false,
+            std::time::Duration::ZERO,
+        )
+    };
+    let w = KeyCode::new(26)?;
+    assert_eq!(send(w, ButtonState::Pressed).len(), 1);
+    assert_eq!(send(KeyCode::ARROW_UP, ButtonState::Pressed).len(), 1);
+    assert!(send(KeyCode::ARROW_UP, ButtonState::Released).is_empty());
+    assert_eq!(send(w, ButtonState::Released).len(), 1);
+    Ok(())
+}

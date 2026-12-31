@@ -55,6 +55,8 @@ impl PlayView {
                 !matches!(input, crate::play::Input::TargetWalk(target)
                     if target.floor != position.floor)
             });
+        } else if self.own.x.abs_diff(position.x) > 1 || self.own.y.abs_diff(position.y) > 1 {
+            self.drop_walks_of_the_old_place();
         }
         if self.own != TileCoord::new(position.x, position.y) || self.floor != position.floor {
             self.walk = None;

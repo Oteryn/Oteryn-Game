@@ -136,6 +136,10 @@ impl ControlInput {
                     });
                     if *state == ButtonState::Released {
                         self.held.remove(code);
+                        // The other key of the same direction still holds it.
+                        if self.held.values().any(|(other, ..)| *other == mapped) {
+                            continue;
+                        }
                     } else {
                         if *repeat
                             && now.saturating_sub(last)

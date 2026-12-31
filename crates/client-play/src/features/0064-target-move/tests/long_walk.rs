@@ -112,6 +112,10 @@ fn a_refused_piece_tries_a_nearer_tile_then_another_way_then_ends() -> TestResul
         Some("No path to that tile")
     );
     assert!(walk.view.steps.long_walk.is_none());
+    let shown = crate::play::feature_local_minimap::state::lock(&walk.view.minimap)
+        .feedback
+        .clone();
+    assert_eq!(shown, "There is no way.");
     Ok(())
 }
 

@@ -148,3 +148,102 @@ fn a_background_read_never_goes_ahead_of_a_step() -> TestResult {
     assert!(!link.quiet_read(), "just before the next step");
     Ok(())
 }
+
+/// A key held through a step repeats when the step ends, and not at all when it is up by then.
+#[test]
+fn a_key_released_during_a_step_sends_no_further_step() -> TestResult {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
+    let key = |state| {
+        [NormalizedInputEvent::Key {
+            code: KeyCode::ARROW_RIGHT,
+            modifiers: Modifiers::NONE,
+            state,
+            repeat: false,
+        }]
+    };
+    for released in [true, false] {
+        let (link, mut commands, _) = crate::play::play_channel();
+        let mut view = standing([400; 8], &[])?;
+        assert!(view.walk_input(&link, &key(ButtonState::Pressed)));
+        view.pump_step(&link)?;
+        assert_eq!(
+            link.fixture_step_command(commands.try_recv()?),
+            Some(StepDir::East)
+        );
+        let mut moved = moved_to(101, 200, 7);
+        moved.step_wait_ms = 400;
+        view.apply(&moved)?;
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        view.pump_step(&link)?;
+        assert!(commands.try_recv().is_err(), "the step is still drawn");
+        if released {
+            view.observe_arrow_releases(&key(ButtonState::Released));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        view.pump_step(&link)?;
+        assert_eq!(commands.try_recv().is_err(), released);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_joystick_released_during_a_step_sends_no_further_step() -> TestResult {
+    use crate::play::feature_0233_touch_controls::state::{Layout, Phase};
+    let (link, mut commands, _) = crate::play::play_channel();
+    let mut view = standing([300; 8], &[])?;
+    let center = Layout::new(view.scene().view()).center;
+    view.touch_input(&link, 1, Phase::Started, center)?;
+    view.touch_input(&link, 1, Phase::Moved, [center[0] + 48., center[1]])?;
+    view.pump_touch_step(&link);
+    view.pump_step(&link)?;
+    assert_eq!(
+        link.fixture_step_command(commands.try_recv()?),
+        Some(StepDir::East)
+    );
+    let mut moved = moved_to(101, 200, 7);
+    moved.step_wait_ms = 300;
+    view.apply(&moved)?;
+    view.pump_touch_step(&link);
+    view.touch_input(&link, 1, Phase::Ended, center)?;
+    std::thread::sleep(std::time::Duration::from_millis(320));
+    view.pump_touch_step(&link);
+    view.pump_step(&link)?;
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+/// A click that waits is forgotten when the server puts the player elsewhere on its floor.
+#[test]
+fn a_teleport_drops_a_click_walk_that_waits() -> TestResult {
+    for (x, dropped) in [(101, false), (110, true)] {
+        let mut view = standing([300; 8], &[])?;
+        view.click(TileCoord::new(104, 200))?;
+        assert_eq!(view.inputs.len(), 1);
+        view.place(at(x, 200, 7));
+        assert_eq!(view.inputs.is_empty(), dropped, "moved to {x}");
+    }
+    Ok(())
+}
+
+/// A keypad diagonal that sends no step still ends the walk the server is on.
+#[test]
+fn a_blocked_diagonal_key_stops_the_route_of_the_server() -> TestResult {
+    use crate::combat_input::PlayCommand;
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
+    for (beside, stops) in [(at(99, 199, 7), true), (at(101, 201, 7), false)] {
+        let (link, mut commands, outbox) = crate::play::play_channel();
+        outbox.target_move_initialize(true);
+        outbox.diagonal_movement_initialize(true);
+        let mut view = standing([300; 8], &[actor(OLD, beside, 0)])?;
+        let northwest = [NormalizedInputEvent::Key {
+            code: KeyCode::new(95)?,
+            modifiers: Modifiers::NONE,
+            state: ButtonState::Pressed,
+            repeat: false,
+        }];
+        assert!(!view.target_move_input(&link, &northwest));
+        let stopped = matches!(commands.try_recv(), Ok(PlayCommand::ServerMechanic(_)));
+        assert_eq!(stopped, stops);
+    }
+    Ok(())
+}

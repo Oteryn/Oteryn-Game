@@ -99,8 +99,8 @@ impl PlayView {
             self.cancel_touch_controls();
             return;
         }
-        // Never buffer a held step: release before the next receipt stops immediately.
-        if !self.in_flight
+        // Never buffer a held step: a release before the next one is due stops immediately.
+        if !self.step_waits()
             && self.steps.wanted.is_none()
             && let Some(direction) = self.touch.next_direction(diagonals)
         {

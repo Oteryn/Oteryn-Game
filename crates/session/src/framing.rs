@@ -150,12 +150,6 @@ pub(super) fn frame_trace_enabled() -> bool {
             == Some(std::ffi::OsStr::new("1"))
 }
 
-/// `OTERYN_TRACE_MOTION` prints how long the server took to answer each command.
-pub(super) fn exchange_trace_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("OTERYN_TRACE_MOTION").is_some())
-}
-
 pub(super) fn trace_flushed_frame(generation: u64, bytes: usize, detail: std::fmt::Arguments<'_>) {
     if let Some(trace) = QUALIFICATION_FRAME_TRACE.get() {
         trace(generation, bytes, detail);
