@@ -37,8 +37,8 @@ pub mod slots;
 
 use actions::{Removal, Waiting, activate, order};
 pub(super) use controls::WindowAccess;
-pub(super) use controls::bind_tab;
 use controls::{BossFind, BossList, SLOT_LISTS};
+pub(super) use controls::{bind_tab, show_tab};
 use frame::Page;
 use model::{Boss, Model, Row};
 
