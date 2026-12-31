@@ -1,8 +1,7 @@
 //! Developer-only HUD with an in-process mailbox. No login, account or game server.
-use super::{
-    preview_mode::{COMPACT, Preview},
-    *,
-};
+#[cfg(test)]
+use super::preview_mode::COMPACT;
+use super::{preview_mode::Preview, *};
 #[cfg(test)]
 #[path = "hud_snapshot.rs"]
 mod snapshot;
