@@ -474,7 +474,7 @@ mod rodio_playback {
                 id: *cue_id,
                 source: PresentationSource::Global,
                 ambient: true,
-                place: play::SoundPlace::Here,
+                place: oteryn_client::play::SoundPlace::Here,
             })
         };
         let settings = AudioSettings::default();
