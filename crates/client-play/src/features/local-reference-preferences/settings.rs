@@ -205,6 +205,9 @@ pub struct ReferencePreferences {
     pub resource_hud: crate::play::ResourceHudOptions,
     #[serde(default = "default_boss_opacity")]
     pub boss_area_opacity: u8,
+    /// The size of the minimap's tiles, as `navigate_minimap` steps it.
+    #[serde(default = "default_minimap_zoom")]
+    pub minimap_zoom: i32,
     #[serde(default)]
     pub action_bar: ActionBarPreferences,
     #[serde(default)]
@@ -454,6 +457,7 @@ impl Default for ReferencePreferences {
             outfit_presets: Default::default(),
             miscellaneous: Default::default(),
             boss_area_opacity: default_boss_opacity(),
+            minimap_zoom: default_minimap_zoom(),
             graphics: GraphicsPreferences::default(),
             hud_layout: Default::default(),
             resource_hud: Default::default(),

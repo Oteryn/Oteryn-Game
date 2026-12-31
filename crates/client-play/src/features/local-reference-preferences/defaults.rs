@@ -83,6 +83,9 @@ pub(super) const PANEL_IDS: &[&str] = &[
 pub(super) fn default_boss_opacity() -> u8 {
     100
 }
+pub(super) fn default_minimap_zoom() -> i32 {
+    1
+}
 pub(super) fn default_opacity() -> [u8; 3] {
     [100; 3]
 }

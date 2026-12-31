@@ -215,6 +215,15 @@ impl PlayView {
         }
         self.rebuild()
     }
+    /// The size of the tiles that the player chose in an earlier session.
+    #[cfg(bevy_shell)]
+    pub fn set_minimap_zoom(&mut self, zoom: i32) -> Result<(), oteryn_renderer::BatchError> {
+        let before = std::mem::replace(&mut super::state::lock(&self.minimap).zoom, zoom);
+        if before == zoom {
+            return Ok(());
+        }
+        self.rebuild()
+    }
     /// The minimap does not follow the player's steps while the mouse drags it.
     #[cfg(bevy_shell)]
     pub fn set_minimap_dragging(&mut self, dragging: bool) {
@@ -284,20 +293,13 @@ impl PlayView {
 
     /// The own tile when the pixel is on the cross of the player. The cross covers many tiles
     /// of a map that is zoomed out, as a mark does.
-    fn own_cross(
-        &self,
-        map: &super::state::Minimap,
-        [x, y]: [i32; 2],
-    ) -> Option<(i32, i32, i16)> {
+    fn own_cross(&self, map: &super::state::Minimap, [x, y]: [i32; 2]) -> Option<(i32, i32, i16)> {
         let [left, top] = map.icon_pixel(self.own.x, self.own.y);
         let (dx, dy) = (x - left, y - top);
         let on_cross = ((-1..5).contains(&dx) && (1..3).contains(&dy))
             || ((1..3).contains(&dx) && (-1..5).contains(&dy));
-        (map.zoom > 1 && map.floor == self.floor && on_cross).then_some((
-            self.own.x,
-            self.own.y,
-            self.floor,
-        ))
+        (map.zoom > 1 && map.floor == self.floor && on_cross)
+            .then_some((self.own.x, self.own.y, self.floor))
     }
 
     /// The tile and the description of the mark drawn at this pixel. The tooltip, the menu and
@@ -325,9 +327,9 @@ impl PlayView {
         personal()
             .find(|(at, _)| {
                 at.2 == map.floor
-                    && map.whole_icon(at.0, at.1).is_some_and(|[left, top]| {
-                        PERSONAL_MARK.contains(&[x - left, y - top])
-                    })
+                    && map
+                        .whole_icon(at.0, at.1)
+                        .is_some_and(|[left, top]| PERSONAL_MARK.contains(&[x - left, y - top]))
             })
             .or_else(|| {
                 map.marker_at_pixel(x, y)

@@ -83,3 +83,18 @@ fn a_mark_made_and_changed_by_its_key_is_the_same_after_each_restart() -> Client
         open(&mut client, "den", "Flag")
     })
 }
+
+/// `uiminimap.lua:createFlagWindow` gives the window an Enter that does what its OK does.
+#[test]
+fn enter_in_the_text_saves_the_mark() -> ClientResult {
+    scenario(|| {
+        let root = tempfile::tempdir()?;
+        let mut client = started(root.path())?;
+        open(&mut client, "", "Tick")?;
+        client.option_type("the text of the mark", label, "cave")?;
+        client.press_chord("Enter")?;
+        client.wait("the closed window of the mark", |app| label(app).is_none())?;
+        assert_eq!(marks(&client)?, [(PLAYER, "cave".to_owned(), 0)]);
+        Ok(())
+    })
+}
