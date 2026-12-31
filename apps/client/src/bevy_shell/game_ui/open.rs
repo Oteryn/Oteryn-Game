@@ -1,5 +1,6 @@
 //! The calls that open or close a window from outside of it.
 use super::super::owner::HostOwner;
+use oteryn_client_ui::party_skull::Intent;
 pub(in crate::bevy_shell) fn open_quests(owner: &mut HostOwner) {
     if owner.input_locked() {
         return;

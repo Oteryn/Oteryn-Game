@@ -2,8 +2,8 @@
 #[cfg(feature = "live-ui")]
 use super::input::live_editor_key;
 use super::{
-    game_ui::{GameRegions, ItemPointerCapture, modal::ModalGuard, viewport::WorldViewport},
-    input::{ChatComposer, belongs_to_window, hits, route_keyboard, route_other},
+    game_ui::{GameRegions, modal::ModalGuard, viewport::WorldViewport},
+    input::{ChatComposer, belongs_to_window, hits, route_other},
     owner::HostOwner,
     primary_button::TakesEnter,
 };

@@ -1,5 +1,5 @@
 //! Retained admission news and calendar, independent of the connection form lifecycle.
-use super::*;
+use super::{login_state::Bulletin as State, *};
 use bevy::ui_widgets::ScrollArea;
 
 #[derive(Component)]

@@ -1,15 +1,8 @@
 //! Reuse the production winit normalizer; world pointers use the current physical viewport.
 pub(super) mod hits;
-use super::{
-    game_ui::{GameRegions, modal::ModalGuard, viewport::WorldViewport},
-    owner::HostOwner,
-    primary_button::TakesEnter,
-};
-use bevy::{prelude::*, winit::RawWinitWindowEvent};
-use oteryn_input_actions::{
-    NormalizedInputEvent, PointerCoordinate, PointerDelta, PointerMotion, PointerPosition,
-};
-use oteryn_input_platform::InputPlatformAdapter;
+use super::{game_ui::modal::ModalGuard, owner::HostOwner, primary_button::TakesEnter};
+use bevy::prelude::*;
+use oteryn_input_actions::NormalizedInputEvent;
 /// The systems that hand the input of a frame to the game; others order themselves against it.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub(in crate::bevy_shell) struct RouteInput;
@@ -151,7 +144,9 @@ pub(super) fn satellite_key(events: &[NormalizedInputEvent]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{game_ui::viewport::WorldViewport, input_route::map_pointer};
     use super::*;
+    use oteryn_input_actions::{PointerCoordinate, PointerPosition};
     #[test]
     fn stationary_cursor_is_remapped_after_viewport_changes()
     -> Result<(), Box<dyn std::error::Error>> {

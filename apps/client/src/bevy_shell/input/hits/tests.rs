@@ -2,6 +2,7 @@ use super::*;
 use crate::{
     bevy_shell::{
         game_ui::{GameRegions, WorldRegion, modal, viewport::WorldViewport},
+        input_route::{NativeInput, route},
         owner::{ActivePlay, HostOwner, Phase},
     },
     combat_input::PlayCommand,
@@ -66,7 +67,7 @@ fn fixture_with(
     let (w, h) = view.scene().view().viewport_px();
     owner.play = Some(ActivePlay { view, link });
     owner.phase = Phase::Playing;
-    let input = super::super::NativeInput {
+    let input = NativeInput {
         adapter: oteryn_input_platform::InputPlatformAdapter::new(),
         generation: Some(owner.generation()),
         physical_pointer: None,
@@ -79,7 +80,7 @@ fn fixture_with(
         .add_message::<RawWinitWindowEvent>()
         .insert_non_send(owner)
         .insert_non_send(input)
-        .add_systems(Update, super::super::route);
+        .add_systems(Update, route);
     modal::install(&mut app);
     crate::bevy_shell::game_ui::initialize_item_pointer_test_state(&mut app);
     let world = app.world_mut().spawn((WorldRegion, Node::default())).id();

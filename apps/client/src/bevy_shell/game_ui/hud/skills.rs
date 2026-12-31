@@ -74,7 +74,10 @@ struct Track(usize);
 struct Fill(usize);
 #[derive(Component)]
 struct SkillIcon(usize);
-use crate::bevy_shell::game_ui::art::{LocalIcons, skill_icon};
+use crate::bevy_shell::game_ui::{
+    art::{LocalIcons, skill_icon},
+    shared::grouped,
+};
 fn skill_color(family: u8) -> Color {
     if family == 0 {
         Color::srgb_u8(255, 0, 0)

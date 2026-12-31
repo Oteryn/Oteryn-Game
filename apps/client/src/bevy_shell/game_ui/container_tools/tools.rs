@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::game_ui::dialog::RememberScroll;
 pub(super) fn project_tools(
     mut commands: Commands,
     mut owner: NonSendMut<HostOwner>,

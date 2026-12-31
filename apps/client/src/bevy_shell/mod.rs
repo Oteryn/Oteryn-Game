@@ -58,7 +58,9 @@ mod window_surface;
 use app_build::build_app;
 #[cfg(test)]
 use app_build::smoke_exit;
-use bevy::{asset::AssetPlugin, image::ImagePlugin, prelude::*, window::PrimaryWindow};
+#[cfg(test)]
+use bevy::window::PrimaryWindow;
+use bevy::{asset::AssetPlugin, image::ImagePlugin, prelude::*};
 use owner::HostOwner;
 use owner_poll::poll_owner;
 use render_settings::project_window;

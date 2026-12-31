@@ -18,7 +18,6 @@ use bevy::{
 use oteryn_client_runtime::player_report as wire;
 use oteryn_client_ui::player_report::{Intent, Panel};
 use oteryn_client_ui_bevy as source;
-use oteryn_session::EntityRef;
 
 fn reasons() -> impl ExactSizeIterator<Item = (u8, String)> {
     (0..=wire::MAX_REPORT_REASON).map(|id| {

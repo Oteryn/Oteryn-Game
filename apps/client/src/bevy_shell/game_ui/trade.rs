@@ -6,6 +6,7 @@ mod tests;
 mod widgets;
 use super::{
     super::{owner::HostOwner, ui::Skins},
+    TradeDock,
     modal::ModalGuard,
 };
 use crate::play::feature_0060_player_trade::view::{

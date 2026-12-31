@@ -5,6 +5,7 @@ use super::{
     game_ui::modal::ModalGuard,
     gameplay_dialogs::Reply,
     login::LoginControl,
+    login_state::keeps_sign_in,
     owner::{HostOwner, Phase},
     selection::{PickerControl, PickerState},
     ui::{Control, toolbar::grid::ControlButton},

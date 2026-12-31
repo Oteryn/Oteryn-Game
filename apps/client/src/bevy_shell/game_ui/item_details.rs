@@ -1,10 +1,7 @@
 //! Source-shaped inspection over the retained capability-132 owner.
 mod portrait;
 mod widgets;
-use super::super::{
-    owner::{HostOwner, Phase},
-    ui::Skins,
-};
+use super::super::{owner::HostOwner, ui::Skins};
 use super::{GameModal, item_facts, modal::ModalGuard};
 use bevy::{clipboard::Clipboard, input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::inspection::{InspectedItem, Panel, Request};

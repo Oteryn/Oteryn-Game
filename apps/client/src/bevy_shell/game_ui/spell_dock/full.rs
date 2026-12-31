@@ -5,8 +5,7 @@ use crate::bevy_shell::game_ui::{
     parts::scrollbar,
     spell_dock_state::{Snapshot, family},
 };
-use oteryn_client_runtime::spell_catalog::spellbook_details::{DetailedSpell, PAGE_SIZE};
-use std::collections::BTreeMap;
+use oteryn_client_runtime::spell_catalog::spellbook_details::PAGE_SIZE;
 use std::time::{Duration, Instant};
 
 #[derive(Component)]

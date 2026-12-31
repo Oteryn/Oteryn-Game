@@ -1,9 +1,6 @@
 //! Nonmodal Party List dock; every membership change stays in the canonical party owner.
 use super::{
-    super::{
-        owner::{HostOwner, Phase},
-        ui::Skins,
-    },
+    super::{owner::HostOwner, ui::Skins},
     PartyDock,
     hud_panes::room::RowCap,
     modal::ModalGuard,

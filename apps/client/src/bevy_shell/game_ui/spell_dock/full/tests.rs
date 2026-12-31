@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::game_ui::spell_dock_state::Filters;
 fn spell() -> SpellCatalogEntry {
     SpellCatalogEntry {
         cast_index: 72,
