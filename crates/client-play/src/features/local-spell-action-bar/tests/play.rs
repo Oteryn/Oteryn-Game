@@ -42,6 +42,9 @@ fn compact_hud_keeps_walk_and_world_context_feedback() -> Result<(), Box<dyn std
 fn clxa_soul_and_monk_vitals_reach_native_hud() -> Result<(), Box<dyn std::error::Error>> {
     let (link, _commands, outbox) = play_channel();
     let mut view = view()?;
+    let mut preferences = view.preferences().clone();
+    preferences.resource_hud.soul = true;
+    view.set_preferences(preferences)?;
     for (vitals, expected) in [
         (
             ActorVitals {

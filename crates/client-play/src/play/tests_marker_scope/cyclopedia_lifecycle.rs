@@ -657,6 +657,9 @@ fn actor_trace(
         actor_reply(&outbox, source, &refused);
         if replacement {
             let mut view = crate::play::tests::view()?;
+            let mut preferences = view.preferences().clone();
+            preferences.resource_hud.stamina = true;
+            view.set_preferences(preferences)?;
             view.sync_resource_hud(&link);
             assert!(view.resource_status().contains("Stamina: 02:04"));
             if read == ActorRead::HudStamina {

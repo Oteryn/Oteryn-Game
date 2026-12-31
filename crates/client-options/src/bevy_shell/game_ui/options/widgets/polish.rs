@@ -101,7 +101,7 @@ pub fn caption(source: &'static str) -> &'static str {
         "Off" => "Wyłączone",
         "Limit Foreground Frame Rate" => "Ogranicz liczbę klatek w aktywnym oknie",
         "Frame Rate Limit (0 = unlimited)" => "Limit klatek na sekundę (0 = bez limitu)",
-        "Frame Rate Limit in Background" => "Limit klatek w tle",
+        "Frame Rate Limit When Minimised" => "Limit klatek po zminimalizowaniu",
         "Show Frame Rate" => "Pokaż liczbę klatek na sekundę",
         "Show Ping" => "Pokaż ping",
         "Show Effects" => "Pokaż efekty",

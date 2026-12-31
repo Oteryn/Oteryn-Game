@@ -112,8 +112,10 @@ impl PlayView {
             .retain(|input| !matches!(input, crate::play::Input::TargetWalk(_)));
     }
 
-    /// Whether the client itself sees that no step goes `direction`: the server forecasts none
-    /// and an object or a creature stands there. Raised items under the player may let it climb.
+    /// Whether the client itself sees that no step goes `direction`: a creature stands there, or
+    /// the server forecasts none and an object does. The forecast is as old as the player's last
+    /// step, so a creature that came since closes a way it still shows. Raised items under the
+    /// player may let it climb.
     fn step_blocked(&self, direction: StepDir) -> bool {
         let Some(own) = self.own_forecast() else {
             return false;
@@ -121,7 +123,6 @@ impl PlayView {
         if own
             .motion
             .is_none_or(|motion| motion.prewalk_ms.iter().all(|ms| *ms == 0))
-            || oteryn_client_ui::actor_motion::forecast(own, direction).is_some()
         {
             return false;
         }
@@ -131,7 +132,9 @@ impl PlayView {
             .raised_items
             .get(&(self.floor, self.own.x, self.own.y));
         raised.is_none_or(|raised| *raised < CLIMB_ITEMS)
-            && (world.blocked_tiles.contains(&(self.floor, to.x, to.y)) || self.creature_on(to))
+            && (self.creature_on(to)
+                || oteryn_client_ui::actor_motion::forecast(own, direction).is_none()
+                    && world.blocked_tiles.contains(&(self.floor, to.x, to.y)))
     }
 
     /// A monster or an NPC of the own floor on `tile`. Players may share a tile.

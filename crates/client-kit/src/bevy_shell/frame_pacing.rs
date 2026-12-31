@@ -109,7 +109,13 @@ pub fn pace(
         pacer.reset_range();
     }
     *previous = Some(session);
-    pacer.focus(windows.iter().next().is_none_or(|window| window.focused));
+    // A window behind another one is still looked at; a minimised one has no size.
+    pacer.occluded(
+        windows
+            .iter()
+            .next()
+            .is_some_and(|window| window.physical_size().min_element() == 0),
+    );
     let now = Instant::now();
     let deadline = pacer.deadline(now, settings);
     if deadline > now {

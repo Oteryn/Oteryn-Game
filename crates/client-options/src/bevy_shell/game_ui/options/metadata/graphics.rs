@@ -118,7 +118,7 @@ pub(super) const MAIN: [Row; 13] = [
     },
     Row {
         id: "graphics.background_limit",
-        label: "Frame Rate Limit in Background",
+        label: "Frame Rate Limit When Minimised",
         editor: Editor::Number {
             min: 1,
             max: 500,

@@ -409,11 +409,11 @@ impl PlayView {
             }
             self.resource_hud.refreshed = Some(now);
         }
-        if self.preferences().resource_hud.stamina
-            && self
-                .resource_hud
-                .stamina_requested
-                .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(30))
+        // The skills show the answer too, so it does not wait for the option of the line.
+        if self
+            .resource_hud
+            .stamina_requested
+            .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(30))
             && link.quiet_read()
             && link.request_hud_stamina()
         {

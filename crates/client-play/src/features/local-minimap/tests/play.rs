@@ -133,7 +133,7 @@ fn mini(play: &PlayView) -> Vec<oteryn_renderer::QuadInstance> {
         .sprites()
         .instances()
         .iter()
-        .filter(|q| q.size == [4.0; 2] || q.size == [12.0; 2])
+        .filter(|q| [[4.0; 2], [12.0; 2], [6.0, 2.0], [2.0, 6.0]].contains(&q.size))
         .copied()
         .collect()
 }
@@ -152,11 +152,11 @@ fn minimap_projects_live_tiles_creatures_floor_changes_and_reset() -> Result<(),
         assert_eq!(range.len(), base.len());
         assert_eq!(&play.scene().sprites().instances()[range], base.as_slice());
     }
-    assert_eq!(base.len(), 31 * 25 + 2);
+    assert_eq!(base.len(), 31 * 25 + 3);
     assert!(
         base.iter()
             .any(|q| q.size == [12.0; 2] && q.position == [56.0, 44.0])
-    ); // Background, one received tile, own marker.
+    ); // Background, one received tile, the two bars of the own cross.
     let creature = WorldSpatialEntity {
         motion: None,
         display_name: None,

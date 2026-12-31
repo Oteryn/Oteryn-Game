@@ -56,17 +56,19 @@ fn a_spell_goes_out_while_a_step_waits_for_its_answer() -> TestResult {
 #[test]
 fn a_creature_in_the_way_takes_the_key_without_a_step_or_a_turn() -> TestResult {
     let beside = [actor(OLD, at(101, 200, 7), 0)];
-    // The server forecasts every way but the one the creature closes.
-    // In the order of the forecast: north, east, south, west, then the diagonals.
-    let ms = [300, 0, 300, 300, 300, 300, 300, 300];
-    let mut view = standing(ms, &beside)?;
-    let facing = view.facing();
-    view.arrow(StepDir::East);
-    assert_eq!(view.send_step()?, None);
-    assert_eq!((view.facing(), view.steps.wanted), (facing, None));
-    assert_eq!(view.own(), TileCoord::new(100, 200));
-    view.arrow(StepDir::West);
-    assert_eq!(view.send_step()?, Some(StepDir::West));
+    // The server forecasts every way but the one the creature closes, or the creature came
+    // after the forecast. In its order: north, east, south, west, then the diagonals.
+    for east in [0, 300] {
+        let ms = [300, east, 300, 300, 300, 300, 300, 300];
+        let mut view = standing(ms, &beside)?;
+        let facing = view.facing();
+        view.arrow(StepDir::East);
+        assert_eq!(view.send_step()?, None, "forecast {east}");
+        assert_eq!((view.facing(), view.steps.wanted), (facing, None));
+        assert_eq!(view.own(), TileCoord::new(100, 200));
+        view.arrow(StepDir::West);
+        assert_eq!(view.send_step()?, Some(StepDir::West));
+    }
     Ok(())
 }
 
