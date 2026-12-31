@@ -424,8 +424,9 @@ pub fn keyboard(
         }
         return;
     }
-    // Escape closes the front window before an analyser of the sidebar.
+    // Escape closes the front window or floating pane before an analyser of the sidebar.
     if escape
+        && guard.float_takes_escape(focus.get()).is_none()
         && !owner.input_locked()
         && guard.allows_focus(None)
         && overlays.iter().any(|(overlay, tool)| {

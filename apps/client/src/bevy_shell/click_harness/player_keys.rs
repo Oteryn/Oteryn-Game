@@ -1,7 +1,7 @@
 //! The player's other inputs: the right button, a click on a world tile and the keyboard.
 use super::{Client, TestResult};
 use crate::bevy_shell::{
-    game_ui::{modal::ModalGuard, viewport::WorldViewport},
+    game_ui::{modal::ModalGuard, parts::list::List, viewport::WorldViewport},
     input::{ChatComposer, belongs_to_window, route_other},
     owner::HostOwner,
     primary_button::TakesEnter,
@@ -43,6 +43,7 @@ impl PlayerKey {
     pub const F5: Self = Self::new(KeyCode::F5, 62, None);
     pub const ESCAPE: Self = Self::new(KeyCode::Escape, 41, None);
     pub const UP: Self = Self::new(KeyCode::ArrowUp, 82, None);
+    pub const DOWN: Self = Self::new(KeyCode::ArrowDown, 81, None);
     pub const RIGHT: Self = Self::new(KeyCode::ArrowRight, 79, None);
 
     fn logical(self) -> Key {
@@ -52,6 +53,7 @@ impl PlayerKey {
             (KeyCode::F5, None) => Key::F5,
             (KeyCode::Escape, None) => Key::Escape,
             (KeyCode::ArrowUp, None) => Key::ArrowUp,
+            (KeyCode::ArrowDown, None) => Key::ArrowDown,
             (KeyCode::ArrowRight, None) => Key::ArrowRight,
             _ => Key::Enter,
         }
@@ -116,6 +118,7 @@ fn route_key(
     focus: Res<InputFocus>,
     editors: Query<Option<&ChatComposer>, With<EditableText>>,
     takes_enter: Query<(), TakesEnter>,
+    lists: Query<&List>,
     guard: ModalGuard,
 ) {
     let editor = focus
@@ -126,7 +129,14 @@ fn route_key(
         return;
     }
     let blocked = guard.locks_input();
-    route_other(&mut owner, &focus, &takes_enter, event, blocked, editor);
+    route_other(
+        &mut owner,
+        &focus,
+        (&takes_enter, &lists),
+        event,
+        blocked,
+        editor,
+    );
 }
 
 impl Client {

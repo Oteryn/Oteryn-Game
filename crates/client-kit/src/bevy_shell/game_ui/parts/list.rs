@@ -57,6 +57,10 @@ impl List {
     pub fn selected(&self) -> Option<usize> {
         self.selected
     }
+    /// Whether Left and Right move the selection too, as Up and Down always do.
+    pub fn steps_sideways(&self) -> bool {
+        matches!(self.cells, Cells::Tiles(_))
+    }
 }
 
 /// A drawn cell and the row it shows now.
@@ -359,7 +363,7 @@ fn key(
     let Ok(mut list) = lists.get_mut(entity) else {
         return;
     };
-    let tiles = matches!(list.cells, Cells::Tiles(_));
+    let tiles = list.steps_sideways();
     let (step, forward) = match event.input.key_code {
         KeyCode::ArrowUp => (list.columns, false),
         KeyCode::ArrowDown => (list.columns, true),

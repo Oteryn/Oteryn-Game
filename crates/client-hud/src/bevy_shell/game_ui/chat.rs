@@ -254,8 +254,9 @@ pub fn keyboard(
         }
         let focused = focus.get();
         match key.key_code {
-            // Escape closes the front window first; the typed text stays.
-            KeyCode::Escape if guard.window_open() => {}
+            // Escape closes the front window or floating pane first; the typed text stays.
+            KeyCode::Escape
+                if guard.window_open() || guard.float_takes_escape(focused).is_some() => {}
             KeyCode::Escape => {
                 let console = play.link.chat_panel().console;
                 state.pending = None;

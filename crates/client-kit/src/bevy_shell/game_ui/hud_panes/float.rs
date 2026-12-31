@@ -7,7 +7,7 @@ use crate::bevy_shell::{
     owner::HostOwner,
     ui::{
         Skins,
-        window_layout::{WindowLayer, WindowLayouts, WindowStack, window},
+        window_layout::{WindowLayer, WindowLayouts, window},
     },
     window_drag::DraggableDialog,
 };
@@ -263,21 +263,11 @@ pub(super) fn project(
 
 /// Escape closes only the front window, and only when it is a floating one: a module closes,
 /// a region docks back.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn escape(
     mut events: MessageReader<KeyboardInput>,
-    stack: Option<Res<WindowStack>>,
     roots: Query<&FloatRoot>,
     guard: ModalGuard,
     focus: Option<Res<InputFocus>>,
-    // The chat field leaves Escape to the game.
-    editors: Query<
-        (),
-        (
-            With<bevy::text::EditableText>,
-            Without<crate::bevy_shell::input::ChatComposer>,
-        ),
-    >,
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<SidebarWidgets>,
 ) {
@@ -285,23 +275,15 @@ pub(super) fn escape(
         if event.key_code != KeyCode::Escape
             || event.state != bevy::input::ButtonState::Pressed
             || event.repeat
-            || focus
-                .as_deref()
-                .and_then(InputFocus::get)
-                .is_some_and(|entity| editors.contains(entity))
         {
             continue;
         }
-        let Some(front) = stack.as_deref().and_then(WindowStack::front) else {
+        let Some(root) = guard
+            .float_takes_escape(focus.as_deref().and_then(InputFocus::get))
+            .and_then(|front| roots.get(front).ok())
+        else {
             continue;
         };
-        let Ok(root) = roots.get(front) else {
-            continue;
-        };
-        // An ordinary window closes before a floating pane.
-        if guard.window_open() || !guard.allows(front) {
-            continue;
-        }
         match Widget::ALL
             .into_iter()
             .find(|widget| widget.window_id() == root.0)
