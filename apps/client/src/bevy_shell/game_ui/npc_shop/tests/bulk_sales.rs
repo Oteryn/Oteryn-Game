@@ -267,8 +267,8 @@ fn sell_all_asks_again_for_the_stacks_in_a_closed_bag() -> Result {
         let mut value = one_type(stacks)?;
         value.entries.push(oteryn_session::ItemEntry {
             appearance_id: BAG_LOOK,
-            handle: 50.try_into()?,
-            item_definition_ref: 2.try_into()?,
+            handle: 50_u64.try_into()?,
+            item_definition_ref: 2_u32.try_into()?,
             count: 1.try_into()?,
             sub_type: 0,
         });
