@@ -176,6 +176,7 @@ pub fn set_npc_mark(mark: fn() -> Option<Vec<u8>>) {
     let _ = NPC_MARK.set(mark);
 }
 
+#[cfg(bevy_shell)]
 pub(crate) fn npc_mark() -> Option<Vec<u8>> {
     NPC_MARK.get().and_then(|mark| mark())
 }
