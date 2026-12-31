@@ -1,4 +1,4 @@
-use super::{read, safe_path};
+use super::{names_only, read, safe_path};
 use serde_json::Value;
 use std::path::Path;
 use syn::{ImplItem, Item, Type};
@@ -84,6 +84,7 @@ fn symbol(root: &Path, entry: &str, test: bool) -> Result<(), String> {
     if !file.ends_with(".rs") {
         return Err("native entry must name a Rust source".into());
     }
+    names_only(file)?;
     let mut found = false;
     for native in NATIVE {
         let native = root.join(native);
