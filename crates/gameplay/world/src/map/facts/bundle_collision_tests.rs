@@ -153,7 +153,7 @@
         ] {
             let mut facts = BundleFacts::default();
             if house {
-                facts.houses.push((pos, 1));
+                std::sync::Arc::make_mut(&mut facts.houses).push((pos, 1));
             }
             assert_eq!(
                 facts.rotate_base(key, 0, before, after),
@@ -322,7 +322,7 @@
                     })
                 })
                 .expect("qualified wall layer");
-                facts.palette.push(entry);
+                std::sync::Arc::make_mut(&mut facts.palette).push(entry);
             }
             assert!(!facts.blocks(0), "{key}");
             assert!(facts.blocks(1), "{key}");

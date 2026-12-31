@@ -18,12 +18,23 @@ pub(super) fn job(level: Level, name: &'static str) -> Span {
 
 pub(in crate::node) struct Pass {
     worker: Worker,
+    channel: Option<String>,
     delay: Option<Duration>,
     pub(in crate::node) span: Span,
 }
 
 pub(in crate::node) fn pass(worker: Worker, name: &'static str, delay: Option<Duration>) -> Pass {
-    workers::begin(worker);
+    pass_in(worker, None, name, delay)
+}
+
+/// `channel` is given only when several Channels run this worker.
+pub(in crate::node) fn pass_in(
+    worker: Worker,
+    channel: Option<&str>,
+    name: &'static str,
+    delay: Option<Duration>,
+) -> Pass {
+    workers::begin(worker, channel);
     let level = match worker {
         Worker::Guild | Worker::HouseRent | Worker::Market => Level::Info,
         _ => Level::Debug,
@@ -32,6 +43,7 @@ pub(in crate::node) fn pass(worker: Worker, name: &'static str, delay: Option<Du
     span.set_outcome("cancelled");
     Pass {
         worker,
+        channel: channel.map(Into::into),
         delay,
         span,
     }
@@ -46,7 +58,7 @@ impl Pass {
     /// The work did not get its turn yet and is asked for again. That is no failure.
     pub(in crate::node) fn defer(mut self, delay: Duration) {
         self.span.set_outcome("deferred");
-        workers::complete(self.worker, Some(delay), None);
+        workers::complete(self.worker, self.channel.as_deref(), Some(delay), None);
     }
 
     pub(in crate::node) fn finish(mut self, success: bool) {
@@ -57,7 +69,12 @@ impl Pass {
         } else {
             self.span.set_outcome("ok");
         }
-        workers::complete(self.worker, self.delay, error.map(|code| code.number));
+        workers::complete(
+            self.worker,
+            self.channel.as_deref(),
+            self.delay,
+            error.map(|code| code.number),
+        );
     }
 }
 

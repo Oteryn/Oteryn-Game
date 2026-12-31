@@ -164,6 +164,9 @@ fn reset_cut_retries(failure: ResetCutFailure) -> crate::bestiary_postgres_harne
                 assert!(observe_reset(&h.root, world, &state, &drain).await,
                     "publication failure cannot prevent the reset drain");
                 assert!(state.requested.load(Ordering::Acquire));
+                // The next Channel of the node drains too, although the reset was already seen.
+                h.root.await_ready().await?;
+                assert!(observe_reset(&h.root, world, &state, &GameplayDrain::at_reset_epoch(0)).await);
                 let second_watch = ResetWatch::default();
                 h.root.await_ready().await?;
                 assert!(observe_reset(&h.root, world, &second_watch, &GameplayDrain::at_reset_epoch(0)).await);
