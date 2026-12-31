@@ -140,7 +140,7 @@ fn the_words_of_a_spell_stand_over_its_caster_for_three_seconds() -> TestResult 
 }
 
 #[test]
-fn an_npc_talks_in_light_blue_and_a_player_in_yellow() -> TestResult {
+fn an_npc_and_a_player_talk_aloud_in_yellow() -> TestResult {
     let speaker = EntityRef {
         identity: [0; 16],
         generation: 1,
@@ -149,7 +149,7 @@ fn an_npc_talks_in_light_blue_and_a_player_in_yellow() -> TestResult {
         (
             EntityKind::Npc,
             "Ally says:\nJust ask for a trade.",
-            [95, 247, 247],
+            [240, 240, 0],
         ),
         (
             EntityKind::Player,

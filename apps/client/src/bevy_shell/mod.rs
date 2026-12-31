@@ -43,6 +43,7 @@ mod screenshots;
 mod selection;
 mod speech_bubbles;
 mod text_messages;
+mod text_outline;
 mod ui;
 #[cfg(feature = "system-profile")]
 mod ui_churn;

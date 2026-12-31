@@ -107,3 +107,21 @@ fn unpinned_missing_or_foreign_bundles_are_refused() -> Result<(), Box<dyn std::
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[test]
+fn a_folder_of_the_same_files_gives_the_same_graphics() -> Result<(), Box<dyn std::error::Error>> {
+    let (bundle, folder) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    let pins = fixture::write(bundle.path())?;
+    assert_eq!(fixture::write_folder(folder.path())?, pins);
+    assert_eq!(
+        TibiaGraphics::load_folder(folder.path(), &pins)?,
+        TibiaGraphics::load_pinned(bundle.path(), &pins)?
+    );
+    // Other pictures under the same names are refused.
+    std::fs::write(folder.path().join("fonts/Verdana10px.png"), b"other")?;
+    assert!(matches!(
+        TibiaGraphics::load_folder(folder.path(), &pins),
+        Err(AssetError::HashMismatch { .. })
+    ));
+    Ok(())
+}

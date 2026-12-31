@@ -1,11 +1,16 @@
 //! Local speech drawn over the map as text at the speaker's tile (OTClient's StaticText). The
 //! text uses the shell's own `Text2d` on the world camera layer and the HUD font.
-use super::{game_ui::viewport::WorldViewport, owner::HostOwner, ui::Skins};
+use super::{
+    game_ui::viewport::WorldViewport,
+    owner::HostOwner,
+    text_outline::{COPIES, LINE_PX, Outline},
+    ui::Skins,
+};
 use bevy::{
     camera::visibility::RenderLayers,
     prelude::*,
-    sprite::Anchor,
-    text::{TextBounds, TextLayoutInfo},
+    sprite::{Anchor, Text2dShadow},
+    text::{LineHeight, TextBounds, TextLayoutInfo},
     window::PrimaryWindow,
 };
 use logic::{Mode, Speech, Texts};
@@ -29,6 +34,35 @@ pub(super) struct SpeechBubbles {
     entities: Vec<Entity>,
 }
 
+/// The drawn texts and the black copies behind them.
+type Drawn<'w, 's> = (
+    Query<
+        'w,
+        's,
+        (
+            &'static mut Text2d,
+            &'static mut TextColor,
+            &'static mut Transform,
+            &'static TextLayoutInfo,
+            Option<&'static Children>,
+        ),
+        Without<Outline>,
+    >,
+    Query<'w, 's, &'static mut Text2d, With<Outline>>,
+);
+
+/// How a text over the map is laid out; its outline must break the lines at the same words.
+fn lettering(skins: &Skins) -> impl Bundle {
+    (
+        source::font(skins.font.clone(), false),
+        LineHeight::Px(LINE_PX),
+        TextBounds::new_horizontal(logic::WRAP_WIDTH_PX),
+        TextLayout::justify(Justify::Center),
+        Anchor::TOP_LEFT,
+        RenderLayers::layer(1),
+    )
+}
+
 pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -36,7 +70,7 @@ pub(super) fn project(
     skins: Option<Res<Skins>>,
     time: Res<Time>,
     mut state: ResMut<SpeechBubbles>,
-    mut drawn: Query<(&mut Text2d, &mut TextColor, &mut Transform, &TextLayoutInfo)>,
+    (mut drawn, mut outlines): Drawn,
 ) {
     let state = &mut *state;
     let (Some(play), Some(window), Some(skins)) = (&owner.play, window.single().ok(), skins) else {
@@ -145,23 +179,24 @@ pub(super) fn project(
                 commands
                     .spawn((
                         Text2d::new(text.compose()),
-                        source::font(skins.font.clone(), false),
+                        lettering(&skins),
                         unmeasured(colour),
-                        TextBounds::new_horizontal(logic::WRAP_WIDTH_PX),
-                        TextLayout::justify(Justify::Center),
-                        Anchor::TOP_LEFT,
-                        RenderLayers::layer(1),
                         Transform::from_xyz(0., 0., 900.),
                     ))
                     .id(),
             );
             continue;
         };
-        let Ok((mut label, mut paint, mut transform, info)) = drawn.get_mut(entity) else {
+        let Ok((mut label, mut paint, mut transform, info, copies)) = drawn.get_mut(entity) else {
             continue;
         };
         let composed = text.compose();
         if label.0 != composed {
+            for &copy in copies.into_iter().flatten() {
+                if let Ok(mut copy) = outlines.get_mut(copy) {
+                    copy.0.clone_from(&composed);
+                }
+            }
             label.0 = composed;
         }
         // The size is the previous frame's layout; the text stays transparent until it exists.
@@ -173,6 +208,23 @@ pub(super) fn project(
         };
         if paint.0 != shown {
             paint.0 = shown;
+        }
+        if measured.x > 0. && copies.is_none() {
+            commands.entity(entity).with_children(|text| {
+                for (at, shadow) in COPIES {
+                    text.spawn((
+                        Outline,
+                        Text2d::new(label.0.clone()),
+                        lettering(&skins),
+                        TextColor(Color::BLACK),
+                        Text2dShadow {
+                            offset: shadow,
+                            color: Color::BLACK,
+                        },
+                        Transform::from_translation(at.extend(-1.)),
+                    ));
+                }
+            });
         }
         let (left, top) = logic::layout_rect(
             ((dx + cx) / scale, (dy + cy) / scale),

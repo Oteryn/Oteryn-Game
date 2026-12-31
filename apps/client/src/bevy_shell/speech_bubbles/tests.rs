@@ -133,14 +133,14 @@ fn speech_of_another_floor_hangs_where_that_floor_is_drawn() {
 }
 
 #[test]
-fn what_an_npc_says_is_light_blue_without_the_braces_of_its_keywords() {
+fn what_an_npc_says_aloud_is_yellow_without_the_braces_of_its_keywords() {
     let line = local("Ned", "I {trade} {goods, wares} for {} {gold", 5);
     let npc = Speech::from_line(&line, |_| true);
     assert_eq!(
         npc,
         Some(speech(
             "Ned",
-            Mode::Npc,
+            Mode::NpcAloud,
             "I trade goods, wares for {} {gold",
             (5, 2, 7)
         ))
@@ -159,7 +159,10 @@ fn what_an_npc_says_is_light_blue_without_the_braces_of_its_keywords() {
             (5, 2, 7)
         ))
     );
-    assert_eq!(header(Mode::Npc, "Ned"), "Ned says:\n");
+    for mode in [Mode::Npc, Mode::NpcAloud] {
+        assert_eq!(header(mode, "Ned"), "Ned says:\n");
+    }
+    assert_eq!(colour(Mode::NpcAloud), [240, 240, 0]);
     assert_eq!(colour(Mode::Npc), [95, 247, 247]);
 }
 

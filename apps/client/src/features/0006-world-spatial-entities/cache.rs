@@ -199,6 +199,9 @@ impl PresentationCache {
                     .ok()
                     .map(Arc::new)
             });
+            if self.graphics.is_none() {
+                self.graphics = own_graphics(&pins);
+            }
             self.assets = root.and_then(|root| {
                 #[cfg(test)]
                 {

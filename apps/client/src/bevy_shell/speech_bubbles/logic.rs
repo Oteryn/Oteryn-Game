@@ -25,8 +25,10 @@ pub(super) enum Mode {
     Whisper,
     Yell,
     MonsterSay,
-    /// What an NPC says.
+    /// What an NPC answers this player.
     Npc,
+    /// What an NPC says aloud, to nobody or to another player.
+    NpcAloud,
     /// The words of a spell.
     Spell,
 }
@@ -68,7 +70,7 @@ impl Speech {
         Some(Self {
             name: speaker_name.clone(),
             mode: if npc && *mode == ChatSpeechMode::Say {
-                Mode::Npc
+                Mode::NpcAloud
             } else {
                 (*mode).into()
             },
@@ -103,7 +105,7 @@ pub(super) fn lifetime_ms(mode: Mode, text: &str) -> u64 {
 /// The header line of a mode; a monster speaks and a spell is said without one.
 pub(super) fn header(mode: Mode, name: &str) -> String {
     match mode {
-        Mode::Say | Mode::Npc => format!("{name} says:\n"),
+        Mode::Say | Mode::Npc | Mode::NpcAloud => format!("{name} says:\n"),
         Mode::Whisper => format!("{name} whispers:\n"),
         Mode::Yell => format!("{name} yells:\n"),
         Mode::MonsterSay | Mode::Spell => String::new(),
@@ -113,7 +115,8 @@ pub(super) fn header(mode: Mode, name: &str) -> String {
 pub(super) const fn colour(mode: Mode) -> [u8; 3] {
     match mode {
         Mode::MonsterSay | Mode::Spell => [254, 101, 0],
-        Mode::Say | Mode::Whisper | Mode::Yell => [240, 240, 0],
+        // Measured in Tibia's own window.
+        Mode::Say | Mode::Whisper | Mode::Yell | Mode::NpcAloud => [240, 240, 0],
         Mode::Npc => [95, 247, 247],
     }
 }
@@ -225,7 +228,7 @@ impl Texts {
     pub fn retain_visible(&mut self, allows: impl Fn(&str) -> bool) {
         // The ignore list is for players (`onTalk` in OTClient's console.lua).
         self.0
-            .retain(|text| text.mode == Mode::Npc || allows(&text.name));
+            .retain(|text| matches!(text.mode, Mode::Npc | Mode::NpcAloud) || allows(&text.name));
     }
 
     pub fn clear(&mut self) {
