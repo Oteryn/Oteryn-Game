@@ -7,3 +7,4 @@ Still no tests: double loot, ranged hit-chance perk.
 Social area, by design: market fee 2.5 % capped at 2,500,000, price ceiling on the total, 700 offers as a display bound; shared experience +20 % from 20 XP, +30/+60/+100 %; private messages from level 3, free yelling from level 20, 20 recipients in 10 minutes, cut guild leader lines. The equip hotkey takes the worn copy off first.
 Social area, gaps: market browsing by tier (protocol change, no test yet), NPC shop quantity (100 pieces, 10,000 units), trade texts for a blocked path and for more than 100 items, coin gifts in the Store history.
 Not tested: Crystal says "You cannot use objects that fast." after every successful ring or necklace hotkey (game.cpp:3796). The equip succeeds, so the refusal text is a flaw of the pattern.
+By design: content/interactions/daily-rewards.json (OTERYN_GAME_DAILY_REWARD0_DAILY_REWARD_SYSTEM_DECISION_2026-10-03.md); the claim has no choice of items.
