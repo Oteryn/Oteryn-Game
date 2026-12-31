@@ -353,7 +353,7 @@ fn loot(commands: &mut Commands, skins: &Skins, panel: Entity, detail: &Detail) 
                 ..default()
             },
         );
-        match detail.loot.as_ref().and_then(|groups| groups.get(index)) {
+        match detail.loot.get(index).and_then(Option::as_ref) {
             Some(items) => {
                 for item in items {
                     drop_tile(commands, skins, slots, item);

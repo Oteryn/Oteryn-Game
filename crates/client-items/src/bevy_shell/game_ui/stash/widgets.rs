@@ -1,5 +1,5 @@
 use super::*;
-use crate::bevy_shell::game_ui::parts::{self, Picture, Tile};
+use crate::bevy_shell::game_ui::parts::{self, HoverText, Picture, Tile, clear_button};
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     text::TextCursorStyle,
@@ -206,7 +206,11 @@ pub fn build(
             .id();
         label(commands, skins, slot, "Search");
         let search = search.unwrap_or_else(|| search_field(commands, skins, &panel.query));
+        commands
+            .entity(search)
+            .try_insert(HoverText(tr!("Type to search").into()));
         commands.entity(slot).add_child(search);
+        clear_button(commands, skins, slot, search);
         let enabled = panel.selected && !panel.pending;
         let supply = SupplyFilter::parse(&panel.category);
         for combo in [Combo::Order, Combo::Category, Combo::Trader] {

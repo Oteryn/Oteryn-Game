@@ -18,9 +18,28 @@ pub struct ToolUi {
     pub root: Option<Entity>,
     seen: Option<ToolSnapshot>,
     pending_sort: Option<(ToolAction, ToolSnapshot)>,
+    /// The order each bag of a session was sorted by last; it outlives the bag's window.
+    sorted: std::collections::BTreeMap<(u64, oteryn_session::ItemHandle), Order>,
 }
 
+/// What a bag is sorted by, and whether from the last to the first.
+pub(super) type Order = (oteryn_client_runtime::container_sort::SortKey, bool);
+
 impl ToolUi {
+    pub(super) fn order(&self, generation: u64, bag: oteryn_session::ItemHandle) -> Option<Order> {
+        self.sorted.get(&(generation, bag)).copied()
+    }
+
+    pub(super) fn keep_order(
+        &mut self,
+        generation: u64,
+        bag: oteryn_session::ItemHandle,
+        order: Order,
+    ) {
+        self.sorted.retain(|(session, _), _| *session == generation);
+        self.sorted.insert((generation, bag), order);
+    }
+
     /// Asks in the sort window before a sort from the container's menu reaches nested containers.
     pub(super) fn confirm_sort(
         &mut self,
@@ -285,6 +304,7 @@ fn tool_activate(
                 return;
             }
             sort_container(play, view, (key, descending), recursive);
+            state.keep_order(request.generation, handle, (key, descending));
             // The question came from the container's menu, not from the sort window.
             if confirmed && request.view.is_some() {
                 state.request = None;

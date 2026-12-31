@@ -173,6 +173,7 @@ impl Mailbox {
         self.wheel.gems.invalidate();
         self.wheel.diagram.invalidate();
         self.exiva.pending = Default::default();
+        self.exiva.adding.clear();
         self.mechanics_status.pending = Default::default();
         self.mechanics_status.received_at = None;
         self.condition_status.pending = Default::default();

@@ -43,6 +43,58 @@ fn atelier_filters_quality_and_locked_gems() -> TestResult {
     Ok(())
 }
 
+/// What the pointer over the button of this control reads.
+fn hint(app: &mut App, kind: Kind) -> Result<String, Box<dyn std::error::Error>> {
+    let button = control(app, kind)?;
+    let hint = app.world().get::<parts::HoverText>(button).ok_or("hint")?;
+    Ok(hint.0.clone())
+}
+
+#[test]
+fn every_reason_against_a_reveal_or_an_upgrade_is_told() -> TestResult {
+    let mut p = model();
+    p.gems.selected = true;
+    p.in_temple = Some(false);
+    p.confirmed_resources = Some(atelier::resources::ResourceBalances {
+        carried_gold: 10,
+        ..default()
+    });
+    let atelier = p.confirmed_atelier.as_mut().ok_or("atelier")?;
+    atelier.quality_quotes = vec![quote()];
+    atelier.grade_quotes = vec![atelier::GradeQuote {
+        kind: 0,
+        grade: 1,
+        gold: 2_000_000,
+        fragments: 5,
+    }];
+    atelier.gems = (0..225).map(|id| loose_gem(id, vec![9])).collect();
+    atelier.grades = vec![atelier::GradeView {
+        kind: 0,
+        mod_id: 9,
+        grade: 0,
+    }];
+    let (mut app, _commands, _) = fixture(p)?;
+    open_tab(&mut app, GEMS);
+    let told = hint(&mut app, Kind::Reveal(0))?;
+    for reason in [
+        "You need at least 25,000 gold to reveal gems of this quality.",
+        "You have no unrevealed gems of this quality.",
+        "You can carry a maximum of 225 revealed gems. Destroy some to reveal more.",
+        "You must be inside a temple to reveal gems.",
+        "A lesser gem has one random basic mod.",
+    ] {
+        assert!(told.contains(reason), "{reason} is not in {told}");
+    }
+    // The only mod the server lists is chosen at once.
+    open_tab(&mut app, WORKSHOP);
+    assert_eq!(
+        hint(&mut app, Kind::Enhance((0, 9), 1))?,
+        "You need at least 2,000,000 gold to enhance mods of this quality.\n\
+         You need at least 5 lesser fragments to enhance mods of this quality."
+    );
+    Ok(())
+}
+
 #[test]
 fn wheel_opens_installed_gem_and_its_workshop_modifier() -> TestResult {
     use oteryn_client_runtime::gem_presentation as wire;

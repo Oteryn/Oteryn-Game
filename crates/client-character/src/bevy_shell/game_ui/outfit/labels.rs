@@ -153,6 +153,13 @@ pub fn caption(label: &str) -> &str {
         "Movement on" => "Włącz ruch",
         "Movement off" => "Wyłącz ruch",
         "Cancel" => "Anuluj",
+        "This character cannot wear that preset." => "Ta postać nie może założyć tego zestawu.",
+        "You cannot keep more than 64 presets." => "Nie możesz mieć więcej niż 64 zestawy.",
+        "Enter a name for the preset." => "Podaj nazwę zestawu.",
+        "This name is too long or has forbidden characters." => {
+            "Nazwa jest za długa albo ma niedozwolone znaki."
+        }
+        "Another preset already has this name." => "Inny zestaw ma już taką nazwę.",
         _ => label,
     }
 }

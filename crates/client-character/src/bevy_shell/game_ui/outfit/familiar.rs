@@ -18,6 +18,8 @@ pub struct Editor {
     pending: bool,
     view: Option<View>,
     draft: Option<String>,
+    /// The familiar of an applied preset, until the owned ones are known.
+    wanted: Option<String>,
     error: Option<&'static str>,
 }
 
@@ -69,6 +71,9 @@ impl State {
                     self.familiar.draft = view.selected.as_ref().map(|choice| choice.key.clone());
                     self.familiar.view = Some(view);
                     self.preview_familiar(look);
+                    if let Some(key) = self.familiar.wanted.take() {
+                        self.want_familiar(Some(&key));
+                    }
                 }
                 Err(message) => {
                     self.familiar.error = Some(message);
@@ -78,6 +83,25 @@ impl State {
                 }
             }
             self.dirty = true;
+        }
+    }
+
+    /// Takes over the familiar of a preset, if this character owns it.
+    pub(super) fn want_familiar(&mut self, key: Option<&str>) {
+        self.familiar.wanted = None;
+        let Some(key) = key else { return };
+        let Some(view) = &self.familiar.view else {
+            self.familiar.wanted = Some(key.to_owned());
+            return;
+        };
+        let look = view
+            .choices
+            .iter()
+            .find(|choice| choice.key == key)
+            .map(|choice| choice.look_type);
+        if look.is_some() {
+            self.familiar.draft = Some(key.to_owned());
+            self.preview_familiar(look);
         }
     }
 
@@ -98,6 +122,16 @@ impl Editor {
     /// The name in the window's familiar row.
     pub(super) fn chosen(&self) -> Option<String> {
         self.draft.as_deref().map(appearance_name)
+    }
+    pub(super) fn draft(&self) -> Option<&str> {
+        self.draft.as_deref()
+    }
+    /// Whether another owned familiar than the one of a preset is chosen.
+    pub(super) fn left(&self, key: &str) -> bool {
+        self.view
+            .as_ref()
+            .is_some_and(|view| view.choices.iter().any(|choice| choice.key == key))
+            && self.draft.as_deref() != Some(key)
     }
     fn change(&self) -> Option<Change> {
         let view = self.view.as_ref()?;
@@ -132,6 +166,7 @@ pub fn activate(control: &Control, link: &PlayLink, state: &mut State) {
             };
             let look = choice.look_type;
             editor.draft = Some(key.clone());
+            editor.wanted = None;
             state.preview_familiar(Some(look));
         }
         Control::Reload => {

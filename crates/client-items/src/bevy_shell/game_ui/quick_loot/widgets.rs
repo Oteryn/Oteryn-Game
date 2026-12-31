@@ -1,5 +1,6 @@
 use super::*;
 mod destinations;
+mod lists;
 mod pick;
 mod search;
 pub(super) use pick::watch as watch_pick;
@@ -317,30 +318,7 @@ pub(super) fn render(
             &format!("quick_loot.add.{name}"),
             names,
         );
-        for definition in entries {
-            let item = item_facts::label(names, *definition);
-            filter_button(
-                commands,
-                skins,
-                items,
-                key,
-                FilterAction::Remove(mode, *definition),
-                &if pl() {
-                    format!(
-                        "Usuń {item} ({})",
-                        if mode == Mode::Skip {
-                            "pomijane"
-                        } else {
-                            "zbierane"
-                        }
-                    )
-                } else {
-                    format!("Remove {item} from {name}")
-                },
-                &format!("quick_loot.remove.{name}.{definition}"),
-                names,
-            );
-        }
+        lists::spawn(commands, skins, items, key, (mode, entries), names);
     }
     text(
         commands,
@@ -805,7 +783,7 @@ fn filter_button(
     label: &str,
     name: &str,
     names: &item_facts::Names,
-) {
+) -> Entity {
     let entity = commands
         .spawn((
             source::button(
@@ -855,6 +833,7 @@ fn filter_button(
         .id();
     commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);
+    entity
 }
 fn filter_activate(
     event: On<Activate>,

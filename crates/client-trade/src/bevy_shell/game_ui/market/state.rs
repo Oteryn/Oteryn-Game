@@ -56,6 +56,9 @@ pub struct State {
     pub asked_personal: u32,
     pub asked_stock: Option<u32>,
     pub funds_due: bool,
+    /// The coins are read once when the window opens.
+    pub coins_due: bool,
+    pub purse: purse::Purse,
     pub trading: bool,
     /// Counted up where a field starts blank or a list starts at its top.
     pub search_epoch: u32,

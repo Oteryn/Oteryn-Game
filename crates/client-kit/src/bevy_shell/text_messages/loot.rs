@@ -13,7 +13,8 @@ pub struct Display {
     rendered: Vec<(String, u64)>,
 }
 
-fn colour(value: u64) -> Color {
+/// The colour of a value (`getColorForValue`).
+pub fn colour(value: u64) -> Color {
     let rgb = match value {
         1_000_000.. => [255, 255, 0],
         100_000.. => [170, 85, 255],

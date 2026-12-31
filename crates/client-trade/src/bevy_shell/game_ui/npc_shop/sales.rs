@@ -36,6 +36,27 @@ pub(super) fn eligible(
     })
 }
 
+/// `checkSellAllTooltip`: what Sell All sells, for how much, and the sum.
+pub(super) fn summary(panel: &oteryn_client_ui::npc_shop::NpcShopPanel) -> String {
+    let gold = context_caption("gold", "złota");
+    let mut seen = std::collections::BTreeSet::new();
+    let mut total = 0_u64;
+    let mut text = String::new();
+    for quote in eligible(panel).filter(|quote| seen.insert(quote.item)) {
+        let owned = panel.live.sale_owned(quote.item);
+        let worth = owned.saturating_mul(u64::from(quote.price));
+        total = total.saturating_add(worth);
+        let name = (panel.live.quote_name(quote))
+            .map_or_else(|| format!("item #{}", quote.item), str::to_owned);
+        text.push_str(&format!("{owned} {name} ({worth} {gold})\n"));
+    }
+    if !text.is_empty() {
+        let sum = context_caption("Total:", "Razem:");
+        text.push_str(&format!("{sum} {total} {gold}"));
+    }
+    text
+}
+
 pub(super) fn advance(
     state: &mut State,
     owner: &HostOwner,

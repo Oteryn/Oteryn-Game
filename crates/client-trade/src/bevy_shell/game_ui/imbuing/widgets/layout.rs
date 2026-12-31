@@ -167,6 +167,10 @@ pub(super) fn material(commands: &mut Commands, skins: &Skins, parent: Entity, w
 
 /// The caption of the lower part.
 pub(super) fn purpose(panel: &ImbuePanel, selection: &Selection) -> String {
+    if let Some(active) = selection.active(panel) {
+        let name = family_name(active.family);
+        return shrine_format!("Clear Imbuement \"{name}\"", "Usunięcie nasycenia „{name}”");
+    }
     let empty = |window: &&oteryn_client_ui::imbue::imbuement::ImbuementWindow| {
         window
             .applied
@@ -189,6 +193,56 @@ pub(super) fn purpose(panel: &ImbuePanel, selection: &Selection) -> String {
         ),
         None => localized("Requirements and cost", "Wymagania i koszt").to_owned(),
     }
+}
+
+/// The imbuement in the chosen slot, in the place of the ones to choose from.
+pub(super) fn applied(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    active: &AppliedImbuement,
+) {
+    let content = group(
+        commands,
+        skins,
+        parent,
+        "clearImbuementPanel",
+        localized("Active Imbuement", "Nałożone nasycenie"),
+        161.,
+        [11., 6.],
+    );
+    if let Some(picture) = pictures::imbuement(active.family, active.tier) {
+        super::super::super::parts::exact(commands, skins, content, picture);
+    }
+    let name = format!("{} {}", tier_name(active.tier), family_name(active.family));
+    let words = column(commands, content, 10);
+    text(commands, skins, words, &name);
+}
+
+/// How long the imbuement still lasts, of the twenty hours it starts with.
+pub(super) fn time_left(commands: &mut Commands, skins: &Skins, parent: Entity, remaining_ms: u64) {
+    const WHOLE_MS: u64 = 72_000_000;
+    let minutes = remaining_ms / 60_000;
+    let place = action(commands, parent);
+    commands
+        .entity(place)
+        .try_insert(HoverText(
+            localized(
+                "Shows how long the imbuement is still active.",
+                "Pokazuje, jak długo nasycenie jeszcze działa.",
+            )
+            .into(),
+        ))
+        .entry::<Node>()
+        .and_modify(|mut node| node.width = px(240.));
+    super::super::super::parts::progress(
+        commands,
+        skins,
+        place,
+        (remaining_ms.min(WHOLE_MS), WHOLE_MS),
+        &format!("{}h {}min", minutes / 60, minutes % 60),
+        Color::srgb_u8(0, 150, 0),
+    );
 }
 
 fn bevel() -> BorderColor {

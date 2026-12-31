@@ -269,6 +269,7 @@ pub(super) fn shell(
             bottom,
             parts::SearchSpec {
                 width: px(150.),
+                clear: true,
                 ..default()
             },
         );

@@ -41,6 +41,8 @@ const INK: Color = Color::srgb_u8(136, 136, 136);
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Action {
     Menu,
+    /// Opens the Bestiary or the Bosstiary (`newWindowButton`).
+    Open,
     Close,
     Stop(String),
     Sort(TrackerSort),
@@ -338,7 +340,11 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
         source::TEXT_COLOR,
         1.,
     );
-    for (action, label) in [(Action::Menu, "..."), (Action::Close, "×")] {
+    for (action, label) in [
+        (Action::Menu, "..."),
+        (Action::Open, "»"),
+        (Action::Close, "×"),
+    ] {
         let control = Control {
             generation,
             boss,
@@ -492,6 +498,13 @@ fn text(
 
 fn button(commands: &mut Commands, skins: &Skins, parent: Entity, control: Control, label: &str) {
     let close = matches!(control.action, Action::Close);
+    let hover = matches!(control.action, Action::Open).then(|| {
+        if control.boss {
+            loc("Open the Bosstiary", "Otwórz katalog bossów")
+        } else {
+            loc("Open the Bestiary", "Otwórz bestiariusz")
+        }
+    });
     let button = commands
         .spawn((source::button(skins.buttons.clone(), 18.), control))
         .observe(menu::activate)
@@ -500,6 +513,11 @@ fn button(commands: &mut Commands, skins: &Skins, parent: Entity, control: Contr
         commands
             .entity(button)
             .try_insert(super::hud_panes::room::DockClose);
+    }
+    if let Some(hover) = hover {
+        commands
+            .entity(button)
+            .try_insert(parts::HoverText(hover.into()));
     }
     commands.entity(button).try_insert(Node {
         width: px(18.),

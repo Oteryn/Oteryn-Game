@@ -92,7 +92,7 @@ fn the_sort_button_opens_a_menu_whose_order_sorts_that_container() -> TestResult
                         "Use Manual Sort Mode",
                         "-",
                         "Move Contents to 'Obtain' Containers",
-                        "Move Nested Containers [x]",
+                        "Move Nested Containers",
                     ]
                     .map(String::from)
                     .as_slice()
@@ -110,6 +110,18 @@ fn the_sort_button_opens_a_menu_whose_order_sorts_that_container() -> TestResult
                 }
             );
             assert!(client.menu_rows().is_empty());
+
+            // The menu opened again marks the order the bag has.
+            client.outbox.bevy_sort_answer(vec![1]);
+            client.app.update();
+            open(&mut client)?;
+            let rows = client.menu_rows();
+            let marked: Vec<_> = rows
+                .iter()
+                .take(8)
+                .filter(|row| row.contains("[x]"))
+                .collect();
+            assert_eq!(marked, ["Sort Descending by Weight [x]"]);
         }
         Ok(())
     })

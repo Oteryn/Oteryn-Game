@@ -90,6 +90,8 @@ fn highscores_rows_and_own_row_highlight() -> TestResult {
     assert_ne!(rows[0].background, rows[1].background);
     assert_ne!(rows[0].color, rows[1].color);
     assert_eq!(updated_text(&p, 240000), "Last updated 3 minutes ago");
+    // 185 minutes after the list was made.
+    assert_eq!(updated_text(&p, 11_160_000), "Last updated 3 h ago");
     Ok(())
 }
 #[test]

@@ -17,7 +17,7 @@ use bevy::{
     prelude::*,
     text::EditableText,
     ui::{Checked, InteractionDisabled},
-    ui_widgets::{Activate, ValueChange},
+    ui_widgets::{Activate, ScrollIntoView, ValueChange},
 };
 use oteryn_client_ui::{
     server_modal::Answer,
@@ -56,6 +56,16 @@ pub struct State {
     pub feedback: String,
     pub panel: Option<Entity>,
     pub pending: Option<submission::Pending>,
+    /// When the dialog popped up.
+    pub opened: Option<std::time::Instant>,
+}
+impl State {
+    /// As in OTClient, Enter and Escape meant for the game answer no dialog that has only just
+    /// popped up.
+    fn takes_keys(&self) -> bool {
+        self.opened
+            .is_none_or(|opened| opened.elapsed() >= std::time::Duration::from_millis(180))
+    }
 }
 
 pub fn install(app: &mut App) {
@@ -157,6 +167,7 @@ pub fn project(
         &mut images,
     );
     state.panel = Some(panel);
+    state.opened = Some(std::time::Instant::now());
     if let Some(entity) = initial_focus {
         focus.set(entity, FocusCause::Navigated);
     }
@@ -233,7 +244,7 @@ fn activate(
         .and_then(|play| play.link.server_modal_panel())
         .is_some_and(|panel| panel.panel.defaults);
     let plain = crate::bevy_shell::input::plain_keys(keys.as_deref());
-    if (defaults || !plain)
+    if (defaults || !plain || !state.takes_keys())
         && keys.is_some_and(|keys| {
             keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)
         })
@@ -287,8 +298,9 @@ fn read_only_button(panel: &oteryn_client_ui::server_modal::Panel) -> Option<u8>
 pub type Focused<'w, 's> = (
     Res<'w, InputFocus>,
     Query<'w, 's, (), With<bevy::ui_widgets::Checkbox>>,
-    Query<'w, 's, (), With<Action>>,
+    Query<'w, 's, (Entity, &'static Action)>,
     Option<Res<'w, ButtonInput<KeyCode>>>,
+    Commands<'w, 's>,
 );
 pub fn keyboard(
     guard: ModalGuard,
@@ -299,7 +311,7 @@ pub fn keyboard(
     mut state: ResMut<State>,
     input: Query<(Entity, &EditableText), With<ValueField>>,
 ) {
-    let (focus, checkboxes, buttons, held) = focused;
+    let (focus, checkboxes, buttons, held, mut commands) = focused;
     if !overlays.single().is_ok_and(|overlay| guard.allows(overlay)) {
         keys.clear();
         return;
@@ -337,8 +349,16 @@ pub fn keyboard(
             } else {
                 (index + 1).min(dialog.choices.len() - 1)
             };
-            state.selected = Some(dialog.choices[next].0);
+            let chosen = dialog.choices[next].0;
+            state.selected = Some(chosen);
             state.pending = None;
+            // A long list follows the choice.
+            if let Some((entity, _)) = buttons
+                .iter()
+                .find(|(_, action)| matches!(action.kind, ActionKind::Choice(id) if id == chosen))
+            {
+                commands.trigger(ScrollIntoView { entity });
+            }
         }
         if matches!(event.key_code, KeyCode::Enter | KeyCode::NumpadEnter)
             && focus
@@ -350,7 +370,8 @@ pub fn keyboard(
         if matches!(
             event.key_code,
             KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter
-        ) {
+        ) && state.takes_keys()
+        {
             let escape = event.key_code == KeyCode::Escape;
             // Enter in a letter is a new line; only its Ok button sends the text.
             if !escape

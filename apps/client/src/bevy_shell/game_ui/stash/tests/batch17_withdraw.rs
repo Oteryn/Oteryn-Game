@@ -196,6 +196,10 @@ fn a_searched_row_gives_the_typed_amount_and_a_full_backpack_keeps_it() -> TestR
             shows(&mut played, MACE, 25)?;
             shows(&mut played, HAMMER, 12)?;
             assert!(played.unread(COMMAND_TYPE_STASH_INTENT).is_empty());
+
+            // The cross empties the search, so the server is asked for the whole list again.
+            played.press_named("Clear the search")?;
+            shows(&mut played, RINGS, 7)?;
         }
         Ok(())
     })

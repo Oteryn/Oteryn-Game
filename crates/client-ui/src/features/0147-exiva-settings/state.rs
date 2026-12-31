@@ -6,8 +6,22 @@ pub struct ExivaPanel {
     pub list: Option<PlayerList>,
     pub pending: bool,
     pub error: Option<&'static str>,
+    /// Names added together whose answers are still to come, in the order they were sent.
+    pub adding: Vec<String>,
+    /// The names among them that the server refused.
+    pub refused: Vec<String>,
 }
 impl ExivaPanel {
+    /// An answer has come; the window waits until each of the names has its own.
+    pub fn answered(&mut self, accepted: bool) {
+        if !self.adding.is_empty() {
+            let name = self.adding.remove(0);
+            if !accepted {
+                self.refused.push(name);
+            }
+        }
+        self.pending = !self.adding.is_empty();
+    }
     pub fn apply(&mut self, bytes: &[u8]) -> bool {
         if let Some(list) = PlayerList::decode(bytes) {
             self.list = Some(list);

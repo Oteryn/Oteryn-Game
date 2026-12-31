@@ -442,12 +442,15 @@ pub(super) fn advance(
         return;
     };
     let d = &mut state.draft;
-    if play.view.gameplay_input_blocked(&play.link)
-        || d.generation
-            .is_some_and(|generation| generation != play.link.proficiency_draft_generation())
+    if d.generation
+        .is_some_and(|generation| generation != play.link.proficiency_draft_generation())
     {
         state.dirty |= d.unsaved() || d.applying;
         *d = Draft::default();
+        return;
+    }
+    // A dialog of the server holds the choices back and does not throw them away.
+    if play.view.gameplay_input_blocked(&play.link) {
         return;
     }
     if !d.applying || panel.pending || reading_weapon(panel) {

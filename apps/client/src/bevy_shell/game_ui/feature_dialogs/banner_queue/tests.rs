@@ -179,6 +179,8 @@ fn confirmed_quest_completion_reaches_banner() -> Result {
     })]);
     app.update();
     assert_eq!(text(&mut app), "Quest completed: Quest 1");
+    advance(&mut app, 90);
+    assert_eq!(mark(&mut app).as_deref(), Some("control-quest-log"));
     Ok(())
 }
 pub(super) fn send(outbox: &crate::play::Outbox, count: u32) {
@@ -220,6 +222,15 @@ pub(super) fn text(app: &mut App) -> String {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(": ")
+}
+/// The picture beside the words, while it is in view.
+pub(super) fn mark(app: &mut App) -> Option<String> {
+    let world = app.world_mut();
+    world
+        .query_filtered::<(&crate::bevy_shell::game_ui::art::ArtSlot, &Visibility), With<paper::Mark>>()
+        .iter(world)
+        .find(|(_, visibility)| **visibility != Visibility::Hidden)
+        .map(|(slot, _)| slot.key.clone())
 }
 pub(super) fn alpha(app: &mut App) -> f32 {
     app.world_mut()

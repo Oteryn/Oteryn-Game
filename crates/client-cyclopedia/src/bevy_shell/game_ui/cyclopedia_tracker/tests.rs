@@ -128,7 +128,7 @@ fn click(app: &mut App, boss: bool, action: &Action) -> TestResult {
     match action {
         Action::Stop(key) => pointer_click(app, boss, key, PointerButton::Secondary)?,
         Action::Sort(_) | Action::Descending(_) => activate_control(app, boss, &Action::Menu)?,
-        Action::Menu | Action::Close => {}
+        Action::Menu | Action::Open | Action::Close => {}
     }
     activate_control(app, boss, action)
 }
@@ -545,6 +545,31 @@ fn open_tracker_windows_are_saved_in_the_layout_and_reopen_next_session() -> Tes
             .preferences
             .panel_visible("bosstiary-tracker")
     );
+    Ok(())
+}
+
+#[test]
+fn the_window_button_opens_the_bestiary_and_the_bosstiary() -> TestResult {
+    use super::super::cyclopedia_navigation::CharmPage;
+    let (mut app, _commands, _outbox) = fixture()?;
+    app.insert_resource(CharmPage(true));
+    toolbar(&mut app, "bestiary_tracker")?;
+    toolbar(&mut app, "bosstiary_tracker")?;
+    let open = |app: &App| -> Result<(bool, bool), Box<dyn std::error::Error>> {
+        let owner = app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        Ok((
+            play.link.charm_progression_panel().open,
+            owner.settings.preferences.panel_visible("bosstiary"),
+        ))
+    };
+    assert_eq!(open(&app)?, (false, false));
+    click(&mut app, false, &Action::Open)?;
+    assert_eq!(open(&app)?, (true, false));
+    // The creatures come up, not the charms.
+    assert!(!app.world().resource::<CharmPage>().0);
+    click(&mut app, true, &Action::Open)?;
+    assert_eq!(open(&app)?, (true, true));
     Ok(())
 }
 

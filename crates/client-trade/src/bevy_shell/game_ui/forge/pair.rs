@@ -597,25 +597,13 @@ impl View {
             } else {
                 tr!("transfer")
             };
-            let lacking = |short: bool| {
-                if short {
-                    tr!(" Unfortunately you do not have the needed amount.")
-                } else {
-                    ""
-                }
-            };
             need(
                 commands,
                 Some(&Slot::resource(DUST)),
                 Some(DUST),
                 shown.dust.to_string(),
                 shown.dust_short,
-                lfmt!(
-                    "A {what} requires {} dust.{}",
-                    shown.dust,
-                    lacking(shown.dust_short),
-                    what = what
-                ),
+                dust_need(what, shown.dust, shown.dust_short, fusion && !converging),
             );
             if !fusion {
                 let cores = shown.cores.map_or("???".into(), |cores| cores.to_string());
@@ -799,4 +787,33 @@ fn converge(
     {
         window.rebuild();
     }
+}
+
+fn lacking(short: bool) -> &'static str {
+    if short {
+        tr!(" Unfortunately you do not have the needed amount.")
+    } else {
+        ""
+    }
+}
+
+/// `game_forge_helpers.lua`, `fusion-cost-dust`: a failed fusion takes the dust too.
+fn dust_need(what: &str, dust: u32, short: bool, can_fail: bool) -> String {
+    let note = if can_fail && !short {
+        tr!(" Be warned! The dust will be consumed even if the fusion fails.")
+    } else {
+        lacking(short)
+    };
+    lfmt!("A {what} requires {} dust.{}", dust, note, what = what)
+}
+
+#[cfg(test)]
+#[test]
+fn the_dust_of_a_fusion_is_said_to_be_lost_on_a_failure() {
+    let warning = "Be warned! The dust will be consumed even if the fusion fails.";
+    let fusion = dust_need("fusion", 100, false, true);
+    assert_eq!(fusion, format!("A fusion requires 100 dust. {warning}"));
+    // What the player lacks comes first, and a transfer cannot fail.
+    assert!(dust_need("fusion", 100, true, true).ends_with("the needed amount."));
+    assert!(!dust_need("transfer", 100, false, false).contains(warning));
 }

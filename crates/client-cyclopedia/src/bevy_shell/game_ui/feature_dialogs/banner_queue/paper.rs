@@ -2,7 +2,7 @@
 use super::{Banner, Queue};
 use crate::bevy_shell::game_ui::{
     GameRegions,
-    art::{LocalIcons, skill_icon},
+    art::{self, ArtSlot, LocalIcons, skill_icon},
 };
 use bevy::{prelude::*, text::FontSize};
 use oteryn_client_ui::localization::tr;
@@ -28,6 +28,8 @@ pub struct Notice {
     pub title: String,
     pub text: String,
     pub skill: Option<u8>,
+    /// The picture of the window that the banner is about.
+    pub mark: Option<&'static str>,
 }
 impl Notice {
     pub fn new(title: impl Into<String>, text: impl Into<String>) -> Self {
@@ -35,14 +37,30 @@ impl Notice {
             title: title.into(),
             text: text.into(),
             skill: None,
+            mark: None,
         }
     }
     /// The features send one line, with the title before the first colon.
     pub fn line(line: String) -> Self {
         match line.split_once(": ") {
-            Some((title, text)) => Self::new(title, text),
+            Some((title, text)) => Self {
+                mark: line_mark(title),
+                ..Self::new(title, text)
+            },
             None => Self::new("", line),
         }
+    }
+}
+
+/// The picture of a banner that comes as one line, by its title.
+fn line_mark(title: &str) -> Option<&'static str> {
+    if title == tr!("New Achievement") {
+        return Some("control-achievements");
+    }
+    match title {
+        "Quest completed" | "Quest started" => Some("control-quest-log"),
+        "Weapon proficiency improved" => Some("control-weapon-proficiency"),
+        _ => None,
     }
 }
 
@@ -58,10 +76,13 @@ impl Progress {
         let mut notices = Vec::new();
         if let Some(level) = level {
             if self.level.is_some_and(|last| level > last) {
-                notices.push(Notice::new(
-                    lfmt!("Level {level}!", level = level),
-                    tr("You gained hit points, mana, and capacity."),
-                ));
+                notices.push(Notice {
+                    mark: Some("control-skills"),
+                    ..Notice::new(
+                        lfmt!("Level {level}!", level = level),
+                        tr("You gained hit points, mana, and capacity."),
+                    )
+                });
             }
             self.level = Some(level);
         }
@@ -78,6 +99,7 @@ impl Progress {
                     title: tr(NAMES[family]).into(),
                     text: lfmt!("Your skill has advanced to level {level}", level = level),
                     skill: u8::try_from(family).ok(),
+                    mark: None,
                 });
             }
             self.skills = Some(skills);
@@ -105,6 +127,9 @@ pub struct Title;
 pub struct Words;
 #[derive(Component)]
 pub struct Picture;
+/// The picture of a banner that is not about a skill.
+#[derive(Component)]
+pub struct Mark;
 
 pub fn spawn(commands: &mut Commands, font: Handle<Font>, regions: Option<&GameRegions>) {
     let banner = commands
@@ -161,6 +186,16 @@ pub fn spawn(commands: &mut Commands, font: Handle<Font>, regions: Option<&GameR
             place(10., 10., 24., 24.),
         ))
         .id();
+    let mark = art::spawn(commands, &font, "control-skills", "", Vec2::splat(24.));
+    commands
+        .entity(mark)
+        .try_insert((Mark, Pickable::IGNORE, Visibility::Hidden))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.position_type = PositionType::Absolute;
+            node.left = px(10.);
+            node.top = px(10.);
+        });
     let mut font = source::font(font, false);
     font.font_size = FontSize::Px(14.);
     let title = commands
@@ -184,7 +219,7 @@ pub fn spawn(commands: &mut Commands, font: Handle<Font>, regions: Option<&GameR
         .id();
     commands
         .entity(paper)
-        .add_children(&[picture, title, words]);
+        .add_children(&[picture, mark, title, words]);
 }
 
 /// How many of the seven steps the paper is open, and how visible its words are.
@@ -217,6 +252,7 @@ pub fn project(
     mut papers: Query<&mut Node, (With<Paper>, Without<Banner>)>,
     mut texts: Query<(&mut Text, &mut TextColor, Has<Title>), Or<(With<Title>, With<Words>)>>,
     mut pictures: Query<(&mut ImageNode, &mut Visibility), With<Picture>>,
+    mut marks: Query<(&mut ArtSlot, &mut Visibility), (With<Mark>, Without<Picture>)>,
 ) {
     if queue
         .current
@@ -255,6 +291,21 @@ pub fn project(
         }
         if color.0.alpha() != alpha {
             color.0.set_alpha(alpha);
+        }
+    }
+    for (mut slot, mut visibility) in &mut marks {
+        if let Some(mark) = notice.mark
+            && slot.key != mark
+        {
+            slot.show(mark);
+        }
+        let shown = if notice.mark.is_some() && steps > 1 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *visibility != shown {
+            *visibility = shown;
         }
     }
     let picture = icons

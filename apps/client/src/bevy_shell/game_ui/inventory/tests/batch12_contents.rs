@@ -281,6 +281,7 @@ fn move_contents_sends_the_items_in_order_and_a_refusal_keeps_the_rest_shown() -
             )?;
             live.client
                 .wait("the items", |app| shown(app, 4) == [11, 12, 13])?;
+            crate::bevy_shell::game_ui::inventory::bulk_tests::move_nested(&mut live.client.app);
             open_menu(&mut live, 4)?;
             live.client
                 .click("Move contents", |app| named(app, "inventory.bulk.open"))?;

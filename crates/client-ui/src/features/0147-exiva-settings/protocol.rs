@@ -10,5 +10,6 @@ pub fn request(panel: &mut ExivaPanel, payload: Vec<u8>) -> Option<Vec<u8>> {
     }
     panel.pending = true;
     panel.error = None;
+    panel.refused.clear();
     Some(payload)
 }

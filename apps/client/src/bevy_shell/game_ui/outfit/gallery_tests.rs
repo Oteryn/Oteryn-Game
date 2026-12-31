@@ -538,3 +538,51 @@ fn a_changed_preset_does_not_come_back_over_the_confirmed_outfit()
     }
     Ok(())
 }
+
+fn preset_name(app: &mut App, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let entity = app
+        .world_mut()
+        .query_filtered::<Entity, With<presets::NameField>>()
+        .single(app.world())?;
+    app.world_mut()
+        .get_mut::<bevy::text::EditableText>(entity)
+        .ok_or("editor")?
+        .editor_mut()
+        .set_text(name);
+    click_caption(app, "Rename preset")
+}
+
+#[test]
+fn a_refused_preset_button_says_why() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut app, _) = editor_app()?;
+    let told = |app: &mut App, reason: &str| {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0.ends_with(reason))
+    };
+    click_caption(&mut app, "Create preset")?;
+    click_caption(&mut app, "Create preset")?;
+    for (name, reason) in [
+        (" ", "Enter a name for the preset."),
+        ("New Preset", "Another preset already has this name."),
+    ] {
+        preset_name(&mut app, name)?;
+        assert!(told(&mut app, reason), "{reason}");
+    }
+    preset_name(&mut app, "Walking")?;
+    assert!(!told(&mut app, "Another preset already has this name."));
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let presets = &mut owner.settings.preferences.outfit_presets;
+        let saved = presets.get("Walking").cloned().ok_or("preset")?;
+        for index in presets.len()..64 {
+            presets.insert(format!("Kept {index}"), saved.clone());
+        }
+    }
+    click_caption(&mut app, "Create preset")?;
+    assert!(told(&mut app, "You cannot keep more than 64 presets."));
+    let owner = app.world().non_send::<HostOwner>();
+    assert_eq!(owner.settings.preferences.outfit_presets.len(), 64);
+    Ok(())
+}

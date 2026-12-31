@@ -96,7 +96,7 @@ fn the_next_page_of_the_history_follows_the_cursor_of_the_server() -> TestResult
                     "Date",
                     "Balance",
                     "Description",
-                    "2023-11-14, 22:13:20",
+                    &*crate::bevy_shell::game_ui::store::offers::date(1_700_000_000),
                     "-6",
                     "Page 1",
                 ]

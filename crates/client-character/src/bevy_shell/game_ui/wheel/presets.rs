@@ -82,8 +82,14 @@ fn refusal(dialog: &Dialog, link: &PlayLink, panel: &WheelPanel) -> Option<&'sta
             "Preset names must be unique and have at least two letters."
         ));
     }
-    (dialog.task == Task::New && dialog.source == IMPORT && !link.wheel_code_valid(&dialog.code))
-        .then_some(tr!("The code does not match a valid Wheel of Destiny."))
+    if dialog.task != Task::New || dialog.source != IMPORT || link.wheel_code_valid(&dialog.code) {
+        return None;
+    }
+    Some(if link.wheel_code_of_other_vocation(&dialog.code) {
+        tr!("The code does not match the vocation of your character.")
+    } else {
+        tr!("The code does not match a valid Wheel of Destiny.")
+    })
 }
 
 pub fn act(

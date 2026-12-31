@@ -36,7 +36,8 @@ pub(super) struct Steps {
 #[derive(PartialEq)]
 pub(super) struct Information {
     pub presets: bool,
-    pub slice: Option<(String, String)>,
+    /// The points, the gain of each point, the conviction perk and what it gives.
+    pub slice: Option<Vec<String>>,
     pub gift: Vec<String>,
     pub waiting: bool,
 }
@@ -102,6 +103,18 @@ fn lines(panel: &WheelPanel) -> &[String] {
     }
 }
 
+/// What a full slice gives; a vessel slice gives what the server's vessels say.
+fn conviction(panel: &WheelPanel, name: &str, full_slot: &[String]) -> Vec<String> {
+    if !model::is_vessel_node(name) {
+        return full_slot.to_vec();
+    }
+    let bonus = panel
+        .vessel_board
+        .as_ref()
+        .map_or(1, |board| board.node_bonus);
+    vec![model::vessel_node_perk(bonus)]
+}
+
 pub(super) fn chosen(panel: &WheelPanel, state: &State) -> Chosen {
     let Some(reply) = diagram::metadata(panel).filter(|reply| reply.nodes.len() == 36) else {
         return Chosen::Nothing(
@@ -118,14 +131,7 @@ pub(super) fn chosen(panel: &WheelPanel, state: &State) -> Chosen {
             let Some(node) = reply.nodes.get(index) else {
                 return Chosen::Nothing(String::new());
             };
-            let mut details = node.full_slot.clone();
-            if model::is_vessel_node(&node.name) {
-                let bonus = panel
-                    .vessel_board
-                    .as_ref()
-                    .map_or(1, |board| board.node_bonus);
-                details = vec![model::vessel_node_perk(bonus)];
-            }
+            let details = conviction(panel, &node.name, &node.full_slot);
             Chosen::Slice {
                 points: panel.points[index],
                 capacity: node.capacity,
@@ -251,10 +257,11 @@ pub(super) fn steps(panel: &WheelPanel, state: &State) -> Steps {
 pub(super) fn information(panel: &WheelPanel, state: &State) -> Information {
     let slice = state.hover.and_then(|index| {
         let node = diagram::metadata(panel)?.nodes.get(index)?;
-        Some((
-            format!("{} / {}", panel.points[index], node.capacity),
-            node.name.clone(),
-        ))
+        let mut lines = vec![format!("{} / {}", panel.points[index], node.capacity)];
+        lines.extend(node.per_point.iter().cloned());
+        lines.push(node.name.clone());
+        lines.extend(conviction(panel, &node.name, &node.full_slot));
+        Some(lines)
     });
     let mut gift = Vec::new();
     if let Some((stage, seconds)) = panel.gift_status {

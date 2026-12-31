@@ -1,7 +1,7 @@
 //! A new level and a new skill level on the paper banner.
 use super::*;
 use oteryn_session::skill_display::SkillDisplay;
-use tests::{SHOWN, advance, alpha, app, text};
+use tests::{SHOWN, advance, alpha, app, mark, text};
 
 fn width(app: &mut App) -> Val {
     let world = app.world_mut();
@@ -41,6 +41,7 @@ fn a_new_level_and_a_new_skill_open_a_paper_banner() -> tests::Result {
     assert_eq!(width(&mut app), px(0.), "the paper is rolled up");
     advance(&mut app, 90);
     assert_eq!(width(&mut app), px(289. * 2. / 7.));
+    assert_eq!(mark(&mut app).as_deref(), Some("control-skills"));
     advance(&mut app, 270);
     assert_eq!((width(&mut app), alpha(&mut app)), (px(289.), 0.));
     advance(&mut app, 400);
@@ -51,6 +52,8 @@ fn a_new_level_and_a_new_skill_open_a_paper_banner() -> tests::Result {
         text(&mut app),
         "Sword Fighting: Your skill has advanced to level 71"
     );
+    advance(&mut app, 90);
+    assert_eq!(mark(&mut app), None, "a skill has its own picture");
     advance(&mut app, SHOWN);
     answer(&outbox, 42, 71)?;
     app.update();

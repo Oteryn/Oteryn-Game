@@ -381,12 +381,32 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
         64.,
         details.ready && !short,
     );
-    let hint = if short {
-        tr!("You do not have enough gold or fragments.")
-    } else {
-        tr!("Raises the grade of this mod in all your gems.")
-    };
-    commands.entity(entity).try_insert(HoverText(hint.into()));
+    let mut hint = Vec::new();
+    if cost.short[0] {
+        hint.push(lfmt!(
+            "You need at least {} gold to enhance mods of this quality.",
+            wording::grouped(cost.gold)
+        ));
+    }
+    if cost.short[1] {
+        hint.push(if details.modifier.0 == 0 {
+            lfmt!(
+                "You need at least {} lesser fragments to enhance mods of this quality.",
+                cost.fragments
+            )
+        } else {
+            lfmt!(
+                "You need at least {} greater fragments to enhance mods of this quality.",
+                cost.fragments
+            )
+        });
+    }
+    if hint.is_empty() {
+        hint.push(tr!("Raises the grade of this mod in all your gems.").into());
+    }
+    commands
+        .entity(entity)
+        .try_insert(HoverText(hint.join("\n")));
     let kind = if details.modifier.0 == 0 {
         tr!("lesser")
     } else {

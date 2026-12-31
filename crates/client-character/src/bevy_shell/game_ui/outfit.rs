@@ -50,6 +50,8 @@ pub struct State {
     pub riding: Option<bool>,
     pub preset: Option<String>,
     pub preset_riding: Option<bool>,
+    /// Why the last preset button did nothing.
+    pub preset_refusal: Option<&'static str>,
     pub search: String,
     pub colour_part: usize,
     pub mount_tab: bool,
@@ -903,6 +905,7 @@ fn project(
                         .familiar
                         .error()
                         .filter(|_| !state.familiar_tab)
+                        .or(state.preset_refusal)
                         .unwrap_or(panel.feedback.as_str())
                 )
             ),

@@ -362,6 +362,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
             width: px(134.),
             max: 64,
             rest: Duration::from_millis(350),
+            clear: false,
         },
     );
     build
@@ -482,6 +483,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
             width: px(100.),
             max: 9,
             rest: Duration::ZERO,
+            clear: false,
         },
     );
     build

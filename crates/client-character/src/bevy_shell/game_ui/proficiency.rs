@@ -171,6 +171,12 @@ fn first_weapon(
     use oteryn_client_ui::equipment::{EquipmentSlot as E, ItemMoveDestination as D};
     let panel = panel.filter(|panel| panel.selected && panel.weapon == 0 && !panel.pending)?;
     let page = panel.catalogue.as_ref()?;
+    // The item menu asked for a weapon before the list was there.
+    if let Some(asked) = panel.asked
+        && page.entries.iter().any(|entry| entry.definition == asked)
+    {
+        return Some(asked);
+    }
     if u32::try_from(page.entries.len()).ok() != Some(page.total) {
         return None;
     }

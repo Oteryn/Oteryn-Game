@@ -59,6 +59,11 @@ impl ReferencePreferences {
                         .iter()
                         .any(|field| field.len() > 255 || field.chars().any(char::is_control))
             })
+            || self.outfit_familiars.iter().any(|(name, key)| {
+                !self.outfit_presets.contains_key(name)
+                    || key.len() > 255
+                    || key.chars().any(char::is_control)
+            })
         {
             return Err(PreferenceError);
         }

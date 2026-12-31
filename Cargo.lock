@@ -5691,6 +5691,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "bevy_tasks",
+ "jiff 0.2.41",
  "oteryn-client-kit",
  "oteryn-client-play",
  "oteryn-client-runtime",

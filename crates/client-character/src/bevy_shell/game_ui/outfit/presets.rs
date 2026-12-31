@@ -90,7 +90,11 @@ pub fn activate(owner: &mut HostOwner, state: &mut State, action: &Control, inpu
     if !panel.open || panel.pending || !panel.selected {
         return;
     }
+    state.preset_refusal = None;
+    state.dirty = true;
     let mut prefs = owner.settings.preferences.clone();
+    let familiars = &mut prefs.outfit_familiars;
+    let familiar = state.familiar.draft().map(str::to_owned);
     let presets = &mut prefs.outfit_presets;
     let draft = (
         std::array::from_fn(|index| panel.fields[index].clone()),
@@ -102,11 +106,17 @@ pub fn activate(owner: &mut HostOwner, state: &mut State, action: &Control, inpu
                 return;
             };
             if !apply(&play.link, state, name, saved) {
+                state.preset_refusal = Some("This character cannot wear that preset.");
                 return;
             }
+            state.want_familiar(familiars.get(name).map(String::as_str));
         }
         Control::Create => {
-            if presets.len() >= 64 || panel.preview().is_none() {
+            if presets.len() >= 64 {
+                state.preset_refusal = Some("You cannot keep more than 64 presets.");
+                return;
+            }
+            if panel.preview().is_none() {
                 return;
             }
             let mut name = "New Preset".to_string();
@@ -117,6 +127,7 @@ pub fn activate(owner: &mut HostOwner, state: &mut State, action: &Control, inpu
                 name = format!("New Preset {index}");
             }
             presets.insert(name.clone(), draft);
+            keep_familiar(familiars, &name, familiar);
             state.preset = Some(name);
         }
         Control::Delete | Control::Update | Control::Rename => {
@@ -130,22 +141,34 @@ pub fn activate(owner: &mut HostOwner, state: &mut State, action: &Control, inpu
             match action {
                 Control::Delete => {
                     presets.remove(name);
+                    familiars.remove(name);
                     state.preset = None;
                 }
                 Control::Update if panel.preview().is_some() => {
                     presets.insert(name.clone(), draft);
+                    keep_familiar(familiars, name, familiar);
                 }
                 Control::Rename => {
                     let next = input.trim();
-                    if next.is_empty()
-                        || next.len() > 128
-                        || next.chars().any(char::is_control)
-                        || presets.contains_key(next)
-                    {
+                    let refusal = if next == name {
+                        return;
+                    } else if next.is_empty() {
+                        Some("Enter a name for the preset.")
+                    } else if next.len() > 128 || next.chars().any(char::is_control) {
+                        Some("This name is too long or has forbidden characters.")
+                    } else if presets.contains_key(next) {
+                        Some("Another preset already has this name.")
+                    } else {
+                        None
+                    };
+                    if refusal.is_some() {
+                        state.preset_refusal = refusal;
                         return;
                     }
                     if let Some(saved) = presets.remove(name) {
                         presets.insert(next.into(), saved);
+                        let familiar = familiars.remove(name);
+                        keep_familiar(familiars, next, familiar);
                         state.preset = Some(next.into());
                     }
                 }
@@ -156,7 +179,17 @@ pub fn activate(owner: &mut HostOwner, state: &mut State, action: &Control, inpu
     if prefs != owner.settings.preferences {
         owner.settings.apply(prefs);
     }
-    state.dirty = true;
+}
+
+fn keep_familiar(
+    familiars: &mut std::collections::BTreeMap<String, String>,
+    name: &str,
+    key: Option<String>,
+) {
+    match key {
+        Some(key) => familiars.insert(name.to_owned(), key),
+        None => familiars.remove(name),
+    };
 }
 
 /// Whether the draft is still what the preset holds.

@@ -40,7 +40,8 @@ impl Window {
                 .unwrap_or(u8::MAX)
                 .max(1),
             containers_first: false,
-            move_nested: true,
+            // `containers.lua` starts without `moveNestedContainers`: whole bags stay.
+            move_nested: false,
             item: None,
             name: None,
             name_requested: false,

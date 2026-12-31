@@ -5,12 +5,13 @@ use super::{
 };
 use crate::bevy_shell::local_art::Art;
 
-const EMPTY: LocalPicture = LocalPicture::whole("images/imbuing/imbuing-slot-empty.png", 64, 64);
+pub const EMPTY: LocalPicture =
+    LocalPicture::whole("images/imbuing/imbuing-slot-empty.png", 64, 64);
 const CROSSHAIR: LocalPicture = LocalPicture::whole("cursors/cursor-crosshair.png", 23, 23);
 
 /// The place of an imbuement in the strip: `iconid` of the imported
 /// `imports/canary/imbuements-xml/imbuements.xml`, with one cell for each tier.
-fn imbuement(family: u8, tier: u8) -> Option<LocalPicture> {
+pub fn imbuement(family: u8, tier: u8) -> Option<LocalPicture> {
     let first = match family {
         1 => 1,        // Strike
         3 => 25,       // Lich Shroud
@@ -43,6 +44,20 @@ fn imbuement(family: u8, tier: u8) -> Option<LocalPicture> {
         cell: Some([(first + step) * 64, 0, 64, 64]),
         ..LocalPicture::whole("images/imbuing/imbuement-icons.png", 5248, 64)
     })
+}
+
+/// The picture of an effect as the inspection writes it: "Basic Void (mana leech)".
+pub fn effect(description: &str) -> Option<LocalPicture> {
+    let (tier, rest) = description.split_once(' ')?;
+    let tier = match tier {
+        "Basic" => 1,
+        "Intricate" => 2,
+        "Powerful" => 3,
+        _ => return None,
+    };
+    let name = rest.split_once(" (").map_or(rest, |(name, _)| name);
+    let family = (1..=26).find(|family| oteryn_client_ui::imbue::family_name(*family) == name)?;
+    imbuement(family, tier)
 }
 
 fn level(tier: u8) -> Option<LocalPicture> {

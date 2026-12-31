@@ -275,6 +275,8 @@ pub(super) struct Mailbox {
     pub(super) animus: oteryn_client_ui::animus_mastery::AnimusPanel,
     pub(super) wheel: oteryn_client_ui::wheel_allocation::WheelPanel,
     pub(super) wheel_shutdown: bool,
+    /// Whose presets the Wheel shows; none before the admission named the character.
+    pub(super) wheel_character: Option<[u8; 16]>,
     pub(super) wheel_preset_writes:
         Option<VecDeque<super::feature_0148_wheel_allocation::view::presets::PresetWrite>>,
     pub(super) exiva: oteryn_client_ui::exiva_settings::ExivaPanel,

@@ -12,6 +12,7 @@ const QUESTION: &str = "Move 9 stacks to managed destinations? Includes nested c
 
 /// Asks for the managed move of the bag; returns the number of the preview command.
 fn preview(live: &mut Live) -> TestResult<u64> {
+    crate::bevy_shell::game_ui::inventory::bulk_tests::move_nested(&mut live.client.app);
     open_menu(live, 5)?;
     live.client
         .click("Move contents", |app| named(app, "inventory.bulk.open"))?;

@@ -323,6 +323,7 @@ fn slot(
                 SearchSpec {
                     text: find,
                     width: px(212.),
+                    clear: true,
                     ..default()
                 },
             );

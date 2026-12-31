@@ -148,7 +148,6 @@ pub fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount:
             state.side = Some(side);
             state.selection = None;
             state.moved = false;
-            state.query.clear();
             true
         }
         Kind::ClearSearch => {
@@ -290,9 +289,7 @@ pub fn activate(
         return;
     }
     state.pending = None;
-    if perform(&mut owner, &mut state, *action, "1")
-        && matches!(action.kind, Kind::Side(_) | Kind::ClearSearch)
-    {
+    if perform(&mut owner, &mut state, *action, "1") && matches!(action.kind, Kind::ClearSearch) {
         for (_, field, mut text) in &mut editors {
             if matches!(field, Field::Search) {
                 text.pending_edits.clear();
@@ -570,6 +567,12 @@ pub fn project(
     }
     let selling = state.side == Some(NpcTradeSide::Sell);
     quantity.show(widgets.sell_all, selling);
+    if selling && let Ok(mut hover) = hovers.get_mut(widgets.sell_all) {
+        let about = sales::summary(&panel);
+        if hover.0 != about {
+            hover.0 = about;
+        }
+    }
     let mut status = if !state.conversation.feedback().is_empty() {
         state.conversation.feedback().to_owned()
     } else if !play.link.npc_shop_is_open() {

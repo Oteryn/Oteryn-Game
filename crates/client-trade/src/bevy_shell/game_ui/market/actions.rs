@@ -6,6 +6,7 @@ pub enum Kind {
     Close,
     Coins,
     Funds,
+    GetCoins,
     Hands(u8),
     MyLevel,
     MyVocation,
@@ -227,6 +228,27 @@ pub(super) fn weapons(category: Option<&str>) -> bool {
     category.is_some_and(|name| WEAPONS.contains(&name.to_lowercase().as_str()))
 }
 
+/// OTClient leaves the class and tier boxes empty in the categories whose items have neither.
+pub(super) fn classified(category: Option<&str>) -> bool {
+    const PLAIN: [&str; 14] = [
+        "Neckwear",
+        "Containers",
+        "Decorations",
+        "Food",
+        "Other items",
+        "Potions",
+        "Rings",
+        "Runes",
+        "Tools",
+        "Ammunition",
+        "Premium items",
+        "Coin items",
+        "Soul cores",
+        "Unclassified",
+    ];
+    category.is_none_or(|name| !PLAIN.contains(&name))
+}
+
 /// Reads the catalogue with this filter now, or right after the answer that is on its way.
 fn look_up(play: &ActivePlay, state: &mut State, panel: &MarketPanel, filter: Filter) -> bool {
     if !filter.valid() {
@@ -337,6 +359,7 @@ fn command(
 ) -> bool {
     match action.kind {
         Kind::Funds => return play.link.market_request_funds(),
+        Kind::GetCoins => return play.link.open_coin_checkout(),
         Kind::Potions => return play.link.market_open_potions(),
         Kind::Coins => {
             return owner.phase == crate::bevy_shell::owner::Phase::Playing

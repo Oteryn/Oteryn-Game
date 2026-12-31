@@ -93,6 +93,28 @@ fn control(app: &mut App, kind: Kind) -> Result<Entity, Box<dyn std::error::Erro
         .ok_or_else(|| "trade control absent".into())
 }
 #[test]
+fn each_offer_scrolls_by_itself() -> TestResult {
+    let (mut app, _commands, _outbox) = app()?;
+    let mut areas = Vec::new();
+    for counter in [false, true] {
+        let mut above = control(&mut app, Kind::Look(counter))?;
+        while app
+            .world()
+            .get::<bevy::ui_widgets::ScrollArea>(above)
+            .is_none()
+        {
+            above = app
+                .world()
+                .get::<ChildOf>(above)
+                .ok_or("the offer does not scroll")?
+                .parent();
+        }
+        areas.push(above);
+    }
+    assert_ne!(areas[0], areas[1]);
+    Ok(())
+}
+#[test]
 fn trade_real_accept_click_reaches_canonical_queue_once_without_optimistic_accept() -> TestResult {
     let (mut app, mut commands, _) = app()?;
     let accept = control(&mut app, Kind::Accept)?;

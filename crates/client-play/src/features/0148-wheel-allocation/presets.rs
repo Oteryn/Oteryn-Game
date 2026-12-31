@@ -19,13 +19,39 @@ thread_local! {
     pub(in crate::play) static TEST_PATH: std::cell::RefCell<Option<TestPath>> = const { std::cell::RefCell::new(None) };
 }
 
-fn path() -> Result<std::path::PathBuf, String> {
+/// The one file of all characters, from before each had its own.
+fn shared_path() -> Result<std::path::PathBuf, String> {
     #[cfg(all(bevy_shell, any(test, feature = "test-support")))]
     if let Some(resolve) = TEST_PATH.take() {
         return Ok(resolve());
     }
     Ok(crate::native_login::settings_path()?.with_file_name("wheel-presets.json"))
 }
+
+/// The presets of the character in play; the shared file while no character is known.
+fn path(character: Option<[u8; 16]>) -> Result<std::path::PathBuf, String> {
+    let shared = shared_path()?;
+    let Some(character) = character else {
+        return Ok(shared);
+    };
+    let own = shared.with_extension(format!("{:032x}.json", u128::from_be_bytes(character)));
+    adopt(&shared, &own).map_err(|_| tr!("Cannot save presets").to_owned())?;
+    Ok(own)
+}
+
+/// A character without a file starts with the presets of the shared one, which stays as it is
+/// for the other characters.
+fn adopt(shared: &Path, own: &Path) -> std::io::Result<()> {
+    if own.exists() || !shared.exists() {
+        return Ok(());
+    }
+    let _lock = crate::atomic_file::lock(own)?;
+    if own.exists() {
+        return Ok(());
+    }
+    crate::atomic_file::replace(own, &std::fs::read(shared)?, true)
+}
+
 #[cfg(bevy_shell)]
 pub(in crate::play) fn submit_named(
     shared: &Arc<Mutex<Mailbox>>,
@@ -34,7 +60,7 @@ pub(in crate::play) fn submit_named(
     selected: String,
     load: Option<Load>,
 ) -> bool {
-    match path() {
+    match path(mailbox.wheel_character) {
         Ok(path) => {
             let mut write = PresetWrite::new(&mailbox, action, selected, path);
             if let Some(load) = &load {
@@ -200,6 +226,14 @@ pub(in crate::play) fn points_code(
     import(&mut copy, code.trim())?;
     Ok(copy.build_code())
 }
+/// Whether the code is one of Tibia for a character of another vocation.
+#[cfg(bevy_shell)]
+pub(in crate::play) fn other_vocation(
+    panel: &oteryn_client_ui::wheel_allocation::WheelPanel,
+    code: &str,
+) -> bool {
+    points_code(panel, code) == Err(tibia_codes::OTHER_VOCATION)
+}
 fn update_book(
     path: &Path,
     edit: impl FnOnce(&mut PresetBook) -> Result<(), &'static str>,
@@ -327,7 +361,8 @@ fn submit_shared(
 
 impl PlayLink {
     pub fn wheel_presets_request(&self, action: usize) {
-        match path() {
+        let character = lock(&self.mailbox).wheel_character;
+        match path(character) {
             Ok(path) => {
                 let mailbox = lock(&self.mailbox);
                 let write = PresetWrite::new(&mailbox, action, String::new(), path);
@@ -335,6 +370,11 @@ impl PlayLink {
             }
             Err(message) => lock(&self.mailbox).wheel.preset_feedback = message,
         }
+    }
+
+    /// The character whose Wheel presets this session shows and saves.
+    pub fn use_wheel_presets_of(&self, character: [u8; 16]) {
+        lock(&self.mailbox).wheel_character = Some(character);
     }
 
     pub fn wheel_presets_open(&self) {
@@ -348,13 +388,14 @@ pub(in crate::play) fn open_shared(
     shared: &Arc<Mutex<Mailbox>>,
     commands: &UnboundedSender<PlayCommand>,
 ) {
-    {
+    let character = {
         let mailbox = lock(shared);
         if mailbox.wheel_shutdown || window_open(&mailbox) {
             return;
         }
-    }
-    let loaded = path().and_then(|path| PresetBook::load(&path).map_err(str::to_owned));
+        mailbox.wheel_character
+    };
+    let loaded = path(character).and_then(|path| PresetBook::load(&path).map_err(str::to_owned));
     {
         let mut mailbox = lock(shared);
         match loaded {
@@ -373,6 +414,36 @@ mod e2e_n02;
 #[cfg(any(test, feature = "test-support"))]
 mod management_tests {
     use super::*;
+
+    #[test]
+    fn each_character_keeps_its_own_presets_and_starts_with_the_shared_ones()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = tempfile::tempdir()?;
+        let shared = root.path().join("wheel-presets.json");
+        let (link, _, _) = crate::play::play_channel();
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.wheel.preset_fields[0] = "Old".into();
+        submit_at(&mut mailbox, 0, "", &shared);
+        let before = std::fs::read(&shared)?;
+
+        let own = |name: &str| shared.with_extension(format!("{name}.json"));
+        let (first, second) = (own("first"), own("second"));
+        adopt(&shared, &first)?;
+        mailbox.wheel.preset_fields[0] = "Mine".into();
+        submit_at(&mut mailbox, 0, "", &first);
+        mailbox.wheel.preset_fields[0] = "Old".into();
+        submit_at(&mut mailbox, 2, "", &first);
+        // A later start does not bring a deleted preset back.
+        adopt(&shared, &first)?;
+        adopt(&shared, &second)?;
+        let names = |path: &Path| -> Result<Vec<String>, &'static str> {
+            Ok(PresetBook::load(path)?.0.into_keys().collect())
+        };
+        assert_eq!(names(&first)?, ["Mine"]);
+        assert_eq!(names(&second)?, ["Old"]);
+        assert_eq!(std::fs::read(&shared)?, before);
+        Ok(())
+    }
 
     #[test]
     fn review_3376_malformed_wheel_book_is_recovered_on_save()

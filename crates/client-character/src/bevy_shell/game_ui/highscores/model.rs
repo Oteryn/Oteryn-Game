@@ -155,7 +155,8 @@ pub(super) fn updated_text(panel: &HighscoresPanel, now: i64) -> String {
             match minutes {
                 0 => oteryn_client_ui::tr!("Last updated just now").into(),
                 1 => oteryn_client_ui::tr!("Last updated 1 minute ago").into(),
-                _ => oteryn_client_ui::lfmt!("Last updated {} minutes ago", minutes),
+                2..60 => oteryn_client_ui::lfmt!("Last updated {} minutes ago", minutes),
+                _ => oteryn_client_ui::lfmt!("Last updated {} h ago", (minutes + 30) / 60),
             }
         })
         .unwrap_or_default()

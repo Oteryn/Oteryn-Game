@@ -2,8 +2,11 @@
 use super::protocol::receipt::SubmissionStamp;
 use super::protocol::receipt::{registered, submission_stamp};
 use crate::combat_input::PlayCommand;
-use crate::play::{PlayLink, mailbox::{Mailbox, lock}, activity_scope::PanelRead};
-use tokio::sync::mpsc::UnboundedSender;
+use crate::play::{
+    PlayLink,
+    activity_scope::PanelRead,
+    mailbox::{Mailbox, lock},
+};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
 use oteryn_client_runtime::raw_feature::GatedCommandResult;
@@ -11,6 +14,7 @@ use oteryn_client_runtime::raw_feature::GatedCommandResult;
 use oteryn_client_runtime::weapon_proficiency::CAPABILITY_WEAPON_PROFICIENCY_V1;
 use oteryn_client_ui::weapon_proficiency::{Intent, WeaponProficiencyPanel, request};
 use oteryn_input_actions::NormalizedInputEvent;
+use tokio::sync::mpsc::UnboundedSender;
 
 /// A proficiency mutation and the device generation at submission.
 #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
@@ -131,15 +135,46 @@ impl PlayLink {
             .catalogue
             .as_ref()
             .and_then(|page| page.entries.iter().position(|e| e.definition == definition));
-        if panel.selected && row.is_some_and(|r| panel.select_equipped_weapon(r)) {
+        if !panel.selected {
+            return;
+        }
+        let whole = panel
+            .catalogue
+            .as_ref()
+            .is_some_and(|page| u32::try_from(page.entries.len()).ok() == Some(page.total));
+        if row.is_none() && !whole && panel.takes_equipped_weapon() {
+            // The window opens now and shows the weapon once the list has it.
+            panel.weapon = 0;
+            panel.asked = Some(definition);
+            self.open_proficiency_catalogue(mailbox);
+        } else if row.is_some_and(|r| panel.select_equipped_weapon(r)) {
             self.open_proficiency_state(mailbox);
         }
     }
+    fn open_proficiency_catalogue(&self, mailbox: &mut Mailbox) {
+        let panel = &mut mailbox.weapon_proficiency;
+        panel.open = true;
+        // Restart the catalogue walk without invalidating an in-flight page reply.
+        if !panel.pending {
+            panel.catalogue_offset = 0;
+        }
+        mailbox.request_panel_read(
+            PanelRead::Proficiency,
+            &self.commands,
+            |mailbox, commands| {
+                Self::submit_proficiency_intent(mailbox, commands, Intent::Catalogue);
+            },
+        );
+    }
     fn open_proficiency_state(&self, mailbox: &mut Mailbox) {
         mailbox.weapon_proficiency.open = true;
-        mailbox.request_panel_read(PanelRead::Proficiency, &self.commands, |mailbox, commands| {
-            Self::submit_proficiency_intent(mailbox, commands, Intent::State);
-        });
+        mailbox.request_panel_read(
+            PanelRead::Proficiency,
+            &self.commands,
+            |mailbox, commands| {
+                Self::submit_proficiency_intent(mailbox, commands, Intent::State);
+            },
+        );
     }
 
     pub fn weapon_proficiency_select_weapon(&self, row: usize) {
@@ -154,7 +189,11 @@ impl PlayLink {
         Self::submit_proficiency_intent(&mut lock(&self.mailbox), &self.commands, intent);
     }
 
-    fn submit_proficiency_intent(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, intent: Intent) {
+    fn submit_proficiency_intent(
+        mailbox: &mut Mailbox,
+        commands: &UnboundedSender<PlayCommand>,
+        intent: Intent,
+    ) {
         let mut prepared = mailbox.weapon_proficiency.clone();
         let command = request(&mut prepared, intent);
         Self::submit_proficiency(mailbox, commands, prepared, command);
@@ -165,15 +204,8 @@ impl PlayLink {
             return false;
         }
         let mut mailbox = lock(&self.mailbox);
-        let panel = &mut mailbox.weapon_proficiency;
-        panel.open = true;
-        // Restart the catalogue walk without invalidating an in-flight page reply.
-        if !panel.pending {
-            panel.catalogue_offset = 0;
-        }
-        mailbox.request_panel_read(PanelRead::Proficiency, &self.commands, |mailbox, commands| {
-            Self::submit_proficiency_intent(mailbox, commands, Intent::Catalogue);
-        });
+        mailbox.weapon_proficiency.asked = None;
+        self.open_proficiency_catalogue(&mut mailbox);
         true
     }
 }
@@ -275,8 +307,7 @@ impl PlayLink {
             ProficiencyAction::Refresh => {
                 p.catalogue_offset = 0;
                 // A refused read of the slots is repeated after the catalogue.
-                p.state_refresh_needed |=
-                    p.state_selected && p.weapon != 0 && p.shaping.is_none();
+                p.state_refresh_needed |= p.state_selected && p.weapon != 0 && p.shaping.is_none();
                 Intent::Catalogue
             }
             ProficiencyAction::Weapon(row) => {

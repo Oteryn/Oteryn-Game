@@ -32,8 +32,7 @@ fn container_first_order_and_bulk_exclusion_use_item_classification() -> Result 
         .filter_map(|e| app.world().get::<Slot>(e)?.item.map(|item| item.handle))
         .collect();
     assert_eq!(order, [bag, loose]);
-    menu_click(&mut app, 0, "inventory.container.0.move-nested")?;
-    app.update();
+    // The bag stays behind until the player asks for it.
     menu_click(&mut app, 0, "inventory.bulk.open")?;
     app.update();
     click(&mut app, "inventory.bulk.destination")?;
@@ -48,7 +47,7 @@ fn container_first_order_and_bulk_exclusion_use_item_classification() -> Result 
 }
 
 #[test]
-fn excluding_nested_containers_allows_moving_loose_items_into_a_child() -> Result {
+fn leaving_nested_containers_allows_moving_loose_items_into_a_child() -> Result {
     let (mut app, mut commands, outbox) = app()?;
     let mut views = views()?;
     views.views[0].entries[0].appearance_id = 3031;
@@ -65,8 +64,6 @@ fn excluding_nested_containers_allows_moving_loose_items_into_a_child() -> Resul
         .ok_or("play")?
         .view
         .prime_icon_assets(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
-    app.update();
-    menu_click(&mut app, 0, "inventory.container.0.move-nested")?;
     app.update();
     menu_click(&mut app, 0, "inventory.bulk.open")?;
     app.update();

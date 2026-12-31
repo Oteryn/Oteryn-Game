@@ -135,7 +135,7 @@ fn begin(
     let move_nested = ui
         .windows
         .get(&source.view_id)
-        .is_none_or(|window| window.move_nested);
+        .is_some_and(|window| window.move_nested);
     // A container cannot move into itself, so what lies below a moved container is no target.
     let moved_below = |view: &ContainerView| {
         let mut handle = view.container_handle;

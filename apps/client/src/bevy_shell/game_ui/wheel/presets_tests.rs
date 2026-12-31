@@ -111,6 +111,13 @@ fn a_new_preset_needs_a_free_name_and_a_valid_code() -> TestResult {
     act(&mut app, Action::Accept)?;
     assert!(field(&mut app, "Preset name").is_some(), "still open");
     assert_eq!(panel(&app)?.preset_book.0.len(), 1);
+    // A code of a paladin in the window of a knight.
+    write(&mut app, "Preset code", "P0BwAH")?;
+    assert!(says(
+        &mut app,
+        "The code does not match the vocation of your character."
+    ));
+    assert!(!says(&mut app, CODE));
     write(&mut app, "Preset code", &code)?;
     assert!(!says(&mut app, CODE) && !says(&mut app, NAME));
     act(&mut app, Action::Cancel)?;

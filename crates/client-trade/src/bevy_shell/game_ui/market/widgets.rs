@@ -178,6 +178,7 @@ fn footer(
             grouped(bank)
         )));
     }
+    purse::draw(commands, skin, footer, key, state.purse, drafts);
     button(
         commands,
         skin,
@@ -366,6 +367,7 @@ fn catalogue(
                     max: 80,
                     // Each search asks the server; the typing rests a moment first.
                     rest: Duration::from_millis(350),
+                    clear: false,
                 },
             );
             commands
@@ -506,6 +508,8 @@ fn filters(
         entity
     });
     pick(commands, entity, class);
+    let classified = actions::classified(filter.category.as_deref());
+    enable(commands, entity, classified);
     if panel.details.presentation_selected {
         let tier = filter.forge_tier.map_or(0, |tier| usize::from(tier) + 1);
         let tiers = std::iter::once(term("All").to_owned())
@@ -520,6 +524,7 @@ fn filters(
             entity
         });
         pick(commands, entity, tier);
+        enable(commands, entity, classified);
     }
     let entity = drafts.keep(commands, left, DraftRole::Depot, |commands| {
         let entity = parts::check_box(
@@ -903,7 +908,7 @@ fn check(commands: &mut Commands, entity: Entity, checked: bool) {
         commands.entity(entity).try_remove::<bevy::ui::Checked>();
     }
 }
-fn enable(commands: &mut Commands, entity: Entity, enabled: bool) {
+pub(super) fn enable(commands: &mut Commands, entity: Entity, enabled: bool) {
     if enabled {
         commands.entity(entity).try_remove::<InteractionDisabled>();
     } else {
@@ -966,6 +971,7 @@ pub(super) fn term(value: &str) -> &str {
         "My Offers" => "Moje oferty",
         "Current Offers" => "Bieżące oferty",
         "Offer History" => "Historia ofert",
+        "Get Coins" => "Kup monety",
         "Coin Market" => "Rynek monet",
         "Close" => "Zamknij",
         "Sell Offers" => "Oferty sprzedaży",

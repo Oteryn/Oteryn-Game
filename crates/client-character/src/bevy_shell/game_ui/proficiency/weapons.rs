@@ -2,14 +2,11 @@
 use super::{
     art,
     filters::{CATEGORIES, Change},
-    parts::{
-        Cells, FillCell, ListSpec, Picture, SearchSpec, Tile, combo, list, mark, search, tile,
-    },
+    parts::{Cells, FillCell, ListSpec, Picture, SearchSpec, Tile, combo, list, search, tile},
     shell::{LEFT, boxed, button, group, hover, label, metal, press, star},
     wording::grouped,
     *,
 };
-use bevy::text::EditableText;
 use oteryn_client_runtime::weapon_proficiency::ProficiencyCatalogueEntry as Entry;
 use oteryn_client_ui::weapon_proficiency::{mastery_target, progress_level};
 
@@ -43,10 +40,6 @@ pub(super) struct Left {
     pub list: Entity,
     shown: Vec<Look>,
 }
-/// Empties the search field next to it.
-#[derive(Component)]
-struct Clear(Entity);
-
 pub(super) fn mastered(entry: &Entry) -> bool {
     entry.experience >= mastery_target(entry)
 }
@@ -131,13 +124,13 @@ pub(super) fn build(
         skins,
         line,
         SearchSpec {
-            width: px(LEFT - 25.),
+            width: px(LEFT),
+            clear: true,
             ..default()
         },
     );
     commands.entity(field).observe(searched);
     hover(commands, field, tr!("Type to search"));
-    clear_button(commands, skins, line, field);
 
     let holder = group(
         commands,
@@ -165,44 +158,6 @@ pub(super) fn build(
         toggles,
         list,
         shown: Vec::new(),
-    }
-}
-
-/// A button with a drawn cross.
-fn clear_button(commands: &mut Commands, skins: &Skins, parent: Entity, field: Entity) {
-    let entity = commands
-        .spawn((
-            oteryn_client_ui_bevy::button(skins.buttons.clone(), 20.),
-            Name::new("Clear the search"),
-            Clear(field),
-            ChildOf(parent),
-        ))
-        .observe(cleared)
-        .id();
-    commands
-        .entity(entity)
-        .try_remove::<bevy::input_focus::tab_navigation::TabIndex>();
-    hover(
-        commands,
-        entity,
-        tr!("Clear all text from the search field."),
-    );
-    for step in 0..7 {
-        for x in [step, 6 - step] {
-            mark(
-                commands,
-                entity,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(5. + x as f32),
-                    top: px(5. + step as f32),
-                    width: px(2.),
-                    height: px(2.),
-                    ..default()
-                },
-                Color::srgb_u8(210, 205, 193),
-            );
-        }
     }
 }
 
@@ -451,17 +406,4 @@ fn searched(event: On<ValueChange<String>>, mut state: ResMut<State>) {
     state.search.clone_from(&event.value);
     state.top = true;
     state.dirty = true;
-}
-fn cleared(
-    event: On<Activate>,
-    guard: ModalGuard,
-    buttons: Query<&Clear>,
-    mut fields: Query<&mut EditableText>,
-) {
-    if guard.allows(event.entity)
-        && let Ok(Clear(field)) = buttons.get(event.entity)
-        && let Ok(mut field) = fields.get_mut(*field)
-    {
-        field.editor_mut().set_text("");
-    }
 }

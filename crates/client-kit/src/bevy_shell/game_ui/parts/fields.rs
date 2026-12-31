@@ -4,7 +4,7 @@ use bevy::{
     input_focus::tab_navigation::TabIndex,
     text::{EditableText, TextCursorStyle},
     ui::{Checked, InteractionDisabled},
-    ui_widgets::TextInput,
+    ui_widgets::{Activate, TextInput},
 };
 use std::time::Duration;
 
@@ -16,6 +16,8 @@ pub struct SearchSpec<'a> {
     /// How long the typing must rest before the event: zero for a list the client holds,
     /// about 350 ms where each search asks the server.
     pub rest: Duration,
+    /// Whether a button with a cross stands at the right end of `width` and empties the field.
+    pub clear: bool,
 }
 impl Default for SearchSpec<'_> {
     fn default() -> Self {
@@ -24,6 +26,7 @@ impl Default for SearchSpec<'_> {
             width: percent(100.),
             max: 80,
             rest: Duration::ZERO,
+            clear: false,
         }
     }
 }
@@ -62,7 +65,19 @@ pub fn field(skins: &Skins, text: &str, width: Val, max: usize) -> impl Bundle +
 
 /// A search field; the text arrives as `ValueChange<String>` while the player types.
 pub fn search(commands: &mut Commands, skins: &Skins, parent: Entity, spec: SearchSpec) -> Entity {
-    commands
+    let place = if spec.clear {
+        let line = Node {
+            width: spec.width,
+            height: px(20.),
+            flex_shrink: 0.,
+            column_gap: px(2.),
+            ..default()
+        };
+        commands.spawn((line, ChildOf(parent))).id()
+    } else {
+        parent
+    };
+    let entity = commands
         .spawn((
             field(skins, spec.text, spec.width, spec.max),
             Search {
@@ -71,9 +86,80 @@ pub fn search(commands: &mut Commands, skins: &Skins, parent: Entity, spec: Sear
                 since: Duration::ZERO,
                 rest: spec.rest,
             },
+            ChildOf(place),
+        ))
+        .id();
+    if spec.clear {
+        commands
+            .entity(entity)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.width = Val::Auto;
+                node.min_width = px(0.);
+                node.flex_grow = 1.;
+                node.flex_basis = px(0.);
+            });
+        clear_button(commands, skins, place, entity);
+    }
+    entity
+}
+
+/// Empties the text field it names.
+#[derive(Component)]
+struct Clear(Entity);
+
+/// A button with a drawn cross that empties `field`.
+pub fn clear_button(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    field: Entity,
+) -> Entity {
+    let entity = commands
+        .spawn((
+            source::button(skins.buttons.clone(), 20.),
+            Name::new("Clear the search"),
+            Clear(field),
             ChildOf(parent),
         ))
-        .id()
+        .try_insert(HoverText(
+            oteryn_client_ui::tr!("Clear all text from the search field.").into(),
+        ))
+        .observe(cleared)
+        .id();
+    commands.entity(entity).try_remove::<TabIndex>();
+    for step in 0..7 {
+        for x in [step, 6 - step] {
+            mark(
+                commands,
+                entity,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(5. + x as f32),
+                    top: px(5. + step as f32),
+                    width: px(2.),
+                    height: px(2.),
+                    ..default()
+                },
+                Color::srgb_u8(210, 205, 193),
+            );
+        }
+    }
+    entity
+}
+
+fn cleared(
+    event: On<Activate>,
+    guard: ModalGuard,
+    buttons: Query<&Clear>,
+    mut fields: Query<&mut EditableText>,
+) {
+    if guard.allows(event.entity)
+        && let Ok(Clear(field)) = buttons.get(event.entity)
+        && let Ok(mut field) = fields.get_mut(*field)
+    {
+        field.editor_mut().set_text("");
+    }
 }
 
 pub(super) fn changes(

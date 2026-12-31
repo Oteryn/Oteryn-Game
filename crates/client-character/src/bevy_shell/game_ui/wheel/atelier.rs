@@ -28,9 +28,11 @@ const WIDE: f32 = 132.;
 const NARROW: f32 = 120.;
 #[derive(PartialEq)]
 struct Unrevealed {
-    /// The gems at hand, their price, and whether that gold is short.
-    kinds: Vec<(Option<u64>, Option<u64>, bool)>,
+    /// The gems at hand, their price, and what keeps the player from revealing one.
+    kinds: Vec<(Option<u64>, Option<u64>, bool, Vec<String>)>,
     ready: bool,
+    /// Whether the last answer of the server found the player outside a temple.
+    outside: bool,
 }
 #[derive(PartialEq)]
 struct Line {
@@ -415,15 +417,23 @@ impl View {
                     let short = wording::gold(panel)
                         .zip(price)
                         .is_some_and(|(gold, price)| gold < price);
-                    (count, price, short)
+                    (count, price, short, obstacles(panel, count, price, short))
                 })
                 .collect(),
             ready: gems_changeable(panel, state) && panel.reshape_offer.is_none(),
+            outside: panel.in_temple == Some(false),
         };
         let holder = self.unrevealed.entity;
         self.unrevealed.show(commands, next, |commands, next| {
             for (quality, kind) in (0_u8..).zip(&next.kinds) {
-                reveal(commands, draw, holder, quality, *kind, next.ready);
+                reveal(
+                    commands,
+                    draw,
+                    holder,
+                    quality,
+                    kind,
+                    (next.ready, next.outside),
+                );
             }
         });
         let holder = self.details.entity;
@@ -454,14 +464,47 @@ impl View {
     }
 }
 
+/// The server keeps at most this many revealed gems.
+const MOST_GEMS: usize = 225;
+
+/// Every reason why a gem cannot be revealed, as in OTClient's `showGemRevelation`.
+fn obstacles(
+    panel: &WheelPanel,
+    count: Option<u64>,
+    price: Option<u64>,
+    short: bool,
+) -> Vec<String> {
+    let mut reasons = Vec::new();
+    if let Some(price) = price.filter(|_| short) {
+        reasons.push(lfmt!(
+            "You need at least {} gold to reveal gems of this quality.",
+            wording::grouped(price)
+        ));
+    }
+    if count == Some(0) {
+        reasons.push(tr!("You have no unrevealed gems of this quality.").into());
+    }
+    if panel
+        .confirmed_atelier
+        .as_ref()
+        .is_some_and(|atelier| atelier.gems.len() >= MOST_GEMS)
+    {
+        reasons.push(
+            tr!("You can carry a maximum of 225 revealed gems. Destroy some to reveal more.")
+                .into(),
+        );
+    }
+    reasons
+}
+
 /// One quality of unrevealed gems with its button and price.
 fn reveal(
     commands: &mut Commands,
     draw: &Draw,
     parent: Entity,
     quality: u8,
-    (count, price, short): (Option<u64>, Option<u64>, bool),
-    ready: bool,
+    (count, price, short, obstacles): &(Option<u64>, Option<u64>, bool, Vec<String>),
+    (ready, outside): (bool, bool),
 ) {
     let skins = draw.skins;
     let block = group(
@@ -496,15 +539,20 @@ fn reveal(
         Kind::Reveal(quality),
         tr!("Reveal"),
         64.,
-        ready && price.is_some() && !short && count != Some(0),
+        ready && price.is_some() && obstacles.is_empty(),
     );
-    let hint = if count == Some(0) {
-        tr!("You do not have a gem of this quality.").to_owned()
-    } else if short {
-        tr!("You do not have enough gold.").into()
-    } else {
-        tr!("Reveal one gem. Its mods are drawn at random.").into()
+    let mods = match quality {
+        0 => tr!("A lesser gem has one random basic mod."),
+        1 => tr!("A regular gem has two random basic mods."),
+        _ => tr!("A greater gem has two random basic mods and one supreme mod."),
     };
+    let mut hint = obstacles.clone();
+    if outside {
+        // The player may have walked since, so this alone keeps no button off.
+        hint.push(tr!("You must be inside a temple to reveal gems.").into());
+    }
+    hint.push(mods.into());
+    let hint = hint.join("\n");
     commands.entity(entity).try_insert(HoverText(hint));
     let line = art::priced(commands, skins, block, art::GOLD);
     label(

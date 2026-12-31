@@ -139,6 +139,7 @@ impl Mailbox {
                 self.quest.tracker.command_dropped();
             }
             PlayCommand::Exiva(_) => {
+                self.exiva.adding.clear();
                 settle(&mut self.exiva.pending, &mut self.exiva.error, text);
             }
             PlayCommand::Prey(_) => {

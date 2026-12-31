@@ -47,12 +47,13 @@ fn update_clock(
             .and_then(|(_, deadline)| deadline.checked_duration_since(now))
             .map(|duration| {
                 let minutes = duration.as_millis().div_ceil(60_000);
+                let left = time_left(minutes);
                 if oteryn_client_ui::localization::current()
                     == oteryn_client_ui::localization::Language::Pl
                 {
-                    format!("Kolejna nagroda za ok. {minutes} min")
+                    format!("Kolejna nagroda za ok. {left}")
                 } else {
-                    format!("Reward resets in about {minutes} min")
+                    format!("Reward resets in about {left}")
                 }
             })
             .unwrap_or_default();
@@ -345,5 +346,23 @@ fn keyboard(
             },
         };
         perform(&owner, &mut state, control);
+    }
+}
+
+/// Whole hours and the minutes over them.
+fn time_left(minutes: u128) -> String {
+    match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{minutes} min"),
+        (hours, 0) => format!("{hours} h"),
+        (hours, minutes) => format!("{hours} h {minutes} min"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_reset_time_is_told_in_hours_and_minutes() {
+        let told = [3, 60, 1210].map(super::time_left);
+        assert_eq!(told, ["3 min", "1 h", "20 h 10 min"]);
     }
 }

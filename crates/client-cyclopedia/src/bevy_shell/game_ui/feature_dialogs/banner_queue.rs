@@ -29,10 +29,12 @@ impl Queue {
     fn observe_titles(&mut self, earned: Vec<CharacterTitle>, notices: &mut VecDeque<Notice>) {
         if let Some(previous) = &self.earned_titles {
             for title in earned.iter().filter(|title| !previous.contains(title)) {
-                notices.push_back(Notice::new(
+                let mut notice = Notice::new(
                     tr!("Title Gained"),
                     lfmt!("You have earned '{name}'", name = title.name()),
-                ));
+                );
+                notice.mark = Some("control-character-information");
+                notices.push_back(notice);
             }
         }
         self.earned_titles = Some(earned);

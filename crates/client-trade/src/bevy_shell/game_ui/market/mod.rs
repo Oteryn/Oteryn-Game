@@ -3,6 +3,7 @@ pub mod actions;
 mod drafts;
 pub mod driver;
 pub mod offers;
+pub mod purse;
 pub mod refresh;
 pub mod shortcut;
 pub mod state;
@@ -132,6 +133,7 @@ pub fn project(
     if !same_session || !same_scope {
         state.bootstrap_catalogue = true;
         state.funds_due = true;
+        state.coins_due = true;
     }
     if panel.selected
         && !panel.trade_pending()
@@ -151,6 +153,9 @@ pub fn project(
         }
         panel = play.link.market_panel();
     }
+    if let Some(play) = &owner.play {
+        purse::follow(play, &mut state);
+    }
     if same_session && state.seen.as_ref() == Some(&panel) && !state.dirty {
         return;
     }
@@ -165,6 +170,7 @@ pub fn project(
         *state = State {
             bootstrap_catalogue: state.bootstrap_catalogue,
             funds_due: true,
+            purse: state.purse,
             create_amount: 1,
             amounts: [1; 2],
             ..default()

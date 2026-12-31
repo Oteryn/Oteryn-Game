@@ -458,5 +458,11 @@
   "{}: due {}; delivered {}/{}",
   "Reset epoch: {}",
   "{} items",
- "This hotkey is already in use: {owner}."
+ "This hotkey is already in use: {owner}.",
+ "You need at least {} gold to reveal gems of this quality.",
+ "You need at least {} gold to enhance mods of this quality.",
+ "You need at least {} lesser fragments to enhance mods of this quality.",
+ "You need at least {} greater fragments to enhance mods of this quality.",
+ "Proficiency progress: {} / {}\n{} XP to the next level",
+ "Last updated {} h ago"
 ]

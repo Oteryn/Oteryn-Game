@@ -92,6 +92,17 @@ fn menu_click(app: &mut App, view: u8, name: &str) -> Result {
     app.update();
     click(app, name)
 }
+/// Switches "Move Nested Containers" on in every open window.
+pub(super) fn move_nested(app: &mut App) {
+    for window in app
+        .world_mut()
+        .resource_mut::<InventoryUi>()
+        .windows
+        .values_mut()
+    {
+        window.move_nested = true;
+    }
+}
 #[test]
 fn the_only_open_bag_says_that_its_contents_have_nowhere_to_go() -> Result {
     let (link, _commands, outbox) = play_channel();
@@ -117,6 +128,7 @@ fn the_only_open_bag_says_that_its_contents_have_nowhere_to_go() -> Result {
 #[test]
 fn container_header_and_destination_choice_dispatch_ordered_real_handles_once() -> Result {
     let (mut app, mut commands, outbox) = app()?;
+    move_nested(&mut app);
     menu_click(&mut app, 0, "inventory.bulk.open")?;
     app.update();
     assert!(
@@ -160,6 +172,7 @@ fn container_header_and_destination_choice_dispatch_ordered_real_handles_once() 
 fn changed_source_or_destination_snapshot_never_uses_recycled_open_view() -> Result {
     for source in [true, false] {
         let (mut app, mut commands, outbox) = app()?;
+        move_nested(&mut app);
         menu_click(&mut app, 0, "inventory.bulk.open")?;
         app.update();
         let mut changed = views()?;
@@ -196,6 +209,7 @@ fn changed_source_or_destination_snapshot_never_uses_recycled_open_view() -> Res
 fn higher_modal_pending_container_and_expired_session_block_real_destination_choice() -> Result {
     for mode in 0..3 {
         let (mut app, mut commands, _) = app()?;
+        move_nested(&mut app);
         menu_click(&mut app, 0, "inventory.bulk.open")?;
         app.update();
         match mode {
@@ -940,6 +954,7 @@ fn move_contents_offers_no_nested_destination_and_names_the_others() -> Result {
     }
     replace_views(&outbox, nested);
     app.update();
+    move_nested(&mut app);
     menu_click(&mut app, 0, "inventory.bulk.open")?;
     app.update();
     let captions: Vec<String> = app

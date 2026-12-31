@@ -197,6 +197,9 @@ pub struct ReferencePreferences {
     pub tracker_orders: [TrackerOrder; 2],
     #[serde(default)]
     pub outfit_presets: std::collections::BTreeMap<String, ([String; 4], Option<bool>)>,
+    /// The familiar of a preset, by the preset's name.
+    #[serde(default)]
+    pub outfit_familiars: std::collections::BTreeMap<String, String>,
     #[serde(skip)]
     pub miscellaneous: MiscellaneousPreferences,
     #[serde(default)]
@@ -455,6 +458,7 @@ impl Default for ReferencePreferences {
             stash_filters: StashFilterPreferences::default(),
             tracker_orders: Default::default(),
             outfit_presets: Default::default(),
+            outfit_familiars: Default::default(),
             miscellaneous: Default::default(),
             boss_area_opacity: default_boss_opacity(),
             minimap_zoom: default_minimap_zoom(),

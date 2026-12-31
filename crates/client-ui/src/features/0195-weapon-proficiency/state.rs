@@ -20,6 +20,8 @@ pub struct WeaponProficiencyPanel {
     pub pending: bool,
     pub command_kind: u32,
     pub weapon: u32,
+    /// The weapon to show as soon as the catalogue lists it.
+    pub asked: Option<u32>,
     pub level: u8,
     pub perk: u8,
     pub clear_perk: bool,
@@ -77,6 +79,7 @@ impl WeaponProficiencyPanel {
         }
         self.clear_confirmation = None;
         self.weapon = entry.definition;
+        self.asked = None;
         self.progress_weapon = entry.definition;
         self.level = 0;
         self.perk = entry

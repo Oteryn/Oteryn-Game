@@ -96,6 +96,7 @@ pub fn install(app: &mut App) {
                 services::unpick,
                 communication_buttons,
                 native::update,
+                native::items::skill_bars::update,
                 podium::project,
                 hireling_preview,
             )

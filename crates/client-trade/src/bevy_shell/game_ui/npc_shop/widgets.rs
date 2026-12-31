@@ -263,6 +263,7 @@ pub fn build(
     );
     commands
         .entity(sell_all)
+        .try_insert(HoverText(String::new()))
         .entry::<Node>()
         .and_modify(|mut node| node.width = percent(100.));
     let frame = frame::build(commands, skin, panel, generation, options_selected);
