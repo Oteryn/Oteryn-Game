@@ -36,8 +36,12 @@ impl Outbox {
             && let Ok(page) = serde_json::from_str::<serde_json::Value>(&response.result.view)
             && let Some(entries) = page.get("entries").and_then(serde_json::Value::as_array)
         {
-            let names = &mut mailbox.chat.console.communication.vip_names;
-            if changed {
+            let communication = &mut mailbox.chat.console.communication;
+            // The chat keeps the contacts of the pages that did not arrive.
+            let partial = communication.allow_vips
+                && page.get("next_entry").and_then(serde_json::Value::as_u64) > Some(0);
+            let names = &mut communication.vip_names;
+            if changed && !partial {
                 names.clear();
             }
             names.extend(
@@ -49,6 +53,28 @@ impl Outbox {
             mailbox.chat_private.communication = mailbox.chat.console.communication.clone();
             mailbox.chat_party_room.communication = mailbox.chat.console.communication.clone();
         }
+    }
+}
+
+/// The removed contact no longer passes the chat filter, even when no list comes after it.
+fn forget_removed(outbox: &Outbox, number: u64) {
+    let mut mailbox = lock(&outbox.0);
+    let removed = mailbox
+        .vip
+        .view
+        .as_deref()
+        .and_then(|view| serde_json::from_str::<serde_json::Value>(view).ok())
+        .and_then(|page| {
+            let entry = page.get("entries")?.as_array()?.iter().find(|entry| {
+                entry.get("entry").and_then(serde_json::Value::as_u64) == Some(number)
+            })?;
+            Some(entry.get("name")?.as_str()?.to_lowercase())
+        });
+    if let Some(name) = removed
+        && mailbox.chat.console.communication.vip_names.remove(&name)
+    {
+        mailbox.chat_private.communication = mailbox.chat.console.communication.clone();
+        mailbox.chat_party_room.communication = mailbox.chat.console.communication.clone();
     }
 }
 
@@ -95,16 +121,19 @@ pub(in crate::play) async fn send_vip<T: crate::play::Stepper>(
     ) && response.result.code == 1
         && let Ok(request) = vip::decode_request(command.kind, &command.payload)
     {
+        if request.operation == Operation::Remove {
+            forget_removed(outbox, request.number);
+        }
         let message = match request.operation {
             Operation::Add => Some(tr!("VIP contact added.")),
             Operation::Remove => Some(tr!("VIP contact removed.")),
             _ => None,
         };
         if let Some(message) = message {
-            lock(&outbox.0).connection.notices.confirm(
-                crate::play::mailbox::logout::ExchangeSlot::Vip,
-                message,
-            );
+            lock(&outbox.0)
+                .connection
+                .notices
+                .confirm(crate::play::mailbox::logout::ExchangeSlot::Vip, message);
         }
     }
     let refresh = refresh_after(command, &response);

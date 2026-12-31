@@ -304,3 +304,24 @@ impl<T, E: std::fmt::Debug> Checked<T> for Result<T, E> {
         self.map_err(|error| format!("{error:?}").into())
     }
 }
+
+/// The form offers the houses of the player, which a new session has not read yet.
+#[test]
+fn a_named_move_out_reads_the_houses_it_offers() -> Result<(), Error> {
+    let (link, mut commands, outbox) = play_channel();
+    {
+        let mut mailbox = crate::play::mailbox::lock(&outbox.0);
+        let panel = &mut mailbox.properties.house_move_out;
+        panel.selected = true;
+        panel.prefer_named = true;
+        mailbox.properties.house.ownership.model.admitted(&[49]);
+    }
+    link.house_move_out_open();
+    assert!(link.house_move_out_panel().open);
+    assert!(!link.house_ownership_panel().open, "one window opens");
+    assert!(commands.try_recv().is_ok(), "the houses are asked for");
+    // While that read runs, the key asks for nothing more.
+    link.house_move_out_open();
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}

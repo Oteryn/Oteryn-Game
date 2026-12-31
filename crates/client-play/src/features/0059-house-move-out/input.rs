@@ -51,7 +51,18 @@ impl PlayLink {
         {
             super::super::feature_0049_house::input::ownership::open(&mut mailbox, &self.commands);
         } else {
+            let known = !panel.fields[0].is_empty();
             mailbox.properties.house_move_out.open = true;
+            // The form offers the player's houses, so an unread list is read now.
+            let ownership = &mailbox.properties.house.ownership.model;
+            if !known && ownership.available() && ownership.data().is_none() && !ownership.pending()
+            {
+                super::super::feature_0049_house::input::ownership::page(
+                    &mut mailbox,
+                    &self.commands,
+                    0,
+                );
+            }
         }
     }
     pub fn house_move_out_input(&self, events: &[NormalizedInputEvent]) -> bool {

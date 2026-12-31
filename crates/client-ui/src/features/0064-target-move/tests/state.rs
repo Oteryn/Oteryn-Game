@@ -41,4 +41,9 @@ fn negotiation_and_pending_gate_world_input_and_refusal_allows_retry() {
     );
     assert_eq!(state.feedback, Some("Walk request accepted"));
     assert!(!state.pending);
+    cancel(&mut state);
+    assert_eq!(
+        state.feedback, None,
+        "the cancelled walk still reads as accepted"
+    );
 }

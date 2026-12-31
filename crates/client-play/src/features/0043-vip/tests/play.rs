@@ -78,7 +78,12 @@ fn vip_query_uses_the_wire_codec_and_applies_the_server_view()
         };
         let command =
             oteryn_client_ui::vip::request(&mut panel, Intent::Query(0)).ok_or("command")?;
-        let response = Peer { added: true, close_after_remove: false }.vip(&command).await?;
+        let response = Peer {
+            added: true,
+            close_after_remove: false,
+        }
+        .vip(&command)
+        .await?;
         oteryn_client_ui::vip::apply_result(&mut panel, &response);
         assert!(panel_text(&panel).contains("Alice"));
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
@@ -112,7 +117,14 @@ fn vip_shell_shortcut_runs_through_the_session_loop()
                     ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
                 };
                 let (link, incoming, outbox) = play_channel();
-                let task = tokio::spawn(run_session(Peer { added: false, close_after_remove: false }, incoming, outbox));
+                let task = tokio::spawn(run_session(
+                    Peer {
+                        added: false,
+                        close_after_remove: false,
+                    },
+                    incoming,
+                    outbox,
+                ));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.vip_panel().selected {
                         tokio::task::yield_now().await;
@@ -568,7 +580,14 @@ fn vip_filter_fetches_remaining_names_without_switching_the_displayed_page()
             runtime.block_on(async {
                 use crate::play::{play_channel, run_session};
                 let (link, incoming, outbox) = play_channel();
-                let task = tokio::spawn(run_session(Peer { added: true, close_after_remove: false }, incoming, outbox));
+                let task = tokio::spawn(run_session(
+                    Peer {
+                        added: true,
+                        close_after_remove: false,
+                    },
+                    incoming,
+                    outbox,
+                ));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.vip_panel().selected {
                         tokio::task::yield_now().await;
@@ -632,8 +651,15 @@ async fn rv3404_vip_membership_and_page_are_published_together() -> Result<(), S
         groups: vec![],
     })
     .ok_or(SessionError::SessionUnusable)?;
-    crate::play::feature_0043_vip::protocol::send_vip(&mut Peer { added: true, close_after_remove: false }, &outbox, &query)
-        .await?;
+    crate::play::feature_0043_vip::protocol::send_vip(
+        &mut Peer {
+            added: true,
+            close_after_remove: false,
+        },
+        &outbox,
+        &query,
+    )
+    .await?;
     assert!(
         link.chat_panel()
             .console
@@ -655,7 +681,10 @@ async fn rv3404_vip_membership_and_page_are_published_together() -> Result<(), S
 async fn vip_remove_survives_eof_during_first_page_refresh()
 -> Result<(), Box<dyn std::error::Error>> {
     let (link, _, outbox) = crate::play::play_channel();
-    let mut peer = Peer { added: true, close_after_remove: true };
+    let mut peer = Peer {
+        added: true,
+        close_after_remove: true,
+    };
     let command = VipCommand::new(&vip::Request {
         operation: vip::Operation::Remove,
         number: 1,
@@ -663,7 +692,8 @@ async fn vip_remove_survives_eof_during_first_page_refresh()
         icon: 0,
         notify: false,
         groups: vec![],
-    }).ok_or("remove command")?;
+    })
+    .ok_or("remove command")?;
     assert!(matches!(
         crate::play::feature_0043_vip::protocol::send_vip(&mut peer, &outbox, &command).await,
         Err(SessionError::SessionUnusable)
@@ -714,7 +744,10 @@ fn vip_unavailable_detail_reaches_the_panel_and_keeps_the_list()
     outbox.vip_initialize(true);
     let mut peer = Scripted(
         [
-            (1, r#"{"entries":[{"entry":1,"name":"Alice"}],"groups":[],"consents":[]}"#),
+            (
+                1,
+                r#"{"entries":[{"entry":1,"name":"Alice"}],"groups":[],"consents":[]}"#,
+            ),
             (9, r#"{"reason":"holder_unavailable"}"#),
             (9, ""),
         ]
@@ -737,7 +770,10 @@ fn vip_unavailable_detail_reaches_the_panel_and_keeps_the_list()
         let sent = crate::play::feature_0043_vip::protocol::send_vip(&mut peer, &outbox, &query);
         runtime.block_on(sent)??;
         let text = panel_text(&link.vip_panel());
-        assert!(message.is_none_or(|message| text.contains(message)), "{text}");
+        assert!(
+            message.is_none_or(|message| text.contains(message)),
+            "{text}"
+        );
         assert!(text.contains("Alice"), "{text}");
     }
     assert!(peer.0.is_empty());
@@ -798,5 +834,51 @@ async fn an_answered_vip_page_is_shown_when_the_next_page_is_interrupted()
     );
     let text = panel_text(&link.vip_panel());
     assert!(text.contains("Alice"), "{text}");
+    Ok(())
+}
+
+fn vip_action(operation: vip::Operation, number: u64) -> Option<VipCommand> {
+    VipCommand::new(&vip::Request {
+        operation,
+        number,
+        text: String::new(),
+        icon: 0,
+        notify: false,
+        groups: vec![],
+    })
+}
+
+/// The chat hides strangers: contacts of a page that did not come still speak, a removed one
+/// does not.
+#[tokio::test]
+async fn the_chat_keeps_known_contacts_and_drops_a_removed_one()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.vip_initialize(true);
+    {
+        let mut mailbox = crate::play::mailbox::lock(&outbox.0);
+        let communication = &mut mailbox.chat.console.communication;
+        communication.allow_vips = true;
+        communication.vip_names = ["alice".to_owned(), "bob".to_owned()].into();
+    }
+    let names = || link.chat_panel().console.communication.vip_names;
+    const FIRST: &str =
+        r#"{"entries":[{"entry":1,"name":"Alice"}],"groups":[],"consents":[],"next_entry":1}"#;
+    // The second page is refused.
+    let mut peer = Scripted([(1, FIRST), (9, "")].into());
+    let query = vip_action(vip::Operation::Query, 0).ok_or("query")?;
+    crate::play::feature_0043_vip::protocol::send_vip(&mut peer, &outbox, &query).await?;
+    assert_eq!(
+        names(),
+        std::collections::BTreeSet::from(["alice".to_owned(), "bob".to_owned()])
+    );
+    // The removal is saved, and no list comes after it.
+    let mut peer = Scripted([(1, ""), (9, ""), (9, "")].into());
+    let remove = vip_action(vip::Operation::Remove, 1).ok_or("remove")?;
+    crate::play::feature_0043_vip::protocol::send_vip(&mut peer, &outbox, &remove).await?;
+    assert_eq!(
+        names(),
+        std::collections::BTreeSet::from(["bob".to_owned()])
+    );
     Ok(())
 }

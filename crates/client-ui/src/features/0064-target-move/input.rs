@@ -72,7 +72,10 @@ pub fn no_way(state: &mut WalkState) {
 
 /// User input ends the walk and its re-requests.
 pub fn cancel(state: &mut WalkState) {
-    state.goal = None;
+    if state.goal.take().is_some() {
+        // What was said of this walk no longer holds.
+        state.feedback = None;
+    }
     state.blocked = false;
 }
 
@@ -95,6 +98,7 @@ pub fn retry(state: &mut WalkState, now: std::time::Instant) -> Option<ActorPosi
     }
     if state.retries >= MAX_WALK_RETRIES {
         cancel(state);
+        state.feedback = Some(tr!("There is no way."));
         return None;
     }
     state.retries += 1;

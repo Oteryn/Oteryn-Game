@@ -3,6 +3,8 @@ use super::*;
 
 /// A refused read of the kills is asked for again this many times in all, until the player acts.
 const PROGRESS_TRIES: u8 = 2;
+/// The same for a part of the loot.
+const LOOT_TRIES: u8 = 2;
 
 /// The requests of one opening of the window.
 #[derive(Default)]
@@ -18,6 +20,7 @@ pub(super) struct Loads {
     /// The creature whose page was asked for, and the last part of its loot.
     detail: Option<u16>,
     loot: Option<u16>,
+    loot_tries: u8,
     level: bool,
 }
 
@@ -27,6 +30,9 @@ impl Loads {
         self.refused.clear();
         if panel.reply.is_none() {
             self.progress = 0;
+        }
+        if !panel.pending {
+            self.loot_tries = 0;
         }
         let browser = &panel.charm_browser;
         if self.charms && !(browser.loaded && browser.next.is_none()) {
@@ -89,9 +95,14 @@ pub(super) fn run(play: &ActivePlay, state: &mut State) {
         let shown = (panel.catalogue.detail_card.as_ref()).is_some_and(|card| card.race == race);
         if let Some(next) = panel.catalogue.next_loot
             && shown
-            && loads.loot != Some(next)
+            && (loads.loot != Some(next) || loads.loot_tries < LOOT_TRIES)
         {
-            loads.loot = Some(next);
+            if loads.loot != Some(next) {
+                loads.loot = Some(next);
+                loads.loot_tries = 0;
+            }
+            loads.loot_tries += 1;
+            loads.refused.clear();
             loads.automatic = true;
             play.link.bestiary_loot_request();
             return;
