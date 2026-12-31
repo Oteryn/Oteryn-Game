@@ -30,11 +30,7 @@ impl Scene {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // UVs are fractions of the atlas that is drawn: names, outfits and icons enlarge it.
-        let atlas = self
-            .lit_atlas
-            .as_ref()
-            .or(self.presentation_atlas.as_deref())
-            .unwrap_or_else(|| self.world.atlas());
+        let atlas = self.cache.atlas().unwrap_or(self.world.atlas());
         let palette = atlas.uv_rect(PALETTE_CELL)?;
         let color_uv = |index: u8| {
             let px = atlas.cell_px();
@@ -168,11 +164,7 @@ impl Scene {
             let [left, top] = map.icon_pixel(self.own.x, self.own.y);
             if (0..WIDTH).contains(&left) && (0..HEIGHT).contains(&top) {
                 let marker = TileView::new(TileCoord::new(0, 0), 12, COLUMNS, ROWS)?;
-                let atlas = self
-                    .lit_atlas
-                    .as_ref()
-                    .or(self.presentation_atlas.as_deref())
-                    .unwrap_or_else(|| self.world.atlas());
+                let atlas = self.cache.atlas().unwrap_or(self.world.atlas());
                 self.sprites.push_offset(
                     &marker,
                     atlas,

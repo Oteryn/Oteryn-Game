@@ -3,7 +3,7 @@ use crate::play::feature_0023_presentation::state::VisualCue;
 use crate::{map::Draw, scene::Scene};
 use oteryn_renderer::BatchError;
 use oteryn_session::PresentationEventKind;
-use std::{sync::Arc, time::Instant};
+use std::time::Instant;
 
 type VisualFrames = Vec<Option<Vec<Draw>>>;
 
@@ -28,7 +28,7 @@ impl Scene {
             return Ok((vec![None; cues.len()], false));
         }
         self.cache.begin(
-            self.world.atlas(),
+            &self.world,
             std::env::var_os(crate::map::ASSET_DIR_ENV).map(std::path::PathBuf::from),
         );
         let frames = cues
@@ -72,24 +72,8 @@ impl Scene {
                 }
             })
             .collect();
-        let image = self.cache.image()?;
-        let changed = self
-            .presentation_atlas
-            .as_ref()
-            .is_none_or(|old| !Arc::ptr_eq(old, &image));
-        if changed {
-            self.presentation_atlas = Some(image);
-            self.lit_atlas = None;
-            self.tiles = oteryn_renderer::TileBatch::from_cells(
-                &self.view,
-                self.atlas(),
-                &vec![
-                    crate::map::BLACK_CELL;
-                    (crate::scene::SCENE_COLUMNS * crate::scene::SCENE_ROWS) as usize
-                ],
-            )?;
-        }
-        Ok((frames, changed))
+        let resized = self.follow_atlas()?;
+        Ok((frames, resized))
     }
 
     /// How long the start of an effect keeps the same one away, and how long it lasts.
@@ -125,7 +109,7 @@ impl Scene {
 #[cfg(test)]
 impl Scene {
     pub(crate) fn prime_visual_assets(&mut self, root: std::path::PathBuf) {
-        self.cache.begin(self.world.atlas(), Some(root));
+        self.cache.load(Some(root));
     }
 
     pub(crate) fn prime_tibia_graphics(
@@ -134,7 +118,7 @@ impl Scene {
         pins: oteryn_client_assets::tibia_graphics::GraphicsPins,
     ) {
         self.cache.graphics_pins = Some(pins);
-        self.cache.begin(self.world.atlas(), Some(root));
+        self.cache.load(Some(root));
     }
 }
 

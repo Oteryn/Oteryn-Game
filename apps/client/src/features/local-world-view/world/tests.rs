@@ -52,7 +52,7 @@ fn review_live_map_skips_unrepresentable_projected_tiles() -> Result<(), BatchEr
             &[],
         )?;
         view.set_live_map(&snapshot)?;
-        let mut world = World::from_live_map(&snapshot)?;
+        let mut world = World::from_live_map(&snapshot, None)?;
         assert!(world.floor_tile(7, i32::MIN, i32::MIN).is_none());
         world.animations = std::sync::Arc::from([TileAnimation {
             position,
@@ -62,6 +62,60 @@ fn review_live_map_skips_unrepresentable_projected_tiles() -> Result<(), BatchEr
         }]);
         assert!(world.animated_at(std::time::Instant::now()).is_none());
     }
+    Ok(())
+}
+
+/// Ground that was seen before is in the cells already, whatever the next step shows.
+#[test]
+fn a_step_over_known_ground_changes_no_cell() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let window = |x: i32| WorldMapViewSnapshot {
+        header: MapViewHeader {
+            origin: ActorPosition {
+                x,
+                y: 200,
+                floor: 7,
+            },
+            content_generation: [0; 32],
+            bundle_digest: [0; 32],
+            reset_epoch: 1,
+            first_visible_floor: 7,
+        },
+        tiles: (x - 3..=x + 3)
+            .map(|x| MapTile {
+                position: ActorPosition {
+                    x,
+                    y: 200,
+                    floor: 7,
+                },
+                items: vec![MapItem {
+                    definition: MapDefinition::Item(NonZeroU32::MIN),
+                    count: 1,
+                    sub_type: 0,
+                    origin: MapOrigin::DisplayOnly,
+                    appearance_id: 4526,
+                }],
+                more: false,
+                ground_speed: 100,
+            })
+            .collect(),
+    };
+    let builtin = World::builtin()?;
+    let mut store = CellStore::new(builtin.atlas());
+    let first = World::resolve_from(&root, &window(100), Some(&mut store))?;
+    let next = World::resolve_from(&root, &window(101), Some(&mut store))?;
+    assert!(first.own_atlas().is_none());
+    assert!(
+        first
+            .tile(102, 200)
+            .is_some_and(|tile| !tile.under.is_empty())
+    );
+    assert_eq!(first.tile(102, 200), next.tile(102, 200));
+    let revision = store.revision();
+    for x in [100, 101, 100] {
+        World::resolve_from(&root, &window(x), Some(&mut store))?;
+    }
+    assert_eq!(store.revision(), revision);
     Ok(())
 }
 

@@ -5,17 +5,19 @@ pub fn weather_atlas(atlas: &AtlasImage, color: [u8; 3], strength: u8) -> AtlasI
         return atlas.clone();
     }
     let mut weather = atlas.clone();
-    for pixel in std::sync::Arc::make_mut(&mut weather.rgba)
-        .as_chunks_mut::<4>()
-        .0
-    {
+    tint(std::sync::Arc::make_mut(&mut weather.rgba), color, strength);
+    weather
+}
+
+/// The blend of [`weather_atlas`] on some pixels.
+pub(super) fn tint(rgba: &mut [u8], color: [u8; 3], strength: u8) {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
         for channel in 0..3 {
             pixel[channel] = ((u16::from(pixel[channel]) * (255 - u16::from(strength))
                 + u16::from(color[channel]) * u16::from(strength))
                 / 255) as u8;
         }
     }
-    weather
 }
 #[cfg(test)]
 mod tests {

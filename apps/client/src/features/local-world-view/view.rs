@@ -11,10 +11,12 @@ impl PlayView {
         &mut self,
         now: std::time::Instant,
     ) -> Result<(), BatchError> {
-        if let Some(world) = self.local.world().animated_at(now) {
-            let world = Arc::new(world);
-            self.scene.set_animation_world(Arc::clone(&world));
-            self.local.set_world(world);
+        let tiles = self.local.world().animated_tiles(now);
+        if !tiles.is_empty() {
+            // The scene lets go of the world, so that only the changed tiles are written.
+            self.scene.set_animation_world(World::vacant()?);
+            self.local.world_mut().set_tiles(tiles);
+            self.scene.set_animation_world(self.local.world());
         }
         Ok(())
     }
@@ -140,20 +142,42 @@ impl PlayView {
         &mut self,
         map: &oteryn_session::world_map::WorldMapViewSnapshot,
     ) -> Result<(), BatchError> {
-        let mut next = self.with_live_window(map)?;
-        next.rebuild()?;
-        *self = next;
-        Ok(())
+        self.install_live_map(map, Self::rebuild)
     }
 
     // Keep installation transactional, but let a combined server push apply
     // position and appearances before the single final scene composition.
-    fn with_live_window(
-        &self,
+    fn install_live_map(
+        &mut self,
         map: &oteryn_session::world_map::WorldMapViewSnapshot,
-    ) -> Result<Self, BatchError> {
-        let world = World::from_live_map(map)?;
+        finish: impl FnOnce(&mut Self) -> Result<(), BatchError>,
+    ) -> Result<(), BatchError> {
+        let world = self.scene.live_world(map)?;
+        // The cells move along: with a second owner the next new sprite would copy all pixels.
+        let cells = self.scene.take_cells();
         let mut next = self.clone();
+        next.scene.put_cells(cells);
+        next.show_live_window(map, world);
+        let finished = finish(&mut next);
+        if finished.is_ok() {
+            *self = next;
+            return finished;
+        }
+        self.scene.put_cells(next.scene.take_cells());
+        self.scene.undo_live_world();
+        // The old sprites stay valid unless the atlas has another size or other cells now.
+        if self.scene.follow_atlas()? || self.local.world().own_atlas().is_some() {
+            self.rebuild()?;
+        }
+        finished
+    }
+
+    fn show_live_window(
+        &mut self,
+        map: &oteryn_session::world_map::WorldMapViewSnapshot,
+        world: World,
+    ) {
+        let next = self;
         next.ground_items = super::super::feature_0004_item_view_move::state::map_targets(map);
         next.other_floor_items =
             super::super::feature_0004_item_view_move::state::other_floor_targets(map);
@@ -170,7 +194,6 @@ impl PlayView {
         super::super::feature_local_minimap::state::lock(&next.minimap)
             .observe_ground(map, &next.local.world().blocked_tiles);
         next.remember_minimap(map);
-        Ok(next)
     }
 
     pub(in crate::play) fn rebuild(&mut self) -> Result<(), BatchError> {
@@ -328,10 +351,9 @@ impl PlayView {
         self.world_weather = pushed.world_weather.or(self.world_weather);
         self.apply_server_messages(&pushed.server_messages);
         if let Some(map) = &pushed.map {
-            let mut next = self.with_live_window(map)?;
-            next.finish_world_push(pushed, before, was_prewalk)?;
-            *self = next;
-            return Ok(());
+            return self.install_live_map(map, |next| {
+                next.finish_world_push(pushed, before, was_prewalk)
+            });
         }
         self.finish_world_push(pushed, before, was_prewalk)
     }

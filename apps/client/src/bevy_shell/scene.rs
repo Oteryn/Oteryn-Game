@@ -18,11 +18,12 @@ mod tests;
 pub(super) mod typing;
 #[cfg(test)]
 mod typing_tests;
+pub(super) mod upload;
 
 #[derive(Resource, Default)]
 pub(super) struct SceneCache {
     smooth: smooth::Cache,
-    atlas: Option<AtlasImage>,
+    upload: upload::Upload,
     image: Option<Handle<Image>>,
     entities: Vec<Entity>,
     floor_alpha: std::collections::BTreeMap<i16, f32>,
@@ -72,29 +73,7 @@ pub(super) fn project(
         return;
     };
     let scene = play.view.scene();
-    if cache.atlas.as_ref() != Some(scene.atlas()) {
-        cache.smooth.invalidate_atlas();
-        let atlas = scene.atlas();
-        let image = Image::new(
-            Extent3d {
-                width: atlas.width(),
-                height: atlas.height(),
-                depth_or_array_layers: 1,
-            },
-            TextureDimension::D2,
-            atlas.rgba().to_vec(),
-            TextureFormat::Rgba8UnormSrgb,
-            RenderAssetUsages::default(),
-        );
-        if let Some(handle) = &cache.image {
-            if let Some(mut existing) = images.get_mut(handle) {
-                *existing = image;
-            }
-        } else {
-            cache.image = Some(images.add(image));
-        }
-        cache.atlas = Some(atlas.clone());
-    }
+    cache.follow_atlas(scene, &mut images);
     let Some(image) = cache.image.clone() else {
         return;
     };

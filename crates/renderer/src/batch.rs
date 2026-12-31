@@ -7,6 +7,9 @@
 #[path = "ambient.rs"]
 mod ambient;
 pub use ambient::lit_atlas;
+#[path = "cell_store.rs"]
+mod cell_store;
+pub use cell_store::{CellStore, PlaceError, SpriteKey};
 #[path = "weather.rs"]
 mod weather;
 use oteryn_client_domain::TileCoord;

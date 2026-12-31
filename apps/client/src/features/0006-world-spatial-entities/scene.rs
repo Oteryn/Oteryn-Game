@@ -87,10 +87,8 @@ impl Scene {
         self.cache.item_pickupable(id)
     }
     pub(crate) fn item_multi_use(&mut self, id: u16) -> bool {
-        self.cache.begin(
-            self.world.atlas(),
-            std::env::var_os(crate::map::ASSET_DIR_ENV).map(std::path::PathBuf::from),
-        );
+        self.cache
+            .load(std::env::var_os(crate::map::ASSET_DIR_ENV).map(std::path::PathBuf::from));
         self.cache.item_multi_use(id)
     }
 
@@ -174,7 +172,24 @@ impl Scene {
         self.own_identity = Some(identity);
     }
 
-    /// Recenter while retaining assets, outfit/glyph cells and the packed atlas.
+    /// The world of a server window, with its sprites among the cells of this scene.
+    pub(crate) fn live_world(
+        &mut self,
+        map: &oteryn_session::world_map::WorldMapViewSnapshot,
+    ) -> Result<World, BatchError> {
+        let store = self.cache.open(&World::vacant()?);
+        store.settle_world();
+        let world = World::from_live_map(map, Some(store))?;
+        self.cache.forget_evicted();
+        Ok(world)
+    }
+
+    /// Keeps the cells of the world before the last [`Self::live_world`] again.
+    pub(crate) fn undo_live_world(&mut self) {
+        self.cache.undo_world();
+    }
+
+    /// Recenter while retaining assets and all atlas cells.
     pub(crate) fn recenter_with(
         &mut self,
         world: Arc<World>,
@@ -184,14 +199,10 @@ impl Scene {
         markers: &[TileCoord],
         entities: &[Targetable],
     ) -> Result<(), BatchError> {
-        // Animation phases and new tiles share the base atlas, so its cells stay valid.
-        let same_atlas = std::ptr::eq(world.atlas(), self.world.atlas());
         let same_world = Arc::ptr_eq(&world, &self.world);
-        let mut next = Self::centered_with(world, anchor, own, facing, markers, entities)?;
+        let mut next = Self::unpainted(world, anchor, own, facing, markers, entities)?;
         next.cache = std::mem::take(&mut self.cache);
-        if !same_atlas || (!same_world && next.cache.crowded()) {
-            next.cache.reset_atlas();
-        }
+        next.cache.open(&next.world);
         if !same_world {
             for (definition, appearance) in &next.world.item_sprites {
                 next.cache.note_item(*definition, *appearance);
@@ -202,7 +213,8 @@ impl Scene {
         next.drome_hazards = std::mem::take(&mut self.drome_hazards);
         next.actor_clocks = self.actor_clocks.clone();
         *self = next;
-        Ok(())
+        self.follow_atlas()?;
+        self.rebuild_sprites()
     }
 
     pub fn set_presentations(
@@ -224,31 +236,18 @@ impl Scene {
         root: Option<std::path::PathBuf>,
     ) -> Result<(), BatchError> {
         self.sample_appearances(entries, floor, root)?;
-        self.tiles = TileBatch::from_cells(
-            &self.view,
-            self.atlas(),
-            &vec![BLACK_CELL; (SCENE_COLUMNS * SCENE_ROWS) as usize],
-        )?;
         self.rebuild_sprites()
     }
 
     /// Resample animation without rebuilding the tile window or painting sprites twice.
-    /// The caller refreshes weather after an atlas change and then composes the frame.
+    /// `true` when the atlas has a new size. The caller then composes the frame.
     pub(crate) fn sample_actor_frame(
         &mut self,
         entries: &[VisibleAppearance],
         floor: i16,
     ) -> Result<bool, BatchError> {
         let root = std::env::var_os(crate::map::ASSET_DIR_ENV).map(std::path::PathBuf::from);
-        let changed = self.sample_appearances(entries, floor, root)?;
-        if changed {
-            self.tiles = TileBatch::from_cells(
-                &self.view,
-                self.atlas(),
-                &vec![BLACK_CELL; (SCENE_COLUMNS * SCENE_ROWS) as usize],
-            )?;
-        }
-        Ok(changed)
+        self.sample_appearances(entries, floor, root)
     }
 
     fn creature_icon(&mut self, category: u8, id: u8, count: u16) -> CreatureIcon {
@@ -273,10 +272,10 @@ impl Scene {
         self.names.clear();
         self.creature_icons.clear();
         self.name_entities.clear();
+        self.cache.open(&self.world).begin_pass();
         if !entries.is_empty() {
-            self.cache.begin(self.world.atlas(), root);
+            self.cache.begin(&self.world, root);
         }
-        self.cache.retain_outfit_actors(entries);
         self.actor_clocks
             .entries
             .retain(|entity, _| entries.iter().any(|entry| entry.entity.entity == *entity));
@@ -421,10 +420,7 @@ impl Scene {
             );
             let mut draws = match self.cache.disguise(look, clock_ms) {
                 Some(draws) => draws,
-                None => {
-                    self.cache
-                        .animated_outfit(look, direction, gait, mount, Some(entity.entity))
-                }
+                None => self.cache.animated_outfit(look, direction, gait, mount),
             };
             if !is_own {
                 for draw in &mut draws {
@@ -520,19 +516,7 @@ impl Scene {
                 }
             }
         }
-        if !entries.is_empty() {
-            let image = self.cache.image()?;
-            if self
-                .presentation_atlas
-                .as_ref()
-                .is_none_or(|old| !Arc::ptr_eq(old, &image))
-            {
-                self.presentation_atlas = Some(image);
-                self.lit_atlas = None;
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        self.follow_atlas()
     }
 }
 
@@ -546,6 +530,13 @@ impl Scene {
     #[cfg(test)]
     pub(crate) fn fixture_container(&mut self, appearance: u16) {
         self.cache.fixture_containers.insert(appearance);
+    }
+
+    /// Puts letters into the atlas, as the names of actors do.
+    #[cfg(test)]
+    pub(crate) fn write_letters(&mut self, text: &str) -> Result<bool, BatchError> {
+        self.cache.text(text, [255; 3], [0; 3]);
+        self.follow_atlas()
     }
 
     pub(crate) fn item_artwork(&self, key: (u16, u32, u32)) -> Option<&[Draw]> {
@@ -575,31 +566,16 @@ impl Scene {
         }
         // begin retains the already loaded asset index and sprite sheets.
         self.cache.begin(
-            self.world.atlas(),
+            &self.world,
             std::env::var_os(crate::map::ASSET_DIR_ENV).map(std::path::PathBuf::from),
         );
         for item in items {
             self.cache.prepare_item(item);
         }
-        let image = self.cache.image()?;
-        if self
-            .presentation_atlas
-            .as_ref()
-            .is_none_or(|old| !Arc::ptr_eq(old, &image))
-        {
-            self.presentation_atlas = Some(image);
-            self.lit_atlas = None;
-            self.tiles = oteryn_renderer::TileBatch::from_cells(
-                &self.view,
-                self.atlas(),
-                &vec![
-                    crate::map::BLACK_CELL;
-                    (crate::scene::SCENE_COLUMNS * crate::scene::SCENE_ROWS) as usize
-                ],
-            )?;
+        let resized = self.follow_atlas()?;
+        if resized {
             self.rebuild_sprites()?;
-            return Ok(true);
         }
-        Ok(false)
+        Ok(resized)
     }
 }

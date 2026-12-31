@@ -9,8 +9,8 @@ use oteryn_session::{
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-/// A new name appends glyph cells, so the drawn atlas becomes wider.
-fn push(app: &mut App, name: &str, light: Option<(u8, u8)>) -> TestResult {
+/// The first name needs glyph cells, so the drawn atlas becomes larger.
+fn push(app: &mut App, name: Option<&str>, light: Option<(u8, u8)>) -> TestResult {
     let mut host = app.world_mut().non_send_mut::<HostOwner>();
     host.play
         .as_mut()
@@ -25,7 +25,10 @@ fn push(app: &mut App, name: &str, light: Option<(u8, u8)>) -> TestResult {
             appearances: Some(vec![VisibleAppearance {
                 entity: WorldSpatialEntity {
                     motion: None,
-                    display_name: Some(EntityDisplayName::new(name).map_err(|_| "name")?),
+                    display_name: name
+                        .map(EntityDisplayName::new)
+                        .transpose()
+                        .map_err(|_| "name")?,
                     kind: EntityKind::Player,
                     entity: EntityRef {
                         identity: [1; 16],
@@ -93,11 +96,11 @@ fn image_width(app: &App) -> TestResult<u32> {
 #[test]
 fn a_grown_atlas_rebinds_the_lit_material_on_this_and_the_next_frame() -> TestResult {
     let mut app = fixture()?;
-    push(&mut app, "A", Some((8, 215)))?;
+    push(&mut app, None, Some((8, 215)))?;
     app.update();
     app.update();
     let width = image_width(&app)?;
-    push(&mut app, "ABCDEF", Some((8, 215)))?;
+    push(&mut app, Some("ABCDEF"), Some((8, 215)))?;
     assert!(frame_rebuilds_material(&mut app));
     assert!(image_width(&app)? > width);
     // The atlas can also grow in a frame without light, so every lit frame binds again.
@@ -114,7 +117,7 @@ fn on_cell_border(texel: f32) -> bool {
 #[test]
 fn no_drawn_quad_samples_on_the_border_of_the_next_atlas_cell() -> TestResult {
     let mut app = fixture()?;
-    push(&mut app, "A", None)?;
+    push(&mut app, Some("A"), None)?;
     app.update();
     app.update();
     let mut sprites = app.world_mut().query_filtered::<&Sprite, With<WorldQuad>>();
@@ -126,7 +129,7 @@ fn no_drawn_quad_samples_on_the_border_of_the_next_atlas_cell() -> TestResult {
     }
     assert!(rects > 0);
 
-    push(&mut app, "A", Some((8, 215)))?;
+    push(&mut app, Some("A"), Some((8, 215)))?;
     app.update();
     app.update();
     let world = app.world();
@@ -158,15 +161,15 @@ fn no_drawn_quad_samples_on_the_border_of_the_next_atlas_cell() -> TestResult {
 #[test]
 fn an_atlas_grown_in_daylight_is_rebound_when_the_light_returns() -> TestResult {
     let mut app = fixture()?;
-    push(&mut app, "A", Some((8, 215)))?;
+    push(&mut app, None, Some((8, 215)))?;
     app.update();
     app.update();
     let width = image_width(&app)?;
-    push(&mut app, "ABCDEF", None)?;
+    push(&mut app, Some("ABCDEF"), None)?;
     frame_rebuilds_material(&mut app);
     frame_rebuilds_material(&mut app);
     assert!(image_width(&app)? > width);
-    push(&mut app, "ABCDEF", Some((8, 215)))?;
+    push(&mut app, Some("ABCDEF"), Some((8, 215)))?;
     assert!(frame_rebuilds_material(&mut app));
     let cache = &app.world().resource::<SceneCache>();
     let material = cache.smooth.material.as_ref().ok_or("material")?;

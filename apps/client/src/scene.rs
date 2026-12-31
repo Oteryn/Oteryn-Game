@@ -67,7 +67,6 @@ pub struct Scene {
     pub(crate) minimap_floor: i16,
     pub(crate) minimap_origin: Option<oteryn_session::ActorPosition>,
     world: Arc<World>,
-    lit_atlas: Option<AtlasImage>,
     /// `None` draws no map: the session is on a floor the loaded map does not cover.
     anchor: Option<TileCoord>,
     own: TileCoord,
@@ -75,6 +74,8 @@ pub struct Scene {
     pub(crate) scroll: [f32; 2],
     view: TileView,
     tiles: TileBatch,
+    /// The size of the atlas that `tiles` was made for.
+    tiled: (u32, u32),
     sprites: SpriteBatch,
     pub(crate) defer_sprites: bool,
     #[cfg(test)]
@@ -83,7 +84,6 @@ pub struct Scene {
     pub(crate) target_frame: bool,
     target: Option<Targetable>,
     stack_depth: usize,
-    presentation_atlas: Option<Arc<AtlasImage>>,
     cache: appearance_cache::PresentationCache,
     own_identity: Option<[u8; 16]>,
     own_draws: Option<Vec<Draw>>,
@@ -128,11 +128,24 @@ impl Scene {
         markers: &[TileCoord],
         entities: &[Targetable],
     ) -> Result<Self, BatchError> {
+        let mut scene = Self::unpainted(world, anchor, own, facing, markers, entities)?;
+        scene.rebuild_sprites()?;
+        Ok(scene)
+    }
+
+    fn unpainted(
+        world: Arc<World>,
+        anchor: Option<TileCoord>,
+        own: TileCoord,
+        facing: StepDir,
+        markers: &[TileCoord],
+        entities: &[Targetable],
+    ) -> Result<Self, BatchError> {
         let (x, y) = scene_origin((own.x, own.y));
         let origin = TileCoord::new(x, y);
         let view = TileView::new(origin, SCENE_TILE_PX, SCENE_COLUMNS, SCENE_ROWS)?;
-        let cells = vec![BLACK_CELL; (SCENE_COLUMNS * SCENE_ROWS) as usize];
-        let tiles = TileBatch::from_cells(&view, world.atlas(), &cells)?;
+        let tiles = blank_tiles(&view, world.atlas())?;
+        let tiled = (world.atlas().width(), world.atlas().height());
         let visible = markers
             .iter()
             .map(|&tile| Targetable {
@@ -151,7 +164,7 @@ impl Scene {
                 item: None,
             }])
             .collect();
-        let mut scene = Self {
+        Ok(Self {
             drome_hazards: Vec::new(),
             minimap: false,
             #[cfg(bevy_shell)]
@@ -169,13 +182,13 @@ impl Scene {
             minimap_memory: Default::default(),
             minimap_origin: None,
             world,
-            lit_atlas: None,
             anchor,
             own,
             facing,
             scroll: [0.; 2],
             view,
             tiles,
+            tiled,
             sprites: SpriteBatch::new(),
             defer_sprites: false,
             #[cfg(test)]
@@ -184,7 +197,6 @@ impl Scene {
             target_frame: true,
             target: None,
             stack_depth: 0,
-            presentation_atlas: None,
             cache: appearance_cache::PresentationCache::default(),
             own_identity: None,
             own_draws: None,
@@ -203,39 +215,59 @@ impl Scene {
             name_marks: true,
             npc_names: true,
             label_scale: 100,
-        };
-        scene.rebuild_sprites()?;
-        Ok(scene)
+        })
     }
 
     /// Animation samples only replace tile draws. The next presentation pass
     /// paints these using the same atlas, camera, entity poses and visible set.
     pub(crate) fn set_animation_world(&mut self, world: Arc<World>) {
-        debug_assert!(std::ptr::eq(self.world.atlas(), world.atlas()));
         self.world = world;
     }
 
-    pub fn set_weather(&mut self, color: [u8; 3], strength: u8) {
-        self.lit_atlas = Some(oteryn_renderer::weather_atlas(
-            self.atlas(),
-            color,
-            strength,
-        ));
+    pub fn set_weather(&mut self, weather: Option<([u8; 3], u8)>) {
+        self.cache.open(&self.world).set_weather(weather);
     }
+
+    /// Adapts to the size of the atlas; `true` when the sprites have to be painted again too.
+    pub(crate) fn follow_atlas(&mut self) -> Result<bool, BatchError> {
+        let size = (self.atlas().width(), self.atlas().height());
+        if self.tiled == size {
+            return Ok(false);
+        }
+        self.tiles = blank_tiles(&self.view, self.atlas())?;
+        self.tiled = size;
+        if self.sprites.lighting.palette.is_some() {
+            self.sprites.lighting.palette = self
+                .atlas()
+                .uv_rect(oteryn_renderer::world::PALETTE_CELL)
+                .ok();
+        }
+        Ok(true)
+    }
+
+    /// The cells of the scene and what is known about them, to move into another scene.
+    pub(crate) fn take_cells(&mut self) -> SceneCells {
+        SceneCells(std::mem::take(&mut self.cache))
+    }
+
+    pub(crate) fn put_cells(&mut self, cells: SceneCells) {
+        self.cache = cells.0;
+    }
+
     pub fn set_tile_px(&mut self, tile_px: u32) -> Result<(), BatchError> {
         if self.view.tile_px() == tile_px {
             return Ok(());
         }
         self.view = TileView::new(self.view.origin(), tile_px, SCENE_COLUMNS, SCENE_ROWS)?;
-        let cells = vec![BLACK_CELL; (SCENE_COLUMNS * SCENE_ROWS) as usize];
-        self.tiles = TileBatch::from_cells(&self.view, self.atlas(), &cells)?;
+        self.tiles = blank_tiles(&self.view, self.atlas())?;
+        self.tiled = (self.atlas().width(), self.atlas().height());
         self.rebuild_sprites()
     }
 
     pub fn set_ambient(&mut self, ambient: [u8; 3]) -> Result<(), BatchError> {
         self.sprites.lighting.ambient = ambient;
         self.sprites.lighting.palette = self
-            .unlit_atlas()
+            .atlas()
             .uv_rect(oteryn_renderer::world::PALETTE_CELL)
             .ok();
         Ok(())
@@ -247,11 +279,7 @@ impl Scene {
     ) -> Result<(&TileView, &AtlasImage, &mut SpriteBatch), BatchError> {
         self.rebuild_sprites()?;
         self.sprites.lighting.emissive_from = Some(self.sprites.len());
-        let atlas = self
-            .lit_atlas
-            .as_ref()
-            .or(self.presentation_atlas.as_deref())
-            .unwrap_or_else(|| self.world.atlas());
+        let atlas = self.cache.atlas().unwrap_or(self.world.atlas());
         Ok((&self.view, atlas, &mut self.sprites))
     }
 
@@ -271,17 +299,28 @@ impl Scene {
         self.facing
     }
 
-    fn unlit_atlas(&self) -> &AtlasImage {
-        self.presentation_atlas
-            .as_deref()
-            .unwrap_or_else(|| self.world.atlas())
-    }
-
+    /// The cells of the session, or the ones of the world before anything needed more.
     #[must_use]
     pub fn atlas(&self) -> &AtlasImage {
-        self.lit_atlas
-            .as_ref()
-            .unwrap_or_else(|| self.unlit_atlas())
+        self.cache.atlas().unwrap_or(self.world.atlas())
+    }
+
+    /// Changes with every pixel of [`Self::atlas`].
+    #[cfg(any(test, bevy_shell))]
+    pub(crate) fn atlas_revision(&self) -> u64 {
+        self.cache.revision()
+    }
+
+    /// The atlas cells written after the revision `seen`.
+    #[cfg(bevy_shell)]
+    pub(crate) fn changed_cells(&self, seen: u64) -> impl Iterator<Item = u16> {
+        self.cache.changed_since(seen)
+    }
+
+    /// The newest revision that wrote a cell of `draws`.
+    #[cfg(bevy_shell)]
+    pub(crate) fn artwork_revision(&self, draws: &[Draw]) -> u64 {
+        self.cache.revision_of(draws)
     }
 
     #[must_use]
@@ -317,6 +356,14 @@ impl Scene {
     pub const fn sprites(&self) -> &SpriteBatch {
         &self.sprites
     }
+}
+
+/// The cells of a [`Scene`] on the way to another one.
+pub(crate) struct SceneCells(appearance_cache::PresentationCache);
+
+fn blank_tiles(view: &TileView, atlas: &AtlasImage) -> Result<TileBatch, BatchError> {
+    let cells = vec![BLACK_CELL; (SCENE_COLUMNS * SCENE_ROWS) as usize];
+    TileBatch::from_cells(view, atlas, &cells)
 }
 
 #[cfg(test)]

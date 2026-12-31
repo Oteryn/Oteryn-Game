@@ -1,15 +1,8 @@
 // Standing outfit cells: base and selected addons, each tinted by its own mask.
 type OutfitCell = ([i32; 2], Vec<u8>);
 type OutfitStyle = (u32, u32, [u16; 4], u8, u32);
-type OutfitKey = (Option<oteryn_session::EntityRef>, Option<OutfitStyle>);
-
-#[derive(Clone)]
-struct OutfitFrame {
-    style: OutfitStyle,
-    stamp: (u32, u32, bool),
-    cells: Vec<u16>,
-    draws: Vec<Draw>,
-}
+/// The style, and the phases of the outfit and its mount and whether they walk.
+type OutfitKey = (OutfitStyle, (u32, u32, bool));
 
 impl PresentationCache {
     pub(crate) fn set_palette(&mut self, palette: &[[u8; 3]]) -> bool {
@@ -18,12 +11,7 @@ impl PresentationCache {
         }
         self.palette.clear();
         self.palette.extend_from_slice(palette);
-        // Previously packed cells remain valid for retained scene snapshots.
-        self.outfit_free.extend(
-            self.outfits
-                .values()
-                .flat_map(|frame| frame.cells.iter().copied()),
-        );
+        // Nothing asks for the old cells any more, so they are the first to be reused.
         self.outfits.clear();
         true
     }

@@ -128,6 +128,7 @@ pub(super) fn build_app(
     login::install(&mut app);
     scene::picture::install(&mut app);
     scene::smooth::install(&mut app);
+    scene::upload::install(&mut app);
     preview_selection::install(&mut app);
     text_messages::install(&mut app);
     updater::install(&mut app, Some(options.ui_assets.clone()));
