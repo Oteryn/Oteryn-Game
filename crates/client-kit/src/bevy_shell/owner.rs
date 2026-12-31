@@ -409,6 +409,7 @@ impl HostOwner {
         self.poll_device_sign_out();
         self.poll_boss_slots();
         self.poll_retired_minimaps();
+        self.remembered.poll();
         let completion = self.settings.poll_background_save();
         if completion.replaced {
             self.rebase_transferred_preferences();
