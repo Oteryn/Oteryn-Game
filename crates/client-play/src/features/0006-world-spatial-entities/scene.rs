@@ -34,6 +34,9 @@ fn npc_look(name: &str) -> Option<oteryn_session::Look> {
     })
 }
 
+/// `NPC_COLOR` of OTClient (`creatureinformation.lua`), for a name in sight.
+const NPC_NAME: [u8; 3] = [0x66, 0xcc, 0xff];
+
 /// NPCs have no health to lose.
 fn dead(entity: &oteryn_session::WorldSpatialEntity) -> bool {
     entity.kind != oteryn_session::EntityKind::Npc
@@ -501,16 +504,24 @@ impl Scene {
                     && !name.is_empty()
                 {
                     let covered = self.actor_covered(tile);
-                    let name = self.cache.actor_name(
-                        name,
-                        covered,
-                        match entity.detail {
-                            EntityDetail::Actor { health_percent, .. }
-                            | EntityDetail::ActorWithIcons { health_percent, .. } => health_percent,
-                            _ => 100,
-                        },
-                        marker == Some(ForgeMarker::Fiendish),
-                    );
+                    let health = match entity.detail {
+                        EntityDetail::Actor { health_percent, .. }
+                        | EntityDetail::ActorWithIcons { health_percent, .. } => health_percent,
+                        _ => 100,
+                    };
+                    let name = if entity.kind == oteryn_session::EntityKind::Npc
+                        && !covered
+                        && health == 100
+                    {
+                        self.cache.text(name, NPC_NAME, [0; 3])
+                    } else {
+                        self.cache.actor_name(
+                            name,
+                            covered,
+                            health,
+                            marker == Some(ForgeMarker::Fiendish),
+                        )
+                    };
                     self.names.push((tile, name));
                     self.name_entities.push(entity.entity);
                 }

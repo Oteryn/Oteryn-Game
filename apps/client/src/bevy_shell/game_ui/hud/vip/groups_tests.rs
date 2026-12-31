@@ -83,6 +83,27 @@ fn vip_groups_add_rename_delete_use_the_existing_canonical_actions_without_optim
     Ok(())
 }
 #[test]
+fn vip_group_limit_is_told_before_the_name_is_asked() -> TestResult {
+    let (mut app, mut commands, outbox) = super::super::tests::app()?;
+    let groups: Vec<_> = (1..=8)
+        .map(|group| format!(r#"{{"group":{group},"name":"Group {group}"}}"#))
+        .collect();
+    let full = CONTACTS.replace(r#"{"group":1,"name":"Friends"}"#, &groups.join(","));
+    publish(&outbox, &full, 4, VipPresenceStatus::Online);
+    app.update();
+    click(&mut app, |action| matches!(action, Action::GroupAdd))?;
+    app.update();
+    assert!(field(&mut app).is_err(), "no dialog opens");
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == "VIP group limit reached")
+    );
+    assert!(commands.try_recv().is_err(), "nothing was sent");
+    Ok(())
+}
+#[test]
 fn vip_group_refusal_preserves_contacts_memberships_catalog_and_preferences() -> TestResult {
     let (mut app, mut commands, outbox) = super::super::tests::app()?;
     publish(&outbox, CONTACTS, 4, VipPresenceStatus::Online);

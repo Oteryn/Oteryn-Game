@@ -12,8 +12,10 @@ pub struct GroupRow {
     generation: u64,
     group: model::Group,
 }
+/// The groups that the server admits, its three own ones with them.
+const MOST_GROUPS: usize = 8;
 fn catalog(snapshot: &Snapshot) -> Option<&[model::Group]> {
-    (snapshot.groups.len() <= 8
+    (snapshot.groups.len() <= MOST_GROUPS
         && snapshot
             .groups
             .iter()
@@ -152,6 +154,14 @@ pub(super) fn activate(action: Action, owner: &HostOwner, state: &mut State) {
         return;
     };
     match action {
+        // `createAddGroupWindow` of OTClient tells it before the player types a name.
+        Action::GroupAdd if catalog.len() >= MOST_GROUPS => {
+            state.clipboard_feedback = Some((
+                panel.revision,
+                oteryn_client_ui::tr!("VIP group limit reached").into(),
+                panel.feedback.clone(),
+            ));
+        }
         Action::GroupAdd | Action::GroupRename(_) => {
             let group = match action {
                 Action::GroupRename(id) => {
