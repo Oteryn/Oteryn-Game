@@ -1,5 +1,5 @@
 //! What the pages show, computed from the retained panel (OTClient tab/bestiary, tab/charms).
-use super::*;
+use super::{super::cyclopedia_frame::covers, *};
 pub use crate::bevy_shell::game_ui::shared::{shorten, thousands, title};
 use oteryn_client_runtime::charm_progression::{
     bestiary::BestiaryRaceProgress, catalogue::Card, charm::CharmKind,
@@ -94,6 +94,8 @@ pub struct Charms {
     pub chosen: Option<Chosen>,
     /// The price of a reset, once the character's level is known.
     pub reset: Option<u64>,
+    /// Whether the known gold covers the price of a reset.
+    pub reset_affordable: bool,
     pub reset_possible: bool,
     pub busy: bool,
 }
@@ -110,6 +112,8 @@ pub struct Chosen {
     pub assigned: Option<(String, Picture)>,
     pub picked: Option<Picture>,
     pub clear: Option<u64>,
+    /// Whether the known gold covers the price of a removal.
+    pub clear_affordable: bool,
     pub active: bool,
 }
 
@@ -362,7 +366,7 @@ fn creature(panel: &Panel, race: u32) -> (String, Picture) {
 }
 
 /// The charms of one page: the highest stage first, then by name.
-pub fn charms(panel: &Panel, view: &View, level: Option<u32>) -> Charms {
+pub fn charms(panel: &Panel, view: &View, (level, gold): (Option<u32>, Option<u64>)) -> Charms {
     let empty = oteryn_client_runtime::charm_progression::charm::CharmView::default();
     let charms = panel.reply.as_ref().map_or(&empty, |reply| &reply.charms);
     let kind = if view.minor {
@@ -392,6 +396,7 @@ pub fn charms(panel: &Panel, view: &View, level: Option<u32>) -> Charms {
         .unwrap_or(0);
     let expansion = charms.assignment_slot_limit.is_none();
     let price = |intent| fee(intent, level?, expansion).filter(|_| panel.reply.is_some());
+    let affordable = |intent| price(intent).is_none_or(|price| covers(gold, price));
     let chosen = tiles.get(index).and_then(|tile| {
         let charm = (charms.charms.iter()).find(|charm| charm.charm.get() == tile.id)?;
         let balance = if view.minor {
@@ -415,6 +420,7 @@ pub fn charms(panel: &Panel, view: &View, level: Option<u32>) -> Charms {
                 .filter(|_| charm.assigned_race.is_none())
                 .map(|race| creature(panel, u32::from(race)).1),
             clear: price(Intent::Remove),
+            clear_affordable: affordable(Intent::Remove),
             active: charm.effect_active,
         })
     });
@@ -430,6 +436,7 @@ pub fn charms(panel: &Panel, view: &View, level: Option<u32>) -> Charms {
         ),
         chosen,
         reset: price(Intent::ResetAll),
+        reset_affordable: affordable(Intent::ResetAll),
         reset_possible: (charms.charms.iter()).any(|charm| charm.unlocked_stage > 0),
         busy: panel.pending || !panel.selected,
         tiles,

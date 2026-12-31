@@ -1,5 +1,5 @@
 //! What the pages show, from the server's boss list, slots and tracker.
-use super::*;
+use super::{super::cyclopedia_frame::covers, *};
 use oteryn_client_runtime::boss_encounter::catalogue::Entry;
 use oteryn_client_ui::boss_encounter::slot_candidates;
 
@@ -75,6 +75,8 @@ pub enum Slot {
         boss: Option<Boss>,
         bonus: u16,
         fee: u64,
+        /// Whether the known gold covers the fee.
+        affordable: bool,
     },
 }
 #[derive(Clone, PartialEq)]
@@ -175,7 +177,7 @@ fn gallery(panel: &BossEncounterPanel, view: &View, tracking: &Tracking) -> Gall
     }
 }
 
-fn slots(panel: &BossEncounterPanel) -> Option<Slots> {
+fn slots(panel: &BossEncounterPanel, gold: Option<u64>) -> Option<Slots> {
     let reply = panel.slots.as_ref()?;
     let details = reply.details.as_ref();
     let slot = |at: usize| {
@@ -190,6 +192,7 @@ fn slots(panel: &BossEncounterPanel) -> Option<Slots> {
                 boss: found(panel, key),
                 bonus: details.map_or(reply.bonus, |details| details.bonuses[at]),
                 fee: reply.remove_fee,
+                affordable: covers(gold, reply.remove_fee),
             }
         }
     };
@@ -229,10 +232,15 @@ fn encounter(panel: &BossEncounterPanel) -> String {
     lines.join("\n")
 }
 
-pub fn model(panel: &BossEncounterPanel, view: &View, tracking: &Tracking, tab: BossTab) -> Model {
+pub fn model(
+    panel: &BossEncounterPanel,
+    view: &View,
+    tracking: &Tracking,
+    (tab, gold): (BossTab, Option<u64>),
+) -> Model {
     match tab {
         BossTab::Catalogue => Model::Gallery(gallery(panel, view, tracking)),
-        BossTab::Slots => Model::Slots(slots(panel).map(Box::new)),
+        BossTab::Slots => Model::Slots(slots(panel, gold).map(Box::new)),
         BossTab::Encounter => Model::Encounter(encounter(panel)),
     }
 }

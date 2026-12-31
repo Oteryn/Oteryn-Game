@@ -351,7 +351,11 @@ fn slot(
             Some(field)
         }
         Slot::Filled {
-            boss, bonus, fee, ..
+            boss,
+            bonus,
+            fee,
+            affordable,
+            ..
         } => {
             node(
                 commands,
@@ -397,6 +401,9 @@ fn slot(
                          from this slot."
                     )
                 }));
+            if !affordable {
+                commands.entity(remove).try_insert(InteractionDisabled);
+            }
             let value = framed(
                 commands,
                 skins,
@@ -411,7 +418,8 @@ fn slot(
                 },
             );
             let text = format!("{price} {}", caption("gold", "złota"));
-            label(commands, skins, value, text, GREY);
+            let ink = if *affordable { GREY } else { RED };
+            label(commands, skins, value, text, ink);
             None
         }
     }

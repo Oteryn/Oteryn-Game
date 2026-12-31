@@ -13,6 +13,7 @@ use super::{
         owner::{ActivePlay, HostOwner, Phase},
         ui::Skins,
     },
+    cyclopedia_frame::known_gold,
     modal::ModalGuard,
     parts::{self, HoverText, List, Picture},
 };
@@ -112,6 +113,8 @@ struct Seen {
     /// The refusal of an automatic read.
     refused: String,
     level: Option<u32>,
+    /// The gold the charm prices are compared with.
+    gold: Option<u64>,
 }
 #[derive(Resource, Default)]
 pub struct State {
@@ -284,6 +287,7 @@ fn project(
         },
         refused: state.loads.refused.clone(),
         level: level(play).filter(|_| charms),
+        gold: charms.then(|| known_gold(play)).flatten(),
         view: state.view.clone(),
         panel,
     };
@@ -296,7 +300,11 @@ fn project(
     };
     state.shell = Some(shell);
     let model = if charms {
-        model::Model::Charms(Box::new(model::charms(&seen.panel, &seen.view, seen.level)))
+        model::Model::Charms(Box::new(model::charms(
+            &seen.panel,
+            &seen.view,
+            (seen.level, seen.gold),
+        )))
     } else if let Stage::Creature(race) = seen.view.stage {
         model::Model::Detail(Box::new(model::detail(&seen.panel, race, seen.tracking)))
     } else {

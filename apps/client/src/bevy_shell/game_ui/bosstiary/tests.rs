@@ -14,6 +14,8 @@ mod batch33_tracker;
 mod confirm_cases;
 #[path = "order_cases.rs"]
 mod order_cases;
+#[path = "progress_cases.rs"]
+mod progress_cases;
 #[path = "window_cases.rs"]
 mod window_cases;
 
