@@ -310,7 +310,7 @@ impl HostOwner {
                 if now != attacking {
                     return false;
                 }
-                #[cfg(any(test, feature = "test-support"))]
+                #[cfg(test)]
                 tests::publish_after_attack_validation();
                 play.link
                     .request_positioned_combat(target, attacking, Some(position))

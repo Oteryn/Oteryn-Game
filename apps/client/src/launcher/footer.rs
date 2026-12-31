@@ -960,13 +960,16 @@ fn hover_tint(
         let step = time.delta_secs() / 0.12;
         blend.0 += (target - blend.0).clamp(-step, step);
         let t = blend.0;
-        bg.0 = if down {
+        bg.set_if_neq(BackgroundColor(if down {
             Color::srgba(0., 0., 0., 0.2)
         } else {
             Color::srgba(1., 1., 1., t * 0.078)
-        };
-        *edge = BorderColor::all(Color::srgba(1., 1., 1., t * 0.13));
-        transform.translation = Val2::px(0., if down { 1. } else { 0. });
+        }));
+        edge.set_if_neq(BorderColor::all(Color::srgba(1., 1., 1., t * 0.13)));
+        let translation = Val2::px(0., if down { 1. } else { 0. });
+        if transform.translation != translation {
+            transform.translation = translation;
+        }
         let tint = Color::srgb(
             (225. + 30. * t) / 255.,
             (226. + 17. * t) / 255.,
@@ -974,13 +977,16 @@ fn hover_tint(
         );
         for child in children.iter() {
             if let Ok(mut text) = texts.get_mut(child) {
-                text.0 = tint
+                text.set_if_neq(TextColor(tint));
             }
             if let Ok(mut icon) = icons.get_mut(child) {
-                icon.color = if hover.0 {
+                let color = if hover.0 {
                     Color::srgb(1., 0.95, 0.82)
                 } else {
                     Color::WHITE
+                };
+                if icon.color != color {
+                    icon.color = color;
                 }
             }
         }

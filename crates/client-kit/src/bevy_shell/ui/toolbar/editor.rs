@@ -1,4 +1,5 @@
 //! Development-only live OTUI grid editor. Never evaluates scripts.
+mod adjust;
 mod catalog;
 use super::live::{Layout, parse};
 use crate::bevy_shell::ui::Skins;
@@ -121,6 +122,7 @@ pub fn install(app: &mut App) {
     else {
         return;
     };
+    adjust::install(app);
     catalog::install(app, path.with_file_name("otui-catalog.json"));
     super::widget_styles::install(app, path.with_file_name("widget-styles.json"));
     let style = theme(&fs::read_to_string(&path).unwrap_or_default());
@@ -214,6 +216,7 @@ pub fn toggle(
         source::text("", source::font(skin.font.clone(), false)),
     ));
     catalog::spawn(&mut c, root, &skin);
+    adjust::spawn(&mut c, root, &skin);
     for row in [
         [
             ("Ikony  -", Action::Size(-1)),

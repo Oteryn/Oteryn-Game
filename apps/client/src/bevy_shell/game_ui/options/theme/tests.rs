@@ -13,6 +13,9 @@ fn fill_of(surface: Surface, theme: InterfaceTheme) -> Color {
 fn classic_restores_private_frames_and_leaves_unrelated_frames_alone()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut app = app(Page::Interface, None)?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .edit_preferences(|p| p.miscellaneous.interface_theme = InterfaceTheme::Oteryn);
     let images = source::ButtonImages {
         up: default(),
         down: default(),
@@ -74,7 +77,7 @@ fn preview_cancel_apply_and_reload_use_the_same_theme() -> Result<(), Box<dyn st
     let path = directory.path().join("prefs.json");
     let mut app = app(Page::Interface, Some(path.clone()))?;
     app.add_systems(Update, (surfaces, inks));
-    let base = BackgroundColor(rgb(0x263628));
+    let base = BackgroundColor(rgb(0x3e3e3b));
     let panel = app.world_mut().spawn((Surface::Panel, base)).id();
     let base_text = TextColor(rgb(0xece7da));
     let text = app.world_mut().spawn((Ink::Text, base_text)).id();
@@ -94,7 +97,12 @@ fn preview_cancel_apply_and_reload_use_the_same_theme() -> Result<(), Box<dyn st
     );
     control(&mut app, Control::Cancel);
     assert_eq!(app.world().get::<BackgroundColor>(panel), Some(&base));
-    assert_eq!(app.world().get::<TextColor>(text), Some(&base_text));
+    assert_eq!(
+        app.world().get::<TextColor>(text),
+        Some(&TextColor(
+            Ink::Text.color(sheet::embedded(), InterfaceTheme::Classic)
+        ))
+    );
     app.world_mut().non_send_mut::<HostOwner>().open_graphics();
     let generation = app.world().non_send::<HostOwner>().generation();
     app.world_mut()

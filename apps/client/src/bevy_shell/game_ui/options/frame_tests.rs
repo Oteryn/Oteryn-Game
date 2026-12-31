@@ -279,7 +279,10 @@ fn applying_graphics_reconfigures_camera_and_present_mode() -> TestResult {
     let camera = app.world_mut().spawn((Camera2d, Msaa::Off)).id();
     // The map is composed as a picture; smoothing would draw lines between its tiles.
     let picture = bevy::camera::RenderTarget::Image(Handle::<Image>::default().into());
-    let picture = app.world_mut().spawn((Camera2d, picture)).id();
+    let picture = app
+        .world_mut()
+        .spawn((Camera2d, picture, Msaa::Sample4))
+        .id();
     for (enabled, samples, mode) in [
         (true, Msaa::Sample4, PresentMode::AutoNoVsync),
         (false, Msaa::Off, PresentMode::AutoVsync),

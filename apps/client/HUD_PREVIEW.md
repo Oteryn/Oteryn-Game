@@ -52,17 +52,17 @@ Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, u
 
 ## Read and change nodes of the running client
 
-A developer build with the `dev-remote` feature (it includes `live-ui`) answers Bevy Remote Protocol requests about its interface. It listens on 127.0.0.1 only, and only when OTERYN_DEV_REMOTE_PORT is set. It works in the preview and on the game screen of a signed-in client. It refuses everything on the login and character screens. Never put the feature into a build for players.
+A developer build with the `dev-tools` feature answers Bevy Remote Protocol requests about its interface when it starts with OTERYN_DEV_REMOTE=1. It listens on 127.0.0.1 port 15702 only. It works in the preview and on the game screen of a signed-in client. It refuses everything on the login and character screens. Never put the feature into a build for players.
 
 ```powershell
-$env:OTERYN_DEV_REMOTE_PORT = '15702'   # before starting the client and in the terminal with the script
+$env:OTERYN_DEV_REMOTE = '1'   # before starting the client
 python -B "$tools/live_nodes.py" list Skills
 python -B "$tools/live_nodes.py" show Skills
 python -B "$tools/live_nodes.py" set Skills width 220px
 python -B "$tools/live_nodes.py" set Skills background "#40302080"
 ```
 
-`list` prints entity number, Name, size in physical pixels and text. A target is an exact Name (every node with it) or an entity number. Fields are those of Node (`width`, `padding.left`, `padding` for all sides, `display`), and `background`, `border_color`, `text`, `text_color`, `font_size` and `visibility`. Values are `12px`, `50%`, `auto`, `#rrggbb`, `#rrggbbaa`, JSON or a word such as `None`. A change lasts until the client writes that field again or rebuilds the window, and nothing is saved: copy a value that looks right into the source or the preset. The components that can be read or changed are listed in `src/bevy_shell/dev_remote.rs`. Do not add a type with typed text or account data there.
+`list` prints entity number, Name, size in physical pixels and text. A target is an exact Name (every node with it) or an entity number. Fields are those of Node (`width`, `padding.left`, `padding` for all sides, `display`), and `background`, `border_color`, `text`, `text_color`, `font_size` and `visibility`. Values are `12px`, `50%`, `auto`, `#rrggbb`, `#rrggbbaa`, JSON or a word such as `None`. A change lasts until the client writes that field again or rebuilds the window, and nothing is saved: copy a value that looks right into the source or the preset. The components that can be read or changed are listed in `src/bevy_shell/dev_tools/nodes.rs`. Do not add a type with typed text or account data there.
 
 ## Native PNG without replacing the running preview
 
@@ -174,3 +174,118 @@ and verify both filter rows move down seven pixels. Use the same sidebar path,
 adjacent styles, toolbar file, language and viewport for each pair of captures.
 Changing the sidebar directory without copying its siblings can change other panels.
 Compare the full RGB frames to detect unintended changes elsewhere.
+
+### Reference dock preset
+
+The sample hud-preset.json targets the offline 1270 by 1205 reference at 122 percent.
+Heights are logical units, so the same profile also works at 100 percent.
+Pass `--preview-height 1205` to live_preset.py alongside `--watch` to fit
+the expanded dock to the fixed-height offline window. The watcher reads the
+percentage from hud.scale beside the sidebar and uses 122 for missing or
+invalid values. It reduces Imbuements first, then other expanded panels down
+to minimum heights. Smaller windows can still require scrolling. This option
+does not read the desktop or resize the application. When testing a different
+window height, supply the actual client area height. The preset is unchanged.
+The first dock has Skills, Quest Tracker, Prey Tracker, Imbuements and VIP.
+The second dock starts with the minimap. Keep its native padding and the toolbar
+padding intact. The dock contributes two units of their eight-unit left inset.
+Leave chat and action bar frame centres textured. For comparison with the
+reference, keep trackers expanded and use the same language and panel states.
+These are offline overrides. Remove the tracker height rules before testing
+collapsed tracker windows or using another profile.
+
+With --otui-root the watcher imports panel geometry before applying these rules.
+In hud_gallery.py the refresh checkbox reloads the generated page every three
+seconds, including updated counters and newly captured panels. A capture process
+must still write the images and the report. Record the test executable revision
+separately from the source branch when reusing an existing binary.
+
+### Offline toolbar and native window audit (no compilation)
+
+From apps/client run `python -B build_support/preview_pages.py` to enumerate
+the current Rust toolbar registry. For a running offline preview use
+`python -B build_support/preview_pages.py --dir PROFILE --page 2`.
+PROFILE is the folder containing sidebar-preview.otui. Change pages while
+the preview runs. Restore the original toolbar with --dir PROFILE --restore.
+Restart the preview after restore if the file did not previously exist.
+The fixed controls remain separate. Actions include toggles and shortcuts,
+so the registry size is not the number of independent windows.
+
+For reproducible native captures on Windows, use an existing client **test**
+executable containing the ignored offline_hud_png test, Python with Pillow,
+and the same asset environment as your offline preview. Set OTERYN_ASSET_DIR
+to the checkout root and OTERYN_UI_ICON_ROOT to your local icon directory.
+The Vulkan path uses WGPU_BACKEND=vulkan. Run from apps/client.
+
+    python -B build_support/offline_panel.py TEST_EXE PROFILE rank.png highscores
+    python -B build_support/offline_panel.py TEST_EXE PROFILE audit-folder all
+    python -B build_support/hud_regions.py rank.png REFERENCES PROFILE/widget-styles.json game_highscore rank-gallery --at 286 308
+
+The sweep launches a fresh offline process per action, reading style files
+from PROFILE into a temporary directory each time. It targets only that
+process's HUD offline window at 1270x1205 and 100 percent, waits for the GPU
+preprocessing log line, then clicks the first toolbar slot. Use --delay in
+seconds to tune post-initialization timing. Choose new output paths. Inspect
+index.html, results.jsonl and the individual logs. Bounds exclude the slot.
+No change may mean missed input or missing session state. A changed frame
+does not prove an action works. Check the actual title and controls before
+comparing. This does not simulate a server, build Rust or run login.
+
+REFERENCES contains local, unscaled PNG crops named by hud_regions.DIALOGS.
+Supply the actual top-left coordinates for odd sizes or displaced windows.
+The default assumes a centred crop rounded down. Check dimensions against
+widget-styles.json. Compare with the same language, scale and panel state.
+Keep captures, logs, local graphics and reports outside the repository.
+
+If a large dialog obscures the native snapshot marker for 12 seconds after
+input, Pillow 11.2.1 or later can capture the matching Windows HWND directly.
+The sweep labels this source in results.jsonl and the gallery. The wrapper
+then stops its own test process. This fallback is not a passing native test.
+
+### Standard Windows build and a clean HUD check
+
+From the repository root run `cargo build --locked --release -p oteryn-client --bin oteryn-client`.
+The regular build embeds the named style sheet in
+`../../crates/client-kit/src/bevy_shell/ui/toolbar/widget_defaults.json`, the Manrope fallback
+font, a neutral frame and pixel glyphs. It does not need the live-ui feature,
+preview-toolbar.json, a watcher or an external icon directory. Existing
+preferences including explicit themes and user-resized panels still apply.
+New profiles use Classic.
+
+A standard target/release or target/debug tree can use the checkout's
+apps/client/installer/ui-assets. For a custom target directory or a portable
+install, package that ui-assets folder beside the executable. An existing
+but incomplete directory is an error. World data and login configuration
+are separate from the HUD.
+
+For a reproducible check, clear OTERYN_UI_ASSETS, OTERYN_UI_ICON_ROOT and
+OTERYN_LIVE_SIDEBAR in the test process and pass --preferences with a new
+file path. Never overwrite an existing profile. Compare the same resolution,
+language, UI scale, character data and open panels. To promote editor changes,
+review the generated widget-styles.json, copy only the intended widget rules
+into widget_defaults.json and run the bundled_styles_apply test on the
+standard build. Keep personal paths, local artwork and profile state out of Git.
+
+## Developer tools and regression checks
+
+The normal client loads bundled widget defaults. Use Cargo feature
+`dev-tools` only for local development. Set OTERYN_LIVE_SIDEBAR to an absolute
+sidebar.otui path as above, then press F10 for the live editor. Cycle
+visible named nodes, drag absolute widgets, resize and adjust colours.
+Save to widget-styles.json or revert. Ctrl+Shift+F9 toggles the inspector.
+The optional OTERYN_DEV_REMOTE=1 switch exposes only aggregate UI counts
+and window dimensions via JSON-RPC method oteryn/ui on 127.0.0.1 port
+15702. Leave it unset outside local diagnostics.
+
+From apps/client/build_support, run the following against your own matching
+captures and diagnostic exports. Replace the sample rectangles with physical
+pixels (left top width height) for that layout. Repeat --icon and --panel
+for additional icons and panel headers. Use --offline instead of --map
+when the world area is intentionally empty.
+
+    python visual_regression.py approved.png current.png --map 200 200 400 300 --icon 20 20 16 16 --panel 20 60 160 18
+    python perf_regression.py baseline.zip candidate.zip --tolerance-pct 5
+
+Map contrast is a heuristic. Inspect failures against the original frames.
+Record the same play scenario after warm-up with matching graphics settings.
+Missing optional GPU and allocation counters do not establish parity.

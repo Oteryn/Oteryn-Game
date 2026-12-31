@@ -14,6 +14,7 @@ release-role = "production"
 [features]
 # On for every Windows build; elsewhere the package is empty without it.
 bevy-shell = ["dep:bevy", "dep:bevy_tasks", "dep:oteryn-client-ui-bevy", "oteryn-client-play/bevy-shell", "oteryn-client-kit/bevy-shell", "dep:bevy_ecs"]
+parallel-ecs = ["bevy-shell"]
 system-profile = ["bevy-shell", "bevy_ecs/trace", "dep:tracing", "oteryn-client-kit/system-profile"]
 # Fixtures for the tests of `oteryn-client`; never on in a player build.
 test-support = ["oteryn-client-kit/test-support", "oteryn-client-play/test-support"]
@@ -36,7 +37,7 @@ tracing = { version = "=0.1.44", default-features = false, features = ["std"], o
 zip = { version = "=9.10.1", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
-bevy = { version = "=0.20.1", default-features = false, features = ["std", "async_executor", "bevy_asset", "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_sprite_render", "bevy_ui_render", "bevy_ui_widgets", "ui_picking", "png", "x11", "system_clipboard", "bevy_log", "default_font"] }
+bevy = { version = "=0.20.1", default-features = false, features = ["std", "multi_threaded", "async_executor", "bevy_asset", "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_sprite_render", "bevy_ui_render", "bevy_ui_widgets", "ui_picking", "png", "x11", "system_clipboard", "bevy_log", "default_font"] }
 bevy_ecs = { version = "=0.20.1", default-features = false }
 bevy_tasks = { version = "=0.20.1", default-features = false, features = ["multi_threaded"] }
 oteryn-client-ui-bevy = { version = "=0.1.0", path = "../client-ui-bevy" }

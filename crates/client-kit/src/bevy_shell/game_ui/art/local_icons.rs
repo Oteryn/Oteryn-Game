@@ -150,6 +150,75 @@ fn read_bounded(root: &Path, path: &str, limit: u32) -> Option<Image> {
     )
     .ok()
 }
+// Transparent 12-pixel relief icons use the same palette as the report badges.
+const TRAINING: &[(&str, [u16; 12])] = &[
+    (
+        "Magic",
+        [
+            0x020, 0x020, 0x0a8, 0x070, 0x3fe, 0x070, 0x0a8, 0x120, 0x220, 0x400, 0x800, 0,
+        ],
+    ),
+    (
+        "Fist",
+        [
+            0x060, 0x3fc, 0x7fe, 0x6da, 0x6da, 0x7fe, 0x60e, 0x71e, 0x3fc, 0x1f8, 0x1f8, 0,
+        ],
+    ),
+    (
+        "Club",
+        [
+            0x01c, 0x03e, 0x07e, 0x07e, 0x0fc, 0x0f8, 0x1c0, 0x380, 0x700, 0x600, 0, 0,
+        ],
+    ),
+    (
+        "Sword",
+        [
+            0x003, 0x007, 0x00e, 0x01c, 0x038, 0x470, 0x2e0, 0x1c0, 0x2a0, 0x410, 0x800, 0,
+        ],
+    ),
+    (
+        "Axe",
+        [
+            0x008, 0x04c, 0x07e, 0x03f, 0x071, 0x0f8, 0x1f0, 0x388, 0x700, 0x600, 0, 0,
+        ],
+    ),
+    (
+        "Distance",
+        [
+            0x100, 0x180, 0x140, 0x128, 0x114, 0xffe, 0x114, 0x128, 0x140, 0x180, 0x100, 0,
+        ],
+    ),
+    (
+        "Shielding",
+        [
+            0x060, 0x1f8, 0x7fe, 0x666, 0x666, 0x666, 0x264, 0x264, 0x168, 0x0f0, 0x060, 0,
+        ],
+    ),
+    (
+        "Fishing",
+        [
+            0x1f8, 0x30c, 0x606, 0x404, 0x404, 0x404, 0x404, 0x424, 0x424, 0x418, 0x400, 0,
+        ],
+    ),
+];
+
+fn fill_skills(map: &mut Icons, images: &mut Assets<Image>) {
+    for &(key, mask) in TRAINING {
+        map.0.entry(key.to_owned()).or_insert_with(|| {
+            (
+                images.add(super::sidebar_glyphs::draw("report-skill", mask)),
+                0,
+            )
+        });
+    }
+}
+#[test]
+fn portable_skills_cover_the_live_families() {
+    for family in oteryn_client_ui::skill_progress::SKILL_LABELS {
+        assert!(TRAINING.iter().any(|(key, _)| *key == family));
+    }
+}
+
 pub(super) fn setup(
     mut commands: Commands,
     mut images: Option<ResMut<Assets<Image>>>,
@@ -166,6 +235,7 @@ pub(super) fn setup(
     if let Some(mut local) = local {
         super::own_icons::fill(&mut local, images, &mut icons, &mut strips);
     }
+    fill_skills(&mut icons, images);
     if !icons.0.is_empty() {
         info!("Local HUD icons: {}", icons.0.len());
         commands.insert_resource(icons);

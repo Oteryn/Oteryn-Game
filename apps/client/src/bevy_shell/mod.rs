@@ -2,7 +2,9 @@
 // Windows and shared parts live in packages of their own; their modules keep their paths here.
 #[allow(unused_imports)]
 pub(crate) use oteryn_client_kit::bevy_shell::*;
-pub(crate) use oteryn_client_options::bevy_shell::{frame_pacing, frame_profile};
+pub(crate) use oteryn_client_options::bevy_shell::frame_profile;
+#[cfg(feature = "system-profile")]
+pub(crate) use oteryn_client_options::bevy_shell::ui_churn;
 
 mod account_services;
 mod app_build;
@@ -12,8 +14,8 @@ mod automation;
 #[cfg(test)]
 mod click_harness;
 pub(crate) mod creature_bars;
-#[cfg(feature = "dev-remote")]
-mod dev_remote;
+#[cfg(feature = "dev-tools")]
+mod dev_tools;
 pub(crate) mod diagnostics;
 mod entry_footer;
 mod exit;
@@ -39,6 +41,7 @@ mod selection;
 pub(crate) mod speech_bubbles;
 pub(crate) mod text_messages;
 pub(crate) mod ui;
+mod ui_root;
 mod updater;
 mod window_surface;
 
@@ -139,7 +142,7 @@ impl Options {
             .or_else(|| {
                 std::env::current_exe()
                     .ok()
-                    .and_then(|exe| exe.parent().map(|directory| directory.join("ui-assets")))
+                    .and_then(|exe| exe.parent().map(ui_root::default_ui_root))
             })
             .ok_or("Pass --ui-assets <directory>; no packaged UI root was found")?;
         // A packaging smoke run starts without the external skins when none are installed.

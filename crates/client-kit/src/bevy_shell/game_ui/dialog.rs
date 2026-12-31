@@ -1,7 +1,7 @@
 //! The frame of a window and the scroll positions that windows remember.
 use bevy::prelude::*;
 #[derive(Component)]
-struct OtuiDialog;
+pub struct OtuiDialog;
 
 pub fn dialog_frame(fallback: Handle<Image>) -> impl Bundle {
     (

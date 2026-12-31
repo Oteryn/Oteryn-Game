@@ -10,8 +10,7 @@ pub mod grid;
 pub mod live;
 mod manager;
 mod shortcuts;
-#[cfg(feature = "live-ui")]
-pub(in crate::bevy_shell) mod widget_styles;
+pub mod widget_styles;
 pub(super) use closing::close_behind_dimmed;
 pub use manager::Manager;
 pub use manager::project_manager;

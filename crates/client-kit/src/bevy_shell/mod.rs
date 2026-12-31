@@ -2,6 +2,7 @@
 pub mod account_bridge;
 pub mod audio;
 pub mod controls;
+pub mod frame_pacing;
 pub mod game_ui;
 pub mod gameplay_dialogs;
 pub mod hints;

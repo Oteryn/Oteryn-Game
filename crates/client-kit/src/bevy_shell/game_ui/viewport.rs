@@ -7,7 +7,10 @@ use super::{
     WorldRegion,
 };
 use bevy::{
-    camera::{ClearColorConfig, Viewport, visibility::RenderLayers},
+    camera::{
+        ClearColorConfig, Viewport,
+        visibility::{RenderLayers, VisibleEntities},
+    },
     prelude::*,
     window::PrimaryWindow,
 };
@@ -54,14 +57,68 @@ impl WorldViewport {
         ((self.size.as_vec2() - scene_size.as_vec2()) * 0.5).floor()
     }
 }
+const FRAME_PATH: &str = "images/game/sidebar/widget-frame.png";
+
+/// Share the same neutral frame with the map margins, dock and dialog surfaces.
+/// A supplied skin still takes priority over the built-in one.
+pub(super) fn install_sidebar_skin(
+    catalog: Option<ResMut<crate::bevy_shell::ui::OptionalArt>>,
+    images: Option<ResMut<Assets<Image>>>,
+) {
+    if let (Some(mut catalog), Some(mut images)) = (catalog, images)
+        && !catalog.contains(FRAME_PATH)
+    {
+        catalog.sidebar_frame = Some(images.add(sidebar_skin()));
+    }
+}
+
+fn sidebar_skin() -> Image {
+    use bevy::{
+        asset::RenderAssetUsages,
+        image::ImageSampler,
+        render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+    };
+    // 4 px bevels around the 96 x 92 tile sampled by the map backdrop.
+    let mut pixels = Vec::with_capacity(104 * 115 * 4);
+    let mut grain = 17_u32;
+    for y in 0..115 {
+        for x in 0..104 {
+            grain = grain.wrapping_mul(1664525).wrapping_add(1013904223);
+            let shade = match (x, y) {
+                (0 | 103, _) | (_, 0 | 114 | 16) => 25,
+                (1, _) | (_, 1) => 105,
+                (102, _) | (_, 113) => 36,
+                (_, 2..=15) => 45 + (grain >> 29) as u8,
+                _ => 64 + (grain >> 28) as u8,
+            };
+            pixels.extend_from_slice(&[shade, shade, shade, 255]);
+        }
+    }
+    let mut image = Image::new(
+        Extent3d {
+            width: 104,
+            height: 115,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.sampler = ImageSampler::nearest();
+    image
+}
+
 pub fn sidebar_texture(
     assets: &AssetServer,
     catalog: Option<&crate::bevy_shell::ui::OptionalArt>,
 ) -> Option<Handle<Image>> {
-    const PATH: &str = "images/game/sidebar/widget-frame.png";
-    catalog
-        .filter(|art| art.contains(PATH))
-        .map(|_| assets.load(PATH))
+    let catalog = catalog?;
+    if catalog.contains(FRAME_PATH) {
+        Some(assets.load(FRAME_PATH))
+    } else {
+        catalog.sidebar_frame.clone()
+    }
 }
 /// The skin of the columns and dialogs. The player's own window frame, which has the same title
 /// and bevel, comes before the installed sidebar art.
@@ -206,9 +263,9 @@ pub fn project(
     regions: Res<super::GameRegions>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut viewport: ResMut<WorldViewport>,
-    mut cameras: Query<&mut Camera, With<WorldCamera>>,
+    mut cameras: Query<(&mut Camera, &mut VisibleEntities), With<WorldCamera>>,
 ) {
-    let (Ok(window), Ok(mut camera)) = (windows.single(), cameras.single_mut()) else {
+    let (Ok(window), Ok((mut camera, mut seen))) = (windows.single(), cameras.single_mut()) else {
         return;
     };
     if owner.play.is_none() {
@@ -236,10 +293,9 @@ pub fn project(
     let (start, size) = match owner.view_mode {
         ViewMode::Panel => (start, size),
         ViewMode::Framed => {
-            let fitted = (Vec2::new(15., 11.) * (size.x as f32 / 15.).min(size.y as f32 / 11.))
-                .floor()
-                .as_uvec2()
-                .min(size);
+            // Match the whole physical pixels used for tile rendering and picking.
+            let cells = UVec2::new(crate::scene::SCENE_COLUMNS, crate::scene::SCENE_ROWS);
+            let fitted = cells * (size / cells).min_element();
             (start + (size - fitted) / 2, fitted)
         }
         ViewMode::Full => (
@@ -250,6 +306,9 @@ pub fn project(
     if size.x == 0 || size.y == 0 {
         camera.is_active = false;
         camera.viewport = None;
+        // Bevy keeps the last list of an inactive camera. Shown again after a minimised window, the
+        // renderer took the old list for drawn already and never drew the map again.
+        seen.clear_all();
         *viewport = WorldViewport::default();
         return;
     }
@@ -275,6 +334,21 @@ pub fn project(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn default_dock_tile_fits_the_backdrop_and_has_neutral_opaque_pixels()
+    -> Result<(), &'static str> {
+        let skin = sidebar_skin();
+        assert_eq!(skin.size(), UVec2::new(104, 115));
+        let pixels = skin.data.as_deref().ok_or("missing frame pixels")?;
+        assert!(
+            pixels
+                .chunks_exact(4)
+                .all(|p| p[0] == p[1] && p[1] == p[2] && p[3] == 255)
+        );
+        assert!(pixels[4 * (10 * 104 + 12)] < pixels[4 * (35 * 104 + 12)]);
+        Ok(())
+    }
+
     #[test]
     fn map_picking_uses_visible_map_origin_and_rejects_panels()
     -> Result<(), Box<dyn std::error::Error>> {
@@ -389,6 +463,55 @@ mod modes {
         use oteryn_input_actions::{
             ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
         };
+        let mut app = playing(ViewMode::Panel)?;
+        let mut areas = Vec::new();
+        for _ in 0..4 {
+            app.update();
+            areas.push(app.world().resource::<WorldViewport>().size);
+            route_keyboard(
+                &mut app.world_mut().non_send_mut::<HostOwner>(),
+                NormalizedInputEvent::Key {
+                    code: KeyCode::new(55)?,
+                    modifiers: Modifiers::one(Modifier::Control),
+                    state: ButtonState::Pressed,
+                    repeat: false,
+                },
+                false,
+                None,
+            );
+        }
+        assert_eq!(areas[0], areas[3]);
+        assert_ne!(areas[0], areas[1]);
+        assert!(areas[..3].contains(&UVec2::new(1200, 900)));
+        Ok(())
+    }
+
+    #[test]
+    fn a_minimised_window_leaves_no_old_list_of_the_drawn_map()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = playing(ViewMode::Panel)?;
+        let drawn = app.world_mut().spawn_empty().id();
+        let kind = std::any::TypeId::of::<Mesh2d>();
+        app.update();
+        // What Bevy found visible in the last frame before the window was minimised.
+        camera(&mut app)?.1.push(drawn, kind);
+        app.update();
+        assert!(camera(&mut app)?.0.is_active);
+        assert_eq!(camera(&mut app)?.1.len(kind), 1);
+
+        resize(&mut app, 0, 0)?;
+        app.update();
+        assert!(!camera(&mut app)?.0.is_active);
+        // Bevy fills no list of an inactive camera, so this is what the first new frame starts from.
+        resize(&mut app, 1200, 900)?;
+        app.update();
+        let (shown, seen) = camera(&mut app)?;
+        assert!(shown.is_active);
+        assert!(seen.is_empty(kind), "the map counts as drawn already");
+        Ok(())
+    }
+
+    fn playing(mode: ViewMode) -> Result<App, Box<dyn std::error::Error>> {
         let mut owner = HostOwner::new(None)?;
         let (link, _, _) = crate::play::play_channel();
         owner.play = Some(ActivePlay {
@@ -396,6 +519,7 @@ mod modes {
             view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
         });
         owner.phase = Phase::Playing;
+        owner.view_mode = mode;
         let mut app = App::new();
         app.insert_non_send(owner)
             .init_resource::<WorldViewport>()
@@ -428,25 +552,22 @@ mod modes {
             bars: world,
         });
         app.world_mut().spawn((WorldCamera, Camera::default()));
-        let mut areas = Vec::new();
-        for _ in 0..4 {
-            app.update();
-            areas.push(app.world().resource::<WorldViewport>().size);
-            route_keyboard(
-                &mut app.world_mut().non_send_mut::<HostOwner>(),
-                NormalizedInputEvent::Key {
-                    code: KeyCode::new(55)?,
-                    modifiers: Modifiers::one(Modifier::Control),
-                    state: ButtonState::Pressed,
-                    repeat: false,
-                },
-                false,
-                None,
-            );
-        }
-        assert_eq!(areas[0], areas[3]);
-        assert_ne!(areas[0], areas[1]);
-        assert!(areas[..3].contains(&UVec2::new(1200, 900)));
+        Ok(app)
+    }
+
+    type Shown<'a> = (&'a Camera, Mut<'a, VisibleEntities>);
+
+    fn camera(app: &mut App) -> Result<Shown<'_>, Box<dyn std::error::Error>> {
+        let world = app.world_mut();
+        Ok(world
+            .query_filtered::<(&Camera, &mut VisibleEntities), With<WorldCamera>>()
+            .single_mut(world)?)
+    }
+
+    fn resize(app: &mut App, width: u32, height: u32) -> Result<(), Box<dyn std::error::Error>> {
+        let world = app.world_mut();
+        let mut window = world.query::<&mut Window>().single_mut(world)?;
+        window.resolution.set_physical_resolution(width, height);
         Ok(())
     }
 }

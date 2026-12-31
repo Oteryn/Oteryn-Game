@@ -170,6 +170,18 @@ impl crate::play::PlayLink {
     pub fn performance_command_latency(&self) -> Option<(Instant, Duration)> {
         crate::play::mailbox::lock(&self.mailbox).command_latency
     }
+
+    /// The ping the player reads: the round trip of the connection when the system knows it.
+    /// The answer to a command also holds the work of the server, so it stands in only when the
+    /// round trip is unknown. A step never counts: the server keeps its answer until the step
+    /// is due.
+    pub(crate) fn ping(&self) -> Option<(Instant, Duration)> {
+        self.performance_command_latency().map(|answer| {
+            crate::traffic::monitor::latest()
+                .and_then(|stats| stats.round_trip())
+                .unwrap_or(answer)
+        })
+    }
 }
 impl crate::play::Outbox {
     pub(in crate::play) fn performance_reset(&self) {

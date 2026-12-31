@@ -1,8 +1,9 @@
 //! The part of the window code of `oteryn-client` that this package holds.
 pub mod diagnostics;
-pub mod frame_pacing;
 pub mod frame_profile;
 pub mod game_ui;
+#[cfg(feature = "system-profile")]
+pub mod ui_churn;
 
 #[allow(unused_imports)]
 use bevy::asset::AssetPlugin;

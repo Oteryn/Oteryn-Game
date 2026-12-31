@@ -2,7 +2,7 @@
 //! at a time, so a step of the player would wait for the answer to such a read. While the player
 //! walks, a read goes only right after a step was answered, when its own answer still comes
 //! before the next step is due.
-use super::{PlayLink, PlayView, mailbox::lock};
+use super::super::{PlayLink, PlayView, mailbox::lock};
 use std::time::{Duration, Instant};
 
 /// The answer time assumed before the first one was measured.
@@ -12,7 +12,7 @@ const ANSWER: Duration = Duration::from_millis(150);
 const STARVED: Duration = Duration::from_secs(8);
 
 #[derive(Debug, Default)]
-pub(super) struct QuietReads {
+pub(in crate::play) struct QuietReads {
     held_since: Option<Instant>,
 }
 
@@ -41,7 +41,7 @@ impl PlayLink {
 }
 
 impl PlayView {
-    pub(super) fn hold_quiet_reads(&self, link: &PlayLink, now: Instant) {
+    pub(crate) fn hold_quiet_reads(&self, link: &PlayLink, now: Instant) {
         let mut mailbox = lock(&link.mailbox);
         let answer = mailbox.command_latency.map_or(ANSWER, |(_, time)| time);
         let hold = self.walk_needs_the_link(now, answer);

@@ -14,7 +14,6 @@ use tokio::time::Instant;
 struct StepAttempt {
     direction: StepDirection,
     attempt: u32,
-    started: Option<std::time::Instant>,
 }
 
 impl StepAttempt {
@@ -38,7 +37,6 @@ impl PlayLink {
         let request = StepAttempt {
             direction: step_direction(direction),
             attempt: 1,
-            started: None,
         }
         .request(None);
         if mailbox
@@ -55,10 +53,6 @@ impl PlayLink {
 impl ExchangeProjection for StepAttempt {
     fn reserve(&mut self, mailbox: &mut Mailbox, _: ExchangeId) -> bool {
         !mailbox.world_input_blocked()
-    }
-
-    fn ordered_dispatch_started(&mut self) {
-        self.started.get_or_insert_with(std::time::Instant::now);
     }
 
     fn current(&self, _: &Mailbox, _: ExchangeId) -> bool {
@@ -89,7 +83,6 @@ impl ExchangeProjection for StepAttempt {
                 Self {
                     direction: self.direction,
                     attempt: self.attempt + 1,
-                    started: self.started,
                 }
                 .request(Some(Instant::now() + delay)),
             );
@@ -103,9 +96,6 @@ impl ExchangeProjection for StepAttempt {
                 StepDisposition::TooEarly => Some(tr!("Wait before moving again.")),
             },
         ));
-        if let Some(started) = self.started {
-            mailbox.command_latency = Some((std::time::Instant::now(), started.elapsed()));
-        }
         mailbox.apply_step_outcome(outcome);
         mailbox.connection.marks_poll.demand_refresh();
         ExchangeReduction::Applied

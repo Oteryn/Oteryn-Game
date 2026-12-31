@@ -463,7 +463,7 @@ fn compile(source: &str) -> Result<String, String> {
             "openCyclopediaMap()" => "None",
             other => return Err(format!("OTUI unsupported action {other}")),
         };
-        out.push_str(&format!("pub(super) const {name}_BUTTON: (Option<crate::play::MinimapNavigation>,f32,f32) = ({action},{w}.0,{h}.0);\n"));
+        out.push_str(&format!("pub const {name}_BUTTON: (Option<crate::play::MinimapNavigation>,f32,f32) = ({action},{w}.0,{h}.0);\n"));
     }
     for id in [
         "quickLoot",

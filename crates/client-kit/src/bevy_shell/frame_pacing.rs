@@ -3,12 +3,46 @@ use super::{game_ui::WorldRegion, owner::HostOwner, ui::Skins};
 use crate::play::PerformancePacer;
 use bevy::{prelude::*, window::PrimaryWindow};
 use oteryn_client_ui_bevy as source;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How often the parts of the interface that only copy the state of the session are looked at.
+const INTERFACE_INTERVAL: Duration = Duration::from_millis(16);
+
+/// The turn of those parts. The map and the input keep the rate of the frames.
+#[derive(Resource)]
+pub struct InterfacePace {
+    next: Instant,
+    due: bool,
+}
+
+impl InterfacePace {
+    /// Whether a frame at `now` is one of the interface. At 60 frames a second or fewer all are.
+    fn step(&mut self, now: Instant) {
+        self.due = now >= self.next;
+        if self.due {
+            self.next = now + INTERFACE_INTERVAL;
+        }
+    }
+
+    pub fn turn(pace: Option<Res<Self>>) -> bool {
+        pace.is_none_or(|pace| pace.due)
+    }
+}
 
 #[derive(Component)]
 pub struct Indicator;
 
 pub fn install(app: &mut App) {
+    // The tests count frames, not time, and look at the interface after each.
+    if !cfg!(any(test, feature = "test-support")) {
+        app.insert_resource(InterfacePace {
+            next: Instant::now(),
+            due: true,
+        })
+        .add_systems(First, |mut pace: ResMut<InterfacePace>| {
+            pace.step(Instant::now());
+        });
+    }
     app.init_non_send::<PerformancePacer>()
         .add_systems(Startup, setup.after(super::ui::setup))
         .add_systems(Update, anchor)
@@ -84,10 +118,7 @@ pub fn pace(
     let now = Instant::now();
     pacer.begin_redraw(now, settings);
     pacer.presented(now);
-    let latency = owner
-        .play
-        .as_ref()
-        .and_then(|play| play.link.performance_command_latency());
+    let latency = owner.play.as_ref().and_then(|play| play.link.ping());
     let label = pacer.indicator(now, settings, latency);
     for (mut text, mut node, cursor) in &mut indicators {
         let display = if label.is_some() {
@@ -119,6 +150,25 @@ pub fn pace(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_interface_keeps_its_own_rate_under_a_faster_map() {
+        let start = Instant::now();
+        let mut pace = InterfacePace {
+            next: start,
+            due: false,
+        };
+        let turns = |pace: &mut InterfacePace, from: u64, step: u64| {
+            (0..200 / step)
+                .filter(|frame| {
+                    pace.step(start + Duration::from_millis(from + frame * step));
+                    pace.due
+                })
+                .count()
+        };
+        assert_eq!(turns(&mut pace, 0, 4), 13, "at 250 frames a second");
+        assert_eq!(turns(&mut pace, 1000, 20), 10, "at 50 frames a second");
+    }
 
     #[test]
     fn startup_spawns_one_hidden_unpickable_indicator_with_the_skin_font() {

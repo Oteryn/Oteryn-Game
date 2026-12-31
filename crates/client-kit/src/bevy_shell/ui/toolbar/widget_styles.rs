@@ -1,8 +1,9 @@
-//! Developer-only overrides for named Bevy widgets. No script evaluation.
+//! Bundled HUD styles, optionally replaced by a live developer sheet.
 use bevy::prelude::*;
 use oteryn_client_ui_bevy::{Frame, FrameFill};
+use std::collections::BTreeMap;
+#[cfg(feature = "live-ui")]
 use std::{
-    collections::BTreeMap,
     io::Read,
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -11,19 +12,26 @@ use std::{
 
 #[derive(serde::Deserialize, Debug, Clone, Default, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "live-ui", derive(serde::Serialize))]
 pub struct Style {
-    left: Option<u16>,
-    top: Option<u16>,
-    width: Option<u16>,
-    height: Option<u16>,
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    pub(super) left: Option<u16>,
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    pub(super) top: Option<u16>,
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    pub(super) width: Option<u16>,
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    pub(super) height: Option<u16>,
     padding: Option<[u16; 4]>,
     row_gap: Option<u16>,
     column_gap: Option<u16>,
-    text_rgb: Option<[u8; 3]>,
-    background: Option<[u8; 4]>,
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    pub(super) text_rgb: Option<[u8; 3]>,
+    #[cfg_attr(feature = "live-ui", serde(skip_serializing_if = "Option::is_none"))]
+    pub(super) background: Option<[u8; 4]>,
 }
 pub type Sheet = BTreeMap<String, Style>;
-fn parse(raw: &str) -> Option<Sheet> {
+pub fn parse(raw: &str) -> Option<Sheet> {
     let sheet: Sheet = serde_json::from_str(raw).ok()?;
     (sheet.len() <= 512
         && sheet.iter().all(|(name, s)| {
@@ -56,6 +64,7 @@ impl Current {
     pub(in crate::bevy_shell) fn from_json(raw: &str) -> Option<Self> {
         parse(raw).map(Self)
     }
+    #[cfg(feature = "live-ui")]
     pub fn size(&self, id: &str) -> Option<Vec2> {
         if self.0.is_empty() {
             return None;
@@ -64,9 +73,19 @@ impl Current {
         Some(Vec2::new(s.width? as f32, s.height? as f32))
     }
 }
+/// Always install the same validated snapshot, without startup file access.
+/// The editor can later replace it with a complete sheet as before.
+pub fn install_defaults(app: &mut App) {
+    let defaults = parse(include_str!("widget_defaults.json")).unwrap_or_default();
+    app.insert_resource(Current(defaults))
+        .add_systems(PostUpdate, apply.before(bevy::ui::UiSystems::Layout));
+}
+
+#[cfg(feature = "live-ui")]
 #[derive(Resource, Default)]
 struct Inbox(pub Arc<Mutex<Option<Sheet>>>);
 
+#[cfg(feature = "live-ui")]
 pub(super) fn install(app: &mut App, path: PathBuf) {
     let inbox = Inbox::default();
     let queue = Arc::downgrade(&inbox.0);
@@ -98,13 +117,10 @@ pub(super) fn install(app: &mut App, path: PathBuf) {
         });
     if worker.is_ok() {
         app.insert_resource(inbox)
-            .init_resource::<Current>()
-            .add_systems(
-                PostUpdate,
-                (receive, apply).chain().before(bevy::ui::UiSystems::Layout),
-            );
+            .add_systems(PostUpdate, receive.before(apply));
     }
 }
+#[cfg(feature = "live-ui")]
 fn receive(inbox: Res<Inbox>, mut style: ResMut<Current>) {
     if let Ok(mut slot) = inbox.0.try_lock()
         && let Some(next) = slot.take()
@@ -171,7 +187,8 @@ fn apply(
             node.top = style.top.map_or(base.top, |v| px(v as f32));
         }
         node.width = style.width.map_or(base.width, |v| px(v as f32));
-        if !dock {
+        // The folded tracker intentionally has only a title bar.
+        if !dock && !(name.as_str() == "imbuement_tracker.window" && base.height == px(21.)) {
             node.height = style.height.map_or(base.height, |v| px(v as f32));
         }
         node.padding = style.padding.map_or(base.padding, |[t, r, b, l]| UiRect {
@@ -216,6 +233,24 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bundled_styles_apply_without_editor_or_disk_access() {
+        let mut app = App::new();
+        install_defaults(&mut app);
+        let id = app
+            .world_mut()
+            .spawn((Name::new("quick_loot.right"), Node::default()))
+            .id();
+        app.update();
+        let node = app.world().get::<Node>(id).unwrap();
+        assert_eq!(node.width, px(265.));
+        assert_eq!(node.row_gap, px(5.));
+        assert_eq!(
+            app.world().resource::<Current>().height("Skills"),
+            Some(348.)
+        );
+    }
+
     #[test]
     fn frame_style_can_replace_and_restore_a_textured_centre() {
         let mut app = App::new();

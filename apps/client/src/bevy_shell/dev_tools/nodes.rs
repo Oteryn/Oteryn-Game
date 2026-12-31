@@ -1,29 +1,22 @@
-//! Developer builds only (`dev-remote`): reads and changes the interface of the running client
-//! through the Bevy Remote Protocol. Nothing listens unless [`PORT_ENV`] is set, and then only
-//! on 127.0.0.1. See `HUD_PREVIEW.md` and `build_support/live_nodes.py`.
+//! Reads and changes the interface nodes of the running client through the Bevy Remote Protocol.
+//! See `HUD_PREVIEW.md` and `build_support/live_nodes.py`.
 //!
-//! The protocol's own method list is replaced by four methods over a fixed list of interface
-//! components. They answer only while the game screen is up, because the login form keeps its
-//! values in text widgets. Neither `EditableText` nor any client type implements `Reflect`, so
-//! typed text, session material and resources stay out of reach.
-use super::owner::{HostOwner, Phase};
+//! Four methods over a fixed list of interface components stand in for the protocol's own. They
+//! answer only while the game screen is up, because the login form keeps its values in text
+//! widgets. Neither `EditableText` nor any client type implements `Reflect`, so typed text,
+//! session material and resources stay out of reach.
+use super::super::owner::{HostOwner, Phase};
 use bevy::{
     ecs::entity::Entity,
-    log::warn,
     prelude::*,
     reflect::{GetTypeRegistration, TypePath},
-    remote::{
-        BrpError, BrpResult, RemoteMethodSystemId, RemoteMethods, RemotePlugin, builtin_methods,
-        error_codes,
-        http::{DEFAULT_ADDR, RemoteHttpPlugin},
-    },
-    render::RenderApp,
     ui::ComputedNode,
+};
+use bevy_remote::{
+    BrpError, BrpResult, RemoteMethodSystemId, RemoteMethods, builtin_methods, error_codes,
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-
-const PORT_ENV: &str = "OTERYN_DEV_REMOTE_PORT";
 
 /// Paths a request may name; the flag says whether it may also change the component.
 #[derive(Resource, Default)]
@@ -45,19 +38,7 @@ fn allow<T: Component + GetTypeRegistration + TypePath>(app: &mut App, writable:
         .push((T::type_path(), writable));
 }
 
-fn port(value: Option<String>) -> Option<u16> {
-    let value = value?;
-    let port = value.trim().parse().ok().filter(|port| *port != 0);
-    if port.is_none() {
-        warn!("{PORT_ENV} is not a port number; the developer remote stays off");
-    }
-    port
-}
-
-pub(super) fn install(app: &mut App, lookup: impl Fn(&str) -> Option<String>) {
-    let Some(port) = port(lookup(PORT_ENV)) else {
-        return;
-    };
+pub(super) fn install(app: &mut App, methods: &mut RemoteMethods) {
     allow::<BackgroundColor>(app, true);
     allow::<BorderColor>(app, true);
     allow::<ChildOf>(app, false);
@@ -69,20 +50,7 @@ pub(super) fn install(app: &mut App, lookup: impl Fn(&str) -> Option<String>) {
     allow::<TextFont>(app, true);
     allow::<Visibility>(app, true);
 
-    // Both plugins also serve the render world on a second port when they find it.
-    let render = app.remove_sub_app(RenderApp);
-    app.add_plugins((
-        RemotePlugin::default(),
-        RemoteHttpPlugin::default()
-            .with_address(DEFAULT_ADDR)
-            .with_port(port),
-    ));
-    if let Some(render) = render {
-        app.insert_sub_app(RenderApp, render);
-    }
-
     let world = app.world_mut();
-    let mut methods = RemoteMethods::new();
     for (name, id) in [
         (
             builtin_methods::BRP_GET_COMPONENTS_METHOD,
@@ -103,8 +71,6 @@ pub(super) fn install(app: &mut App, lookup: impl Fn(&str) -> Option<String>) {
     ] {
         methods.insert(name, RemoteMethodSystemId::Instant(id));
     }
-    world.insert_resource(methods);
-    warn!("Developer remote is on at {DEFAULT_ADDR}:{port}");
 }
 
 fn refuse(code: i16, message: impl Into<String>) -> BrpError {

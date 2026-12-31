@@ -1,12 +1,11 @@
-"""Read and change interface nodes of a running dev-remote client. See HUD_PREVIEW.md."""
+"""Read and change interface nodes of a running dev-tools client. See HUD_PREVIEW.md."""
 import argparse
 import json
-import os
 import re
 import urllib.error
 import urllib.request
 
-PORT_ENV = "OTERYN_DEV_REMOTE_PORT"
+PORT = 15702
 # Short type names; the full paths come from the client.
 SHOWN = ("Node", "ComputedNode", "Text", "TextFont", "TextColor",
          "BackgroundColor", "BorderColor", "Visibility", "ChildOf")
@@ -106,8 +105,7 @@ class Client:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=os.environ.get(PORT_ENV),
-                        help=f"default: {PORT_ENV}")
+    parser.add_argument("--port", type=int, default=PORT, help=f"default: {PORT}")
     commands = parser.add_subparsers(dest="command", required=True)
     listing = commands.add_parser("list", help="nodes by Name")
     listing.add_argument("filter", nargs="?", default="", help="part of the name")
@@ -118,8 +116,6 @@ def main():
     change.add_argument("field")
     change.add_argument("value")
     args = parser.parse_args()
-    if not args.port:
-        parser.error(f"pass --port or set {PORT_ENV}")
     client = Client(args.port)
     if args.command == "list":
         rows = client.rows(["Name", "Node"], ["ComputedNode", "Text"])

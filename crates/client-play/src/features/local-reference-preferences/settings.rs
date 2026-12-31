@@ -173,9 +173,9 @@ pub struct SavedCombatModes {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum InterfaceTheme {
-    #[default]
     Oteryn,
     Soft,
+    #[default]
     Classic,
 }
 

@@ -175,7 +175,7 @@ impl Surface {
     }
 }
 impl Ink {
-    fn color(self, sheet: &Sheet, theme: InterfaceTheme) -> Color {
+    pub fn color(self, sheet: &Sheet, theme: InterfaceTheme) -> Color {
         let role = match self {
             Self::Text => Role::Text,
             Self::Muted => Role::Muted,
@@ -194,6 +194,7 @@ pub type ThemedFrames<'w, 's> = Query<
         Entity,
         &'static ImageNode,
         Has<WidgetFrame>,
+        Has<super::super::dialog::OtuiDialog>,
         Has<source::ButtonImages>,
         Has<Pressed>,
         Has<Checked>,
@@ -229,7 +230,7 @@ pub fn frames(
     let Some(skins) = skins else { return };
     let theme = framed(active(&owner), local.as_deref());
     let sheet = palette.sheet();
-    for (entity, image, widget, button, pressed, checked, former, original) in &frames {
+    for (entity, image, widget, dialog, button, pressed, checked, former, original) in &frames {
         let image = original.map_or(&image.image, |original| &original.0);
         if theme == InterfaceTheme::Classic {
             // Only undo palettes owned by this theme. HUD controls such as the
@@ -241,7 +242,7 @@ pub fn frames(
         }
         let role = if button {
             Surface::Button
-        } else if widget || *image == skins.frame {
+        } else if widget || dialog || *image == skins.frame {
             Surface::Panel
         } else if *image == skins.inset {
             Surface::Inset

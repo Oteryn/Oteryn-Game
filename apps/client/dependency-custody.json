@@ -15,20 +15,6 @@
   "packages": [
     {
       "name": "alsa",
-      "version": "0.10.0",
-      "license": "Apache-2.0/MIT",
-      "repository": "https://github.com/diwic/alsa-rs",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "7c88dbbce13b232b26250e1e2e6ac18b6a891a646b8148285036ebce260ac5c3",
-      "vcs": {
-        "git": {
-          "sha1": "91360a5b44594211a3372c6b5801f4092be1297d"
-        },
-        "path_in_vcs": ""
-      }
-    },
-    {
-      "name": "alsa",
       "version": "0.9.1",
       "license": "Apache-2.0/MIT",
       "repository": "https://github.com/diwic/alsa-rs",
@@ -69,131 +55,6 @@
       }
     },
     {
-      "name": "bevy_animation",
-      "version": "0.20.1",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://github.com/bevyengine/bevy",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "eeb07a161a4667469dbd515fccfe89cc5be15f0a6650fa8764179e41b460e0c0",
-      "vcs": {
-        "git": {
-          "sha1": "a0577b5c6a7b208719dd761c5c6a7a539e472a97"
-        },
-        "path_in_vcs": "crates/bevy_animation"
-      }
-    },
-    {
-      "name": "bevy_animation_macros",
-      "version": "0.20.1",
-      "license": "MIT OR Apache-2.0",
-      "repository": null,
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "f227e40a03bff5f480feb03f571638272a859d4905fb0b7c0477f4bf4b5a95a6",
-      "vcs": {
-        "git": {
-          "sha1": "a0577b5c6a7b208719dd761c5c6a7a539e472a97"
-        },
-        "path_in_vcs": "crates/bevy_animation/macros"
-      }
-    },
-    {
-      "name": "bevy_audio",
-      "version": "0.20.1",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://github.com/bevyengine/bevy",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "68c5094f06cce47a4134513d6368c0d6b8c2482b61a0255e51fc955fa434ddfc",
-      "vcs": {
-        "git": {
-          "sha1": "a0577b5c6a7b208719dd761c5c6a7a539e472a97"
-        },
-        "path_in_vcs": "crates/bevy_audio"
-      }
-    },
-    {
-      "name": "bevy_dev_tools",
-      "version": "0.20.1",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://github.com/bevyengine/bevy",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "843a46150d716e44058a56011cc9844ba08e825b5d4f324ee2a0c2f8ec6ab59b",
-      "vcs": {
-        "git": {
-          "sha1": "a0577b5c6a7b208719dd761c5c6a7a539e472a97"
-        },
-        "path_in_vcs": "crates/bevy_dev_tools"
-      }
-    },
-    {
-      "name": "bevy_mikktspace",
-      "version": "1.0.0",
-      "license": "Zlib AND (MIT OR Apache-2.0)",
-      "repository": "https://github.com/bevyengine/bevy_mikktspace",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "bff34eb29ff4b8a8688bc7299f14fb6b597461ca80fec03ed7d22939ab33e48f",
-      "vcs": {
-        "git": {
-          "sha1": "9de78a281bca0505142da521eb5152146da28656"
-        },
-        "path_in_vcs": ""
-      }
-    },
-    {
-      "name": "bevy_pbr",
-      "version": "0.20.1",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://github.com/bevyengine/bevy",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "1138d6ed9bbcc43a4d83878062869c20d4292f1112b177acfc1a20cf6ae14f3e",
-      "vcs": {
-        "git": {
-          "sha1": "a0577b5c6a7b208719dd761c5c6a7a539e472a97"
-        },
-        "path_in_vcs": "crates/bevy_pbr"
-      }
-    },
-    {
-      "name": "bevy_remote",
-      "version": "0.20.1",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://github.com/bevyengine/bevy",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "c229dec78a70b24cac779fcb0e019fa86e980f9463bb931258776efcfbdabfa0",
-      "vcs": {
-        "git": {
-          "sha1": "a0577b5c6a7b208719dd761c5c6a7a539e472a97"
-        },
-        "path_in_vcs": "crates/bevy_remote"
-      }
-    },
-    {
-      "name": "bevy_world_serialization",
-      "version": "0.20.1",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://github.com/bevyengine/bevy",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "21d5dfdf18b7f065a23d5ac30e393c82791326d91bd0358f47c75ffcfec855f3",
-      "vcs": {
-        "git": {
-          "sha1": "a0577b5c6a7b208719dd761c5c6a7a539e472a97"
-        },
-        "path_in_vcs": "crates/bevy_world_serialization"
-      }
-    },
-    {
-      "name": "bitvec",
-      "version": "1.1.1",
-      "license": "MIT",
-      "repository": "https://github.com/bitvecto-rs/bitvec",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "ddcec3d12c579d40898fe0a9a358a803c23e9c52ca3c425707f81c9436211837",
-      "vcs": {
-        "git": {
-          "sha1": "f90d81cac0eb1dfa24be848405d64f3a321b2502"
-        }
-      }
-    },
-    {
       "name": "clipboard-win",
       "version": "5.4.3",
       "license": "BSL-1.0",
@@ -222,34 +83,6 @@
       }
     },
     {
-      "name": "cpal",
-      "version": "0.17.1",
-      "license": "Apache-2.0",
-      "repository": "https://github.com/RustAudio/cpal",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "5b1f9c7312f19fc2fa12fd7acaf38de54e8320ba10d1a02dcbe21038def51ccb",
-      "vcs": {
-        "git": {
-          "sha1": "ddad8bc0a085fb88d1ff897c760c00425535d145"
-        },
-        "path_in_vcs": ""
-      }
-    },
-    {
-      "name": "enumn",
-      "version": "0.1.14",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://github.com/dtolnay/enumn",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "2f9ed6b3789237c8a0c1c505af1c7eb2c560df6186f01b098c3a1064ea532f38",
-      "vcs": {
-        "git": {
-          "sha1": "06b55bc0990679958d92baec545a6cd79c6e4fa7"
-        },
-        "path_in_vcs": ""
-      }
-    },
-    {
       "name": "error-code",
       "version": "3.4.0",
       "license": "BSL-1.0",
@@ -259,61 +92,6 @@
       "vcs": {
         "git": {
           "sha1": "e4615e514db3ff64f5f1b328b4865b20a3dcdbc3"
-        },
-        "path_in_vcs": ""
-      }
-    },
-    {
-      "name": "foldhash",
-      "version": "0.1.5",
-      "license": "Zlib",
-      "repository": "https://github.com/orlp/foldhash",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2",
-      "vcs": {
-        "git": {
-          "sha1": "42461756c3760f9165c90d9626a49e36980a1e47"
-        },
-        "path_in_vcs": ""
-      }
-    },
-    {
-      "name": "funty",
-      "version": "2.0.0",
-      "license": "MIT",
-      "repository": "https://github.com/myrrlyn/funty",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "e6d5a32815ae3f33302d95fdcb2ce17862f8c65363dcfd29360480ba1001fc9c",
-      "vcs": {
-        "git": {
-          "sha1": "25ca048375e389d703a0cefb377e32c4cc0a9dc5"
-        }
-      }
-    },
-    {
-      "name": "hashbrown",
-      "version": "0.15.5",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://github.com/rust-lang/hashbrown",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1",
-      "vcs": {
-        "git": {
-          "sha1": "b751eef8e99ccf3652046ef4a9e1ec47c1bfb78d"
-        },
-        "path_in_vcs": ""
-      }
-    },
-    {
-      "name": "mach2",
-      "version": "0.5.0",
-      "license": "BSD-2-Clause OR MIT OR Apache-2.0",
-      "repository": "https://github.com/JohnTitor/mach2",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "6a1b95cd5421ec55b445b5ae102f5ea0e768de1f82bd3001e11f426c269c3aea",
-      "vcs": {
-        "git": {
-          "sha1": "d623c364252ce4dd9d7731bf0ca2d842c5252d1e"
         },
         "path_in_vcs": ""
       }
@@ -333,47 +111,6 @@
       }
     },
     {
-      "name": "objc2-avf-audio",
-      "version": "0.3.2",
-      "license": "Zlib OR Apache-2.0 OR MIT",
-      "repository": "https://github.com/madsmtm/objc2",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be",
-      "vcs": {
-        "git": {
-          "sha1": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b"
-        },
-        "path_in_vcs": "framework-crates/objc2-avf-audio"
-      }
-    },
-    {
-      "name": "petgraph",
-      "version": "0.8.3",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://github.com/petgraph/petgraph",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "8701b58ea97060d5e5b155d383a69952a60943f0e6dfe30b04c287beb0b27455",
-      "vcs": {
-        "git": {
-          "sha1": "162903562ce5b00cdba390a0d9c1bb80f1c75bf5"
-        },
-        "path_in_vcs": ""
-      }
-    },
-    {
-      "name": "radium",
-      "version": "0.7.0",
-      "license": "MIT",
-      "repository": "https://github.com/bitvecto-rs/radium",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "dc33ff2d4973d518d823d61aa239014831e521c75da58e3df4840d3f47749d09",
-      "vcs": {
-        "git": {
-          "sha1": "3f27e0d827338aee919213fd071b99819a1b9fff"
-        }
-      }
-    },
-    {
       "name": "rodio",
       "version": "0.21.1",
       "license": "MIT OR Apache-2.0",
@@ -386,61 +123,6 @@
         },
         "path_in_vcs": ""
       }
-    },
-    {
-      "name": "rodio",
-      "version": "0.22.2",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://github.com/RustAudio/rodio",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "d0a536bb79db59098ef71a4dd4246c02eb87b316deceb1b68e0cde7167ec01eb",
-      "vcs": {
-        "git": {
-          "sha1": "a352fb53846b47523d828b276b6d625f251aabb2"
-        },
-        "path_in_vcs": ""
-      }
-    },
-    {
-      "name": "smol-hyper",
-      "version": "0.1.1",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://codeberg.org/notgull/smol-hyper",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "7428a49d323867702cd12b97b08a6b0104f39ec13b49117911f101271321bc1a",
-      "vcs": {
-        "git": {
-          "sha1": "7ad14450be97ecde0055fd95758f6254161c1a66"
-        },
-        "path_in_vcs": ""
-      }
-    },
-    {
-      "name": "tap",
-      "version": "1.0.1",
-      "license": "MIT",
-      "repository": "https://github.com/myrrlyn/tap",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369",
-      "vcs": {
-        "git": {
-          "sha1": "f5315f0f5ca90ce6399daac76c1fe3ba645a4e4e"
-        }
-      }
-    },
-    {
-      "name": "wyz",
-      "version": "0.5.1",
-      "license": "MIT",
-      "repository": "https://github.com/myrrlyn/wyz",
-      "registry": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "05f360fc0b24296329c78fda852a1e9ae82de9cf7b27dae4b7f62f118f77b9ed",
-      "vcs": {
-        "git": {
-          "sha1": "83f076970d745dc1706b46126d5700aa072af031"
-        },
-        "path_in_vcs": ""
-      }
     }
   ],
   "additional_purposes": [
@@ -449,6 +131,31 @@
       "feature": "bevy-shell/rodio",
       "no_upstream_fork": true,
       "existing_lockfile_versions_only": true
+    },
+    {
+      "purpose": "Entity inspector for interface work on developer builds",
+      "feature": "dev-tools/bevy-inspector-egui",
+      "no_upstream_fork": true,
+      "absent_from_player_packages": true,
+      "license_review": {
+        "spdx": "(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0",
+        "ofl_text_sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+        "ufl_text_sha256": "2f0015108d68627bd788d313f529c21ff4da2c2c42a5e1f3883acc83480f9002",
+        "exception_scope": [
+          "epaint_default_fonts =0.36.2"
+        ]
+      },
+      "package": {
+        "name": "epaint_default_fonts",
+        "version": "0.36.2",
+        "crate_sha256": "773fa9c96dd0dbef887e39d0ed6177f141cce4d68e6041df77570aa3702dfa13",
+        "vcs": {
+          "git": {
+            "sha1": "49682f8baa058bf49e011035cfbd6e825f88a5ef"
+          },
+          "path_in_vcs": "crates/epaint_default_fonts"
+        }
+      }
     }
   ]
 }

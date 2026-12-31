@@ -4,6 +4,8 @@ use super::{
     feature_local_spell_action_bar,
 };
 
+pub(super) mod quiet_reads;
+
 enum TickError {
     Terminal(PlayEnd),
     Render,

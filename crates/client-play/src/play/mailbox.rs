@@ -102,7 +102,7 @@ pub(super) struct Mailbox {
     pub(super) shared_frontend: bool,
     pub(super) subarea: super::subarea::State,
     pub(super) command_latency: Option<(std::time::Instant, std::time::Duration)>,
-    pub(super) quiet_reads: super::quiet_reads::QuietReads,
+    pub(super) quiet_reads: super::tick::quiet_reads::QuietReads,
     /// The admitted session's byte counters; `None` before admission.
     pub(super) traffic: Option<std::sync::Arc<crate::traffic::Traffic>>,
     pub(super) hud_resource: super::resource_hud::MailboxState,

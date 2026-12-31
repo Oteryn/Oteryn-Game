@@ -14,6 +14,8 @@ pub struct Samples {
 
 pub fn install(app: &mut App) {
     app.init_resource::<Previous>();
+    #[cfg(feature = "system-profile")]
+    super::ui_churn::install(app);
     let now = Instant::now();
     app.insert_resource(Samples {
         start: now,

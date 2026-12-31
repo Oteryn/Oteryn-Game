@@ -7,13 +7,18 @@ pub struct Shown {
     cells: Vec<crate::map::Draw>,
     size: UVec2,
     atlas: Option<Handle<Image>>,
+    nodes: Vec<Entity>,
 }
+
+#[derive(Component)]
+pub struct PortraitCell;
 
 pub fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     cache: Option<Res<SceneCache>>,
     mut frames: Query<(Entity, &TargetFrame, &mut Shown)>,
+    mut painted: Query<(&mut ImageNode, &mut Node), With<PortraitCell>>,
 ) {
     let Some(play) = owner.play.as_ref() else {
         return;
@@ -30,7 +35,11 @@ pub fn project(
         shown.cells = cells.to_vec();
         shown.size = size;
         shown.atlas = handle.cloned();
-        commands.entity(frame).despawn_children();
+        let mut nodes = std::mem::take(&mut shown.nodes);
+        if nodes.len() != cells.len() || handle.is_none() {
+            commands.entity(frame).despawn_children();
+            nodes.clear();
+        }
         let (Some(handle), Some(first)) = (handle, cells.first()) else {
             continue;
         };
@@ -45,32 +54,46 @@ pub fn project(
                 continue;
             };
             let at = (Vec2::new(draw.offset[0] as f32, draw.offset[1] as f32) - min) * scale;
+            let picture = ImageNode {
+                image: handle.clone(),
+                rect: Some(Rect::new(
+                    u * size.x as f32,
+                    v * size.y as f32,
+                    r * size.x as f32,
+                    b * size.y as f32,
+                )),
+                ..default()
+            };
+            let place = Node {
+                position_type: PositionType::Absolute,
+                left: px(at.x),
+                top: px(at.y),
+                width: px(32. * scale),
+                height: px(32. * scale),
+                ..default()
+            };
+            // An animated creature changes its cells many times a second. New entities would lay
+            // the whole interface out again each time.
+            if let Some(Ok((mut old_picture, mut old_place))) =
+                nodes.get(i).map(|node| painted.get_mut(*node))
+            {
+                *old_picture = picture;
+                old_place.set_if_neq(place);
+                continue;
+            }
             let child = commands
                 .spawn((
                     Name::new("Battle portrait cell"),
-                    ImageNode {
-                        image: handle.clone(),
-                        rect: Some(Rect::new(
-                            u * size.x as f32,
-                            v * size.y as f32,
-                            r * size.x as f32,
-                            b * size.y as f32,
-                        )),
-                        ..default()
-                    },
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(at.x),
-                        top: px(at.y),
-                        width: px(32. * scale),
-                        height: px(32. * scale),
-                        ..default()
-                    },
+                    PortraitCell,
+                    picture,
+                    place,
                     ZIndex(i as i32),
                     Pickable::IGNORE,
                 ))
                 .id();
             commands.entity(frame).add_child(child);
+            nodes.push(child);
         }
+        shown.nodes = nodes;
     }
 }

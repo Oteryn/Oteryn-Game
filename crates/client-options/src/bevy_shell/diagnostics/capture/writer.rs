@@ -23,7 +23,7 @@ fn create(root: &Path, kind: &str) -> Result<Session> {
         .as_millis();
     let dir = root.join(format!("{kind}-{stamp}-{}.partial", std::process::id()));
     fs::create_dir(&dir)?;
-    fs::write(dir.join("manifest.json"),json!({"schema":"oteryn.diagnostics.v1","build":crate::CLIENT_BUILD,"source_revision":option_env!("OTERYN_DIAGNOSTIC_REVISION"),"debug_assertions":cfg!(debug_assertions),"parallel":cfg!(feature="parallel-ecs"),"system_profile":cfg!(feature="system-profile"),"os":std::env::consts::OS,"export_unix_ms":stamp as u64,"clock":"microseconds since diagnostics start","kind":kind,"ecs":"inclusive spans, possibly overlapping; 240 frames","metrics":"null means unavailable; log buckets cover prior sample interval"}).to_string())?;
+    fs::write(dir.join("manifest.json"),json!({"schema":"oteryn.diagnostics.v1","build":crate::CLIENT_BUILD,"source_revision":option_env!("OTERYN_DIAGNOSTIC_REVISION"),"debug_assertions":cfg!(debug_assertions),"parallel":cfg!(any(windows,feature="parallel-ecs")),"system_profile":cfg!(feature="system-profile"),"os":std::env::consts::OS,"export_unix_ms":stamp as u64,"clock":"microseconds since diagnostics start","kind":kind,"ecs":"inclusive spans, possibly overlapping; 240 frames","metrics":"null means unavailable; log buckets cover prior sample interval"}).to_string())?;
     fs::write(
         dir.join("frames.csv"),
         "id,t_us,dt_us,focus,pre_us,owner_us,update_us,layout_post_us,pace_us,outside_us\n",
