@@ -16,7 +16,6 @@ type LayoutChanges = (
     With<Node>,
     Or<(
         Changed<Node>,
-        Changed<ContentSize>,
         Changed<EmSize>,
         Changed<ComputedUiRenderTargetInfo>,
         Changed<UiTransform>,
@@ -30,6 +29,13 @@ type LayoutChanges = (
     )>,
 );
 
+/// A picture that changes writes its content size again. A node taken out of the flow with both
+/// sides given in pixels has the same place whatever its content is.
+fn sized_by_content(node: &Node) -> bool {
+    node.position_type != PositionType::Absolute
+        || !matches!((node.width, node.height), (Val::Px(_), Val::Px(_)))
+}
+
 fn removed<T: Component>(events: &mut RemovedComponents<T>) -> bool {
     let changed = !events.is_empty();
     events.clear();
@@ -39,6 +45,7 @@ fn removed<T: Component>(events: &mut RemovedComponents<T>) -> bool {
 #[allow(clippy::too_many_arguments)] // Each removed layout component has its own event cursor.
 fn layout_dirty(
     nodes: Query<(), LayoutChanges>,
+    contents: Query<&Node, Changed<ContentSize>>,
     rem: Option<Res<RemSize>>,
     mut node: RemovedComponents<Node>,
     mut children: RemovedComponents<Children>,
@@ -58,7 +65,10 @@ fn layout_dirty(
         | removed(&mut scroll)
         | removed(&mut ignore)
         | removed(&mut parent);
-    detached || rem.is_none_or(|size| size.is_changed()) || !nodes.is_empty()
+    detached
+        || rem.is_none_or(|size| size.is_changed())
+        || !nodes.is_empty()
+        || contents.iter().any(sized_by_content)
 }
 
 #[cfg(test)]
@@ -93,5 +103,38 @@ mod tests {
         app.update();
         app.update();
         assert_eq!(app.world().resource::<Passes>().0, 4);
+    }
+
+    #[test]
+    fn a_new_picture_in_a_fixed_place_needs_no_layout() {
+        let mut app = App::new();
+        app.init_resource::<RemSize>().init_resource::<Passes>();
+        install(&mut app);
+        app.add_systems(
+            PostUpdate,
+            (|mut passes: ResMut<Passes>| passes.0 += 1).in_set(UiSystems::Layout),
+        );
+        let placed = Node {
+            position_type: PositionType::Absolute,
+            width: px(32.),
+            height: px(32.),
+            ..default()
+        };
+        let flowing = Node {
+            position_type: PositionType::Relative,
+            ..placed.clone()
+        };
+        let [placed, flowing] = [placed, flowing]
+            .map(|node| app.world_mut().spawn((node, ContentSize::default())).id());
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<Passes>().0, 1);
+        for (entity, passes) in [(placed, 1), (flowing, 2)] {
+            app.world_mut()
+                .entity_mut(entity)
+                .insert(ContentSize::default());
+            app.update();
+            assert_eq!(app.world().resource::<Passes>().0, passes);
+        }
     }
 }

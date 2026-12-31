@@ -203,7 +203,7 @@ pub(super) fn project(
     };
     // Selection changes decoration, not the pointer identities used for double clicks.
     for (slot, mut border) in &mut cells {
-        *border = BorderColor::all(
+        border.set_if_neq(BorderColor::all(
             if snapshot.selection.is_some_and(|selected| {
                 selected.item.is_some()
                     && selected.item.map(|item| item.handle) == slot.item.map(|item| item.handle)
@@ -212,7 +212,7 @@ pub(super) fn project(
             } else {
                 Color::NONE
             },
-        );
+        ));
     }
     if previous.0.as_ref().is_some_and(|old| {
         old.generation == snapshot.generation

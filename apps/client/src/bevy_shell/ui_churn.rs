@@ -44,21 +44,44 @@ pub(super) fn install(app: &mut App) {
         ComputedNode,
         UiGlobalTransform
     );
-    app.add_systems(Last, report).add_systems(
+    app.add_systems(Last, (images, report).chain()).add_systems(
         PostUpdate,
         (|mut churn: ResMut<Churn>| churn.layouts += 1).in_set(bevy::ui::UiSystems::Layout),
     );
 }
 
-fn count<T: Component>(mut churn: ResMut<Churn>, changed: Query<Ref<T>, (Changed<T>, With<Node>)>) {
-    for item in &changed {
+fn count<T: Component>(
+    mut churn: ResMut<Churn>,
+    changed: Query<(Ref<T>, Option<&Name>), (Changed<T>, With<Node>)>,
+) {
+    for (item, label) in &changed {
         let source = item
             .changed_by()
             .into_option()
-            .map(|at| format!("{}:{}", at.file(), at.line()))
+            .map(|at| {
+                let file = at.file().rsplit_once("src").map_or("", |(_, file)| file);
+                format!("{file}:{} {}", at.line(), label.map_or("", Name::as_str))
+            })
             .unwrap_or_default();
         let name = std::any::type_name::<T>().rsplit("::").next().unwrap_or("");
         *churn.writes.entry((name, source)).or_default() += 1;
+    }
+}
+
+/// The pictures written again, by their size.
+fn images(
+    mut churn: ResMut<Churn>,
+    mut events: MessageReader<AssetEvent<Image>>,
+    images: Res<Assets<Image>>,
+) {
+    for event in events.read() {
+        let AssetEvent::Modified { id } = event else {
+            continue;
+        };
+        let name = images
+            .get(*id)
+            .map_or_else(String::new, |image| format!("{id} {}", image.size()));
+        *churn.writes.entry(("Image", name)).or_default() += 1;
     }
 }
 
@@ -71,7 +94,7 @@ fn report(mut churn: ResMut<Churn>) {
     let mut rows: Vec<_> = seen.writes.into_iter().collect();
     rows.sort_unstable_by_key(|row| std::cmp::Reverse(row.1));
     eprintln!("ui_churn layouts={}/{FRAMES}", seen.layouts);
-    for ((component, source), writes) in rows.into_iter().take(40) {
+    for ((component, source), writes) in rows.into_iter().take(60) {
         eprintln!("ui_churn {writes} {component} {source}");
     }
 }

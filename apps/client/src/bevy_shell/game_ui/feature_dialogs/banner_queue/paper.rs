@@ -253,7 +253,9 @@ pub(super) fn project(
         if text.0 != *value {
             text.0.clone_from(value);
         }
-        color.0.set_alpha(alpha);
+        if color.0.alpha() != alpha {
+            color.0.set_alpha(alpha);
+        }
     }
     let picture = icons
         .as_deref()
