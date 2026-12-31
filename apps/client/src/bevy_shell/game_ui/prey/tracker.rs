@@ -119,12 +119,7 @@ pub(super) fn project(
         ))
         .id();
     *body = Some(column);
-    let title = label(
-        &mut commands,
-        &skins,
-        column,
-        local("Prey tracker", "Panel zdobyczy"),
-    );
+    let title = label(&mut commands, &skins, column, local("Prey", "Ofiara"));
     commands.entity(title).try_insert((
         Name::new("prey.tracker.title"),
         BackgroundColor(Color::srgb_u8(40, 40, 40)),
@@ -134,7 +129,9 @@ pub(super) fn project(
             ..default()
         },
     ));
-    if next.2.is_empty() {
+    // A locked slot has no row, as in OTClient's tracker.
+    let open = next.2.iter().filter(|slot| slot.state != 0);
+    if open.clone().next().is_none() {
         let empty = label(
             &mut commands,
             &skins,
@@ -145,7 +142,7 @@ pub(super) fn project(
             .entity(empty)
             .try_insert(Name::new("prey.tracker.empty"));
     }
-    for slot in &next.2 {
+    for slot in open {
         render_slot(&mut commands, &skins, column, slot, cards);
     }
     *seen = Some(next);
@@ -194,12 +191,7 @@ fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Sl
     } else {
         let nobody = LocalPicture::whole("images/prey-noprey-small.png", 18, 18);
         parts::icon(commands, skins, line, nobody, 18.);
-        format!(
-            "{} {}  {}",
-            local("Slot", "Miejsce"),
-            slot.slot,
-            slot_title(slot.state)
-        )
+        slot_title(slot.state).to_owned()
     };
     let bonus = if slot.state == 2 { slot.bonus } else { 0 };
     picture(commands, skins, line, &bonus_picture(bonus), 15.);

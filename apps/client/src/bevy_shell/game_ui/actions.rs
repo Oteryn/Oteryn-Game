@@ -316,7 +316,7 @@ fn setup(
                     )],
                 ))
                 .id();
-            // OTClient draws its dither pattern between the picture and the texts.
+            // A plain shade: the checkered pattern hides the picture at any scale but 1:1.
             let grey = commands
                 .spawn((
                     SlotGrey(slot),
@@ -332,7 +332,6 @@ fn setup(
                     BackgroundColor(Color::srgba(0., 0., 0., 0.5)),
                 ))
                 .id();
-            docks::veil(&mut commands, grey, pictures.veil.as_ref());
             commands
                 .entity(entity)
                 .add_children(&[blank, icon, grey, overlay, seconds, caption, hotkey]);
