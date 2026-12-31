@@ -682,12 +682,18 @@ fn a_digit_typed_in_the_frame_of_an_arrow_key_is_not_lost() -> TestResult {
     let back = (KeyCode::Backspace, Key::Backspace);
     let down = (KeyCode::ArrowDown, Key::ArrowDown);
     let up = (KeyCode::ArrowUp, Key::ArrowUp);
+    let page_down = (KeyCode::PageDown, Key::PageDown);
+    let enter = (KeyCode::Enter, Key::Enter);
     for (keys, amount) in [
         (vec![four.clone(), down.clone()], 3),
         (vec![four.clone(), up.clone(), up], 6),
         // The step is taken before the amount is typed anew.
-        (vec![down.clone(), back, one], 1),
-        (vec![four, down.clone(), down], 2),
+        (vec![down.clone(), back.clone(), one.clone()], 1),
+        (vec![four.clone(), down.clone(), down.clone()], 2),
+        (vec![page_down, back.clone(), four.clone()], 4),
+        // Enter takes the amount of its own moment.
+        (vec![four.clone(), enter.clone(), down], 4),
+        (vec![four, enter, back, one], 4),
     ] {
         let (mut app, mut commands, outbox, item) = app_with(true)?;
         let field = field(&mut app)?;

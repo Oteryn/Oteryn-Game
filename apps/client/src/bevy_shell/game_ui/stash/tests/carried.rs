@@ -32,6 +32,13 @@ fn stash_carried_controls_send_quantity_matching_and_contents() -> TestResult {
         assert!(commands.try_recv().is_err());
         click_label(&mut app, button)?;
         if !backpack && button == "Stow quantity" {
+            assert!(
+                app.world_mut()
+                    .query::<&Text>()
+                    .iter(app.world())
+                    .any(|text| text.0.starts_with("Stow ") && !text.0.starts_with("Stow (")),
+                "the window names the item"
+            );
             press(&mut app, KeyCode::ArrowLeft);
             click(&mut app, Kind::Confirm)?;
         }

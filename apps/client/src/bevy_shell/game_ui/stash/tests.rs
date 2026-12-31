@@ -389,6 +389,50 @@ fn stash_amount_text_is_clamped_through_confirm_caller() -> TestResult {
     );
     Ok(())
 }
+/// Neither nothing nor a zero is an amount: the field shows the one a second Enter sends.
+#[test]
+fn stash_sends_no_amount_that_the_field_did_not_show() -> TestResult {
+    for typed in ["0", ""] {
+        let (mut app, mut commands, outbox) = fixture()?;
+        while commands.try_recv().is_ok() {}
+        click(&mut app, Kind::Row(1))?;
+        let mut query = app
+            .world_mut()
+            .query_filtered::<&mut EditableText, With<Quantity>>();
+        for mut text in query.iter_mut(app.world_mut()) {
+            text.editor_mut().set_text(typed);
+        }
+        press(&mut app, KeyCode::Enter);
+        assert!(commands.try_recv().is_err(), "{typed:?} was sent");
+        let shown = query.single(app.world())?.value().to_string();
+        press(&mut app, KeyCode::Enter);
+        let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
+            return Err("withdraw missing".into());
+        };
+        assert_eq!(
+            command.intent.action,
+            stash::StashAction::Withdraw {
+                row: [8; 16],
+                amount: shown.parse()?,
+            }
+        );
+    }
+    Ok(())
+}
+/// The server gives no such row back, so the window does not offer it.
+#[test]
+fn a_stash_row_that_waits_for_migration_is_not_offered() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    let mut old = reply();
+    old.reply.rows[0].migration_required = true;
+    outbox.bevy_stash_result(&old);
+    app.update();
+    while commands.try_recv().is_ok() {}
+    click(&mut app, Kind::Row(0))?;
+    assert!(app.world().resource::<State>().amount.is_none());
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
 #[test]
 fn stash_picker_uses_server_stack_maximum() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
@@ -570,6 +614,13 @@ fn stash_left_right_adjust_and_confirm_through_keyboard() -> TestResult {
 #[test]
 fn manage_containers_opens_quick_loot_from_the_stash() -> TestResult {
     let (mut app, _commands, outbox) = fixture()?;
+    let disabled = |app: &mut App| {
+        app.world_mut()
+            .query_filtered::<&Control, With<bevy::ui::InteractionDisabled>>()
+            .iter(app.world())
+            .any(|control| control.kind == Kind::ManageContainers)
+    };
+    assert!(disabled(&mut app), "nothing opens without quick loot");
     click(&mut app, Kind::ManageContainers)?;
     assert!(
         app.world()
@@ -582,6 +633,8 @@ fn manage_containers_opens_quick_loot_from_the_stash() -> TestResult {
             .open
     );
     outbox.bevy_quick_loot_selected(true);
+    app.update();
+    assert!(!disabled(&mut app));
     click(&mut app, Kind::ManageContainers)?;
     let play = app
         .world()

@@ -118,7 +118,13 @@ pub fn build(
                 }
                 "Withdraw (Enter)"
             }
-            AmountTarget::Stow(_) => "Stow (Enter)",
+            AmountTarget::Stow(handle) => {
+                if let Some(item) = panel.carried.iter().find(|item| item.handle == handle) {
+                    let name = item_facts::label(&state.names, item.item_definition_ref.get());
+                    label(commands, skins, root, format!("{} {name}", tr("Stow")));
+                }
+                "Stow (Enter)"
+            }
         };
         label(
             commands,
@@ -138,6 +144,7 @@ pub fn build(
                 TextLayout::no_wrap(),
                 TextCursorStyle::default(),
                 TabIndex(0),
+                bevy::text::EditableTextFilter::new(|letter| letter.is_ascii_digit()),
                 source::frame(skins.inset.clone(), [1.; 4]),
                 Node {
                     width: px(150.),
@@ -412,7 +419,7 @@ pub fn build(
             state,
             Kind::ManageContainers,
             "Manage Containers",
-            enabled,
+            enabled && state.loot_available,
         );
         label(
             commands,
@@ -466,7 +473,7 @@ fn item(
         Tile {
             picture: Picture::item_key(&row.definition_key, row.quantity),
             count: row.quantity.into(),
-            disabled: row.quantity == 0,
+            disabled: row.quantity == 0 || row.migration_required,
             hover: name.clone(),
             button: true,
             ..default()

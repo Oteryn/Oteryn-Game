@@ -36,7 +36,7 @@ fn rows(row: Choice, state: &State, owner: &HostOwner) -> Vec<(Item, Option<Choi
     let Some(item) = panel.rows.iter().find(|item| item.handle == row.row) else {
         return rows;
     };
-    if item.quantity > 0 {
+    if item.quantity > 0 && !item.migration_required {
         rows.push((Item::entry(caption("Retrieve", "Wyjmij")), Some(row)));
     }
     if !panel.actions_selected || item.migration_required {
