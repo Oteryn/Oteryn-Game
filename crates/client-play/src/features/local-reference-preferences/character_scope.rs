@@ -151,14 +151,14 @@ impl ReferencePreferences {
     /// Takes over how the client looks, sounds and is steered.
     pub(super) fn keep_presentation(&mut self, shown: &Self) {
         self.graphics = shown.graphics;
-        self.game_window.clone_from(&shown.game_window);
-        self.performance.clone_from(&shown.performance);
-        self.frames.clone_from(&shown.frames);
+        self.game_window = shown.game_window;
+        self.performance = shown.performance;
+        self.frames = shown.frames;
         self.foreground_fps = shown.foreground_fps;
         self.background_fps = shown.background_fps;
         self.ui_scale = shown.ui_scale;
         self.interface_scale = shown.interface_scale;
-        self.audio.clone_from(&shown.audio);
+        self.audio = shown.audio;
         self.audio_device.clone_from(&shown.audio_device);
         self.language_code.clone_from(&shown.language_code);
         self.english = shown.english;

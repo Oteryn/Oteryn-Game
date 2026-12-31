@@ -255,6 +255,7 @@ fn an_unknown_item_costs_its_own_shortcut_and_no_later_save() -> io::Result<()> 
     let mut edited = store.preferences().clone();
     let object = |definition| CustomAction::Object {
         definition,
+        sub_type: 0,
         target: crate::play::ObjectTarget::SelfActor,
     };
     edited.custom_hotkeys.insert("F9".into(), object(u32::MAX));

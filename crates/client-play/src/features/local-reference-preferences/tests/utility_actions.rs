@@ -43,6 +43,11 @@ fn n022_preference_utilities_toggle_bars_indicator_and_cycle_presets()
     assert_eq!(preferences.hotkey_contexts.selected, second);
     preferences.next_hotkey_preset()?;
     assert_eq!(preferences.hotkey_contexts.selected, first);
+    // The next preset leaves the switched-off automatic chat mode switched off.
+    preferences.manual_hotkey_profile = true;
+    preferences.next_hotkey_preset()?;
+    assert_eq!(preferences.hotkey_contexts.selected, second);
+    assert!(preferences.manual_hotkey_profile);
     Ok(())
 }
 

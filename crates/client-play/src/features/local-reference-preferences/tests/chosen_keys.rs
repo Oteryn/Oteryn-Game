@@ -1,6 +1,6 @@
 //! A key the player gave to an action runs that action: it is no walking letter and no turn.
 use crate::play::{
-    CustomAction, MovementKeys, ReferencePreferences, RotationModifier, SettingsState,
+    ChordUse, CustomAction, MovementKeys, ReferencePreferences, RotationModifier, SettingsState,
     UtilityAction,
 };
 use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
@@ -120,5 +120,29 @@ fn tab_belongs_to_the_channels_until_the_player_moves_it() -> Result {
         .custom_hotkeys
         .insert("TAB".into(), say("hello"));
     assert_eq!(preferences.utility_of_key("TAB", true), None);
+    Ok(())
+}
+
+#[test]
+fn a_later_slot_warns_about_a_key_of_another_preset_before_taking_it() -> Result {
+    let (first, later) = (
+        "local-spell-action-bar-spell-1",
+        "local-spell-action-bar-spell-20",
+    );
+    let mut preferences = ReferencePreferences::default();
+    preferences.add_hotkey_profile("Hunt")?;
+    preferences.rebind(first, "SUPER+SHIFT+J")?;
+    preferences.select_hotkey_profile("Default")?;
+    assert_eq!(
+        preferences.chord_use(later, "SUPER+SHIFT+J"),
+        Some(ChordUse::ActionBar)
+    );
+    preferences.take_chord(later, "SUPER+SHIFT+J")?;
+    assert_eq!(preferences.chord_use(later, "SUPER+SHIFT+J"), None);
+    preferences.select_hotkey_profile("Hunt")?;
+    assert_eq!(
+        preferences.keybindings.get(first).map(String::as_str),
+        Some("")
+    );
     Ok(())
 }
