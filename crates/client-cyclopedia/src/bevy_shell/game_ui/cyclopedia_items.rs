@@ -448,6 +448,18 @@ fn checked(
     }
 }
 
+impl State {
+    /// The source chosen for the item, also before the last login; behind an own value the one
+    /// chosen on this page.
+    fn by_market(&self, link: &crate::play::PlayLink, id: u32) -> bool {
+        match link.catalogue_price(id).3 {
+            Some(PriceSource::Market) => true,
+            Some(PriceSource::Merchant) => false,
+            _ => self.market.contains(&id),
+        }
+    }
+}
+
 fn loot_mode(loot: &oteryn_client_ui::quick_loot::Panel) -> Mode {
     loot.active_filter_mode.unwrap_or(Mode::Skip)
 }
@@ -498,7 +510,11 @@ fn valued(
     if !guard.allows(event.source) || owner.phase != Phase::Playing {
         return;
     }
-    let prices = Prices::read(&play.link, chosen.id, state.market.contains(&chosen.id));
+    let prices = Prices::read(
+        &play.link,
+        chosen.id,
+        state.by_market(&play.link, chosen.id),
+    );
     let digits: String = event.value.chars().filter(char::is_ascii_digit).collect();
     if digits.is_empty() {
         if prices.own.is_some() {

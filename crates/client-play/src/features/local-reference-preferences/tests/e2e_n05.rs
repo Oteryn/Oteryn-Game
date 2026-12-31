@@ -9,7 +9,7 @@ const HIGHSCORES: &str = "0009-highscores-open";
 
 fn defaults_json() -> Value {
     json!({
-        "audio": {"master_volume": 100, "muted": false},
+        "audio": {"master_volume": 25, "muted": false},
         "keybindings": {},
         "english": false,
         "ui_scale": 100,

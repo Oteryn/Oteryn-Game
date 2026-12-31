@@ -95,3 +95,20 @@ fn a_category_filters_the_items_and_an_own_value_counts_in_the_loot() -> TestRes
         Ok(())
     })
 }
+
+/// `items.lua` keeps the chosen price source of each item from one login to the next.
+#[test]
+fn the_price_source_of_an_earlier_login_is_chosen_on_the_page() -> TestResult {
+    scenario(|| {
+        let mut client = swords(SIZES[0])?;
+        let mut prices = serde_json::Map::new();
+        prices.insert(SWORD.to_string(), serde_json::json!(["Market", 19]));
+        client
+            .link()?
+            .analyser_restore_settings(serde_json::json!({ "loot_prices": prices }));
+        choose_sword(&mut client, Some(19))?;
+        client.wait("the market price", |app| {
+            is_checked(app, "Market Average Value") && !is_checked(app, "NPC Buy Value")
+        })
+    })
+}

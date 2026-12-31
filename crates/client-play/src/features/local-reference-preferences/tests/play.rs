@@ -317,7 +317,8 @@ fn every_registered_binding_conflicts_and_invalid_saves_leave_preferences_unchan
     use crate::play::{PreferenceStore, ReferencePreferences, preference_bindings};
     let original = ReferencePreferences::default();
     for binding in preference_bindings()? {
-        if binding.id == "0009-highscores-open" {
+        // A binding without a default key has nothing to be in the way of.
+        if binding.id == "0009-highscores-open" || binding.default_chord.is_empty() {
             continue;
         }
         let mut preferences = original.clone();

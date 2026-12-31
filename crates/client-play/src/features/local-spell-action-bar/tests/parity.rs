@@ -73,6 +73,12 @@ fn multi_action_uses_first_ready_spell_through_play_queue_and_persists()
                 commands.try_recv()?,
                 &[(index, oteryn_session::SpellCastDisposition::Cast)],
             )?;
+        } else {
+            // While all of them cool down, the server says why the first one is not cast.
+            assert!(matches!(
+                commands.try_recv()?,
+                PlayCommand::Combat(CombatCommand::Cast(index)) if index.get() == 1
+            ));
         }
         assert!(commands.try_recv().is_err());
     }
