@@ -181,6 +181,12 @@ fn a_keyword_that_an_npc_says_aloud_is_highlighted_without_its_braces() -> TestR
                     "{spans:?}"
                 );
                 assert!(!spans.iter().any(|text| text.contains('{')), "{spans:?}");
+                // Said to everybody near: speech yellow, not the blue of an answer to the player.
+                for (span, colour) in world.query::<(&TextSpan, &TextColor)>().iter(world) {
+                    if span.0.ends_with("Zella: Ask about the ") {
+                        assert_eq!(colour.0, Color::srgb_u8(240, 240, 0));
+                    }
+                }
                 let rows = client.link()?.chat_panel();
                 assert_eq!(rows.lines.len(), 2);
             }

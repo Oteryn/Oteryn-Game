@@ -308,6 +308,9 @@ impl RenderedRow {
         if let Some(npc) = &self.npc {
             if npc.own {
                 PRIVATE_SENT
+            } else if self.line.is_some() {
+                // Said aloud to everybody near, not an answer to the player.
+                SPEECH
             } else {
                 PRIVATE_RECEIVED
             }
