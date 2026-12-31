@@ -668,6 +668,10 @@ fn trade_contents_decode_render_and_indexed_inspection_use_the_retained_snapshot
             index: 1
         }
     );
+    // The backpack is looked at before the answer about the fish is here: it waits its turn.
+    let root = control(&mut app, Kind::Inspect(false, 0))?;
+    app.world_mut().trigger(Activate { entity: root });
+    assert!(commands.try_recv().is_err());
     use oteryn_client_ui::inspection::{InspectedItem, Reply, encode_reply};
     let payload = encode_reply(&Reply {
         status: 1,
@@ -698,6 +702,18 @@ fn trade_contents_decode_render_and_indexed_inspection_use_the_retained_snapshot
             .query::<&bevy::text::EditableText>()
             .iter(app.world())
             .any(|text| text.value().to_string().contains("Freshly caught fish"))
+    );
+    link.bevy_drain_panel_reads();
+    let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+        return Err("second inspection command absent".into());
+    };
+    assert_eq!(
+        oteryn_client_ui::inspection::decode_request(&command.payload)
+            .map_err(|error| format!("{error:?}"))?,
+        oteryn_client_ui::inspection::Request::Trade {
+            counter: false,
+            index: 0
+        }
     );
     Ok(())
 }

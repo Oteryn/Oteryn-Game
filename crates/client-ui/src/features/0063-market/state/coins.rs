@@ -160,7 +160,10 @@ pub fn coin_control(
                 p.feedback = "Retry the existing confirmation".into();
                 return None;
             }
-            let reviewed = p.reviewed.clone()?;
+            let Some(reviewed) = p.reviewed.clone() else {
+                p.feedback = "Review an offer, a purchase or a cancellation first".into();
+                return None;
+            };
             let input_action = match reviewed.action {
                 3 => 2,
                 4 => 3,
@@ -180,7 +183,13 @@ pub fn coin_control(
             p.last_operation = uuid(&confirmed.operation);
             confirmed
         }
-        7 => p.confirmed.clone()?,
+        7 => {
+            let Some(confirmed) = p.confirmed.clone() else {
+                p.feedback = "There is no unanswered confirmation to retry".into();
+                return None;
+            };
+            confirmed
+        }
         8 => wire::Request {
             action: 7,
             ..Default::default()
@@ -207,23 +216,36 @@ pub fn coin_control(
                 ..Default::default()
             }
         }
-        10 => wire::Request {
-            action: 8,
-            offer: parse_uuid(
-                p.detail_rows
-                    .get(p.fields[2].trim().parse::<usize>().ok()?.checked_sub(1)?)?,
-            )?,
-            ..Default::default()
-        },
+        10 => {
+            let row = p.fields[2].trim().parse::<usize>().ok();
+            let offer = row
+                .and_then(|row| p.detail_rows.get(row.checked_sub(1)?))
+                .and_then(|id| parse_uuid(id));
+            let Some(offer) = offer else {
+                p.feedback = "Enter the number of a listed row".into();
+                return None;
+            };
+            wire::Request {
+                action: 8,
+                offer,
+                ..Default::default()
+            }
+        }
         11 => wire::Request {
             action: 9,
             ..Default::default()
         },
-        12 => wire::Request {
-            action: 8,
-            offer: parse_uuid(&p.last_operation)?,
-            ..Default::default()
-        },
+        12 => {
+            let Some(offer) = parse_uuid(&p.last_operation) else {
+                p.feedback = "There is no operation to refresh yet".into();
+                return None;
+            };
+            wire::Request {
+                action: 8,
+                offer,
+                ..Default::default()
+            }
+        }
         13 => {
             p.reviewed = None;
             p.feedback =
@@ -417,6 +439,20 @@ mod tests {
         answer(&mut p, serde_json::json!({"result": "not_found"}))?;
         assert!(p.confirmed.is_none());
         Ok(())
+    }
+
+    #[test]
+    fn a_control_without_its_choice_says_what_is_missing() {
+        let mut p = CoinPanel::default();
+        for (action, text) in [
+            (6, "Review an offer"),
+            (7, "no unanswered confirmation"),
+            (10, "number of a listed row"),
+            (12, "no operation"),
+        ] {
+            assert!(coin_control(&mut p, true, action, Default::default(), [0; 16]).is_none());
+            assert!(p.feedback.contains(text), "{action}: {}", p.feedback);
+        }
     }
 
     #[test]

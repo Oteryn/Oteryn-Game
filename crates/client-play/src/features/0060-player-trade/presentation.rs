@@ -142,6 +142,22 @@ impl crate::play::PlayView {
             .map(|row| row.entity)
     }
 }
+/// Asks for the item of the trade that the player looks at.
+fn send_trade_look(
+    mailbox: &mut crate::play::mailbox::Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+) {
+    let inspection = &mut mailbox.discovery.inspection;
+    let Some(request) = inspection.wished_trade_look.take() else {
+        return;
+    };
+    if let Some(command) = oteryn_client_ui::inspection::request(inspection, request)
+        && commands.send(PlayCommand::ServerMechanic(command)).is_err()
+    {
+        inspection.pending = false;
+        inspection.feedback = tr!("The session has ended").into();
+    }
+}
 impl PlayLink {
     /// "Trade with ..." of an item: the next clicked player is the partner.
     pub fn player_trade_pick_partner(&self, item: ItemHandle) {
@@ -197,14 +213,18 @@ impl PlayLink {
             return false;
         }
         if let TradeAction::Inspect { counter, index } = action {
-            let command = oteryn_client_ui::inspection::request(
-                &mut mailbox.discovery.inspection,
-                oteryn_client_ui::inspection::Request::Trade { counter, index },
-            );
-            drop(mailbox);
-            if !command.is_some_and(|command| self.discovery_send(command)) {
+            if !mailbox.discovery.inspection.selected {
+                panel.feedback = Some(tr!("Unavailable in this session"));
                 return false;
             }
+            mailbox.discovery.inspection.wished_trade_look =
+                Some(oteryn_client_ui::inspection::Request::Trade { counter, index });
+            mailbox.request_panel_read(
+                crate::play::activity_scope::PanelRead::TradeLook,
+                &self.commands,
+                send_trade_look,
+            );
+            drop(mailbox);
             self.inspection_set_open(true);
             return true;
         }

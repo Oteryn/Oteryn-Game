@@ -207,7 +207,10 @@ impl HouseWindow {
                 }
             }
             Sent::Refresh(house) => {
-                let row = model.page.rows.iter().find(|row| row.house == house);
+                // Without a fresh row the client knows only that the bid was taken.
+                let row = (model.bid_refreshed.as_ref() == Some(&house))
+                    .then(|| model.page.rows.iter().find(|row| row.house == house))
+                    .flatten();
                 if let Some((row, limit)) = row.and_then(|row| Some((row, row.maximum?))) {
                     // Of equal limits the server prefers the earlier one, which the client is
                     // not told.

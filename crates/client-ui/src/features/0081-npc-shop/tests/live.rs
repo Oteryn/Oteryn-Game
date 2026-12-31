@@ -1,4 +1,5 @@
 use super::*;
+use oteryn_client_runtime::npc_shop::resources::ResourceBalances;
 #[test]
 fn quote_identity_survives_display_order_but_not_revision() -> Result<(), String> {
     let npc = EntityRef {
@@ -146,7 +147,6 @@ fn trade_rejects_quantity_101_before_sending() {
 
 #[test]
 fn gold_projection_distinguishes_negotiation_and_live_balances() {
-    use oteryn_client_runtime::npc_shop::resources::ResourceBalances;
     let mut shop = LiveShop {
         selected: true,
         ..Default::default()
@@ -157,7 +157,7 @@ fn gold_projection_distinguishes_negotiation_and_live_balances() {
     );
     shop.resources_selected = true;
     assert!(!shop.text().contains("unavailable"));
-    shop.balances = Some(resources::ResourceBalances {
+    shop.balances = Some(ResourceBalances {
         carried_gold: 75,
         bank_gold: 100,
         ..Default::default()

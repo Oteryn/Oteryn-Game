@@ -107,6 +107,13 @@ fn quest_log_recorded_domain_16_frames_reach_the_play_panel() -> Result<(), Erro
         revision(&link, 4).await?;
         assert!(link.quest_panel().state.log.tracked.is_empty());
         ask(&link, &QuestLogQuery::Quest { quest_index: 99 }).await?;
+        // A refusal leaves the revision as it is.
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while link.quest_panel().state.refusal.is_none() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
         assert_eq!(
             link.quest_panel().state.refusal,
             Some(QuestRefusal::UnknownQuest)

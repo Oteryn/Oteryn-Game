@@ -19,6 +19,8 @@ pub struct StashPanel {
     pub container_unprompted: bool,
     pub container_stowed: Option<u32>,
     pub row_action: Option<stash::StashRowIntent>,
+    /// The window was closed since the row action was sent, so its answer opens nothing.
+    pub row_abandoned: bool,
     pub market_definition: Option<std::num::NonZeroU32>,
     /// The item of a row whose Cyclopedia page opens next.
     pub cyclopedia_definition: Option<std::num::NonZeroU32>,

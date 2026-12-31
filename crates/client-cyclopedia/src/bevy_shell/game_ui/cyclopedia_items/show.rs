@@ -204,6 +204,9 @@ pub fn show(owner: NonSend<HostOwner>, mut state: ResMut<State>, mut widgets: Wi
     }
 }
 
+/// The window, the item, its number of drops, and whether its details or a refusal are there.
+type ShownDetails = (Entity, u32, usize, bool, bool);
+
 /// The right side: the details, prices and check boxes of the chosen item.
 pub(super) fn values(
     owner: NonSend<HostOwner>,
@@ -211,7 +214,7 @@ pub(super) fn values(
     mut state: ResMut<State>,
     mut widgets: Widgets,
     mut fields: Query<&mut EditableText>,
-    mut shown: Local<Option<(Entity, u32, usize, bool, bool)>>,
+    mut shown: Local<Option<ShownDetails>>,
 ) {
     let (Some(view), Some(play)) = (state.view, &owner.play) else {
         return;

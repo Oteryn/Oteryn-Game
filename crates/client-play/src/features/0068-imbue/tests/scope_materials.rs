@@ -140,3 +140,50 @@ fn imbuement_picker_excludes_equipped_handles_and_clears_selection_on_equip() ->
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+/// Closing the window leaves its request on the way; an item picked after reopening waits for it.
+#[test]
+fn an_item_picked_after_reopening_is_asked_for_when_the_old_answer_is_here() -> Result<(), Error> {
+    use crate::play::feature_0068_imbue::input::ImbueViewAction;
+    use crate::play::mailbox::lock;
+    use oteryn_client_runtime::equipment::ItemEntry;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.imbue_initialize(true);
+    let first = ItemEntry {
+        appearance_id: 1,
+        handle: NonZeroU64::MIN,
+        item_definition_ref: std::num::NonZeroU32::MIN,
+        count: std::num::NonZeroU32::MIN,
+        sub_type: 0,
+    };
+    let second = ItemEntry {
+        handle: NonZeroU64::new(2).ok_or("second item")?,
+        ..first
+    };
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.depot.items.inventory.entries.extend([first, second]);
+        mailbox.imbue.open = true;
+    }
+    assert!(link.imbue_carried_item(first.handle));
+    assert!(outbox.fixture_imbue_request(commands.try_recv()?).is_some());
+    assert!(link.imbue_dispatch_bound(&link.imbue_panel(), ImbueViewAction::Close));
+    link.open_imbue();
+    assert!(link.imbue_carried_item(second.handle));
+    assert!(commands.try_recv().is_err(), "the first request is on its way");
+    outbox.imbue_result(&ImbueResponse {
+        status: CommandStatus::Accepted,
+        success: Vec::new(),
+        reply: Some(imbuement::ImbuementReply {
+            result: imbuement::ImbuementResult::Ok,
+            window: None,
+        }),
+    });
+    lock(&link.mailbox).drain_panel_reads();
+    let request = outbox
+        .fixture_imbue_request(commands.try_recv()?)
+        .ok_or("the second item's offers")?;
+    assert_eq!(request.item, second.handle);
+    assert_eq!(request.action, imbuement::ImbuementAction::Query);
+    Ok(())
+}

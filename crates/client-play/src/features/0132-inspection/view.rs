@@ -34,6 +34,11 @@ impl PlayLink {
     ) {
         crate::play::Outbox(self.mailbox.clone()).discovery_result(132, response);
     }
+    /// Sends the reads that waited for an answer, as the session does after every command.
+    #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
+    pub fn bevy_drain_panel_reads(&self) {
+        lock(&self.mailbox).drain_panel_reads();
+    }
     #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
     pub fn bevy_item_details_link(&self) -> Self {
         Self {

@@ -110,7 +110,12 @@ pub(in crate::play) fn select_carried(
         return false;
     }
     mailbox.imbue.select_item(item);
-    enqueue(mailbox, commands, Intent::Refresh);
+    // A request for the item before may still be on its way.
+    mailbox.request_panel_read(
+        crate::play::activity_scope::PanelRead::Imbue,
+        commands,
+        |mailbox, commands| enqueue(mailbox, commands, Intent::Refresh),
+    );
     true
 }
 

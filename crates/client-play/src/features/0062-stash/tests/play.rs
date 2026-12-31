@@ -622,6 +622,46 @@ fn stash_stow_and_withdraw_amount_limits_show_distinct_guidance() -> Result<(), 
         .map_err(|_| "Stash amount limit test panicked")??
 }
 
+/// "Show in Market" answered after the window was closed and opened again opens nothing.
+#[test]
+fn a_row_answer_for_a_closed_window_opens_nothing() -> Result<(), Error> {
+    let (link, _commands, outbox) = play_channel();
+    for (closed, opens) in [(false, true), (true, false)] {
+        let intent = stash::StashRowIntent {
+            row: [7; 16],
+            action: stash::StashRowAction::Market,
+        };
+        {
+            let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+            mailbox.stash.open = true;
+            mailbox.stash.pending = true;
+            mailbox.stash.row_action = Some(intent);
+            mailbox.stash.market_definition = None;
+        }
+        if closed {
+            link.stash_close();
+            crate::play::mailbox::lock(&link.mailbox).stash.open = true;
+        }
+        outbox.stash_row_result(
+            &oteryn_client_runtime::raw_feature::FeatureCommand {
+                capability: stash::CAPABILITY_STASH_ACTIONS_V1,
+                kind: stash::COMMAND_TYPE_STASH_ROW_ACTION,
+                payload: stash::encode_stash_row_intent(intent).map_err(|e| format!("{e:?}"))?,
+            },
+            &oteryn_session::GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: stash::encode_stash_row_result(42.try_into()?),
+            },
+        );
+        let panel = link.stash_panel();
+        assert!(!panel.pending);
+        assert_eq!(panel.market_definition.is_some(), opens);
+    }
+    Ok(())
+}
+
 #[test]
 fn stash_market_round_trip_keeps_context() -> Result<(), Error> {
     std::thread::Builder::new()

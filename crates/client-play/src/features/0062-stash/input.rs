@@ -210,6 +210,7 @@ impl PlayLink {
     pub fn stash_close(&self) {
         let mut mailbox = lock(&self.mailbox);
         mailbox.stash.open = false;
+        mailbox.stash.row_abandoned = mailbox.stash.row_action.is_some();
         mailbox.stash.market_definition = None;
         mailbox.stash.cyclopedia_definition = None;
         mailbox.stash.container_stow.discard_quote();

@@ -36,6 +36,8 @@ pub struct Panel {
     pub open: bool,
     pub pending: bool,
     pub last_request: Option<Request>,
+    /// The trade item to look at once the answer on its way is here.
+    pub wished_trade_look: Option<Request>,
     pub reply: Option<Reply>,
     pub feedback: String,
 }

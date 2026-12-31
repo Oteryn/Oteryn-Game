@@ -45,6 +45,7 @@ pub(in crate::play) enum PanelRead {
     #[cfg(bevy_shell)]
     StoreHistory,
     TaskBoard,
+    TradeLook,
     Vip,
     #[cfg(bevy_shell)]
     VipHud,
@@ -56,6 +57,7 @@ impl PanelRead {
         Some(match self {
             #[cfg(bevy_shell)]
             Self::VipHud => return None,
+            Self::TradeLook => return None,
             Self::AccountFriends => &mut mailbox.vip.account_open,
             Self::Achievements => &mut mailbox.achievements.open,
             Self::Atlas => &mut mailbox.properties.cyclopedia_map.geometry.open,
@@ -110,6 +112,8 @@ impl PanelRead {
     fn busy(self, mailbox: &Mailbox) -> bool {
         match self {
             Self::AccountFriends | Self::Vip => mailbox.vip.pending,
+            Self::Imbue => mailbox.connection.imbue_reservation.is_some(),
+            Self::TradeLook => mailbox.discovery.inspection.pending,
             #[cfg(bevy_shell)]
             Self::VipHud => mailbox.vip.pending,
             _ => false,

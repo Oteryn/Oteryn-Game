@@ -156,6 +156,29 @@ fn a_bid_goes_to_the_house_chosen_in_the_sorted_list() -> TestResult {
     })
 }
 
+/// A reload the server refuses tells nothing about who leads, whatever the old row says.
+#[test]
+fn a_refused_reload_after_a_bid_claims_no_highest_bid() -> TestResult {
+    scenario(|| {
+        let mut row = auction(VILLAGE_1);
+        row.own_maximum = Some(900);
+        row.price = 500;
+        let mut live = thais(SIZES[0], &[row, auction(VILLAGE_3)])?;
+        choose(&mut live, "Fibula Village 1")?;
+        let id = bid(&mut live, VILLAGE_1)?;
+        let done = encode_house_result(HouseDisposition::Ok, 0);
+        live.reply(id, CommandStatus::Accepted, &done)?;
+        let (id, _) = live.request(COMMAND_TYPE_HOUSE_QUERY)?;
+        live.reply(id, CommandStatus::Rejected, &[])?;
+        noticed(&mut live, "Your bid was successful.")?;
+        assert_eq!(
+            reads(&mut live.client.app, NOTICE),
+            "Your bid was successful."
+        );
+        Ok(())
+    })
+}
+
 /// The three houses of Candia are in `content/houses`.
 #[test]
 fn the_houses_of_candia_can_be_asked_for() -> TestResult {

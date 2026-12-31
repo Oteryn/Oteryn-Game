@@ -42,6 +42,7 @@ impl PlayLink {
         {
             panel.pending = true;
             panel.row_action = Some(intent);
+            panel.row_abandoned = false;
         } else {
             panel.feedback = Some("The session has ended".into());
         }
@@ -135,6 +136,7 @@ impl Outbox {
         }
         panel.pending = false;
         panel.row_action = None;
+        let abandoned = std::mem::take(&mut panel.row_abandoned);
         let definition = stash::decode_stash_row_result(&result.payload);
         if matches!(
             result.status,
@@ -148,7 +150,7 @@ impl Outbox {
             );
         }
         let panel = &mut mailbox.stash;
-        if !panel.open {
+        if !panel.open || abandoned {
             return;
         }
         panel.feedback = Some(
