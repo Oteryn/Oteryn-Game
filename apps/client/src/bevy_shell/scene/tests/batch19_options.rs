@@ -78,18 +78,17 @@ const fn night() -> Option<WorldClock> {
 /// The light on the tile as it is drawn with sides of this length: 0 is black, 1 is full light.
 fn drawn(app: &mut App, tile: IVec2, side: f32) -> Option<f32> {
     let at = Vec2::new(tile.x as f32, -tile.y as f32) * side;
-    let world = app.world_mut();
-    world
-        .query_filtered::<(&Sprite, &Transform, &RenderLayers), With<WorldQuad>>()
-        .iter(world)
-        .find(|(sprite, transform, layers)| {
-            **layers == RenderLayers::layer(picture::LAYER)
-                && sprite
-                    .custom_size
-                    .is_some_and(|size| (size - side).abs().max_element() < 0.5)
-                && (transform.translation.truncate() - at).abs().max_element() <= 1.
+    let world = app.world();
+    let cache = world.get_resource::<SceneCache>()?;
+    cache
+        .smooth
+        .quads(world.get_resource::<Assets<Mesh>>()?, picture::LAYER)
+        .into_iter()
+        .find(|quad| {
+            (quad.size - side).abs().max_element() < 0.5
+                && (quad.centre.truncate() - at).abs().max_element() <= 1.
         })
-        .map(|(sprite, ..)| sprite.color.to_srgba().red)
+        .map(|quad| Color::from(quad.colour).to_srgba().red)
 }
 
 /// The length of the sides that the map gives its tiles now.

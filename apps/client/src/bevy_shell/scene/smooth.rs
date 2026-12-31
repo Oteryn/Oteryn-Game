@@ -19,6 +19,13 @@ pub(super) struct Input {
     pub(super) source_layer: QuadLayer,
     pub(super) viewport: QuadViewport,
 }
+/// What a test sees of a quad.
+#[cfg(test)]
+pub(super) struct DrawnQuad {
+    pub(super) centre: Vec3,
+    pub(super) size: Vec2,
+    pub(super) colour: LinearRgba,
+}
 #[derive(Default)]
 pub(super) struct Cache {
     batches: Vec<(Entity, Handle<Mesh>)>,
@@ -39,6 +46,36 @@ impl Cache {
     }
     pub(super) fn queue(&mut self, layer: usize, input: Input) {
         self.pending[layer - 1].push(input);
+    }
+    /// The unlit quads on a camera layer, as they are drawn.
+    #[cfg(test)]
+    pub(super) fn quads(&self, meshes: &Assets<Mesh>, layer: usize) -> Vec<DrawnQuad> {
+        use bevy::mesh::VertexAttributeValues::Float32x4;
+        let Some(mesh) = self
+            .batches
+            .get(layer - 1)
+            .and_then(|(_, handle)| meshes.get(handle))
+        else {
+            return Vec::new();
+        };
+        let (Some(corners), Some(Float32x4(colours))) = (
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+                .and_then(|positions| positions.as_float3()),
+            mesh.attribute(Mesh::ATTRIBUTE_COLOR),
+        ) else {
+            return Vec::new();
+        };
+        let quads = corners.chunks_exact(4).zip(colours.chunks_exact(4));
+        quads
+            .map(|(corners, colours)| {
+                let (first, last) = (Vec3::from(corners[0]), Vec3::from(corners[3]));
+                DrawnQuad {
+                    centre: (first + last) * 0.5,
+                    size: (last - first).truncate().abs(),
+                    colour: LinearRgba::from_f32_array(colours[0]),
+                }
+            })
+            .collect()
     }
     pub fn hide(&mut self, commands: &mut Commands) {
         if self.visible {

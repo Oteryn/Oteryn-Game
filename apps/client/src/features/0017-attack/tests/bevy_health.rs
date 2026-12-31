@@ -181,6 +181,19 @@ fn battle_rows_show_skull_and_emblem_and_hover_marks_the_actor()
             .count(),
         4
     );
+    let mut strips = app
+        .world_mut()
+        .query_filtered::<(&Name, &Transform), (With<Mesh2d>, Without<Sprite>)>();
+    let strips: Vec<_> = strips
+        .iter(app.world())
+        .filter(|(name, _)| name.as_str() == "Battle hover border")
+        .map(|(_, at)| (at.translation.truncate(), at.scale.truncate()))
+        .collect();
+    let [top, bottom, left, right] = strips.as_slice() else {
+        return Err(format!("the frame has the sides {strips:?}").into());
+    };
+    assert!(top.0.y > bottom.0.y && left.0.x < right.0.x, "{strips:?}");
+    assert!(top.1.x > top.1.y && left.1.y > left.1.x, "{strips:?}");
     let border_x = |app: &mut App| {
         app.world_mut()
             .query::<(&Name, &Transform)>()
