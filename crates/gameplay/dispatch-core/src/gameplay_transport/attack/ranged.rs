@@ -262,7 +262,7 @@ impl RangedLoadout {
         }
     }
     /// PROF_EFFECT0 §4.3: the perk adds to the shoot range, up to the seven tiles of RANGED-0.
-    fn shoot_range(&self) -> u8 {
+    pub fn shoot_range(&self) -> u8 {
         self.range
             .max(self.range.saturating_add(self.range_bonus).min(7))
     }
@@ -495,6 +495,7 @@ fn a_range_perk_lengthens_the_shot_up_to_seven_tiles() {
     assert_eq!(wand.ready(5, true, 0), Err(ShotRefusal::OutOfRange));
     RangedLoadout::set_range_bonus(&mut wand, 1);
     assert_eq!(wand.ready(5, true, 0), Ok(()));
+    assert_eq!(wand.shoot_range(), 5, "the tile the Cyclopedia shows");
     assert_eq!(wand.ready(6, true, 0), Err(ShotRefusal::OutOfRange));
     assert_eq!(held.ready(5, true, 0), Err(ShotRefusal::OutOfRange));
     RangedLoadout::set_range_bonus(&mut wand, 9);

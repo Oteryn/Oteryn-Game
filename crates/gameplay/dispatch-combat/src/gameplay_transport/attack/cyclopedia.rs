@@ -265,7 +265,7 @@ impl Observation<'_> {
                             Stat::Accuracy6,
                             Stat::Accuracy7,
                         ]) {
-                            if range <= u32::from(loadout.range) {
+                            if range <= u32::from(loadout.shoot_range()) {
                                 let value =
                                     oteryn_gameplay_combat_rules::attack::ranged::shot_hit_chance(
                                         u32::from(cap),
@@ -623,7 +623,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             }
             let mode = FightMode::Offensive;
             let facts = state.character_facts();
-            let ranged = crate::gameplay_transport::attack::ranged::loadout(
+            let mut ranged = crate::gameplay_transport::attack::ranged::loadout(
                 content,
                 &snapshot.equipment,
                 &quiver,
@@ -650,10 +650,17 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                             .map(|weapon| weapon.canonical_item_key)
                     })
                 && let Ok(sessions) = self.states.proficiencies.lock()
-                && let Some(track) = sessions.get(&session).and_then(|p| p.track(&key))
-                && let Some(perks) = catalogue.cast_perks(&key, track, None)
+                && let Some(proficiency) = sessions.get(&session)
+                && let Some(track) = proficiency.track(&key)
             {
-                skill_bonuses = perks.skills;
+                if let Some(ranged) = &mut ranged
+                    && let Some(effects) = proficiency.active_attack_effects(&key)
+                {
+                    ranged::RangedLoadout::set_range_bonus(ranged, effects.attack_range);
+                }
+                if let Some(perks) = catalogue.cast_perks(&key, track, None) {
+                    skill_bonuses = perks.skills;
+                }
             }
             let observation = Observation {
                 state,

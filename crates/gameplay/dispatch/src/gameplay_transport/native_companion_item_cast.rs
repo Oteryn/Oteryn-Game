@@ -244,8 +244,8 @@ mod animate_dead_tests {
     }
 
     #[test]
-    fn animate_dead_refuses_non_adjacent_corpse() -> TestResult {
-        let result = prepare_at(2, 0)?;
+    fn animate_dead_refuses_a_corpse_outside_the_far_use_view() -> TestResult {
+        let result = prepare_at(8, 0)?;
         assert_eq!(
             result
                 .as_ref()

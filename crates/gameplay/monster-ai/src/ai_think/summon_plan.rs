@@ -18,7 +18,7 @@ pub trait MonsterThinkReader {
         route: Option<&[MovementLocalPosition]>,
     ) -> impl Future<Output = Option<MonsterSummonFacts>> + Send;
 
-    /// Whether nothing blocks a shot between two tiles; `None` without a map to ask.
+    /// Whether nothing blocks a shot between two tiles; `None` when a tile between is not known.
     fn clear_shot(
         &mut self,
         _runtime: &ChannelRuntimeV1,
@@ -124,6 +124,8 @@ impl CreatureAiState {
                 })
             })
             .max()
+            // Crystal monster.cpp:1252: an attack without a range (0) gives no reach here, though
+            // `canUseSpell` lets it hit at any distance.
             .map_or(0, u64::from);
         let mut covered = Vec::new();
         for candidate in targeting::perceive_mode(true, position, facts.players)

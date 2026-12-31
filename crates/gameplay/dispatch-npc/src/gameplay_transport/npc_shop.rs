@@ -178,6 +178,27 @@ async fn look<H: NpcHost>(
     }
 }
 
+/// The item lines one unpacked trade may carry. The audit guard of the trade allows no more,
+/// so the reference's 100 single items and 10,000 stackable units do not fit one trade.
+const PLAIN_TRADE_STACKS_MAX: u32 = 20;
+
+/// The largest quantity of one unpacked trade: `stacks` whole stacks or as many single items.
+const fn plain_maximum(stack_maximum: u32, stackable: bool, count: u32, stacks: u32) -> u32 {
+    let units = if stackable {
+        stack_maximum.saturating_mul(stacks)
+    } else if stack_maximum != 0 && count == 1 {
+        stacks
+    } else {
+        0
+    };
+    let quantity = match units.checked_div(count) {
+        Some(quantity) => quantity,
+        None => 0,
+    };
+    let bulk = oteryn_gameplay_economy::npc_trade::NPC_TRADE_BULK_QUANTITY_MAX;
+    if quantity > bulk { bulk } else { quantity }
+}
+
 /// Enrich only references from this authority's pinned native Item catalogue.
 pub fn quote_window<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
@@ -287,18 +308,20 @@ pub fn quote_window<H: NpcHost>(
         } else {
             None
         };
+        let single = packed_limits
+            .as_ref()
+            .and_then(|limits| *limits.get(position)?)
+            .unwrap_or(true);
+        let stacks = if hireling || (single && !stackable) {
+            1
+        } else {
+            PLAIN_TRADE_STACKS_MAX
+        };
         enriched.details.push(NpcQuoteDetails {
             name,
             packed,
-            maximum_quantity: ((if stack_maximum == 0 {
-                0
-            } else if stackable {
-                stack_maximum.saturating_mul(if hireling { 1 } else { 20 })
-            } else {
-                1
-            }) / offer.count)
-                .min(price_maximum)
-                .min(oteryn_gameplay_economy::npc_trade::NPC_TRADE_BULK_QUANTITY_MAX),
+            maximum_quantity: plain_maximum(stack_maximum, stackable, offer.count, stacks)
+                .min(price_maximum),
         });
     }
     Some(enriched)

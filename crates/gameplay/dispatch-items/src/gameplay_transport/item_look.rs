@@ -649,6 +649,13 @@ pub async fn observe_look_item(
     {
         live.get_or_insert_default().key_number = Some(*number);
     }
+    // The clock of a worn item runs in memory.
+    if views.equipped_slot(&key).is_some()
+        && let ItemKey::Instance(instance) = key
+        && let Some(left) = admission.worn_time_left(session, instance)
+    {
+        live.get_or_insert_default().remaining_ms = Some(left);
+    }
     let runtime = admission
         .root
         .without_holder_reservation(admission.runtime.lock())

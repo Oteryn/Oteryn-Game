@@ -148,7 +148,7 @@ pub(super) async fn read_leaves<const N: usize>(
             .ok_or(DurabilityError::InvalidStoredState)?;
         *count += 1;
         if *count > 100 {
-            return Ok(Err(Refusal::NotTradeable));
+            return Ok(Err(Refusal::TooManyItems));
         }
         identities.push(row.try_get::<String, _>("item")?);
     }

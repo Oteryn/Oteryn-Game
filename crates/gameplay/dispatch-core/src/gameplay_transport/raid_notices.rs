@@ -269,23 +269,35 @@ impl ServerMessageHub {
 
     /// Crystal `Player::addExperience`, `addManaSpent` and `addSkillAdvance`: tells the player
     /// each level gained since the last call. The first call on a connection only takes the
-    /// levels, and a loss is silent.
+    /// levels, and a loss is silent. While the queue has no room for all of the lines, the levels
+    /// wait for the next call.
     pub fn announce_levels(&self, session: GameSessionId, levels: TrainedLevels) {
-        let before = {
-            let Ok(mut state) = self.state.lock() else {
-                return;
-            };
-            let Some(recipient) = state.recipients.get_mut(&session) else {
-                return;
-            };
-            recipient.announced_levels.replace(levels)
-        };
-        let Some(before) = before.filter(|before| *before != levels) else {
+        let Ok(mut state) = self.state.lock() else {
             return;
         };
-        for text in advances(before, levels) {
-            self.send_current(session, ServerMessage::Advance(text));
+        let Some(recipient) = state.recipients.get_mut(&session) else {
+            return;
+        };
+        let lines = recipient
+            .announced_levels
+            .filter(|before| *before != levels)
+            .map_or_else(Vec::new, |before| advances(before, levels));
+        let room = MAX_ANNOUNCEMENTS.saturating_sub(recipient.queue.len());
+        if lines.len() > room && !recipient.queue.is_empty() {
+            return;
         }
+        recipient.announced_levels = Some(levels);
+        if lines.is_empty() {
+            return;
+        }
+        recipient.queue.extend(
+            lines
+                .into_iter()
+                .take(room)
+                .map(|text| Arc::new(ServerMessage::Advance(text).into())),
+        );
+        drop(state);
+        self.changed.notify_waiters();
     }
 
     pub fn send_leader_monster_killed(
@@ -831,6 +843,20 @@ mod tests {
         levels.level = 9;
         levels.skills = Some([10; 7]);
         hub.announce_levels(session, levels);
+        assert_eq!(hub.take(session, 1), None);
+
+        // A full queue delays an advance and does not lose it.
+        while hub.send_current(session, ServerMessage::Advance("Other.".into())) {}
+        levels.level = 10;
+        hub.announce_levels(session, levels);
+        while hub.take(session, 1).is_some() {}
+        hub.announce_levels(session, levels);
+        assert_eq!(
+            hub.take(session, 1),
+            Some(ServerMessage::Advance(
+                "You advanced from Level 9 to Level 10.".into()
+            ))
+        );
         assert_eq!(hub.take(session, 1), None);
     }
 }

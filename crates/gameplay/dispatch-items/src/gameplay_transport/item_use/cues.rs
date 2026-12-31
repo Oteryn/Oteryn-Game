@@ -2,12 +2,14 @@
 //! Crystal 201189f8 `data/scripts/actions/items/foods.lua:151-153`, `potions.lua:87-130` and
 //! `data-global/scripts/actions/other/fluids.lua:14-36,130-138`.
 
+use crate::durability::item_transfer::InventoryItem;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::ChatRuntime;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::Effect;
 pub use oteryn_gameplay_items::food_words::food_words;
 use oteryn_gameplay_progression::condition_potions::{ConditionPotion, PotionCondition};
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 // Crystal src/utils/utils_definitions.hpp:68-70,93, CONST_ME_*.
 const MAGIC_BLUE: u16 = 13;
@@ -108,6 +110,77 @@ pub fn publish(
     }
 }
 
+/// Words that the player says over its head, in a house or on the open map.
+pub fn say(
+    chat: &ChatRuntime,
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    words: &str,
+) {
+    let ghost = runtime.actor_staff_visibility(actor);
+    if ghost.is_ok_and(|(ghost, _, _)| ghost) {
+        return;
+    }
+    if runtime.house_actor_state(actor, session).is_ok() {
+        chat.publish_house_decoration_speech(runtime, actor, session, words);
+    } else {
+        chat.publish_quest_speech(runtime, actor, session, words);
+    }
+}
+
+/// The word of a gourmet dish (`hireling_foods.lua:28-38`).
+pub const fn dish_word(item: u32) -> Option<&'static str> {
+    Some(match item {
+        29408 | 29415 => "Chomp.",
+        29409 | 29412 => "Yummm.",
+        29410 | 29411 | 29414 => "Munch.",
+        29413 => "Mmmmm.",
+        29416 => "Blurg.",
+        _ => return None,
+    })
+}
+
+/// What the player says over a potion that it may not drink (`potions.lua:45-68,76-79`).
+const fn potion_refusal(item: u32) -> Option<&'static str> {
+    Some(match item {
+        236 => "Only knights, monks and paladins of level 50 or above may drink this fluid.",
+        237 => "Only players of level 50 or above may drink this fluid.",
+        238 => "Only players of level 80 or above may drink this fluid.",
+        239 => "Only knights of level 80 or above may drink this fluid.",
+        7439 => "Only knights may drink this potion.",
+        7440 => "Only sorcerers and druids may drink this potion.",
+        7443 => "Only paladins may drink this potion.",
+        7642 => "Only monks and paladins of level 80 or above may drink this fluid.",
+        7643 => "Only knights of level 130 or above may drink this fluid.",
+        23373 => "Only druids and sorcerers of level 130 or above may drink this fluid.",
+        23374 => "Only monks and paladins of level 130 or above may drink this fluid.",
+        23375 => "Only knights of level 200 or above may drink this fluid.",
+        35563 => "Only sorcerers and druids of level 14 or above may drink this potion.",
+        53162 => {
+            "Only paladins, monks, sorcerers and druids of level 100 or above may drink this fluid."
+        }
+        53163 => "Only players of level 130 or above may drink this fluid.",
+        53164 => "Only players of level 200 or above may drink this fluid.",
+        _ => return None,
+    })
+}
+
+/// Refuses an item whose level or vocation the player does not have; a potion says why.
+pub fn unmet<T>(
+    chat: &ChatRuntime,
+    runtime: &ChannelRuntimeV1,
+    (actor, session): (ExactActorRef, GameSessionId),
+    item: &InventoryItem,
+) -> Result<T, UseDisposition> {
+    let key = &item.definition.production_key;
+    let id = key.strip_prefix("oteryn:item.tibia.i");
+    if let Some(words) = id.and_then(|id| potion_refusal(id.parse().ok()?)) {
+        say(chat, runtime, actor, session, words);
+    }
+    Err(UseDisposition::RequirementNotMet)
+}
+
 /// The cue of a drunk fluid, after its effect was applied.
 pub fn publish_drink(
     chat: &ChatRuntime,
@@ -171,4 +244,18 @@ fn a_potion_shows_its_effect_and_food_says_its_word() {
             sound: 2803
         }
     );
+}
+
+#[test]
+fn every_gourmet_dish_and_restricted_potion_has_its_words() {
+    use crate::durability::item_use::gourmet::gourmet_item_id;
+    for item in 29_400..29_420_u32 {
+        let dish = gourmet_item_id(&format!("oteryn:item.tibia.i{item}"));
+        assert_eq!(dish_word(item).is_some(), dish.is_some(), "{item}");
+    }
+    let said = |item| potion_refusal(item).unwrap_or_default();
+    assert!(said(236).starts_with("Only knights, monks and paladins of level 50"));
+    assert!(said(35_563).ends_with("level 14 or above may drink this potion."));
+    // The health and mana potion have no requirement.
+    assert_eq!((potion_refusal(266), potion_refusal(268)), (None, None));
 }

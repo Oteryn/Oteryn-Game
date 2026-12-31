@@ -1372,9 +1372,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         view: &item_view::SessionItemView,
     ) -> Option<item_view::InventoryItems> {
+        let shine = |known: &item_view::InventoryItems| {
+            let worn = known.equipment.iter().map(|(_, item)| item.appearance_id);
+            let session = admitted.game_session_id;
+            self.states.owner_copies.join_glow(session, worn);
+        };
         if let Some(known) =
             item_ref_admission::join_inventory_from_memory(self, actor, admitted, view).await
         {
+            shine(&known);
             return Some(known);
         }
         // A resumed session may have actions that are not saved yet.
@@ -1387,7 +1393,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        item_ref_admission::observe_join_inventory(self, actor, admitted, view).await
+        let known = item_ref_admission::observe_join_inventory(self, actor, admitted, view).await?;
+        shine(&known);
+        Some(known)
     }
 
     async fn observe_character_equipment(

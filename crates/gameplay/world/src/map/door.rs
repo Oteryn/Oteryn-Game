@@ -395,7 +395,7 @@ impl DoorBook {
         }
     }
 
-    pub(super) fn open_at(&self, key: u64) -> bool {
+    pub fn open_at(&self, key: u64) -> bool {
         self.state(key, None)
             .is_some_and(|(_, state)| state & 3 == 1)
     }
