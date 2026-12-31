@@ -854,7 +854,8 @@ pub(super) async fn observe(
             ));
         }
     }
-    let position = format!("{},{},{}", at.x, at.y, at.floor);
+    // Bundle floors run downwards from zero. Crystal and ActorPosition use positive depth.
+    let position = format!("{},{},{}", at.x, at.y, -i16::from(at.floor));
     let subject =
         format!("{trigger} position={position} placement={key} (action,unique,item)={objects:?}");
     let mut cues = Vec::new();
