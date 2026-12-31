@@ -146,6 +146,7 @@ fn tracker_read_only_reply_preserves_the_current_quest_and_revision() -> Result<
     )
     .ok_or("Expected retry after refresh")?;
     assert_eq!(retry, expected);
+    mailbox::lock(&outbox.0).quest_reply_before = None;
     link.quest_request(&retry);
     let Ok(PlayCommand::QuestLog(payload)) = commands.try_recv() else {
         return Err("Expected retried command".into());

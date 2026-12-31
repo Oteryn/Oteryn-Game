@@ -19,7 +19,7 @@ impl crate::play::PlayLink {
         let look = mailbox
             .screen_look
             .as_ref()
-            .map(|look| oteryn_client_ui::world_interaction::State::one_line(&look.text));
+            .map(|look| oteryn_client_ui::world_interaction::menu::State::one_line(&look.text));
         let told = |text: Option<String>| {
             text.filter(|text| {
                 !text.is_empty()

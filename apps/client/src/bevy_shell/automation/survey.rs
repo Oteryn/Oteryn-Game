@@ -253,7 +253,7 @@ impl Survey {
             }
             Stage::Attack { since, target } => {
                 match play.view.row_attack_target(target, &play.link) {
-                    Some((_, true)) => {
+                    Some(_) if play.link.attack_confirmed(target) => {
                         self.findings.push(Finding::new(
                             "attack_target",
                             Verdict::Works,
@@ -271,7 +271,7 @@ impl Survey {
                         self.fought = false;
                         self.stage = Stage::Press;
                     }
-                    Some((_, false)) if now.duration_since(since) >= TARGET => {
+                    Some(_) if now.duration_since(since) >= TARGET => {
                         self.findings.push(Finding::new(
                             "attack_target",
                             Verdict::Broken,

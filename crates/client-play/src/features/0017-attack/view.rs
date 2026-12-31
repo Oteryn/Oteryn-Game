@@ -20,6 +20,15 @@ impl PlayLink {
         panel
     }
 
+    /// Whether the server itself names this target; a click that waits for its answer does not.
+    #[cfg(any(bevy_shell, test, feature = "test-support"))]
+    pub fn attack_confirmed(&self, target: oteryn_session::EntityRef) -> bool {
+        lock(&self.mailbox)
+            .battle
+            .combat
+            .is_some_and(|combat| combat.target == Some(target))
+    }
+
     /// A native list edit wins once; otherwise the saved settings drive the list windows.
     pub fn sync_battle_lists(
         &self,

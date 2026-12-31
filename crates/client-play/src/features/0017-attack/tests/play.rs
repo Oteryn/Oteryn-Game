@@ -435,11 +435,13 @@ fn n004_alt_click_attacks_a_creature_then_stops_when_it_is_the_target()
         crate::combat_input::PlayCommand::Combat(CombatCommand::Attack(attacked))
             if attacked == creature
     ));
+    assert!(!link.attack_confirmed(creature), "only clicked so far");
     lock(&link.mailbox).battle.combat = Some(ActorCombatState {
         target: Some(creature),
         modes: FightModes::DEFAULT,
         in_fight: true,
     });
+    assert!(link.attack_confirmed(creature));
     // The context menu then offers Stop Attack on the current target.
     assert_eq!(view.attack_context(tile, &link), Some(true));
     assert!(view.attack_toggle_click(tile, &link));
