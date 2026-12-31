@@ -542,6 +542,13 @@ fn reward_session_with_disconnect(
                 link.use_shared_frontend();
                 let task = tokio::spawn(run_session(session, incoming, outbox));
                 ready(&link, false).await?;
+                // The list of bosses belongs to a capability of its own.
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    while !link.boss_encounter_panel().selected {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
                 assert!(link.boss_rewards_input(&[NormalizedInputEvent::Key {
                     code: KeyCode::new(30)?,
                     state: ButtonState::Pressed,
