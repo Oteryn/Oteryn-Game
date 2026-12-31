@@ -51,46 +51,6 @@ fn audit_skill_capture(levels: &[(u32, u16)]) -> Result<Vec<usize>, Box<dyn std:
     Ok(counts)
 }
 
-/// `onScreenShot` of OTClient's `controllers/screenshot.lua`.
-#[test]
-fn a_picture_is_named_after_the_character_and_the_event() -> Result<(), Box<dyn std::error::Error>>
-{
-    use oteryn_client_runtime::skill_display::SkillDisplay;
-    let fixture = crate::play::screenshot::TestDir::new()?;
-    let mut state = SettingsState::new(Some(fixture.path().join("settings.json")));
-    let mut preferences = state.preferences.clone();
-    preferences.screenshots.folder = fixture.path().to_string_lossy().into_owned();
-    preferences.screenshots.on_level = true;
-    state.apply(preferences);
-    let (link, _commands, outbox) = crate::play::play_channel();
-    link.party_own_character("Ari / Bo");
-    outbox.skill_display_initialize(true);
-    let now = std::time::Instant::now();
-    let mut names = Vec::new();
-    for (index, level) in [(1, 7), (2, 8)] {
-        let display = SkillDisplay {
-            level,
-            ..Default::default()
-        };
-        outbox.skill_progress_result(&oteryn_session::GatedCommandResult {
-            command_id: index,
-            server_sequence: index,
-            status: oteryn_session::CommandStatus::Accepted,
-            payload: display.encode().ok_or("skill display encoding")?,
-        });
-        let now = now + std::time::Duration::from_secs(index);
-        for path in state.process_screenshots(now, Some(&link), &mut Source(Vec::new()))? {
-            let name = path.file_name().ok_or("file name")?;
-            names.push(name.to_string_lossy().into_owned());
-        }
-    }
-    let [name] = names.as_slice() else {
-        return Err(format!("one picture, not {names:?}").into());
-    };
-    assert!(name.starts_with("Ari  Bo8_LevelUp_20"), "{name}");
-    Ok(())
-}
-
 #[test]
 // DEFECT L13-316: expected The final typed level-up banner/capture is recovered once; this test pins the observed behaviour and must be inverted when the defect is fixed.
 fn level_progress_and_typed_level_up_capture_recover_once_after_reconnect_observed_defect_l13_316()

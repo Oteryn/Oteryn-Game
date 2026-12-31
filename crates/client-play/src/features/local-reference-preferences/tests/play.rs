@@ -176,6 +176,8 @@ mod localization;
 #[path = "graphics.rs"]
 mod graphics;
 
+#[path = "screenshot_names.rs"]
+mod screenshot_names;
 #[path = "screenshots.rs"]
 mod screenshots;
 
