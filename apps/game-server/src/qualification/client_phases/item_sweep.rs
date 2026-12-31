@@ -40,6 +40,8 @@ const BATCH_VARIABLE: &str = "OTERYN_E2E_ITEM_SWEEP_BATCH";
 const VOCATION_VARIABLE: &str = "OTERYN_E2E_ITEM_SWEEP_VOCATION";
 /// The empty flasks that potions leave behind.
 const FLASKS: [u32; 3] = [283, 284, 285];
+/// The fine vase of The Travelling Trader: "This vase shatters if it hits the floor."
+const FRAGILE: u32 = 227;
 const CHARACTER: usize = 0;
 const LEVEL: u32 = 1000;
 /// The most Items one fixture request grants.
@@ -822,7 +824,7 @@ impl Sweep<'_> {
             .await?;
             self.tally.row(item.id, "charges", inspected);
         }
-        let looked = step(look(client, item, entry.handle)).await?;
+        let looked = step(look(client, item, entry.handle, entry.count.get())).await?;
         self.tally.row(item.id, "look", looked);
         if item.capacity != 0 {
             let opened = step(async {
@@ -838,6 +840,18 @@ impl Sweep<'_> {
         if let Some(slot) = item.slot {
             let worn = step(wear(client, item, &self.forms, key, slot)).await?;
             self.tally.row(item.id, "wear", worn);
+        }
+        if item.id == FRAGILE {
+            let used = step(use_it(client, item, key, entry.handle, &self.index)).await?;
+            self.tally.row(
+                item.id,
+                "use",
+                used.and_then(|used| full_row_a17::require(used == Used::Done, used)),
+            );
+            let entry = carried(client, key).ok_or("fragile Item gone after its USE")?;
+            let broken = step(shatter(client, &entry)).await?;
+            self.tally.row(item.id, "shatter", broken);
+            return Ok(());
         }
         // An Item that nobody can move has no way to the ground.
         if item.movable
@@ -1088,6 +1102,35 @@ async fn drop_at(
     Ok(handle)
 }
 
+/// A fragile Item leaves the backpack and never lies on the tile.
+async fn shatter(client: &mut DevClientSession, entry: &ItemEntry) -> TestResult {
+    let here = client.world_spatial().actor_position;
+    let at = WorldTilePosition {
+        x: here.x,
+        y: here.y,
+        floor: here.floor,
+    };
+    let key = entry.item_definition_ref;
+    let lies = |client: &mut DevClientSession| {
+        ground(client, at)
+            .iter()
+            .filter(|(_, shown)| shown.definition == MapDefinition::Item(key))
+            .count()
+    };
+    let before = lies(client);
+    let outcome = put(client, entry.handle, ItemMoveDestination::Ground(at)).await?;
+    full_row_a17::require(outcome == ItemMoveOutcome::Moved, ("shatter", outcome))?;
+    character_prep::await_state(
+        client,
+        "fragile Item gone from the backpack",
+        |client, _| (quantity(client.inventory()?, key) == 0).then_some(()),
+    )
+    .await?;
+    client.service_liveness(Duration::from_secs(1)).await?;
+    let after = lies(client);
+    full_row_a17::require(after == before, ("fragile Item on the tile", before, after))
+}
+
 async fn ground_look(
     client: &mut DevClientSession,
     item: &Item,
@@ -1228,10 +1271,15 @@ async fn pick_up(
     .await
 }
 
-async fn look(client: &mut DevClientSession, item: &Item, handle: ItemHandle) -> TestResult {
+async fn look(
+    client: &mut DevClientSession,
+    item: &Item,
+    handle: ItemHandle,
+    count: u32,
+) -> TestResult {
     let text = full_row_a04::item_text(client, handle).await?;
     let missing: Vec<_> = item
-        .look_parts(item.count())
+        .look_parts(count)
         .into_iter()
         .filter(|part| !text.contains(part.as_str()))
         .collect();
