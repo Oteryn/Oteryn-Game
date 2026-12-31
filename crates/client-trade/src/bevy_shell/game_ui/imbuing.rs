@@ -22,7 +22,9 @@ use super::{
 use crate::play::feature_0068_imbue::input::ImbueViewAction;
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_runtime::depot::ItemEntry;
-use oteryn_client_ui::imbue::{ImbuePanel, Intent, ItemHandle, family_name};
+use oteryn_client_ui::imbue::{
+    ImbuePanel, Intent, ItemHandle, family_name, imbuement::AppliedImbuement,
+};
 
 #[derive(Clone, Copy, Component)]
 pub struct Control {
@@ -61,6 +63,23 @@ pub struct Selection {
     pub confirmation: Option<(ImbuePanel, Intent)>,
 }
 impl Selection {
+    /// What is chosen before the player's first click.
+    fn opened(panel: &ImbuePanel) -> Self {
+        panel
+            .window
+            .as_ref()
+            .map_or_else(Self::default, |window| Self {
+                slot: Some(panel.slot),
+                base_type: window.offers.iter().map(|offer| offer.tier).min(),
+                ..Self::default()
+            })
+    }
+    /// The imbuement in the chosen slot.
+    fn active<'a>(&self, panel: &'a ImbuePanel) -> Option<&'a AppliedImbuement> {
+        let window = panel.window.as_ref()?;
+        let slot = self.slot.filter(|slot| *slot == panel.slot)?;
+        window.applied.iter().find(|applied| applied.slot == slot)
+    }
     fn same_terms(expected: &ImbuePanel, current: &ImbuePanel) -> bool {
         expected.item == current.item
             && expected.slot == current.slot
@@ -307,7 +326,10 @@ fn project(
         || state.panel.as_ref().map(|p| (&p.item, &p.window))
             != panel.as_ref().map(|p| (&p.item, &p.window))
     {
-        state.selection = Selection::default();
+        // `imbuementitem.lua` opens on a slot and on the first level.
+        state.selection = panel
+            .as_ref()
+            .map_or_else(Selection::default, Selection::opened);
     }
     if state
         .selection

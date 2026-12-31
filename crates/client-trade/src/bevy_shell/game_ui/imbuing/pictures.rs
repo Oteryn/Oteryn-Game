@@ -5,12 +5,13 @@ use super::{
 };
 use crate::bevy_shell::local_art::Art;
 
-const EMPTY: LocalPicture = LocalPicture::whole("images/imbuing/imbuing-slot-empty.png", 64, 64);
+pub const EMPTY: LocalPicture =
+    LocalPicture::whole("images/imbuing/imbuing-slot-empty.png", 64, 64);
 const CROSSHAIR: LocalPicture = LocalPicture::whole("cursors/cursor-crosshair.png", 23, 23);
 
 /// The place of an imbuement in the strip: `iconid` of the imported
 /// `imports/canary/imbuements-xml/imbuements.xml`, with one cell for each tier.
-fn imbuement(family: u8, tier: u8) -> Option<LocalPicture> {
+pub fn imbuement(family: u8, tier: u8) -> Option<LocalPicture> {
     let first = match family {
         1 => 1,        // Strike
         3 => 25,       // Lich Shroud

@@ -223,99 +223,104 @@ pub fn build(
             }
         }
 
-        let quality = layout::group(
-            commands,
-            skins,
-            body,
-            if selected_blank_scroll {
-                "selectImbuementPanel"
-            } else {
-                "qualityAndImbuementPanel"
-            },
-            localized("Select Quality and Imbuement", "Wybierz poziom i nasycenie"),
-            161.,
-            [11., 6.],
-        );
-        // The levels stand in a row over the imbuements of the chosen one.
-        commands
-            .entity(quality)
-            .entry::<Node>()
-            .and_modify(|mut node| {
-                node.flex_direction = FlexDirection::Column;
-                node.row_gap = px(4.);
-            });
-        let tiers_row = commands
-            .spawn((
-                Name::new("imbuing.levels"),
-                Node {
-                    height: px(37.),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::Center,
-                    column_gap: px(10.),
-                    ..default()
-                },
-                ChildOf(quality),
-            ))
-            .id();
-        let right = column(commands, quality, 1);
-        commands
-            .entity(right)
-            .entry::<Node>()
-            .and_modify(|mut node| {
-                node.row_gap = px(2.);
-            });
-        let tiers: std::collections::BTreeSet<_> =
-            model.offers.iter().map(|offer| offer.tier).collect();
-        for tier in tiers {
-            button(
+        let active = selection.active(panel);
+        if let Some(active) = active {
+            layout::applied(commands, skins, body, active);
+        } else {
+            let quality = layout::group(
                 commands,
                 skins,
-                tiers_row,
-                control(Kind::BaseType(tier)),
-                (
-                    panel,
-                    &format!(
-                        "{}{}",
-                        if selection.base_type == Some(tier) {
-                            "> "
-                        } else {
-                            ""
-                        },
-                        layout::tier_name(tier)
-                    ),
-                ),
-                !panel.pending,
-            );
-        }
-        for (index, label) in offer_rows(panel, selection.base_type) {
-            let label = format!(
-                "{}{label}",
-                if selection.offer == Some(index) {
-                    "> "
+                body,
+                if selected_blank_scroll {
+                    "selectImbuementPanel"
                 } else {
-                    ""
-                }
+                    "qualityAndImbuementPanel"
+                },
+                localized("Select Quality and Imbuement", "Wybierz poziom i nasycenie"),
+                161.,
+                [11., 6.],
             );
-            let entry = button(
-                commands,
-                skins,
-                right,
-                control(Kind::Offer(index)),
-                (panel, &label),
-                !panel.pending,
-            );
-            if selection.offer == Some(index) {
-                commands
-                    .entity(entry)
-                    .try_insert(BorderColor::all(Color::WHITE));
+            // The levels stand in a row over the imbuements of the chosen one.
+            commands
+                .entity(quality)
+                .entry::<Node>()
+                .and_modify(|mut node| {
+                    node.flex_direction = FlexDirection::Column;
+                    node.row_gap = px(4.);
+                });
+            let tiers_row = commands
+                .spawn((
+                    Name::new("imbuing.levels"),
+                    Node {
+                        height: px(37.),
+                        flex_shrink: 0.,
+                        justify_content: JustifyContent::Center,
+                        column_gap: px(10.),
+                        ..default()
+                    },
+                    ChildOf(quality),
+                ))
+                .id();
+            let right = column(commands, quality, 1);
+            commands
+                .entity(right)
+                .entry::<Node>()
+                .and_modify(|mut node| {
+                    node.row_gap = px(2.);
+                });
+            let tiers: std::collections::BTreeSet<_> =
+                model.offers.iter().map(|offer| offer.tier).collect();
+            for tier in tiers {
+                button(
+                    commands,
+                    skins,
+                    tiers_row,
+                    control(Kind::BaseType(tier)),
+                    (
+                        panel,
+                        &format!(
+                            "{}{}",
+                            if selection.base_type == Some(tier) {
+                                "> "
+                            } else {
+                                ""
+                            },
+                            layout::tier_name(tier)
+                        ),
+                    ),
+                    !panel.pending,
+                );
             }
-        }
-        // One line about the chosen imbuement; the rest of it scrolls and stands in the hint.
-        if selection.offer.is_some() {
-            let summary = costs::summary(panel, selection.offer);
-            let line = column(commands, quality, 9);
-            text(commands, skins, line, &summary);
-            commands.entity(line).try_insert(HoverText(summary));
+            for (index, label) in offer_rows(panel, selection.base_type) {
+                let label = format!(
+                    "{}{label}",
+                    if selection.offer == Some(index) {
+                        "> "
+                    } else {
+                        ""
+                    }
+                );
+                let entry = button(
+                    commands,
+                    skins,
+                    right,
+                    control(Kind::Offer(index)),
+                    (panel, &label),
+                    !panel.pending,
+                );
+                if selection.offer == Some(index) {
+                    commands
+                        .entity(entry)
+                        .try_insert(BorderColor::all(Color::WHITE));
+                }
+            }
+            // One line about the chosen imbuement; the rest of it scrolls and stands in the hint.
+            if selection.offer.is_some() {
+                let summary = costs::summary(panel, selection.offer);
+                let line = column(commands, quality, 9);
+                text(commands, skins, line, &summary);
+                commands.entity(line).try_insert(HoverText(summary));
+            }
         }
 
         let req = layout::group(
@@ -348,8 +353,16 @@ pub fn build(
         let buttons = column(commands, req, if wide { 8 } else { 7 });
         let offer = selection
             .offer
-            .filter(|offer| *offer == panel.offer)
+            .filter(|offer| active.is_none() && *offer == panel.offer)
             .and_then(|offer| model.offers.get(offer));
+        if let Some(active) = active {
+            layout::time_left(
+                commands,
+                skins,
+                requirements,
+                u64::from(active.remaining_ms),
+            );
+        }
         if let Some(offer) = offer
             && let Some(quote) = panel
                 .details
@@ -441,36 +454,38 @@ pub fn build(
                     ChildOf(buttons),
                 ))
                 .id();
-            let apply = layout::action(commands, actions);
-            button(
-                commands,
-                skins,
-                apply,
-                control(Kind::Apply),
-                (
-                    panel,
-                    if selected_blank_scroll {
-                        localized("Inscribe", "Zapisz na zwoju")
-                    } else {
-                        localized("Imbue", "Nasyć")
-                    },
-                ),
-                selection.can_apply(panel),
-            );
-            if let Some(offer) = offer {
-                let hover = shrine_format!("Price: {} gold", "Cena: {} szt. złota", offer.gold);
-                layout::price(commands, skins, apply, u64::from(offer.gold), hover);
-            }
-            if panel.affordability_selected {
-                let protection = layout::action(commands, actions);
+            if active.is_none() {
+                let apply = layout::action(commands, actions);
                 button(
                     commands,
                     skins,
-                    protection,
-                    control(Kind::RequestProtection),
-                    (panel, localized("Request protection", "Poproś o ochronę")),
-                    selection.has_apply_selection(panel) && panel.can_request_protection(),
+                    apply,
+                    control(Kind::Apply),
+                    (
+                        panel,
+                        if selected_blank_scroll {
+                            localized("Inscribe", "Zapisz na zwoju")
+                        } else {
+                            localized("Imbue", "Nasyć")
+                        },
+                    ),
+                    selection.can_apply(panel),
                 );
+                if let Some(offer) = offer {
+                    let hover = shrine_format!("Price: {} gold", "Cena: {} szt. złota", offer.gold);
+                    layout::price(commands, skins, apply, u64::from(offer.gold), hover);
+                }
+                if panel.affordability_selected {
+                    let protection = layout::action(commands, actions);
+                    button(
+                        commands,
+                        skins,
+                        protection,
+                        control(Kind::RequestProtection),
+                        (panel, localized("Request protection", "Poproś o ochronę")),
+                        selection.has_apply_selection(panel) && panel.can_request_protection(),
+                    );
+                }
             }
             let clear = layout::action(commands, actions);
             button(
