@@ -295,6 +295,7 @@ impl SettingsState {
             combat_modes_seen: None,
             room_retry: [None; 8],
             unconfirmed_rooms: [None; 8],
+            room_refused: [false; 8],
             restore_closed_rooms: false,
             restore_guild_channel: false,
             guild_channel_session: None,

@@ -74,6 +74,7 @@ impl SettingsState {
                 mailbox.chat.scope,
             );
             let rooms = mailbox.chat_public.rooms;
+            let refused = mailbox.chat_public.refused_open.take();
             let ready = mailbox.chat.selected
                 && !mailbox.chat_public.pending
                 && mailbox.chat.console.focus.is_none();
@@ -95,6 +96,7 @@ impl SettingsState {
             let tabs = [ChannelTab::Loot, ChannelTab::ServerLog, ChannelTab::Npc];
             if self.chat_mode_seen.is_none() {
                 self.room_retry = [None; 8];
+                self.room_refused = [false; 8];
                 let reconcile_closed = std::mem::take(&mut self.restore_closed_rooms);
                 self.unconfirmed_rooms = self
                     .preferences
@@ -151,6 +153,10 @@ impl SettingsState {
             }
             guild_channel =
                 self.restore_guild_channel || console.channels.contains(&ChannelTab::Guild);
+            // The saved room stays saved, but this session does not ask for it again.
+            for (known, room) in self.room_refused.iter_mut().zip(ChatRoom::ALL) {
+                *known |= refused == Some(room);
+            }
             if ready {
                 for (index, room) in ChatRoom::ALL.into_iter().enumerate() {
                     let Some(desired) = self.unconfirmed_rooms[index] else {
@@ -159,7 +165,8 @@ impl SettingsState {
                     if desired == rooms.contains(room) {
                         self.unconfirmed_rooms[index] = None;
                         self.room_retry[index] = None;
-                    } else if (public || !room.requires_public_channels())
+                    } else if !(desired && self.room_refused[index])
+                        && (public || !room.requires_public_channels())
                         && self.room_retry[index]
                             .is_none_or(|last| last.elapsed() >= std::time::Duration::from_secs(5))
                     {
@@ -259,5 +266,12 @@ impl SettingsState {
                 self.feedback = format!("Chat preset conflicts with a custom binding: {error}")
             }
         }
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl SettingsState {
+    pub(crate) fn forget_room_retries(&mut self) {
+        self.room_retry = [None; 8];
     }
 }

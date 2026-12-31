@@ -510,8 +510,21 @@ impl SettingsState {
     }
 
     #[cfg(bevy_shell)]
-    pub fn submit_screenshot(&mut self, now: Instant, pvp: bool) -> ScreenshotBatch {
+    pub fn submit_screenshot(
+        &mut self,
+        now: Instant,
+        pvp: bool,
+        captured: [Option<u64>; 18],
+    ) -> ScreenshotBatch {
+        let pending = self.pending_screenshot_triggers();
         self.consume_screenshot(now, pvp);
+        // An event that came after the picture was taken still needs its own. Player fights
+        // (3) are counted above.
+        for (i, revision) in pending.into_iter().enumerate() {
+            if i != 3 && revision.is_some() && revision != captured[i] {
+                self.screenshot_runtime.automatic_pending[i] = true;
+            }
+        }
         self.take_screenshot_batch()
     }
 
@@ -531,4 +544,22 @@ impl SettingsState {
         };
         (ScreenshotBatch { directory, frames }, consumed)
     }
+}
+
+#[cfg(all(any(test, feature = "test-support"), bevy_shell))]
+#[test]
+fn an_event_after_the_picture_keeps_its_own_screenshot() {
+    let mut state = SettingsState::new(None);
+    let mut preferences = state.preferences.clone();
+    preferences.screenshots.automatic_disabled = false;
+    preferences.screenshots.on_level = true;
+    preferences.screenshots.on_achievement = true;
+    state.apply(preferences);
+    state.screenshot_runtime.automatic_pending[9] = true;
+    let captured = state.pending_screenshot_triggers();
+    state.screenshot_runtime.automatic_pending[11] = true;
+    let _ = state.submit_screenshot(Instant::now(), false, captured);
+    let pending = state.pending_screenshot_triggers();
+    assert!(pending[9].is_none(), "the level has its picture");
+    assert!(pending[11].is_some(), "the achievement still waits for one");
 }

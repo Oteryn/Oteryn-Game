@@ -94,13 +94,16 @@ impl PlayLink {
     }
     /// The tracker as the character left it at the end of its last session.
     #[cfg(bevy_shell)]
-    pub fn quest_restore_tracker(&self, auto_add: bool, auto_remove: bool) {
+    pub fn quest_restore_tracker(&self, open: bool, auto_add: bool, auto_remove: bool) {
         {
             let mut mailbox = lock(&self.mailbox);
             mailbox.quest.tracker.set_auto_add(auto_add);
             mailbox.quest.tracker.auto_remove = auto_remove;
         }
-        self.open_quest_tracker();
+        // A tracker closed at logout stays closed and keeps its automatic settings.
+        if open {
+            self.open_quest_tracker();
+        }
     }
     /// Whether the tracker is open and its two automatic settings.
     #[cfg(bevy_shell)]

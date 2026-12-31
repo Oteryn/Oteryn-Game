@@ -483,6 +483,43 @@ fn saved_public_channel_survives_a_session_without_its_capability()
 }
 
 #[test]
+fn a_saved_room_refused_for_good_is_not_asked_for_again() -> Result<(), Box<dyn std::error::Error>>
+{
+    use oteryn_session::{ChatDisposition, ChatIntent, ChatOutcome, ChatRoom};
+    let mut settings = crate::play::SettingsState::new(None);
+    let tutor = ChatRoom::ALL
+        .into_iter()
+        .position(|room| room == ChatRoom::Tutor)
+        .ok_or("tutor")?;
+    settings.preferences.console.public_rooms[tutor] = true;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.chat_initialize(true);
+    outbox.chat_public_initialize(true, None);
+    settings.sync_chat_context(&link);
+    let crate::combat_input::PlayCommand::ChatPublic(intent) = commands.try_recv()? else {
+        return Err("no room was asked for".into());
+    };
+    assert_eq!(intent, ChatIntent::OpenRoom(ChatRoom::Tutor));
+    outbox.chat_public_result(
+        &intent,
+        &ChatOutcome {
+            command_id: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            disposition: ChatDisposition::NotAllowed,
+            wait_seconds: 0,
+            result_server_sequence: 1,
+        },
+    );
+    settings.sync_chat_context(&link);
+    // The wait before the next attempt is over.
+    settings.forget_room_retries();
+    settings.sync_chat_context(&link);
+    assert!(commands.try_recv().is_err(), "asked again");
+    assert!(settings.preferences.console.public_rooms[tutor]);
+    Ok(())
+}
+
+#[test]
 fn guild_channel_opens_automatically_on_login_and_can_be_closed()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_client_ui::chat::{ChannelEntry, ChannelTab};

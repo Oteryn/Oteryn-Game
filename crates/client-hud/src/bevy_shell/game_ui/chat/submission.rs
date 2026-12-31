@@ -221,6 +221,29 @@ pub fn finish_history(
         }
     }
 }
+/// Shows the text of an "insert text" key or button in the input, ready to be sent. A chat that
+/// was off opens first; its field takes the text a frame later.
+pub fn insert_text(
+    owner: NonSend<HostOwner>,
+    mut fields: Query<(Entity, &Field, &mut EditableText), Without<InteractionDisabled>>,
+    mut focus: ResMut<InputFocus>,
+) {
+    let Some(play) = &owner.play else {
+        return;
+    };
+    if owner.modal_active() {
+        return;
+    }
+    for (entity, field, mut text) in &mut fields {
+        if *field == Field::Message
+            && let Some(insert) = play.link.take_chat_insert()
+        {
+            set_text(&mut text, &insert);
+            focus.set(entity, FocusCause::Navigated);
+        }
+    }
+}
+
 pub fn install_history(app: &mut App) {
     app.add_systems(PostUpdate, finish_history.after(submission::finish))
         .add_systems(Last, history::save_at_exit);

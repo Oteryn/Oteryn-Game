@@ -80,6 +80,11 @@ impl PlayLink {
         self.open_chat();
         true
     }
+    /// The text that a hotkey or an action button puts into the input for the player to send.
+    pub fn take_chat_insert(&self) -> Option<String> {
+        lock(&self.mailbox).custom_chat_paste.take()
+    }
+
     pub fn open_chat(&self) {
         // Reopening the console refreshes opt-in current levels immediately.
         let display = {

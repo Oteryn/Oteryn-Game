@@ -16,8 +16,14 @@ impl Tracker {
     pub(super) fn poll(&mut self, now: Instant, link: &PlayLink) -> [bool; 2] {
         let mut mailbox = lock(&link.mailbox);
         let credits = &mailbox.cyclopedia_character.kill_credits;
-        if !credits.selected || credits.can_page(Page::Previous) {
+        if !credits.selected {
             *self = Self::default();
+            return [false; 2];
+        }
+        // An older page is no news. What was seen before stays the baseline, so a kill made
+        // while the player reads the history is still new afterwards.
+        if credits.can_page(Page::Previous) {
+            self.waiting = false;
             return [false; 2];
         }
         // A queued query has no reply to observe yet, although nothing is pending.
@@ -135,5 +141,65 @@ fn a_queued_query_keeps_its_reply_as_the_baseline() -> Result<(), Box<dyn std::e
         now += Duration::from_secs(6);
         assert_eq!(tracker.poll(now, &link), fresh);
     }
+    Ok(())
+}
+
+/// A kill made while the player reads an older page still gets its screenshot afterwards.
+#[test]
+fn reading_the_kill_history_loses_no_new_kill() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::cyclopedia_character::kill_credits::encode_reply;
+    let row = |mark: u8| {
+        let mut occurrence = [mark; 16];
+        occurrence[6] = 0x70;
+        occurrence[8] = 0x80;
+        PlayerKillCredit {
+            occurrence,
+            victim: occurrence,
+            at_unix_ms: 1_700_000_000_000 + i64::from(mark) * 1_000,
+            final_blow: true,
+        }
+    };
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.cyclopedia_character_initialize(true);
+    outbox.kill_credits_initialize(true);
+    let mut tracker = Tracker::default();
+    let mut now = Instant::now();
+    let mut answer = |rows: &[PlayerKillCredit]| -> Result<(), Box<dyn std::error::Error>> {
+        outbox.poll_cyclopedia_command(&mut commands)?;
+        outbox.cyclopedia_character_result(&oteryn_session::GatedCommandResult {
+            command_id: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: encode_reply(rows).ok_or("credits")?,
+        });
+        Ok(())
+    };
+    // Two rows make a full page, so an older one exists.
+    lock(&link.mailbox).cyclopedia_character.limit = 2;
+    let page = [row(9), row(8)];
+    assert_eq!(tracker.poll(now, &link), [false; 2]);
+    answer(&page)?;
+    assert_eq!(tracker.poll(now, &link), [false; 2], "the baseline");
+    let ask = |page| {
+        submit(
+            &mut lock(&link.mailbox),
+            &link.commands,
+            Intent::KillCredits(page),
+        )
+    };
+    assert!(ask(Page::Next));
+    answer(&[row(7)])?;
+    now += Duration::from_secs(6);
+    assert_eq!(tracker.poll(now, &link), [false; 2], "an older page");
+    assert!(ask(Page::First));
+    let newer = [row(10), row(9)];
+    answer(&newer)?;
+    let mut fresh = tracker.poll(now, &link);
+    if fresh == [false; 2] {
+        answer(&newer)?;
+        now += Duration::from_secs(6);
+        fresh = tracker.poll(now, &link);
+    }
+    assert_eq!(fresh, [true, false]);
     Ok(())
 }

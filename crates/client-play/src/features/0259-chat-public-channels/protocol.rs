@@ -17,7 +17,10 @@ impl Outbox {
                 .metadata
                 .observe(&lines, receipt_time());
             mailbox.chat.console.judge_arrivals(&own);
-            mailbox.chat.received = mailbox.chat.received.wrapping_add(mailbox.chat.pending_lines);
+            mailbox.chat.received = mailbox
+                .chat
+                .received
+                .wrapping_add(mailbox.chat.pending_lines);
             mailbox.chat.pending_lines = 0;
             mailbox.chat.lines = lines.clone();
             mailbox.chat.console.sync_rooms(rooms);
@@ -39,7 +42,10 @@ impl Outbox {
             .metadata
             .observe(&lines, receipt_time());
         mailbox.chat.console.judge_arrivals(&own);
-        mailbox.chat.received = mailbox.chat.received.wrapping_add(mailbox.chat.pending_lines);
+        mailbox.chat.received = mailbox
+            .chat
+            .received
+            .wrapping_add(mailbox.chat.pending_lines);
         mailbox.chat.pending_lines = 0;
         mailbox.chat.lines = lines.clone();
         mailbox.chat.console.sync_rooms(rooms);
@@ -65,6 +71,17 @@ impl Outbox {
             intent,
             oteryn_session::ChatIntent::OpenRoom(_) | oteryn_session::ChatIntent::CloseRoom(_)
         );
+        if let oteryn_session::ChatIntent::OpenRoom(room) = intent
+            && matches!(
+                outcome.disposition,
+                oteryn_session::ChatDisposition::NotAllowed
+                    | oteryn_session::ChatDisposition::NotInvited
+                    | oteryn_session::ChatDisposition::NoVocation
+                    | oteryn_session::ChatDisposition::LevelTooLow
+            )
+        {
+            mailbox.chat_public.refused_open = Some(*room);
+        }
         if refused && management {
             mailbox.chat.console.focus = None;
             mailbox.chat.feedback = mailbox.chat_public.feedback.clone();

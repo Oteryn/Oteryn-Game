@@ -208,7 +208,10 @@ pub(in crate::bevy_shell) fn observe(
                             Readback::Save(batch, consumed)
                         } else {
                             let pvp = triggers[3].is_some() && triggers[3] == current_triggers[3];
-                            Readback::Save(owner.settings.submit_screenshot(at, pvp), true)
+                            Readback::Save(
+                                owner.settings.submit_screenshot(at, pvp, triggers),
+                                true,
+                            )
                         }
                     }
                 };
