@@ -119,6 +119,8 @@ pub(super) fn skill_caption(label: &'static str) -> &'static str {
         "Shielding" => "Tarcza",
         "Fishing" => "Wędkarstwo",
         "Attack Value" => "Wartość ataku",
+        "Converted Damage" => "Zamienione obrażenia",
+        "Converted Element" => "Żywioł zamiany",
         "Defence Value" => "Wartość obrony",
         "Armor Value" => "Wartość pancerza",
         "Mitigation" => "Redukcja obrażeń",
@@ -129,12 +131,7 @@ pub(super) fn skill_caption(label: &'static str) -> &'static str {
         _ => tr(label),
     }
 }
-fn setup(
-    mut commands: Commands,
-    regions: Res<super::super::GameRegions>,
-    skins: Res<Skins>,
-    #[cfg(feature = "live-ui")] preview: Option<Res<Preview>>,
-) {
+fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins: Res<Skins>) {
     let mut font = source::font(skins.font.clone(), false);
     font.font_size = bevy::text::FontSize::Px(11.);
     font.font_smoothing = bevy::text::FontSmoothing::AntiAliased;
@@ -213,6 +210,7 @@ fn setup(
         "Speed",
         "Food",
         "Stamina",
+        "Offline Training",
     ]
     .into_iter()
     .enumerate()
@@ -224,11 +222,6 @@ fn setup(
         let value = commands
             .spawn((ResourceValue(index), source::text("", font.clone())))
             .id();
-        if index == 0 {
-            commands
-                .entity(value)
-                .try_insert(TextColor(Color::srgb_u8(91, 217, 93)));
-        }
         let container = commands
             .spawn((
                 ResourceRow(index),
@@ -241,42 +234,30 @@ fn setup(
             .id();
         populate_line(&mut commands, line, label, value);
         commands.entity(container).add_child(line);
-        if index == 8 {
+        let bar = match index {
+            8 => Some(SkillsBar::Stamina),
+            OFFLINE => Some(SkillsBar::OfflineTraining),
+            _ => None,
+        };
+        if let Some(bar) = bar {
             let (track, fill) = progress(&mut commands);
-            commands
-                .entity(fill)
-                .try_insert((StaminaFill, BackgroundColor(stamina_colour(42 * 60))));
-            commands
-                .entity(track)
-                .try_insert(HeadTrack(SkillsBar::Stamina));
+            if bar == SkillsBar::Stamina {
+                commands
+                    .entity(fill)
+                    .try_insert((StaminaFill, BackgroundColor(stamina_colour(42 * 60, true))));
+            } else {
+                commands
+                    .entity(fill)
+                    .try_insert((OfflineFill, BackgroundColor(Color::srgb_u8(198, 40, 35))));
+            }
+            commands.entity(track).try_insert(HeadTrack(bar));
+            // The pointer on the row reads its own tooltip.
             commands
                 .entity(container)
-                .try_insert(HeadRow(SkillsBar::Stamina))
+                .try_insert((HeadRow(bar), Hovered::default()))
                 .add_child(track);
         }
         commands.entity(header).add_child(container);
-    }
-    #[cfg(feature = "live-ui")]
-    if preview.is_some() {
-        let line = row_line(&mut commands);
-        let caption = commands
-            .spawn(source::text(
-                skill_caption("Offline Training"),
-                font.clone(),
-            ))
-            .id();
-        let value = commands.spawn(source::text("12:00", font.clone())).id();
-        populate_line(&mut commands, line, caption, value);
-        let (track, fill) = progress(&mut commands);
-        commands.entity(fill).try_insert((
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(198, 40, 35)),
-        ));
-        commands.entity(header).add_children(&[line, track]);
     }
     commands.entity(root).add_child(header);
     for index in 0..8 {
@@ -638,6 +619,13 @@ pub struct ResourceRow(pub usize);
 pub struct ResourceValue(pub usize);
 #[derive(Component)]
 pub struct StaminaFill;
+#[derive(Component)]
+struct OfflineFill;
+
+/// The offline training row follows the nine of `skill_resource_values`.
+const OFFLINE: usize = 9;
+/// `onOfflineTrainingChange` of skills.lua: a full bar is twelve hours.
+const OFFLINE_FULL: i64 = 12 * 60;
 
 pub fn resource_text(index: usize, value: i64) -> String {
     match index {
@@ -646,9 +634,18 @@ pub fn resource_text(index: usize, value: i64) -> String {
         7 if value == -1 => skill_caption("Unlimited").into(),
         7 => {
             let seconds = (value.max(0) + 999) / 1000;
-            format!("{}:{:02}", seconds / 60, seconds % 60)
+            if seconds >= 3600 {
+                format!(
+                    "{}:{:02}:{:02}",
+                    seconds / 3600,
+                    seconds % 3600 / 60,
+                    seconds % 60
+                )
+            } else {
+                format!("{}:{:02}", seconds / 60, seconds % 60)
+            }
         }
-        8 => format!("{}:{:02}", value / 60, value % 60),
+        8 | OFFLINE => format!("{}:{:02}", value / 60, value % 60),
         _ => value.to_string(),
     }
 }
@@ -656,18 +653,31 @@ pub fn resource_text(index: usize, value: i64) -> String {
 /// The red of `checkAlert` in modules/game_skills/skills.lua.
 const ALERT: Color = Color::srgb_u8(178, 34, 34);
 
-/// The bands of onStaminaChange in modules/game_skills/skills.lua of the reference client.
-fn stamina_colour(minutes: i64) -> Color {
+/// The colours of updateExperienceRate in modules/game_skills/skills.lua, for a rate in
+/// hundredths of a percent.
+fn rate_colour(rate: i64) -> Color {
+    match rate {
+        ..=0 => Color::srgb_u8(0xff, 0x4a, 0x4a),
+        1..10_000 => Color::srgb_u8(0xff, 0x94, 0x29),
+        10_000 => Color::WHITE,
+        _ => Color::srgb_u8(0, 0xcc, 0),
+    }
+}
+
+/// The bands of onStaminaChange in modules/game_skills/skills.lua of the reference client. Here
+/// the bonus of a Premium account starts above 39 hours, and only that account has the full green.
+fn stamina_colour(minutes: i64, premium: bool) -> Color {
     match minutes {
-        2401.. => Color::srgb_u8(48, 170, 54),
-        841..=2400 => Color::srgb_u8(255, 140, 0),
+        2341.. if premium => Color::srgb_u8(48, 170, 54),
+        2341.. => Color::srgb_u8(0x89, 0xf0, 0x13),
+        841..=2340 => Color::srgb_u8(255, 140, 0),
         1..=840 => Color::srgb_u8(255, 0, 0),
         _ => Color::BLACK,
     }
 }
 
-/// The values shown last and which rows were visible.
-type ShownResources = ([Option<i64>; 9], [bool; 9]);
+/// The values shown last, their alerts and whether the stamina gives the Premium bonus.
+type ShownResources = ([Option<i64>; 10], [bool; 9], bool);
 
 fn resources(
     owner: NonSend<HostOwner>,
@@ -675,27 +685,38 @@ fn resources(
     mut last: Local<Option<ShownResources>>,
     mut rows: Query<(&ResourceRow, &mut Node)>,
     mut values: Query<(&ResourceValue, &mut Text, &mut TextColor)>,
-    mut stamina: Query<&mut Node, (With<StaminaFill>, Without<ResourceRow>)>,
+    mut fills: Query<
+        (&mut Node, Has<StaminaFill>),
+        (
+            Or<(With<StaminaFill>, With<OfflineFill>)>,
+            Without<ResourceRow>,
+        ),
+    >,
     mut stamina_tint: Query<&mut BackgroundColor, With<StaminaFill>>,
 ) {
     let Some(play) = &owner.play else {
         *last = None;
         return;
     };
+    let live = || {
+        (
+            play.link.skill_resource_values(),
+            play.link.offline_training_minutes().map(i64::from),
+        )
+    };
     #[cfg(feature = "live-ui")]
-    let mut next = if preview.is_some() {
-        preview_resources()
+    let (values, offline) = if preview.is_some() {
+        (preview_resources(), Some(OFFLINE_FULL))
     } else {
-        play.link.skill_resource_values()
+        live()
     };
     #[cfg(not(feature = "live-ui"))]
-    let mut next = play.link.skill_resource_values();
-    if !owner.settings.preferences.resource_hud.values {
-        next[2] = None;
-        next[3] = None;
-    }
+    let (values, offline) = live();
+    let next: [Option<i64>; 10] =
+        std::array::from_fn(|index| values.get(index).copied().unwrap_or(offline));
     let alerts = play.link.skill_resource_alerts();
-    if *last == Some((next, alerts)) {
+    let premium = play.link.own_stamina_rate() == Some(150);
+    if *last == Some((next, alerts, premium)) {
         return;
     }
     for (row, mut node) in &mut rows {
@@ -709,32 +730,34 @@ fn resources(
         }
     }
     for (row, mut text, mut tint) in &mut values {
-        if last.is_none_or(|(old, _)| old[row.0] != next[row.0]) {
+        if last.is_none_or(|(old, ..)| old[row.0] != next[row.0]) {
             text.0 = next[row.0]
                 .map(|value| resource_text(row.0, value))
                 .unwrap_or_default();
         }
-        // The XP gain rate keeps its own colour.
-        if row.0 != 0 {
-            tint.set_if_neq(TextColor(if alerts[row.0] {
-                ALERT
-            } else {
-                source::TEXT_COLOR
-            }));
+        tint.set_if_neq(TextColor(match (row.0, next[0]) {
+            (0, Some(rate)) => rate_colour(rate),
+            _ if alerts.get(row.0) == Some(&true) => ALERT,
+            _ => source::TEXT_COLOR,
+        }));
+    }
+    for (mut node, stamina) in &mut fills {
+        let (minutes, full) = if stamina {
+            (next[8], 42 * 60)
+        } else {
+            (next[OFFLINE], OFFLINE_FULL)
+        };
+        let width = percent(100. * minutes.unwrap_or(0).clamp(0, full) as f32 / full as f32);
+        if node.width != width {
+            node.width = width;
         }
     }
     if let Some(minutes) = next[8] {
-        let width = percent(100. * minutes.clamp(0, 42 * 60) as f32 / 2520.);
-        for mut node in &mut stamina {
-            if node.width != width {
-                node.width = width;
-            }
-        }
         for mut tint in &mut stamina_tint {
-            tint.set_if_neq(BackgroundColor(stamina_colour(minutes)));
+            tint.set_if_neq(BackgroundColor(stamina_colour(minutes, premium)));
         }
     }
-    *last = Some((next, alerts));
+    *last = Some((next, alerts, premium));
 }
 
 fn modifier_tint(base: u32, current: Option<u32>) -> Color {
@@ -752,4 +775,18 @@ fn skill_modifier_tint_distinguishes_zero_from_missing() {
     assert_eq!(modifier_tint(10, Some(10)), source::TEXT_COLOR);
     assert_ne!(modifier_tint(10, Some(0)), modifier_tint(10, Some(8)));
     assert_ne!(modifier_tint(10, Some(11)), modifier_tint(10, Some(8)));
+}
+
+#[test]
+fn a_reduced_experience_rate_is_not_green() {
+    assert_eq!(rate_colour(0), Color::srgb_u8(0xff, 0x4a, 0x4a));
+    assert_eq!(rate_colour(5_000), Color::srgb_u8(0xff, 0x94, 0x29));
+    assert_eq!(rate_colour(10_000), Color::WHITE);
+    assert_eq!(rate_colour(10_001), Color::srgb_u8(0, 0xcc, 0));
+}
+
+#[test]
+fn only_a_premium_stamina_bonus_has_the_full_green() {
+    assert_ne!(stamina_colour(2341, true), stamina_colour(2341, false));
+    assert_eq!(stamina_colour(2340, true), stamina_colour(841, false));
 }

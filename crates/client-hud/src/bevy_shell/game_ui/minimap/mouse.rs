@@ -105,7 +105,7 @@ pub fn scroll(
     if image.0 != owner.generation() {
         return;
     }
-    let Some(play) = &mut owner.play else {
+    let Some(play) = &owner.play else {
         return;
     };
     if play.view.gameplay_input_blocked(&play.link) {
@@ -121,7 +121,7 @@ pub fn scroll(
         (false, true) => Nav::ZoomIn,
         (false, false) => Nav::ZoomOut,
     };
-    let _ = play.view.navigate_minimap(action);
+    super::apply_navigation(&mut owner, action);
     event.propagate(false);
 }
 pub(super) fn was_dragged(state: &mut DragState) -> bool {

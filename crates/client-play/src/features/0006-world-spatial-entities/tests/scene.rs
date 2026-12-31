@@ -457,6 +457,22 @@ fn forge_creature_appearance() -> Result<VisibleAppearance, BatchError> {
 }
 
 #[test]
+fn the_name_of_an_npc_is_light_blue() -> Result<(), BatchError> {
+    let tile = TileCoord::new(100, 200);
+    let mut scene =
+        Scene::centered_on(Arc::new(World::builtin()?), None, tile, StepDir::South, &[])?;
+    scene.set_name_options(true, true);
+    let mut entry = forge_creature_appearance()?;
+    entry.forge_stacks = None;
+    entry.entity.kind = oteryn_session::EntityKind::Npc;
+    scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
+    let blue = scene.cache.text("Rat", [0x66, 0xcc, 0xff], [0; 3]);
+    assert_eq!(scene.names[0].1, blue);
+    assert_ne!(blue, scene.cache.name("Rat", 100));
+    Ok(())
+}
+
+#[test]
 fn nx8_influenced_and_fiendish_markers_follow_creature_presentation() -> Result<(), BatchError> {
     let tile = TileCoord::new(100, 200);
     let mut scene =

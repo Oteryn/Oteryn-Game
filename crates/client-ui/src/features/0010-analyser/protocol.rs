@@ -184,7 +184,7 @@ fn apply_facts(
                 panel.impact_high[0] = panel.impact_high[0].max(value);
                 panel.damage = panel.damage.saturating_add(value);
                 panel.damage_chart.add(seconds, value);
-                panel.recent[0].add(seconds, value);
+                panel.recent[0].measure(seconds, value, 10);
                 let total = panel.impact_types.entry(element.wire()).or_default();
                 *total = total.saturating_add(value);
             }
@@ -193,7 +193,7 @@ fn apply_facts(
                 panel.impact_high[1] = panel.impact_high[1].max(value);
                 panel.healing = panel.healing.saturating_add(value);
                 panel.healing_chart.add(seconds, value);
-                panel.recent[1].add(seconds, value);
+                panel.recent[1].measure(seconds, value, 10);
             }
             AnalyserFact::DamageInput {
                 value,
@@ -204,7 +204,7 @@ fn apply_facts(
                 let value = u64::from(value.get());
                 panel.received = panel.received.saturating_add(value);
                 panel.received_chart.add(seconds, value);
-                panel.recent[2].add(seconds, value);
+                panel.recent[2].measure(seconds, value, 3);
                 let total = panel.input_types.entry(element.wire()).or_default();
                 *total = total.saturating_add(value);
                 let key = match source {
@@ -288,7 +288,7 @@ pub fn recover(panel: &mut Panel) {
         tracked_loot_receipts: panel.tracked_loot_receipts,
         pending_drop_alerts: std::mem::take(&mut panel.pending_drop_alerts),
         feedback: Some(tr!(
-            "Server state replaced; a fresh measurement interval and item settings were started"
+            "Server state replaced; a fresh measurement interval was started"
         )),
         ..preferences
     };

@@ -1,6 +1,7 @@
 //! The analyser settings that a character gets back at the next login.
 use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_ui::analyser::{
+    PriceSource,
     display::{Rate, Section},
     tracking::MAX_TRACKED,
 };
@@ -19,7 +20,14 @@ struct Remembered {
     /// The items tracked by hand; automatic ones belong to one hunt.
     tracked: BTreeSet<u32>,
     only_tracked: bool,
+    /// The chosen source of each loot price, and its last price.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    loot_prices: BTreeMap<u32, (String, Option<u64>)>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    supply_prices: BTreeMap<u32, u64>,
 }
+
+const SOURCES: [PriceSource; 3] = [PriceSource::Merchant, PriceSource::Market, PriceSource::Own];
 
 impl PlayLink {
     /// `None` until the server has opened the analysers.
@@ -50,6 +58,15 @@ impl PlayLink {
                 .copied()
                 .collect(),
             only_tracked: panel.loot_only_tracked,
+            loot_prices: panel
+                .loot_sources
+                .iter()
+                .map(|(item, source)| {
+                    let price = panel.loot_prices.get(item).copied();
+                    (*item, (format!("{source:?}"), price))
+                })
+                .collect(),
+            supply_prices: panel.supply_prices.clone(),
         };
         serde_json::to_value(settings).ok()
     }
@@ -84,5 +101,19 @@ impl PlayLink {
                 .filter(|item| *item != 0)
                 .take(MAX_TRACKED),
         );
+        let prices = std::sync::Arc::make_mut(&mut panel.loot_prices);
+        for (item, (name, price)) in saved.loot_prices {
+            let source = SOURCES
+                .into_iter()
+                .find(|source| format!("{source:?}") == name);
+            let Some(source) = source.filter(|_| item != 0) else {
+                continue;
+            };
+            panel.loot_sources.insert(item, source);
+            if let Some(price) = price {
+                prices.insert(item, price);
+            }
+        }
+        panel.supply_prices.extend(saved.supply_prices);
     }
 }

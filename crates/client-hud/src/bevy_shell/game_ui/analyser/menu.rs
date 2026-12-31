@@ -42,7 +42,7 @@ fn section_caption(section: Section) -> &'static str {
         Section::SupplyGraph => ("Supply Per Hour Graph", "Wykres kosztów na godzinę"),
         Section::XpGauge => ("XP Per Hour Gauge", "Wskaźnik PD na godzinę"),
         Section::XpGraph => ("XP Per Hour Graph", "Wykres PD na godzinę"),
-        Section::RawXp => ("Show Raw XP", "Pokaż PD bez premii"),
+        Section::RawXp | Section::HuntingRawXp => ("Show Raw XP", "Pokaż PD bez premii"),
     };
     caption(en, pl)
 }
@@ -90,6 +90,7 @@ fn rows(tool: Tool, panel: &Panel, expanded: bool, leads: bool) -> Vec<(Item, Op
                 "Zacznij nową sesję",
                 Action::Reset,
             )],
+            vec![check(Section::HuntingRawXp)],
             vec![
                 copy(),
                 config("Save to File", "Zapisz do pliku", ConfigKind::Export(false)),

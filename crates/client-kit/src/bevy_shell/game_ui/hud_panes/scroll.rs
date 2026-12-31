@@ -20,8 +20,8 @@ pub struct Step {
 
 /// `bindAutoPress` of OTClient's scrollbar arrows: one step at the press, the next one after
 /// 250 ms and then one every 30 ms until the release.
-const FIRST_REPEAT: Duration = Duration::from_millis(250);
-const NEXT_REPEAT: Duration = Duration::from_millis(30);
+pub const FIRST_REPEAT: Duration = Duration::from_millis(250);
+pub const NEXT_REPEAT: Duration = Duration::from_millis(30);
 
 pub fn spawn(commands: &mut Commands, outer: Entity, widget: Option<Widget>, target: Entity) {
     // Report rails are inside the content wrapper, below the header and navigation.

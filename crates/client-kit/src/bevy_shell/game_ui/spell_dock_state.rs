@@ -140,6 +140,8 @@ pub struct Browser {
     pub selection: Option<u32>,
     pub start: usize,
     pub last: Option<Instant>,
+    /// When a held arrow key moves the choice again.
+    pub arrow: Option<Instant>,
     pub drawn: Option<Snapshot>,
     pub details: BTreeMap<u32, DetailedSpell>,
     pub next: u16,

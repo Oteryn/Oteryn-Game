@@ -78,7 +78,14 @@ fn activate(
         Action::More => {
             if let Some(play) = owner.play.as_ref() {
                 ask_vocation(&play.link);
-                dock.expanded = Some(Browser::new(dock.level_only, &dock.search, dock.index));
+                let mut browser = Browser::new(dock.level_only, &dock.search, dock.index);
+                // The expanded list has its own order, so it starts at the spell, not at its place.
+                browser.selection = dock
+                    .painted
+                    .as_ref()
+                    .and_then(|card| card.rows.get(dock.index))
+                    .map(|row| row.0);
+                dock.expanded = Some(browser);
             }
         }
         Action::Journal => {
@@ -630,11 +637,7 @@ fn project(
             .visible_entries()
             .find(|(_, d)| d.spell.cast_index == entry.cast_index)
         {
-            let vocations = (0..11)
-                .filter(|i| details.vocations & (1 << i) != 0)
-                .map(|i| spell_term(SPELLBOOK_VOCATIONS[i + 1]))
-                .collect::<Vec<_>>()
-                .join(", ");
+            let vocations = full::vocations(details.vocations);
             if !vocations.is_empty() {
                 row.detail("Vocation", vocations);
             }

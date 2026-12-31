@@ -62,6 +62,7 @@ pub(super) struct MailboxState {
         oteryn_client_ui::cyclopedia_character::OwnStatisticsRefusal,
     )>,
     stamina: Option<u16>,
+    offline_training: Option<u16>,
     skills_speed: Option<u16>,
     level: Option<u32>,
     vocation: Option<u8>,
@@ -91,6 +92,7 @@ impl MailboxState {
                 .or(self.replay),
             joined_refusal: self.joined_refusal,
             stamina: self.stamina,
+            offline_training: self.offline_training,
             level: self.level,
             vocation: self.vocation,
             ..Self::default()
@@ -147,6 +149,9 @@ pub(super) struct ViewState {
     taints: Option<oteryn_client_runtime::boss_encounter::Taints>,
     #[cfg(bevy_shell)]
     pub(super) monk: bool,
+    /// What is left of the mana shield and its size, the highest amount seen.
+    #[cfg(bevy_shell)]
+    pub(super) mana_shield: [u32; 2],
 }
 
 pub(super) fn stamina_command() -> oteryn_client_runtime::raw_feature::FeatureCommand {
@@ -265,6 +270,7 @@ fn send_stamina(
     let request_id = statistics.begin_request();
     if commands.send(PlayCommand::HudStamina(request_id)).is_err() {
         mailbox.hud_resource.stamina = None;
+        mailbox.hud_resource.offline_training = None;
         mailbox.hud_resource.skills_speed = None;
         return false;
     }
@@ -350,6 +356,9 @@ impl Outbox {
                 .and_then(|(stats, vocation)| {
                     skills_stats::confirmed_speed(&result.payload, *stats, vocation.is_some())
                 });
+        mailbox.hud_resource.offline_training = decoded
+            .as_ref()
+            .map(|(stats, _)| stats.offline_training_minutes);
         mailbox.hud_resource.stamina = decoded.map(|(stats, _)| stats.stamina_minutes);
     }
 }
@@ -386,6 +395,9 @@ impl PlayView {
                 .0
                 .and_then(oteryn_client_ui::cyclopedia_character::vocation_title);
             self.resource_hud.monk = matches!(title, Some("Monk" | "Exalted Monk"));
+            let left = link.actor_live_state().shield_capacity().unwrap_or(0);
+            let [_, size] = self.resource_hud.mana_shield;
+            self.resource_hud.mana_shield = [left, if left == 0 { 0 } else { size.max(left) }];
         }
         if !self.resource_hud.active {
             return;

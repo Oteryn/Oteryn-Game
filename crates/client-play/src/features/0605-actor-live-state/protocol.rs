@@ -488,4 +488,9 @@ impl crate::play::Outbox {
         mailbox.actor_live_state.selected = true;
         mailbox.actor_live_state.follow = Some(Ok(Some(target)));
     }
+
+    /// The server's mana shield read answered `left`.
+    pub fn bevy_mana_shield(&self, left: u32) {
+        lock(&self.0).actor_live_state.shield = Some(Ok(left));
+    }
 }

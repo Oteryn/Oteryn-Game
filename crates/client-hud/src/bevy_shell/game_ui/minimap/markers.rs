@@ -61,18 +61,30 @@ impl Editor {
         }
     }
 }
-/// Escape closes the front mark window as its Cancel does.
+/// Escape closes the front mark window as its Cancel does; Enter in the text saves the mark.
 fn keyboard(
     mut keys: MessageReader<KeyboardInput>,
     guard: super::super::modal::ModalGuard,
+    focus: Res<InputFocus>,
+    fields: Query<(), With<Field>>,
     mut editor: ResMut<Editor>,
 ) {
-    let escape = keys.read().any(|key| {
-        key.key_code == KeyCode::Escape && key.state == ButtonState::Pressed && !key.repeat
-    });
-    if escape && editor.root.is_some_and(|(_, root)| guard.allows(root)) {
+    let (mut escape, mut enter) = (false, false);
+    for key in keys
+        .read()
+        .filter(|key| key.state == ButtonState::Pressed && !key.repeat)
+    {
+        escape |= key.key_code == KeyCode::Escape;
+        enter |= matches!(key.key_code, KeyCode::Enter | KeyCode::NumpadEnter);
+    }
+    if !(escape || enter) || !editor.root.is_some_and(|(_, root)| guard.allows(root)) {
+        return;
+    }
+    if escape {
         editor.at = None;
         editor.pending = None;
+    } else if let Some(field) = focus.get().filter(|entity| fields.contains(*entity)) {
+        editor.pending = Some(field);
     }
 }
 fn project(

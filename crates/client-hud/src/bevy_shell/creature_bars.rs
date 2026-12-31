@@ -182,6 +182,14 @@ fn project(
             let Some(vitals) = vitals else {
                 continue;
             };
+            if let Some(left) = own.mana_shield {
+                let fill = gauge * left;
+                push(
+                    [0., width],
+                    false,
+                    &[([1., fill], Color::srgb_u8(128, 0, 128))],
+                );
+            }
             if own.mana {
                 let fill = gauge * vitals.mana.min(vitals.max_mana) as f32 / vitals.max_mana as f32;
                 push(

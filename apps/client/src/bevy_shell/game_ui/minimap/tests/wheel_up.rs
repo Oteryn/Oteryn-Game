@@ -77,3 +77,26 @@ fn the_wheel_zooms_close_enough_to_see_single_tiles() -> TestResult {
     }
     Ok(())
 }
+
+/// `uiminimap.lua:save` and `load`: the map opens at the zoom of the last session.
+#[test]
+fn the_zoom_is_the_same_after_the_next_login() -> TestResult {
+    let mut app = fixture()?;
+    activate(&mut app, "Zoom out")?;
+    activate(&mut app, "Zoom out")?;
+    assert_eq!(camera(&app)?.3, 4);
+    app.world_mut().non_send_mut::<HostOwner>().play = None;
+    app.update();
+    let view = PlayView::new(oteryn_renderer::TileCoord::new(100, 200), 7, &[])?;
+    assert_eq!(view.minimap_camera().3, 1);
+    app.world_mut().non_send_mut::<HostOwner>().play = Some(ActivePlay {
+        view,
+        link: play_channel().0,
+    });
+    app.update();
+    assert_eq!(camera(&app)?.3, 4);
+    wheel_up(&mut app)?;
+    let owner = app.world().non_send::<HostOwner>();
+    assert_eq!(owner.settings.preferences.minimap_zoom, 2);
+    Ok(())
+}

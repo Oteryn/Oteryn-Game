@@ -515,7 +515,7 @@ pub(super) fn input_text(panel: &Panel, seconds: u64) -> String {
     }
     if panel.display.visible(Section::InputTypes) {
         text.push_str(tr!("\r\nDamage types"));
-        for (element, value) in &panel.input_types {
+        for (element, value) in largest_first(&panel.input_types) {
             let _ = write!(
                 text,
                 "\r\n{}: {value} {}",
@@ -528,16 +528,26 @@ pub(super) fn input_text(panel: &Panel, seconds: u64) -> String {
         return text;
     }
     text.push_str(tr!("\r\nSources"));
-    for ((kind, race), value) in &panel.input_sources {
+    for ((kind, race), value) in largest_first(&panel.input_sources) {
         let name = match (kind, race) {
             (1, 0) => tr!("Creature (race unavailable)").into(),
-            (1, race) => lfmt!("Creature race #{race}", race = race),
+            (1, race) => panel
+                .drop_race_names
+                .get(race)
+                .cloned()
+                .unwrap_or_else(|| lfmt!("Creature race #{race}", race = race)),
             (2, _) => tr!("Player").into(),
             _ => tr!("Unattributed").into(),
         };
         let _ = write!(text, "\r\n{name}: {value} {}", gauge(*value, total));
     }
     text
+}
+
+fn largest_first<K>(amounts: &std::collections::BTreeMap<K, u64>) -> Vec<(&K, &u64)> {
+    let mut rows: Vec<_> = amounts.iter().collect();
+    rows.sort_by_key(|(_, amount)| std::cmp::Reverse(**amount));
+    rows
 }
 
 /// A report independent of which analyser tab is currently selected.
@@ -576,6 +586,8 @@ pub fn session_text_at(panel: &Panel, seconds: u64) -> String {
     for (race, count) in &panel.kills_by_race {
         if *race == 0 {
             let _ = lwrite!(text, "\r\nRace unavailable: {count}", count = count);
+        } else if let Some(name) = panel.drop_race_names.get(race) {
+            let _ = write!(text, "\r\n{name}: {count}");
         } else {
             let _ = lwrite!(
                 text,

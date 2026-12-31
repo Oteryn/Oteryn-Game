@@ -114,6 +114,9 @@ impl Panel {
             auto_track_value: self.auto_track_value,
             loot_tracked: tracked,
             loot_only_tracked: self.loot_only_tracked,
+            loot_sources: std::mem::take(&mut self.loot_sources),
+            loot_prices: std::mem::take(&mut self.loot_prices),
+            supply_prices: std::mem::take(&mut self.supply_prices),
             ..Self::default()
         }
     }

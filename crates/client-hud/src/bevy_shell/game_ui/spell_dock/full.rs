@@ -2,6 +2,7 @@
 //! premium and profession metadata only. Casting stays in the journal.
 use super::*;
 use crate::bevy_shell::game_ui::{
+    hud_panes::scroll::{FIRST_REPEAT, NEXT_REPEAT},
     parts::scrollbar,
     spell_dock_state::{Snapshot, family},
 };
@@ -24,6 +25,16 @@ pub enum Choice {
     Available,
     Clear,
     Retry,
+}
+/// The vocations that learn a spell. As in OTClient's `updateSpellInformation`, a promoted one is
+/// named only when its base vocation does not learn it.
+pub(super) fn vocations(bits: u16) -> String {
+    let learns = |id: u8| bits & (1 << (id - 1)) != 0;
+    (1..=11u8)
+        .filter(|id| learns(*id) && (family(*id) == *id || !learns(family(*id))))
+        .map(|id| spell_term(SPELLBOOK_VOCATIONS[usize::from(id)]))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 /// Whether this vocation learns a spell of these vocations; an unknown one hides nothing.
 pub(super) fn learnable(vocations: u16, own: Option<u8>) -> bool {
@@ -88,6 +99,29 @@ fn affordable(e: &SpellCatalogEntry, vitals: Option<&oteryn_session::ActorVitals
         u64::from(e.mana)
     };
     u64::from(v.mana) >= mana && v.soul >= e.soul
+}
+
+/// The arrow key to follow now: at its press and again and again while it is held down.
+fn arrow(keys: &ButtonInput<KeyCode>, next: &mut Option<Instant>, now: Instant) -> Option<bool> {
+    let key = match (
+        keys.pressed(KeyCode::ArrowUp),
+        keys.pressed(KeyCode::ArrowDown),
+    ) {
+        (true, false) => KeyCode::ArrowUp,
+        (false, true) => KeyCode::ArrowDown,
+        _ => {
+            *next = None;
+            return None;
+        }
+    };
+    if keys.just_pressed(key) {
+        *next = Some(now + FIRST_REPEAT);
+    } else if next.is_some_and(|at| at <= now) {
+        *next = Some(now + NEXT_REPEAT);
+    } else {
+        return None;
+    }
+    Some(key == KeyCode::ArrowDown)
 }
 
 fn step(b: &mut Browser, down: bool) {
@@ -172,7 +206,7 @@ fn snapshot(b: &mut Browser, link: &crate::play::PlayLink) -> Snapshot {
     if rows.is_empty() {
         rows.extend(b.details.values().map(|d| &d.spell));
     }
-    rows.sort_by(|a, b| (a.level, &a.name).cmp(&(b.level, &b.name)));
+    rows.sort_by(|a, b| a.name.cmp(&b.name));
     let detail = |e: &SpellCatalogEntry| {
         b.details
             .get(&e.cast_index)
@@ -202,7 +236,7 @@ fn snapshot(b: &mut Browser, link: &crate::play::PlayLink) -> Snapshot {
         .position(|e| Some(e.cast_index) == b.selection)
         .unwrap_or_else(|| b.start.min(rows.len().saturating_sub(1)));
     if let Some(e) = rows.get(selected) {
-        if b.selection.is_none() {
+        if b.selection.is_none() || b.drawn.is_none() {
             b.scroll = selected.saturating_sub(2) as f32 * 36.;
         }
         b.selection = Some(e.cast_index);
@@ -210,14 +244,7 @@ fn snapshot(b: &mut Browser, link: &crate::play::PlayLink) -> Snapshot {
         let mut shown = card(e);
         let bits = mask(e);
         if bits != 0 {
-            shown.detail(
-                "Vocation",
-                (0..11)
-                    .filter(|i| bits & (1 << i) != 0)
-                    .map(|i| spell_term(SPELLBOOK_VOCATIONS[i + 1]))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            );
+            shown.detail("Vocation", vocations(bits));
         }
         if let Some(d) = detail(e) {
             shown.detail(
@@ -287,14 +314,7 @@ pub(super) fn project(
         let k = keys
             .as_deref()
             .filter(|k| crate::bevy_shell::input::plain_keys(Some(*k)))?;
-        match (
-            k.just_pressed(KeyCode::ArrowUp),
-            k.just_pressed(KeyCode::ArrowDown),
-        ) {
-            (true, false) => Some(false),
-            (false, true) => Some(true),
-            _ => None,
-        }
+        arrow(k, &mut b.arrow, Instant::now())
     });
     if movement.is_none()
         && b.last
@@ -725,21 +745,33 @@ fn render(
         57,
     );
     label(c, s, footer, &format!("{}:", tr("Filters")));
-    for (choice, title, enabled, checked) in [
+    for (choice, title, hint, enabled, checked) in [
         (
             Choice::Level,
             tr("Level"),
+            if polish {
+                "Ukryj czary wyższych poziomów"
+            } else {
+                "Hide spells for higher exp. levels"
+            },
             snap.level.is_some() || f.level,
             f.level,
         ),
         (
             Choice::Mine,
             tr("Vocation"),
+            if polish {
+                "Ukryj czary innych profesji"
+            } else {
+                "Hide spells for other vocations"
+            },
             snap.vocation.is_some() || f.mine,
             f.mine,
         ),
     ] {
         let id = button(c, s, footer, title, Action::Expanded(choice), 64., 20.);
+        c.entity(id)
+            .try_insert(crate::bevy_shell::hints::Hint(hint.into()));
         if checked {
             c.entity(id).try_insert(bevy::ui::Checked);
         }

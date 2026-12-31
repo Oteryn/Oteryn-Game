@@ -41,10 +41,11 @@ const TRANSCENDENCE: &str = "During combat, this is the chance to trigger Transc
 const AMPLIFICATION: &str = "Effects of tiered items are amplified by this value.";
 
 /// The rows of modules/game_skills/skills.otui in their order, with the tooltips of skills.lua.
-const LINES: [(CombatStat, &str, &str); 25] = [
+const LINES: [(CombatStat, &str, &str); 26] = [
     (CombatStat::FlatDamageHealing, "Damage/Healing", FLAT),
     (CombatStat::AttackTotal, "Attack Value", ATTACK),
     (CombatStat::ConvertedDamage, "Converted Damage", ""),
+    (CombatStat::ConvertedElement, "Converted Element", ""),
     (CombatStat::LifeLeech, "Life Leech", LIFE_LEECH),
     (CombatStat::ManaLeech, "Mana Leech", MANA_LEECH),
     (CombatStat::CriticalChance, "Critical Chance", CRITICAL),
@@ -78,7 +79,12 @@ fn combat_lines(stats: &CombatStats) -> Vec<CombatLine> {
         .filter(|(key, ..)| keys.contains(key))
         .filter_map(|&(key, label, hint)| {
             let raw = stats.get(key)?;
-            let value = if key.unit() == CombatStatUnit::PartsPerMillion {
+            let value = if key == CombatStat::ConvertedElement {
+                stats
+                    .get(CombatStat::ConvertedDamage)
+                    .filter(|part| *part != 0)?;
+                element_name(raw)?.to_owned()
+            } else if key.unit() == CombatStatUnit::PartsPerMillion {
                 let hundredths = raw.div_euclid(100);
                 if hundredths == 0 {
                     return None;
@@ -87,6 +93,10 @@ fn combat_lines(stats: &CombatStats) -> Vec<CombatLine> {
                 format!("{sign}{}%", hundredths as f64 / 100.)
             } else if raw == 0 {
                 return None;
+            } else if key == CombatStat::AttackTotal
+                && let Some(element) = stats.get(CombatStat::AttackElement).and_then(element_name)
+            {
+                format!("{raw} {element}")
             } else {
                 raw.to_string()
             };
@@ -99,6 +109,52 @@ fn combat_lines(stats: &CombatStats) -> Vec<CombatLine> {
             })
         })
         .collect()
+}
+
+/// The server's `element_id`.
+fn element_name(id: i64) -> Option<&'static str> {
+    Some(match id {
+        0 => tr!("Physical"),
+        1 => tr!("Fire"),
+        2 => tr!("Earth"),
+        3 => tr!("Energy"),
+        4 => tr!("Ice"),
+        5 => tr!("Holy"),
+        6 => tr!("Death"),
+        _ => return None,
+    })
+}
+
+#[test]
+fn the_attack_names_its_element_and_the_converted_one() -> Result<(), Box<dyn std::error::Error>> {
+    let mut stats = CombatStats::new(CharacterTab::Offence, 1, 1, 1).map_err(|_| "stats")?;
+    let lines = |stats: &CombatStats| -> Vec<_> {
+        combat_lines(stats)
+            .into_iter()
+            .map(|line| (line.label, line.value))
+            .collect()
+    };
+    for (key, value) in [
+        (CombatStat::AttackTotal, 50),
+        (CombatStat::AttackElement, 0),
+        (CombatStat::ConvertedElement, 1),
+        (CombatStat::ConvertedDamage, 0),
+    ] {
+        stats.set(key, value).map_err(|_| "stat")?;
+    }
+    assert_eq!(lines(&stats), [("Attack Value", "50 Physical".to_owned())]);
+    stats
+        .set(CombatStat::ConvertedDamage, 200_000)
+        .map_err(|_| "converted")?;
+    assert_eq!(
+        lines(&stats),
+        [
+            ("Attack Value", "50 Physical".to_owned()),
+            ("Converted Damage", "+ 20%".to_owned()),
+            ("Converted Element", "Fire".to_owned()),
+        ]
+    );
+    Ok(())
 }
 
 fn is_resistance(key: CombatStat) -> bool {
@@ -289,6 +345,16 @@ impl PlayLink {
     pub fn own_stamina_rate(&self) -> Option<u32> {
         let m = lock(&self.mailbox);
         stamina_rate(&m, own_stamina(&m))
+    }
+    /// The offline training time left to the own character, in minutes.
+    pub fn offline_training_minutes(&self) -> Option<u16> {
+        let m = lock(&self.mailbox);
+        m.hud_resource.offline_training.or_else(|| {
+            m.cyclopedia_character
+                .general
+                .filter(|_| m.cyclopedia_character.target.is_none())
+                .map(|stats| stats.offline_training_minutes)
+        })
     }
     /// A single mailbox observation for the nine supplementary skill rows.
     /// The XP rate is in hundredths of a percent, food in ms and stamina in minutes.

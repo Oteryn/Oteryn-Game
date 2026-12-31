@@ -125,3 +125,29 @@ fn spell_filters_are_independent_of_compact_state() {
     assert!(dock.expanded.is_none() && dock.level_only);
     assert_eq!((dock.index, dock.search.as_str()), (4, "Light"));
 }
+
+#[test]
+fn a_held_arrow_goes_on_until_its_release() {
+    let mut keys = ButtonInput::<KeyCode>::default();
+    let mut next = None;
+    let start = Instant::now();
+    keys.press(KeyCode::ArrowDown);
+    assert_eq!(arrow(&keys, &mut next, start), Some(true));
+    keys.clear();
+    assert_eq!(arrow(&keys, &mut next, start + FIRST_REPEAT / 2), None);
+    let mut now = start + FIRST_REPEAT;
+    for _ in 0..3 {
+        assert_eq!(arrow(&keys, &mut next, now), Some(true));
+        assert_eq!(arrow(&keys, &mut next, now), None);
+        now += NEXT_REPEAT;
+    }
+    keys.release(KeyCode::ArrowDown);
+    assert_eq!(arrow(&keys, &mut next, now + FIRST_REPEAT), None);
+}
+
+#[test]
+fn a_promoted_vocation_is_named_only_without_its_base() {
+    // Druid, Elder Druid and Elite Knight.
+    assert_eq!(vocations(0b100_0110), "Druid, Elite Knight");
+    assert_eq!(vocations(1), "Untrained");
+}

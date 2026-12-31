@@ -30,6 +30,7 @@ fn party_summary_roundtrips_real_values_and_reuses_conserving_splits() -> Result
     let report = imported.text();
     assert!(report.contains("advisory"));
     assert!(report.contains("Alice pays Bob: 600 gold"));
+    assert!(report.contains("Total profit: 600 gp (300 gp each)"));
     let reversed = party_import::export_rows(&[source[1].clone(), source[0].clone()])?;
     assert!(
         Summary::parse(&reversed)?
@@ -40,6 +41,14 @@ fn party_summary_roundtrips_real_values_and_reuses_conserving_splits() -> Result
         "OTERYN-PARTY-SUMMARY\t1\nName\tLoot\tSupplies\nAlice\t40\t61\nBob\t0\t2\n",
     )?;
     assert!(loss.text().contains("Bob pays Alice: 10 gold"));
+    assert!(loss.text().contains("Total profit: -23 gp (-12 gp each)"));
+    let rich = Summary::parse(
+        "OTERYN-PARTY-SUMMARY\t1\nName\tLoot\tSupplies\nAlice\t1234567\t0\nBob\t0\t1\n",
+    )?;
+    assert!(
+        rich.text()
+            .contains("Total profit: 1,234,566 gp (617,283 gp each)")
+    );
     Ok(())
 }
 #[test]

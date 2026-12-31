@@ -84,7 +84,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 }
 pub fn project(
     mut commands: Commands,
-    owner: NonSend<HostOwner>,
+    mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<State>,
     regions: Res<GameRegions>,
     skins: Res<Skins>,
@@ -101,6 +101,12 @@ pub fn project(
     let Some(generation) = generation else {
         return;
     };
+    let zoom = owner.settings.preferences.minimap_zoom;
+    if let Some(play) = &mut owner.play
+        && let Err(error) = play.view.set_minimap_zoom(zoom)
+    {
+        owner.report_failure(format!("Minimap zoom failed: {error}"));
+    }
     // OTClient 4.2 minimap: a 115x111 framed viewport, the 43x43 rose at the top right and
     // the layer and zoom buttons below the rose.
     let panel = commands
@@ -523,6 +529,14 @@ fn apply_navigation(owner: &mut HostOwner, action: crate::play::MinimapNavigatio
     }
     if let Err(error) = play.view.navigate_minimap(action) {
         owner.report_failure(format!("Minimap navigation failed: {error}"));
+        return;
+    }
+    // `uiminimap.lua:save`: the next login opens the map at this zoom.
+    let zoom = play.view.minimap_camera().3;
+    if owner.settings.preferences.minimap_zoom != zoom {
+        let mut preferences = owner.settings.preferences.clone();
+        preferences.minimap_zoom = zoom;
+        owner.settings.apply(preferences);
     }
 }
 fn navigate(

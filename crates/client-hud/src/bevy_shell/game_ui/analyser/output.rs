@@ -79,6 +79,31 @@ pub(super) fn session_name(panel: &Panel, json: bool) -> String {
     )
 }
 
+/// `HuntingAnalyser:clipboardData` starts with the date and time of the hunt.
+pub(super) fn session_report(panel: &Panel) -> String {
+    dated_report(panel, panel.clock.seconds(), SystemTime::now())
+}
+
+fn dated_report(panel: &Panel, seconds: u64, end: SystemTime) -> String {
+    let start = end
+        .checked_sub(std::time::Duration::from_secs(elapsed(panel)))
+        .unwrap_or(UNIX_EPOCH);
+    format!(
+        "{} {} {} {} (UTC)\r\n{}",
+        popup::context_caption("Session data: From", "Dane sesji: od"),
+        moment(start),
+        popup::context_caption("to", "do"),
+        moment(end),
+        oteryn_client_ui::analyser::session_text_at(panel, seconds)
+    )
+}
+
+fn moment(time: SystemTime) -> String {
+    let at = crate::crash_report::Utc::at(time);
+    let (hour, minute, second) = (at.hour, at.minute, at.second);
+    format!("{}, {hour:02}:{minute:02}:{second:02}", at.date())
+}
+
 fn elapsed(panel: &Panel) -> u64 {
     let hunting = Tool::ALL.iter().position(|tool| *tool == Tool::Hunting);
     let reset = hunting.and_then(|index| panel.reset_at.get(index));
@@ -157,20 +182,20 @@ fn content(panel: &Panel, json: bool, seconds: u64, end: SystemTime) -> io::Resu
                 .unwrap_or(0)
                 .min(u128::from(u64::MAX)) as u64
         };
-        let end = end
-            .duration_since(UNIX_EPOCH)
-            .map_err(io::Error::other)?
-            .as_secs();
+        let start = end
+            .checked_sub(std::time::Duration::from_secs(elapsed))
+            .unwrap_or(UNIX_EPOCH);
+        let length = format!("{:02}:{:02}h", elapsed / 3600, elapsed / 60 % 60);
         let loot = panel.loot_value();
         let supplies = panel.supply_cost();
         let items: Vec<_> = panel.loot.iter().map(|(item, row)| serde_json::json!({"Item":item,"Name":panel.item_info.get(item).map(|info| &info.name),"Count":row.count})).collect();
         let kills: Vec<_> = panel
             .kills_by_race
             .iter()
-            .map(|(race, count)| serde_json::json!({"Race":race,"Count":count}))
+            .map(|(race, count)| serde_json::json!({"Race":race,"Name":panel.drop_race_names.get(race),"Count":count}))
             .collect();
         serde_json::to_string_pretty(&serde_json::json!({
-            "SessionStart":end.saturating_sub(elapsed),"SessionEnd":end,"SessionLength":elapsed,
+            "SessionStart":moment(start),"SessionEnd":moment(end),"SessionLength":length,
             "Balance":(i128::from(loot) - i128::from(supplies)).to_string(),
             "Loot":loot,"Supplies":supplies,"KilledMonsters":kills,"LootedItems":items,
             "Damage":panel.damage,"DamageHour":hourly(panel.damage),
@@ -179,7 +204,7 @@ fn content(panel: &Panel, json: bool, seconds: u64, end: SystemTime) -> io::Resu
             "XPGain":panel.gained_xp,"XPGainHour":hourly(panel.gained_xp)
         }))?
     } else {
-        oteryn_client_ui::analyser::session_text_at(panel, seconds)
+        dated_report(panel, seconds, end)
     })
 }
 fn write(content: &str, path: &Path, replace: bool) -> io::Result<()> {
@@ -198,4 +223,33 @@ fn write(content: &str, path: &Path, replace: bool) -> io::Result<()> {
         file.persist_noclobber(path)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_hunt_names_its_creatures_and_its_time() -> Result<(), Box<dyn std::error::Error>> {
+        let mut panel = Panel {
+            selected: true,
+            ..Default::default()
+        };
+        panel.kills_by_race.insert(21, 4);
+        panel.drop_race_names.insert(21, "Cave Rat".into());
+        let end = UNIX_EPOCH + std::time::Duration::from_secs(86_400 + 3_661);
+        let text = content(&panel, false, 0, end)?;
+        assert!(
+            text.starts_with(
+                "Session data: From 1970-01-02, 01:01:01 to 1970-01-02, 01:01:01 (UTC)"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("Cave Rat: 4"), "{text}");
+        let json: serde_json::Value = serde_json::from_str(&content(&panel, true, 0, end)?)?;
+        assert_eq!(json["SessionEnd"], "1970-01-02, 01:01:01");
+        assert_eq!(json["SessionLength"], "00:00h");
+        assert_eq!(json["KilledMonsters"][0]["Name"], "Cave Rat");
+        Ok(())
+    }
 }

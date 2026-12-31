@@ -27,7 +27,10 @@ impl PlayLink {
     pub fn take_tracked_drop_alert(&self) -> Option<String> {
         const ALERTS_PER_BATCH: usize = 4;
         let mut mailbox = lock(&self.mailbox);
-        let (drops, additional) = mailbox.analyser.pending_drop_alerts.take_batch(ALERTS_PER_BATCH);
+        let (drops, additional) = mailbox
+            .analyser
+            .pending_drop_alerts
+            .take_batch(ALERTS_PER_BATCH);
         if drops.is_empty() && additional == 0 {
             return None;
         }
@@ -42,17 +45,32 @@ impl PlayLink {
                 let creature = drop.race.map_or_else(
                     || std::borrow::Cow::Borrowed(tr!("Creature (race unavailable)")),
                     |race| {
-                        races.iter().find(|card| u32::from(card.race) == race.get()).map_or_else(
-                            || std::borrow::Cow::Owned(lfmt!("Creature race #{race}", race = race)),
-                            |card| std::borrow::Cow::Borrowed(card.name.as_str()),
-                        )
+                        races
+                            .iter()
+                            .find(|card| u32::from(card.race) == race.get())
+                            .map_or_else(
+                                || {
+                                    std::borrow::Cow::Owned(lfmt!(
+                                        "Creature race #{race}",
+                                        race = race
+                                    ))
+                                },
+                                |card| std::borrow::Cow::Borrowed(card.name.as_str()),
+                            )
                     },
                 );
-                lfmt!("Tracked drop: {item} from {creature}", item = item, creature = creature)
+                lfmt!(
+                    "Tracked drop: {item} from {creature}",
+                    item = item,
+                    creature = creature
+                )
             })
             .collect();
         if additional != 0 {
-            lines.push(lfmt!("Additional tracked drops: {count}", count = additional));
+            lines.push(lfmt!(
+                "Additional tracked drops: {count}",
+                count = additional
+            ));
         }
         Some(lines.join("\n"))
     }
@@ -71,15 +89,17 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub fn open_analyser_panel(&self) -> Option<oteryn_client_ui::analyser::Panel> {
         let mailbox = lock(&self.mailbox);
-        (mailbox.analyser.selected && mailbox.analyser.open).then(|| mailbox.analyser.clone())
+        (mailbox.analyser.selected && mailbox.analyser.open).then(|| named_panel(&mailbox))
     }
 
     pub fn analyser_panel(&self) -> oteryn_client_ui::analyser::Panel {
-        lock(&self.mailbox).analyser.clone()
+        named_panel(&lock(&self.mailbox))
     }
 }
 #[cfg(bevy_shell)]
-impl AsRef<std::sync::atomic::AtomicU64> for crate::play::feature_local_game_notifications::state::Owned {
+impl AsRef<std::sync::atomic::AtomicU64>
+    for crate::play::feature_local_game_notifications::state::Owned
+{
     fn as_ref(&self) -> &std::sync::atomic::AtomicU64 {
         &self.screen_dismissals
     }
@@ -97,6 +117,47 @@ impl crate::play::PlayView {
     }
 }
 
+/// The analysers with the names of the creatures that they show.
+fn named_panel(mailbox: &crate::play::mailbox::Mailbox) -> oteryn_client_ui::analyser::Panel {
+    let mut panel = mailbox.analyser.clone();
+    let mut races: std::collections::BTreeSet<u32> = panel
+        .kills_by_race
+        .keys()
+        .chain(panel.kill_goals.keys())
+        .chain(panel.input_sources.keys().map(|(_, race)| race))
+        .copied()
+        .collect();
+    for report in panel.reports.values() {
+        races.extend(report.kills_by_race.keys());
+        races.extend(report.input_sources.keys().map(|(_, race)| race));
+        races.extend(
+            report
+                .loot_drops
+                .iter()
+                .filter_map(|drop| drop.race)
+                .map(u32::from),
+        );
+    }
+    races.extend(
+        panel
+            .loot_drops
+            .iter()
+            .filter_map(|drop| drop.race)
+            .map(u32::from),
+    );
+    panel.drop_race_names = mailbox
+        .properties
+        .charm_progression
+        .selector
+        .races
+        .iter()
+        .map(|card| (u32::from(card.race), &card.name))
+        .filter(|(race, _)| races.contains(race))
+        .map(|(race, name)| (race, name.clone()))
+        .collect();
+    panel
+}
+
 fn panel_text(
     mailbox: &crate::play::mailbox::Mailbox,
     tool: oteryn_client_ui::analyser::Tool,
@@ -108,18 +169,8 @@ fn panel_text(
             &mailbox.boss_rewards,
         )
     } else {
-        let mut panel = mailbox.analyser.clone();
+        let mut panel = named_panel(mailbox);
         panel.tool = tool;
-        if tool == oteryn_client_ui::analyser::Tool::LootTracker {
-            panel.drop_race_names = mailbox
-                .properties
-                .charm_progression
-                .selector
-                .races
-                .iter()
-                .map(|card| (u32::from(card.race), card.name.clone()))
-                .collect();
-        }
         oteryn_client_ui::analyser::panel_text(&panel)
     }
 }

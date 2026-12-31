@@ -40,8 +40,8 @@ const BRUTAL: u32 = 2;
 const CURE: u32 = 3;
 const HASTE: u32 = 4;
 const LIGHT: u32 = 5;
-/// The own spells by level.
-const OWN: [u32; 5] = [LIGHT, CURE, HASTE, BRUTAL, BERSERK];
+/// The own spells by name, as the expanded list shows them.
+const OWN: [u32; 5] = [BERSERK, BRUTAL, CURE, HASTE, LIGHT];
 
 const KNIGHTS: u16 = 0b000_0110_0000;
 const EVERY: u16 = 0b111_1111_1110;
@@ -407,25 +407,47 @@ fn the_expanded_list_keeps_the_spells_of_every_filter_and_shows_the_chosen_one()
                     .iter(world)
                     .any(|action| matches!(action, Action::Expanded(Choice::Family(KNIGHT))))
             })?;
+            // The list starts at the spell of the sidebar, which is the last one by name.
+            let start = played
+                .client
+                .app
+                .world()
+                .resource::<crate::bevy_shell::game_ui::spell_dock_state::Dock>()
+                .expanded
+                .as_ref()
+                .and_then(|list| list.selection);
+            assert_eq!(start, Some(LIGHT));
+            for (filter, wanted) in [
+                (Choice::Level, "Hide spells for higher exp. levels"),
+                (Choice::Mine, "Hide spells for other vocations"),
+            ] {
+                let button = choice(&mut played.client.app, filter).ok_or("filter")?;
+                let hint = played
+                    .client
+                    .app
+                    .world()
+                    .get::<crate::bevy_shell::hints::Hint>(button);
+                assert_eq!(hint.map(|hint| hint.0.as_str()), Some(wanted));
+            }
             choose(&mut played, Choice::Select(BRUTAL))?;
             played.texts("the chosen spell", |texts| {
-                texts.iter().any(|text| text == "Knight, Elite Knight")
+                texts.iter().any(|text| text == "Knight")
                     && texts.iter().any(|text| text == "30 / 0")
             })?;
 
             let steps: [(Choice, &[u32]); 12] = [
-                (Choice::Family(2), &[LIGHT, CURE, HASTE]),
-                (Choice::Group(3), &[LIGHT, HASTE]),
-                (Choice::Family(0), &[LIGHT, HASTE]),
-                (Choice::Group(1), &[BRUTAL, BERSERK]),
+                (Choice::Family(2), &[CURE, HASTE, LIGHT]),
+                (Choice::Group(3), &[HASTE, LIGHT]),
+                (Choice::Family(0), &[HASTE, LIGHT]),
+                (Choice::Group(1), &[BERSERK, BRUTAL]),
                 (Choice::Premium(Some(true)), &[BERSERK]),
                 (Choice::Premium(Some(false)), &[BRUTAL]),
                 (Choice::Clear, &OWN),
                 // 45 mana: enough for all of the own level but Haste.
-                (Choice::Available, &[LIGHT, CURE, BRUTAL]),
+                (Choice::Available, &[BRUTAL, CURE, LIGHT]),
                 (Choice::Available, &OWN),
                 (Choice::Mine, &OWN),
-                (Choice::Level, &[LIGHT, CURE, HASTE, BRUTAL]),
+                (Choice::Level, &[BRUTAL, CURE, HASTE, LIGHT]),
                 (Choice::Premium(Some(true)), &[]),
             ];
             for (choice, left) in steps {

@@ -87,6 +87,15 @@ fn inventory_tooltip_obeys_delay_preferences_and_current_stack() -> TestResult {
     {
         use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
         use oteryn_client_ui::inspection::{InspectedItem, Reply, Request};
+        // The item's name is there before anybody inspected it.
+        outbox.bevy_item_named(42, "silver sword");
+        app.update();
+        assert!(
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .any(|text| text.0 == "silver sword\nCount: 12")
+        );
         let owner = app.world().non_send::<HostOwner>();
         let link = &owner.play.as_ref().ok_or("play")?.link;
         link.bevy_item_details_selected(true);

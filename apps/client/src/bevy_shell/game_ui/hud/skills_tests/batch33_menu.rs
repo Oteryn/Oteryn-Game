@@ -208,12 +208,13 @@ fn the_menu_checks_each_bar_and_hidden_bars_stay_after_a_restart() -> TestResult
         open_menu(&mut client)?;
         let menu = client.menu_rows();
         assert_eq!(
-            menu.get(..18).ok_or("the entries of OTClient")?,
+            menu.get(..19).ok_or("the entries of OTClient")?,
             [
                 "Reset Experience Counter",
                 "-",
                 "Level [x]",
                 "Stamina [x]",
+                "Offline Training [x]",
                 "Magic [x]",
                 "Fist [x]",
                 "Club [x]",
@@ -375,5 +376,41 @@ fn the_wheel_reaches_the_last_entry_of_a_menu_higher_than_the_window() -> TestRe
             })?;
         }
         Ok(())
+    })
+}
+
+/// `setupUIButtons` of OTClient's skills: the title bar has the menu and the Character page.
+#[test]
+fn the_title_bar_opens_the_menu_and_the_character_page() -> TestResult {
+    use crate::bevy_shell::game_ui::hud_panes::SkillsHeader;
+    fn header(app: &mut App, wanted: SkillsHeader) -> Option<Entity> {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &SkillsHeader)>()
+            .iter(world)
+            .find_map(|(entity, button)| (*button == wanted).then_some(entity))
+    }
+    scenario(|| {
+        let folder = tempfile::tempdir()?;
+        let mut client = started(&folder.path().join("preferences.json"))?;
+        client.click("the menu button", |app| header(app, SkillsHeader::Menu))?;
+        client.wait("the menu of the skills", |app| {
+            menu_entry(app, "Offline Training").is_some()
+        })?;
+        client.choose("Offline Training")?;
+        client.wait("no offline training bar", |app| {
+            let layout = &app.world().non_send::<HostOwner>().settings.preferences;
+            !layout.skills_layout.bar_shown(SkillsBar::OfflineTraining)
+        })?;
+        client.click("the character button", |app| {
+            header(app, SkillsHeader::Character)
+        })?;
+        client.wait("the Character page", |app| {
+            let owner = app.world().non_send::<HostOwner>();
+            owner
+                .play
+                .as_ref()
+                .is_some_and(|play| play.link.cyclopedia_character_panel().open)
+        })
     })
 }

@@ -160,6 +160,9 @@ fn skills_hover_and_visibility_reset_controls_are_reachable()
             .0
             .contains("550 training points to next level")
     );
+    let hint = &app.world().get::<Text>(tooltip).ok_or("tooltip")?.0;
+    assert!(hint.contains("Magic 20 +4"), "{hint}");
+    assert!(hint.contains("You have 55 percent to go"), "{hint}");
     app.world_mut().entity_mut(row).insert(Hovered(false));
     let header = app
         .world_mut()
@@ -469,6 +472,8 @@ fn skills_resources_use_authoritative_units() {
     assert_eq!(resource_text(1, 50), "50%");
     assert_eq!(resource_text(7, -1), "Unlimited");
     assert_eq!(resource_text(7, 60001), "1:01");
+    assert_eq!(resource_text(7, 3_599_000), "59:59");
+    assert_eq!(resource_text(7, 3_725_000), "1:02:05");
     assert_eq!(resource_text(8, 2510), "41:50");
 }
 

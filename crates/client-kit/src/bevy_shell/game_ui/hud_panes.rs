@@ -31,14 +31,10 @@ pub mod float;
 pub mod heights;
 pub mod room;
 pub mod scroll;
+mod title;
 pub mod widget;
 
-/// These actions stay accessible when the list is scrolled or its filters are hidden.
-#[derive(Component, Clone, Copy)]
-pub enum BattleHeader {
-    Menu,
-    Filters,
-}
+pub use title::{BattleHeader, SkillsHeader};
 
 /// SidebarWidget.qml geometry.
 pub const HEADER: f32 = 15.;
@@ -102,7 +98,7 @@ pub struct Entry {
     pub floating: bool,
     /// A container window got its first place already and is only moved by the player.
     pub placed: bool,
-    /// A locked container window cannot be dragged.
+    /// A locked window cannot be dragged.
     pub locked: bool,
 }
 /// The open set, order, dock, minimised state and content height of every widget, and the
@@ -226,7 +222,7 @@ pub struct Resize {
 }
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TitleButton {
-    /// Locks a container window in its place or frees it again.
+    /// Locks a window in its place or frees it again.
     Lock(Widget),
     Float(Widget),
     Minimise(Widget),
@@ -421,11 +417,7 @@ pub fn frame(
         commands
             .entity(title)
             .try_insert(ContainerPart(view, Part::Title));
-        let lock = art::fixed(commands, &skins.font, "widget-lock", Vec2::splat(12.));
-        commands
-            .entity(lock)
-            .try_insert((TitleButton::Lock(widget), Button));
-        commands.entity(bar).add_child(lock);
+        title::lock(commands, skins, widget, bar);
         containers::holder(commands, bar, view, Part::Tools);
     }
     // A container leaves its sidebar only by dragging.
@@ -435,35 +427,9 @@ pub fn frame(
             .entity(float)
             .try_insert((TitleButton::Float(widget), Button));
         commands.entity(bar).add_child(float);
+        title::lock(commands, skins, widget, bar);
     }
-    if widget == Widget::BattleList {
-        for (marker, key, label) in [
-            (BattleHeader::Menu, "battle-sort", "Battle list menu"),
-            (
-                BattleHeader::Filters,
-                "battle-fold",
-                "Toggle battle filters",
-            ),
-        ] {
-            let slot = art::spawn(
-                commands,
-                &skins.font,
-                key,
-                if key == "battle-sort" { "=" } else { "v" },
-                Vec2::splat(12.),
-            );
-            commands
-                .entity(slot)
-                .try_insert((
-                    marker,
-                    Button,
-                    bevy::input_focus::tab_navigation::TabIndex(0),
-                ))
-                .entry::<bevy::a11y::AccessibilityNode>()
-                .and_modify(move |mut node| node.set_label(label));
-            commands.entity(bar).add_child(slot);
-        }
-    }
+    title::content_buttons(commands, skins, widget, bar);
     for (button, key) in [
         (TitleButton::Minimise(widget), "widget-minimise"),
         (TitleButton::Close(widget), "widget-close"),

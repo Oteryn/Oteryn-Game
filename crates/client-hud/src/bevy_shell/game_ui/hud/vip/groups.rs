@@ -12,6 +12,9 @@ pub struct GroupRow {
     generation: u64,
     group: model::Group,
 }
+/// The own groups that the server admits for a Premium account (`vip_caps`), numbered 4 to 8. A
+/// free account may have none, but the client learns that only from the refusal.
+const OWN_GROUPS: usize = 5;
 fn catalog(snapshot: &Snapshot) -> Option<&[model::Group]> {
     (snapshot.groups.len() <= 8
         && snapshot
@@ -152,6 +155,14 @@ pub(super) fn activate(action: Action, owner: &HostOwner, state: &mut State) {
         return;
     };
     match action {
+        // `createAddGroupWindow` of OTClient tells it before the player types a name.
+        Action::GroupAdd if catalog.len() >= OWN_GROUPS => {
+            state.clipboard_feedback = Some((
+                panel.revision,
+                oteryn_client_ui::tr!("VIP group limit reached").into(),
+                panel.feedback.clone(),
+            ));
+        }
         Action::GroupAdd | Action::GroupRename(_) => {
             let group = match action {
                 Action::GroupRename(id) => {

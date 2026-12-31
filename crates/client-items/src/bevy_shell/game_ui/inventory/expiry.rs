@@ -6,8 +6,13 @@ use std::{collections::BTreeMap, time::Duration};
 
 #[derive(Component)]
 pub struct EquipmentCell;
-#[derive(Component)]
-pub struct Expiry;
+/// The labels of `uiitem.cpp`: the time in the bottom left corner and the charges in the top
+/// left one, so that neither covers the stack count in the bottom right one.
+#[derive(Component, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Expiry {
+    Time,
+    Charges,
+}
 struct Sample {
     item: ItemEntry,
     location: Location,
@@ -20,25 +25,27 @@ pub struct Samples {
     checked: BTreeMap<ItemHandle, Sample>,
     last: Option<Duration>,
 }
-fn label(reply: TimedItemResult, unused: bool) -> Option<String> {
+fn label(reply: TimedItemResult, unused: bool, part: Expiry) -> Option<String> {
     if reply.retired
         || reply.disposition != TimedDisposition::Ok
         || (reply.revision == 0 && !unused)
     {
         return None;
     }
-    // As OTClient's item widget writes both (`uiitem.cpp`): nothing for a value of 0.
+    // Nothing for a value of 0.
+    if part == Expiry::Charges {
+        return reply.charges.filter(|n| *n > 0).map(|n| n.to_string());
+    }
     let seconds = reply.remaining_ms.map_or(0, |ms| ms.div_ceil(1000));
-    if seconds > 0 {
-        return Some(if seconds >= 3600 {
+    (seconds > 0).then(|| {
+        if seconds >= 3600 {
             format!("{}h{:02}m", seconds / 3600, seconds % 3600 / 60)
         } else if seconds >= 60 {
             format!("{}m{:02}", seconds / 60, seconds % 60)
         } else {
             format!("{seconds}s")
-        });
-    }
-    reply.charges.filter(|n| *n > 0).map(|n| n.to_string())
+        }
+    })
 }
 pub fn project(
     mut commands: Commands,
@@ -46,7 +53,7 @@ pub fn project(
     clock: Res<Time<Real>>,
     skins: Res<Skins>,
     slots: Query<(Entity, &Slot, Has<EquipmentCell>)>,
-    mut labels: Query<(&ChildOf, Entity, &mut Text), With<Expiry>>,
+    mut labels: Query<(&ChildOf, Entity, &Expiry, &mut Text)>,
     mut samples: Local<Samples>,
 ) {
     let Some(play) = &owner.play else {
@@ -85,7 +92,9 @@ pub fn project(
             && slot.generation == owner.generation()
             && let Some(item) = slot.item
         {
-            visible.insert(entity, item.handle);
+            for part in [Expiry::Time, Expiry::Charges] {
+                visible.insert((entity, part), item.handle);
+            }
             handles.insert(item.handle, (item, slot.location));
         }
     }
@@ -118,7 +127,7 @@ pub fn project(
             });
         samples.last = Some(now);
     }
-    let text_for = |h: &ItemHandle| {
+    let text_for = |h: &ItemHandle, part: Expiry| {
         samples.checked.get(h).and_then(|sample| {
             let (observed, mut reply) = sample.reply?;
             if matches!(sample.location, Location::Equipment(_)) {
@@ -127,11 +136,14 @@ pub fn project(
                     u64::try_from(now.saturating_sub(observed).as_millis()).unwrap_or(u64::MAX);
                 reply.remaining_ms = reply.remaining_ms.map(|ms| ms.saturating_sub(elapsed));
             }
-            label(reply, prefs.expiry_unused)
+            label(reply, prefs.expiry_unused, part)
         })
     };
-    for (parent, entity, mut text) in &mut labels {
-        if let Some(value) = visible.remove(&parent.parent()).as_ref().and_then(text_for) {
+    for (parent, entity, part, mut text) in &mut labels {
+        if let Some(value) = visible
+            .remove(&(parent.parent(), *part))
+            .and_then(|handle| text_for(&handle, *part))
+        {
             if text.0 != value {
                 text.0 = value;
             }
@@ -139,10 +151,15 @@ pub fn project(
             commands.entity(entity).try_despawn();
         }
     }
-    for (slot, handle) in visible {
-        if let Some(value) = text_for(&handle) {
+    for ((slot, part), handle) in visible {
+        if let Some(value) = text_for(&handle, part) {
+            let (top, bottom) = if part == Expiry::Charges {
+                (px(1.), Val::Auto)
+            } else {
+                (Val::Auto, px(0.))
+            };
             commands.spawn((
-                Expiry,
+                part,
                 oteryn_client_ui_bevy::text(
                     value,
                     bevy::text::TextFont {
@@ -152,8 +169,9 @@ pub fn project(
                 ),
                 Node {
                     position_type: PositionType::Absolute,
-                    bottom: px(0.),
-                    right: px(0.),
+                    top,
+                    bottom,
+                    left: px(1.),
                     ..default()
                 },
                 ChildOf(slot),

@@ -96,6 +96,12 @@ impl ReferencePreferences {
         {
             return Err(PreferenceError);
         }
+        if !matches!(
+            self.minimap_zoom,
+            -8 | -4 | -2 | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128
+        ) {
+            return Err(PreferenceError);
+        }
         if self.boss_area_opacity > 100 {
             return Err(PreferenceError);
         }

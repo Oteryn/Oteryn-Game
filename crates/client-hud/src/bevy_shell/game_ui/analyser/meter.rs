@@ -56,6 +56,12 @@ impl Meter {
         commands
             .entity(gauge)
             .try_insert((
+                // The hint of the gauge; the wheel still reaches the window below.
+                bevy::picking::hover::Hovered::default(),
+                Pickable {
+                    should_block_lower: false,
+                    is_hoverable: true,
+                },
                 BackgroundGradient::from(LinearGradient::to_right(vec![
                     ColorStop::new(Color::srgb_u8(219, 61, 54), percent(0.)),
                     ColorStop::new(Color::srgb_u8(255, 209, 94), percent(50.)),
@@ -259,6 +265,9 @@ impl Meter {
             }
             if let Some(goal) = target {
                 commands
+                    .entity(gauge)
+                    .try_insert(crate::bevy_shell::hints::Hint(gauge_hint(rate, goal)));
+                commands
                     .entity(fill)
                     .entry::<Node>()
                     .and_modify(move |mut n| {
@@ -285,6 +294,19 @@ impl Meter {
         self.previous.clear();
         self.previous.extend_from_slice(samples);
     }
+}
+fn gauge_hint(rate: f64, target: u64) -> String {
+    let (current, goal) = if super::labels::polish() {
+        ("Teraz", "Cel")
+    } else {
+        ("Current", "Target")
+    };
+    format!("{current}: {rate:.0}\n{goal}: {target}")
+}
+#[cfg(test)]
+#[test]
+fn a_gauge_tells_its_value_and_its_target() {
+    assert_eq!(gauge_hint(1500.4, 2000), "Current: 1500\nTarget: 2000");
 }
 #[test]
 fn meter_handles_empty_partial_and_over_target() {
