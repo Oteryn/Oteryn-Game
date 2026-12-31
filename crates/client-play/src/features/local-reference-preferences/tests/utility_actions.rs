@@ -705,7 +705,6 @@ fn vip_hotkey_closes_toolbar_visible_sidebar() {
 }
 
 /// OTClient's "Toggle Fullscreen" (`client_options/options.lua`) flips the `fullscreen` option.
-/// Its Ctrl+Shift+F opens the Exaltation Forge here, so the action has no default key.
 #[test]
 fn the_fullscreen_action_flips_the_saved_option() -> Result<(), Box<dyn std::error::Error>> {
     use crate::play::{PreferenceStore, UtilityAction::ToggleFullscreen};
@@ -719,16 +718,28 @@ fn the_fullscreen_action_flips_the_saved_option() -> Result<(), Box<dyn std::err
         let saved = PreferenceStore::load(path.clone())?;
         assert_eq!(saved.preferences().graphics.fullscreen, fullscreen);
     }
-    assert!(
-        !crate::play::default_custom_hotkeys()
-            .values()
-            .any(|action| {
-                *action
-                    == CustomAction::Utility {
-                        action: ToggleFullscreen,
-                    }
-            })
-    );
+    Ok(())
+}
+
+/// `client_entergame/entergame.lua` and `client_options/options.lua` of OTClient give these keys
+/// to the change of character, the names over the creatures and the full screen.
+#[test]
+fn ctrl_g_ctrl_n_and_ctrl_shift_f_do_what_otclient_does() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::play::UtilityAction::{ChangeCharacter, ToggleCreatureHuds, ToggleFullscreen};
+    for (code, shift, action) in [
+        (10, false, ChangeCharacter),
+        (17, false, ToggleCreatureHuds),
+        (9, true, ToggleFullscreen),
+    ] {
+        let mut settings = bare();
+        let (events, _) = settings.input(&[press(code, shift, true)]);
+        assert!(events.is_empty(), "no window reads the key {code}");
+        assert_eq!(
+            settings.take_custom_actions(),
+            [CustomAction::Utility { action }]
+        );
+    }
     Ok(())
 }
 

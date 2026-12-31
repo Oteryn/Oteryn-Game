@@ -148,7 +148,7 @@ fn opened(size: [u32; 2], codes: &[u8]) -> TestResult<Played> {
     client.wait("the guild of the session", |app| {
         Live::play(app).is_some_and(|play| play.link.guild_panel().selected)
     })?;
-    client.press_chord("Ctrl+G")?;
+    client.press_own_key("0040-guild-open")?;
     reads(client, "Aurelia\nVice\nBerenike\nMember")?;
     Ok(played)
 }

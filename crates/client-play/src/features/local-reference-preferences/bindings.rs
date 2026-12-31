@@ -37,15 +37,21 @@ pub fn preference_bindings() -> Result<Vec<PreferenceBinding>, PreferenceError> 
 /// (OTClient client_debug_info), so the Cyclopedia tracker and map have no default chord either.
 /// OTClient gives F1 and F2 to the first two bar slots and no key to the others
 /// (game_actionbar/json/cipsoft-default-options-minimal.json).
+/// Ctrl+G changes the character (OTClient client_entergame/entergame.lua), Ctrl+N shows the names
+/// and bars of the creatures and Ctrl+Shift+F the full screen (client_options/options.lua), so the
+/// guild, the world events and the forge open from the toolbar or with a key of the player.
 /// F12 takes the screenshot, so the louder sound has no key of its own.
 const UNBOUND_BY_DEFAULT: &[&str] = &[
     "0009-highscores-open",
+    "0040-guild-open",
     "0043-vip-open",
+    "0053-world-event-open",
     "0057-cyclopedia-map-open",
     "0060-player-trade-open",
     "0063-market-open",
     "0140-prey-open",
     "0147-exiva-settings-open",
+    "0152-item-forge-open",
     "0197-cyclopedia-tracker-open",
     "0225-boss-difficulty-open",
     "0233-player-typing-open",

@@ -9,7 +9,7 @@ impl PlayLink {
 /// World event schedule for the shared frontend; Refresh asks the server again.
 pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
     crate::play::feature_0115_mail::view::form::Form {
-        title: tr!("World events — Ctrl+N"),
+        title: tr!("World events"),
         labels: &[],
         buttons: &["Refresh"],
         snapshot: |mailbox| {

@@ -81,7 +81,7 @@ fn event(reset_epoch: u64, announcement: &str) -> TestResult<Vec<u8>> {
 }
 
 #[test]
-fn ctrl_n_shows_the_world_event_its_end_and_a_refusal() -> TestResult {
+fn the_key_shows_the_world_event_its_end_and_a_refusal() -> TestResult {
     const KIND: u32 = COMMAND_TYPE_WORLD_EVENT_QUERY;
     // `announcement_for_epoch` of `crates/gameplay/world-change/src/scheduled.rs`.
     const GATHERING: &str = "World gathering is active until the next server save.";
@@ -90,7 +90,7 @@ fn ctrl_n_shows_the_world_event_its_end_and_a_refusal() -> TestResult {
             let replies = Replies::default();
             replies.set(KIND, event(20_451, GATHERING)?);
             let mut played = replies.join(size, &[CAPABILITY_WORLD_EVENT_V1])?;
-            played.client.press_chord("CTRL+N")?;
+            played.client.press_own_key("0053-world-event-open")?;
             asked(&mut played, KIND)?;
             reads(&mut played.client, GATHERING)?;
 

@@ -79,7 +79,7 @@ impl Kind {
             title if title == tr!("Guild") => Self::Guild,
             title if title == tr!("Hireling management") => Self::Hirelings,
             title if title == tr!("Banker Hireling") => Self::Banker,
-            title if title == tr!("World events — Ctrl+N") => Self::Event,
+            title if title == tr!("World events") => Self::Event,
             title if title == tr!("Daily boost (Ctrl+Alt+Shift+D)") => Self::Boost,
             title if title == tr!("Arenas — Ctrl+Shift+Z") => Self::Arena,
             title if title == tr!("Animus Mastery — Ctrl+Alt+Shift+A") => Self::Animus,

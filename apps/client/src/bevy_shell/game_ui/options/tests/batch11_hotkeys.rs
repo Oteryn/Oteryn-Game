@@ -156,7 +156,6 @@ fn give_key(client: &mut Client, (word, id): (&str, &str), chord: &str) -> TestR
         "F6" => (KeyCode::F6, Key::F6),
         "F7" => (KeyCode::F7, Key::F7),
         "F9" => (KeyCode::F9, Key::F9),
-        "CTRL+SHIFT+F" => (KeyCode::KeyF, Key::Character("F".into())),
         STORE_CHORD => (KeyCode::KeyS, Key::Character("S".into())),
         NEXT_PRESET => (KeyCode::F9, Key::F9),
         _ => return Err(format!("no keys for {chord}").into()),
@@ -355,31 +354,12 @@ fn window_mode(app: &mut App) -> Option<WindowMode> {
         .map(|window| window.mode)
 }
 
-/// OTClient's "Toggle Fullscreen" is Ctrl+Shift+F and flips the option. The Exaltation Forge has
-/// that key here in both chat modes, so the player gives the forge another one in each first.
+/// OTClient's "Toggle Fullscreen" is Ctrl+Shift+F and flips the option.
 #[test]
 fn the_fullscreen_key_changes_the_window_and_the_option() -> TestResult {
-    const FULLSCREEN: (&str, &str) = ("fullscreen", "utility-toggle-fullscreen");
-    const FORGE: (&str, &str) = ("item forge", "0152-item-forge-open");
     const KEY: &str = "CTRL+SHIFT+F";
     scenario(|| {
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
-        open_keys(&mut client)?;
-        give_key(&mut client, FULLSCREEN, KEY)?;
-        client.option_reads("conflicting key binding")?;
-        // A utility key works in both chat modes, so a free key in this one is not enough.
-        give_key(&mut client, FORGE, "F9")?;
-        client.option_reads("Key binding changed")?;
-        give_key(&mut client, FULLSCREEN, KEY)?;
-        client.option_reads("conflicting key binding")?;
-        let chat = client.link()?.preference_chat_open();
-        client.option_click(&format!("hotkeys.chat.{}", !chat))?;
-        give_key(&mut client, FORGE, "F9")?;
-        client.option_reads("Key binding changed")?;
-        client.option_click(&format!("hotkeys.chat.{chat}"))?;
-        give_key(&mut client, FULLSCREEN, KEY)?;
-        client.option_reads("Key binding changed")?;
-        client.close_options()?;
 
         // The letter alone stays with the chat.
         for chord in ["F", "SHIFT+F"] {
@@ -400,5 +380,34 @@ fn the_fullscreen_key_changes_the_window_and_the_option() -> TestResult {
         client.wait("the window again", |app| {
             window_mode(app) == Some(WindowMode::Windowed)
         })
+    })
+}
+
+/// A utility key works in both chat modes, so the store has to give its key away in each first.
+#[test]
+fn a_utility_key_is_refused_while_a_window_has_it_in_one_chat_mode() -> TestResult {
+    const FULLSCREEN: (&str, &str) = ("fullscreen", "utility-toggle-fullscreen");
+    const SHOP: (&str, &str) = ("store", STORE);
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        open_keys(&mut client)?;
+        give_key(&mut client, FULLSCREEN, STORE_CHORD)?;
+        client.option_reads("conflicting key binding")?;
+        // A utility key works in both chat modes, so a free key in this one is not enough.
+        give_key(&mut client, SHOP, "F9")?;
+        client.option_reads("Key binding changed")?;
+        give_key(&mut client, FULLSCREEN, STORE_CHORD)?;
+        client.option_reads("conflicting key binding")?;
+        let chat = client.link()?.preference_chat_open();
+        client.option_click(&format!("hotkeys.chat.{}", !chat))?;
+        give_key(&mut client, SHOP, "F9")?;
+        client.option_reads("Key binding changed")?;
+        client.option_click(&format!("hotkeys.chat.{chat}"))?;
+        give_key(&mut client, FULLSCREEN, STORE_CHORD)?;
+        client.option_reads("Key binding changed")?;
+        client.close_options()?;
+        client.press_chord(STORE_CHORD)?;
+        let full = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
+        client.wait("the full screen", |app| window_mode(app) == Some(full))
     })
 }

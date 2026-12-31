@@ -93,7 +93,7 @@ fn a_guild_is_founded_under_the_typed_name_once_the_server_agrees() -> TestResul
             client.wait("the guild of the session", |app| {
                 Live::play(app).is_some_and(|play| play.link.guild_panel().selected)
             })?;
-            client.press_chord("Ctrl+G")?;
+            client.press_own_key("0040-guild-open")?;
             reads(client, "No guild")?;
             for (name, answer, state) in [
                 ("Red Rose", "That guild name is already taken", "No guild"),

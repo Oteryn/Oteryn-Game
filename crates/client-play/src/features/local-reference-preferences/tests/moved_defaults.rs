@@ -140,6 +140,43 @@ fn the_lens_help_does_not_take_a_key_of_the_player() -> Result {
 }
 
 #[test]
+fn an_older_file_gets_the_key_of_the_character_list_unless_the_player_uses_it() -> Result {
+    let without = |file: &mut serde_json::Value| -> Result {
+        let hotkeys = file["custom_hotkeys"].as_object_mut().ok_or("hotkeys")?;
+        hotkeys.remove("CTRL+G").ok_or("the default")?;
+        Ok(())
+    };
+    let change = CustomAction::Utility {
+        action: crate::play::UtilityAction::ChangeCharacter,
+    };
+    let loaded = load(5, |file| {
+        file["hotkey_profiles"] = json!({"Knight": {}});
+        without(file)
+    })?;
+    assert_eq!(pressed(&loaded, "CTRL+G")?, std::slice::from_ref(&change));
+    let mut knight = loaded.clone();
+    knight.load_hotkey_profile("Knight")?;
+    assert_eq!(pressed(&knight, "CTRL+G")?, [change]);
+
+    // The player had moved the guild away and gave its key to the highscores.
+    let own = load(5, |file| {
+        file["keybindings"] = json!({
+            "0040-guild-open": "CTRL+SHIFT+F9",
+            "0009-highscores-open": "CTRL+G",
+        });
+        without(file)
+    })?;
+    assert_eq!(key_of(&own, "0009-highscores-open")?, "CTRL+G");
+    assert!(pressed(&own, "CTRL+G")?.is_empty());
+    let current = load(6, without)?;
+    assert!(
+        pressed(&current, "CTRL+G")?.is_empty(),
+        "a key taken away since then stays away"
+    );
+    Ok(())
+}
+
+#[test]
 fn the_marks_of_the_npcs_are_on_once_and_stay_off_after_that() -> Result {
     assert!(ReferencePreferences::default().hud_npc_icons);
     for (version, shown) in [(1, true), (3, true), (4, false)] {

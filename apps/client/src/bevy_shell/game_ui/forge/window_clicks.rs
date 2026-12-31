@@ -95,7 +95,7 @@ fn escape_ends_the_result_and_then_closes_the_window() -> TestResult {
             assert!(!live.client.link()?.item_forge_panel().open);
 
             // It opens again with nothing chosen.
-            live.client.press_chord("CTRL+SHIFT+F")?;
+            live.client.press_own_key("0152-item-forge-open")?;
             browse(&mut live, Vec::new(), resources(5_000, 0, 1))?;
             live.reads("5,000", window)?;
             live.client.click("Close", control(Kind::Close))?;
@@ -162,7 +162,7 @@ fn a_transfer_offers_the_receivers_of_the_chosen_donor() -> TestResult {
             live.client.wait("the Forge of the session", |app| {
                 Live::play(app).is_some_and(|play| play.link.item_forge_panel().preview.selected)
             })?;
-            live.client.press_chord("CTRL+SHIFT+F")?;
+            live.client.press_own_key("0152-item-forge-open")?;
             let axe = wire::Item {
                 definition_ref: 9,
                 name: "Axe".into(),
@@ -324,7 +324,7 @@ fn the_further_items_are_read_without_a_button() -> TestResult {
             live.client.wait("the Forge of the session", |app| {
                 Live::play(app).is_some_and(|play| play.link.item_forge_panel().preview.selected)
             })?;
-            live.client.press_chord("CTRL+SHIFT+F")?;
+            live.client.press_own_key("0152-item-forge-open")?;
             // Each item is of its own kind but the last one of the first page.
             let full = u64::try_from(wire::PAGE_SIZE)?;
             let first = (1..=full)

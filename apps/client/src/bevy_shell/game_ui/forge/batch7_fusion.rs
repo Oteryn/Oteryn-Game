@@ -114,7 +114,7 @@ pub(super) fn opened(size: [u32; 2]) -> TestResult<Live> {
     live.client.wait("the Forge of the session", |app| {
         Live::play(app).is_some_and(|play| play.link.item_forge_panel().preview.selected)
     })?;
-    live.client.press_chord("CTRL+SHIFT+F")?;
+    live.client.press_own_key("0152-item-forge-open")?;
     let swords = vec![sword(RECEIVER, 0)?, sword(SOURCE, 0)?, sword(OTHER, 0)?];
     browse(&mut live, swords, resources(30_000, 100, 2))?;
     live.reads("30,000", window)?;
