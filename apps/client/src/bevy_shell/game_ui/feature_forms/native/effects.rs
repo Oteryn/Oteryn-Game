@@ -83,6 +83,7 @@ pub(super) static CHARACTER: Window = Window {
         let ready = panel.selected && panel.snapshot.is_some();
         let text = mechanics_status::panel_text(&panel);
         // The first line only says that the server confirmed the rest.
+        let text = with_death_ages(text, &panel);
         let shown = if ready { rest_of(&text) } else { &text };
         let mut model = table(ready, shown);
         if let Some(error) = error {
@@ -106,6 +107,49 @@ const HEADING: Color = Color::srgb_u8(247, 215, 110);
 
 fn rest_of(text: &str) -> &str {
     text.split_once('\n').map_or("", |(_, rest)| rest)
+}
+
+/// The deaths of the session's text with their age in words instead of seconds.
+fn with_death_ages(mut text: String, panel: &mechanics_status::MechanicsStatusPanel) -> String {
+    let deaths = panel
+        .snapshot
+        .iter()
+        .flat_map(|status| status.deaths.iter().map(move |death| (status, death)));
+    for (index, (status, death)) in deaths.enumerate() {
+        let seconds = (status.observed_unix_ms - death.at_unix_ms) / 1000;
+        let line = lfmt!("Death {} ({}s before observation)\r\n", index + 1, seconds);
+        let words = format!(
+            "{} {} ({})\r\n",
+            local("Death", "Śmierć"),
+            index + 1,
+            age(seconds)
+        );
+        text = text.replacen(&line, &words, 1);
+    }
+    text
+}
+
+/// How long ago something was, in its largest whole unit.
+fn age(seconds: i64) -> String {
+    let (count, one, more) = match seconds {
+        ..60 => return local("just now", "przed chwilą").into(),
+        60..3_600 => (
+            seconds / 60,
+            local("minute ago", "minutę temu"),
+            local("minutes ago", "min temu"),
+        ),
+        3_600..86_400 => (
+            seconds / 3_600,
+            local("hour ago", "godzinę temu"),
+            local("hours ago", "godz. temu"),
+        ),
+        _ => (
+            seconds / 86_400,
+            local("day ago", "dzień temu"),
+            local("days ago", "dni temu"),
+        ),
+    };
+    format!("{count} {}", if count == 1 { one } else { more })
 }
 
 /// Each line of the session's text as a row; a value after the colon has its own column.

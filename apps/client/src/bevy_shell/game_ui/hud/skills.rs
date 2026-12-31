@@ -115,6 +115,14 @@ fn skill_caption(label: &'static str) -> &'static str {
         "Distance" => "Dystans",
         "Shielding" => "Tarcza",
         "Fishing" => "Wędkarstwo",
+        "Attack Value" => "Wartość ataku",
+        "Defence Value" => "Wartość obrony",
+        "Armor Value" => "Wartość pancerza",
+        "Mitigation" => "Redukcja obrażeń",
+        "Critical Chance" => "Szansa na cios krytyczny",
+        "Critical Damage" => "Obrażenia krytyczne",
+        "Life Leech" => "Kradzież życia",
+        "Mana Leech" => "Kradzież many",
         _ => tr(label),
     }
 }

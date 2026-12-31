@@ -6,6 +6,7 @@ use super::super::{
     ui::Skins,
 };
 use super::{GameModal, item_facts, modal::ModalGuard};
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
 use bevy::{clipboard::Clipboard, input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::inspection::{InspectedItem, Panel, Request};
 use oteryn_session::EntityRef;
@@ -328,9 +329,9 @@ fn perform(owner: &HostOwner, state: &mut State, clipboard: &mut Clipboard, cont
         Kind::Copy => {
             if let Some(text) = copy_text(&panel) {
                 state.clipboard_feedback = if clipboard.set_text(text).is_ok() {
-                    "Copied to clipboard"
+                    caption("Copied to clipboard", "Skopiowano do schowka")
                 } else {
-                    "Clipboard unavailable"
+                    caption("Clipboard unavailable", "Schowek niedostępny")
                 }
                 .into();
             }
@@ -434,8 +435,8 @@ fn clipboard_status(state: Res<State>, mut labels: Query<&mut Text, With<Clipboa
 }
 fn item_text(item: &oteryn_client_ui::inspection::InspectedItem) -> String {
     let mut lines = vec![
-        format!("Count: {}", item.count),
-        format!("Tier: {}", item.tier),
+        format!("{}: {}", caption("Count", "Liczba"), item.count),
+        format!("{}: {}", caption("Tier", "Stopień"), item.tier),
     ];
     lines.extend(
         item.attributes

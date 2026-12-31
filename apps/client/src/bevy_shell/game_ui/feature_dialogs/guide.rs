@@ -380,7 +380,7 @@ mod tests {
             for (caption, expected) in [
                 (
                     "Walka",
-                    "Przewodnik — przeczytane tematy w tej sesji: 1 / 4\n\nWalka\n\nWybierz stworzenie",
+                    "Przewodnik — przeczytano tematów: 1 / 4\n\nWalka\n\nWybierz stworzenie",
                 ),
                 ("Funkcje klienta", "Funkcje klienta\n\nWybierz artykuł."),
                 (

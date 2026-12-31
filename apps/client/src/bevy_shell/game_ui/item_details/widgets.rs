@@ -80,7 +80,12 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
         ))
         .id();
     commands.entity(overlay).add_child(panel);
-    source::dialog_caption(commands, panel, "Inspect Object", skin.font.clone());
+    source::dialog_caption(
+        commands,
+        panel,
+        caption("Inspect Object", "Oglądanie przedmiotu"),
+        skin.font.clone(),
+    );
     Widgets {
         overlay,
         panel,
@@ -380,7 +385,12 @@ pub(super) fn render(
                 ))
                 .id();
             told = Some(words);
-            text(commands, skin, words, format!("Inspecting {}", item.name));
+            text(
+                commands,
+                skin,
+                words,
+                format!("{} {}", caption("Inspecting", "Oglądasz:"), item.name),
+            );
             let height = if player.is_some() { 296. } else { 150. };
             let chrome = commands
                 .spawn((
@@ -435,7 +445,10 @@ pub(super) fn render(
             commands,
             skin,
             scroll,
-            "Item inspection unavailable for this session",
+            caption(
+                "Item inspection unavailable for this session",
+                "Oglądanie przedmiotów jest niedostępne w tej sesji",
+            ),
         );
     } else if model
         .reply
@@ -444,13 +457,29 @@ pub(super) fn render(
         && !model.pending
         && model.feedback.is_empty()
     {
-        text(commands, skin, scroll, "Select an item to inspect");
+        text(
+            commands,
+            skin,
+            scroll,
+            caption(
+                "Select an item to inspect",
+                "Wybierz przedmiot, aby go obejrzeć",
+            ),
+        );
     }
     if model.selected
         && let Some(requests) = &model.permission_requests
     {
         if requests.is_empty() {
-            text(commands, skin, scroll, "No pending inspection requests");
+            text(
+                commands,
+                skin,
+                scroll,
+                caption(
+                    "No pending inspection requests",
+                    "Nikt nie prosi o obejrzenie Twoich przedmiotów",
+                ),
+            );
         }
         for &target in requests {
             let name = peer_name(view, target);
@@ -467,7 +496,10 @@ pub(super) fn render(
                 commands,
                 skin,
                 row,
-                format!("Inspection request from {name}"),
+                format!(
+                    "{} {name}",
+                    caption("Inspection request from", "Prośba o obejrzenie od:")
+                ),
             );
             button(
                 commands,
@@ -477,7 +509,7 @@ pub(super) fn render(
                     key,
                     kind: Kind::Grant(target),
                 },
-                "Grant",
+                caption("Grant", "Zezwól"),
                 !model.pending,
                 60.,
             );
@@ -489,7 +521,7 @@ pub(super) fn render(
                     key,
                     kind: Kind::Deny(target),
                 },
-                "Deny / Revoke",
+                caption("Deny / Revoke", "Odmów"),
                 !model.pending,
                 110.,
             );
@@ -500,7 +532,10 @@ pub(super) fn render(
             commands,
             skin,
             scroll,
-            "Disable Allow Everyone to Inspect My Character in Options to make individual revocations take effect.",
+            caption(
+                "Disable Allow Everyone to Inspect My Character in Options to make individual revocations take effect.",
+                "Wyłącz w opcjach „Każdy może oglądać moją postać”, aby odebranie zgody pojedynczym graczom działało.",
+            ),
         );
     }
     if model.selected && !model.pending {
@@ -515,8 +550,23 @@ pub(super) fn render(
                 })
                 .id();
             commands.entity(scroll).add_child(row);
-            text(commands, skin, row, format!("Inspection access for {name}"));
-            let revoke = button_shell(commands, skin, row, "Revoke access", true, 110.);
+            text(
+                commands,
+                skin,
+                row,
+                format!(
+                    "{} {name}",
+                    caption("Inspection access for", "Może Cię oglądać:")
+                ),
+            );
+            let revoke = button_shell(
+                commands,
+                skin,
+                row,
+                caption("Revoke access", "Odbierz zgodę"),
+                true,
+                110.,
+            );
             commands.entity(revoke).observe(
                 move |event: On<Activate>,
                       guard: ModalGuard,
@@ -590,7 +640,7 @@ pub(super) fn render(
         skin,
         footer,
         copy,
-        "Copy",
+        caption("Copy", "Kopiuj"),
         copy_text(model).is_some(),
         43.,
     );
@@ -607,7 +657,11 @@ pub(super) fn render(
             .id();
         let caption = commands
             .spawn(source::button_caption(
-                if outfit { "Equipment" } else { "Outfit" },
+                if outfit {
+                    caption("Equipment", "Ekwipunek")
+                } else {
+                    caption("Outfit", "Strój")
+                },
                 skin.font.clone(),
             ))
             .id();
@@ -627,7 +681,7 @@ pub(super) fn render(
                 key,
                 kind: Kind::Ask,
             },
-            "Ask",
+            caption("Ask", "Zapytaj"),
             true,
             43.,
         );
@@ -641,7 +695,7 @@ pub(super) fn render(
                 key,
                 kind: Kind::Requests,
             },
-            "Requests",
+            caption("Requests", "Prośby"),
             !model.pending,
             64.,
         );
@@ -649,19 +703,19 @@ pub(super) fn render(
     for (kind, label, enabled, width) in [
         (
             Kind::Inspect,
-            "Inspect selected",
+            caption("Inspect selected", "Obejrzyj wybrany"),
             model.selected && !model.pending && selection,
             90.,
         ),
         (
             Kind::Refresh,
-            "Refresh",
+            caption("Refresh", "Odśwież"),
             model.selected && !model.pending && refresh_request(model).is_some(),
             50.,
         ),
         (
             Kind::Cyclopedia,
-            "Cyclopedia",
+            caption("Cyclopedia", "Cyklopedia"),
             !model.pending
                 && model.reply.as_ref().is_some_and(|reply| {
                     reply.status == 1
@@ -674,7 +728,7 @@ pub(super) fn render(
         ),
         (
             Kind::Proficiency,
-            "Proficiency",
+            caption("Proficiency", "Biegłość"),
             !model.pending
                 && model.reply.as_ref().is_some_and(|reply| {
                     reply.status == 1
@@ -692,7 +746,7 @@ pub(super) fn render(
                 }),
             64.,
         ),
-        (Kind::Close, "Close", true, 43.),
+        (Kind::Close, caption("Close", "Zamknij"), true, 43.),
     ] {
         button(
             commands,
