@@ -2884,7 +2884,9 @@ pub mod tests {
         let change = |world: &BundleWorld| -> Result<(), Box<dyn Error>> {
             let key = crate::map::view::placement_key(DOOR_AT, 0).ok_or("ground key")?;
             let after = crate::map::view::EntryFacts {
-                definition: oteryn_protocol_oteryn::world_map::MapDefinition::Item(std::num::NonZeroU32::MIN),
+                definition: oteryn_protocol_oteryn::world_map::MapDefinition::Item(
+                    std::num::NonZeroU32::MIN,
+                ),
                 terrain_kind: None,
                 appearance_id: 1,
                 blocks_projectile: false,
