@@ -428,11 +428,14 @@ pub fn frame(
         commands.entity(bar).add_child(lock);
         containers::holder(commands, bar, view, Part::Tools);
     }
-    let float = art::fixed(commands, &skins.font, "widget-float", Vec2::splat(12.));
-    commands
-        .entity(float)
-        .try_insert((TitleButton::Float(widget), Button));
-    commands.entity(bar).add_child(float);
+    // A container leaves its sidebar only by dragging.
+    if container.is_none() {
+        let float = art::fixed(commands, &skins.font, "widget-float", Vec2::splat(12.));
+        commands
+            .entity(float)
+            .try_insert((TitleButton::Float(widget), Button));
+        commands.entity(bar).add_child(float);
+    }
     if widget == Widget::BattleList {
         for (marker, key, label) in [
             (BattleHeader::Menu, "battle-sort", "Battle list menu"),
