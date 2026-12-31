@@ -432,7 +432,15 @@ async fn expire(h: &Harness, owner: &mut Owner<'_, '_, '_>, player: Player) -> T
     assert_eq!(stored(h, LIFE_RING.0).await?.ordinal, Some(LIFE_RING.2));
 
     assert_eq!(save(owner).await, RunEnd::Saved);
+    owner
+        .states
+        .tutorial_sessions
+        .take_inventory_changed(session);
     play(owner, player, 0).await?;
+    assert!(
+        owner.states.tutorial_sessions.take_inventory_changed(session),
+        "the player sees that the ring is gone"
+    );
     let lifecycle: i16 = sqlx::query_scalar(
         "SELECT lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
     )

@@ -1,11 +1,11 @@
 //! Which Channel of this node a socket request runs on.
-use super::{CheckoutOutcome, DurabilityRoot, E, FRAME_TIMEOUT, Reply, RescuePlacementMap, Scope};
-use super::{read_error, refused};
+use super::refused;
+use super::{DurabilityRoot, E, FRAME_TIMEOUT, Reply, RescuePlacementMap, Scope};
 use crate::foundation::GameSessionId;
 use crate::node::admin_outfit_correction::OutfitCorrectionExecutor;
 use crate::node::uuid_bytes;
 use oteryn_admin_contracts::{Operation, Request};
-use tokio::time::{Instant, timeout_at};
+use tokio::time::Instant;
 
 /// One Channel of this node as the socket reaches it.
 pub(in crate::node) struct ChannelAdmin<'a, 'f, 's> {
@@ -86,36 +86,29 @@ async fn session<'c, 'a, 'f, 's>(
     let Some(first) = channels.first() else {
         return Ok(None);
     };
-    let deadline = Instant::now() + FRAME_TIMEOUT;
-    let CheckoutOutcome::Acquired(mut holder) = root.checkout_ready().checkout_outcome() else {
-        return Err(refused(E::AdmBusy));
+    let (Some(character), Some(world)) = (uuid_bytes(character), uuid_bytes(&first.scope.world))
+    else {
+        return Err(Reply::ReadFailed);
     };
-    let read = timeout_at(
-        deadline,
-        sqlx::query_as::<_, (Option<String>, String, String)>(CURRENT_SESSION)
-            .bind(character)
-            .bind(&first.scope.world)
-            .fetch_optional(&mut *holder),
-    )
-    .await;
-    let current = match read {
-        Ok(read) => read.map_err(read_error)?,
-        Err(_) => return Err(refused(E::AdmBusy)),
-    };
+    let read = root.read_character_session_channel(character, world).await;
     // The command checks out the same connection next.
-    holder.return_to_pool().await;
-    if root.await_ready_by(deadline).await.is_err() {
-        return Err(refused(E::AdmBusy));
-    }
-    let Some((channel, session, generation)) = current else {
+    let ready = root.await_ready_by(Instant::now() + FRAME_TIMEOUT).await;
+    let current = match read {
+        Ok(current) if ready.is_ok() => current,
+        Err(error) if ready.is_ok() && !error.is_holder_unavailable() => {
+            return Err(Reply::ReadFailed);
+        }
+        _ => return Err(refused(E::AdmBusy)),
+    };
+    let Some(current) = current else {
         return Ok(None);
     };
-    if let Some(channel) = channel {
+    if let Some(channel) = current.channel {
         return Ok(channels.iter().find(|here| here.scope.channel == channel));
     }
     let (Some(session), Ok(generation)) = (
-        uuid_bytes(&session).and_then(|id| GameSessionId::decode(&id).ok()),
-        generation.parse(),
+        uuid_bytes(&current.session).and_then(|id| GameSessionId::decode(&id).ok()),
+        current.generation.parse(),
     ) else {
         return Err(Reply::ReadFailed);
     };
@@ -126,14 +119,6 @@ async fn session<'c, 'a, 'f, 's>(
             .is_some_and(|messages| messages.holds(session, generation))
     }))
 }
-
-/// A character has one guard row, and the guard names one session.
-const CURRENT_SESSION: &str = "SELECT s.runtime_scope_channel_id::text, s.game_session_id::text,
-            s.current_generation::text
-     FROM game_durability_admission_character_guards c
-     JOIN game_durability_reconnect_sessions s
-       ON s.game_session_id = c.holder_game_session_id AND s.character_id = c.character_id
-     WHERE c.character_id = $1::text::uuid AND c.world_id = $2::text::uuid AND s.session_state = 2";
 
 #[cfg(test)]
 mod tests {
