@@ -820,6 +820,9 @@ fn check_staff_audit_link(tools: bool) -> Result<(), Box<dyn std::error::Error>>
     assert!(view.text.contains(
         "Audit link (SHA-256): 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
     ));
+    // The next action does not show the link of this one.
+    link.feature_form_submit(form, 0, vec!["operator".into(), "{}".into(), "ab".into()]);
+    assert!(!link.feature_form_view(form).text.contains("Audit link"));
     Ok(())
 }
 

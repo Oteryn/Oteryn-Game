@@ -1,7 +1,7 @@
 use crate::play::{PlayView, Pushed};
 use oteryn_renderer::TileCoord;
-use oteryn_session::world_clock::WorldClock;
 use oteryn_session::test_support::wire;
+use oteryn_session::world_clock::WorldClock;
 use oteryn_session::{ActorPosition, AppliedDelta, Session, SessionEvent};
 use std::time::Duration;
 #[test]
@@ -94,9 +94,16 @@ fn show_lights_removes_point_lights_and_restores_the_current_ones() -> TestResul
     let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
     let lit = |light| VisibleAppearance {
         entity: WorldSpatialEntity {
-            entity: EntityRef { identity: [1; 16], generation: 1 },
+            entity: EntityRef {
+                identity: [1; 16],
+                generation: 1,
+            },
             kind: EntityKind::Player,
-            position: ActorPosition { x: 1, y: 0, floor: 7 },
+            position: ActorPosition {
+                x: 1,
+                y: 0,
+                floor: 7,
+            },
             detail: EntityDetail::Actor {
                 direction: StepDirection::South,
                 appearance_ref: 1,
@@ -110,13 +117,24 @@ fn show_lights_removes_point_lights_and_restores_the_current_ones() -> TestResul
         forge_stacks: None,
     };
     view.apply_pushed(&Pushed {
-        world_clock: Some(WorldClock { tibian_minute: 0, light_level: 0, light_color: 215 }),
+        world_clock: Some(WorldClock {
+            tibian_minute: 0,
+            light_level: 0,
+            light_color: 215,
+        }),
         appearances: Some(vec![lit((8, 215))]),
         ..Default::default()
     })?;
     let lights = |view: &PlayView| {
         let lighting = &view.scene().sprites().lighting;
-        (lighting.ambient, lighting.sources.iter().map(|s| (s.radius, s.color)).collect::<Vec<_>>())
+        (
+            lighting.ambient,
+            lighting
+                .sources
+                .iter()
+                .map(|s| (s.radius, s.color))
+                .collect::<Vec<_>>(),
+        )
     };
     let source = |view: &PlayView, level: f32, color| {
         (
@@ -192,7 +210,11 @@ fn outdoor_ambient_tracks_clock_without_sky_tint() -> TestResult<()> {
 fn ambient_preference_changes_confirmed_clock_lighting() -> Result<(), Box<dyn std::error::Error>> {
     let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
     view.apply_pushed(&Pushed {
-        world_clock: Some(WorldClock { tibian_minute: 0, light_level: 0, light_color: 215 }),
+        world_clock: Some(WorldClock {
+            tibian_minute: 0,
+            light_level: 0,
+            light_color: 215,
+        }),
         ..Pushed::default()
     })?;
     assert_eq!(view.scene().sprites().lighting.ambient, [0; 3]);
@@ -208,30 +230,69 @@ fn ambient_preference_changes_confirmed_clock_lighting() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn local_player_gets_minimum_light_without_reported_personal_light() -> Result<(), Box<dyn std::error::Error>> {
-    use oteryn_session::{ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, VisibleAppearance, WorldSpatialEntity};
+fn local_player_gets_minimum_light_without_reported_personal_light()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::{
+        ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, VisibleAppearance,
+        WorldSpatialEntity,
+    };
     let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
-    view.scene.set_own_identity([1;16]);
+    view.scene.set_own_identity([1; 16]);
     let own = VisibleAppearance {
         entity: WorldSpatialEntity {
             motion: None,
-            entity: EntityRef { identity: [1;16], generation: 1 },
-            position: ActorPosition { x: 0, y: 0, floor: 7 },
-            kind: EntityKind::Player, display_name: None,
-            detail: EntityDetail::Actor { direction: StepDirection::South, appearance_ref: 1, health_percent: 100 },
+            entity: EntityRef {
+                identity: [1; 16],
+                generation: 1,
+            },
+            position: ActorPosition {
+                x: 0,
+                y: 0,
+                floor: 7,
+            },
+            kind: EntityKind::Player,
+            display_name: None,
+            detail: EntityDetail::Actor {
+                direction: StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
         },
-        light: None, look: None, forge_stacks: None,
+        light: None,
+        look: None,
+        forge_stacks: None,
     };
-    for (reported, radius, color) in [(None, 2.0, 215), (Some((0,0)), 2.0, 215), (Some((1,0)), 1.0, 215), (Some((8,180)), 8.0, 180)] {
-        view.appearances = vec![VisibleAppearance { light: reported, ..own.clone() }];
-        view.world_clock = Some(WorldClock { tibian_minute: 0, light_level: 0, light_color: 215 });
+    for (reported, radius, color) in [
+        (None, 2.0, 215),
+        (Some((0, 0)), 2.0, 215),
+        (Some((1, 0)), 1.0, 215),
+        (Some((8, 180)), 8.0, 180),
+    ] {
+        view.appearances = vec![VisibleAppearance {
+            light: reported,
+            ..own.clone()
+        }];
+        view.world_clock = Some(WorldClock {
+            tibian_minute: 0,
+            light_level: 0,
+            light_color: 215,
+        });
         view.light_scene()?;
         let sources = &view.scene().sprites().lighting.sources;
         assert_eq!(sources.len(), 1);
-        assert_eq!(sources[0].radius, radius * view.scene().view().tile_px() as f32);
-        assert_eq!(sources[0].color, oteryn_renderer::lighting::light_color(color));
+        assert_eq!(
+            sources[0].radius,
+            radius * view.scene().view().tile_px() as f32
+        );
+        assert_eq!(
+            sources[0].color,
+            oteryn_renderer::lighting::light_color(color)
+        );
         if reported.is_none() {
-            assert_eq!(view.scene().sprites().lighting.sample(sources[0].position), [0.4; 3]);
+            assert_eq!(
+                view.scene().sprites().lighting.sample(sources[0].position),
+                [0.4; 3]
+            );
         }
     }
     Ok(())
@@ -278,16 +339,13 @@ fn global_underground_floor_gets_minimum_personal_light_in_daylight()
     })?;
     let lights = &view.scene().sprites().lighting.sources;
     assert_eq!(lights.len(), 1);
-    assert_eq!(
-        lights[0].radius,
-        2.0 * view.scene().view().tile_px() as f32
-    );
+    assert_eq!(lights[0].radius, 2.0 * view.scene().view().tile_px() as f32);
     Ok(())
 }
 
 #[test]
-fn visible_upper_floor_actor_light_uses_projected_tile()
--> Result<(), oteryn_renderer::BatchError> {
+fn visible_upper_floor_actor_light_uses_projected_tile() -> Result<(), oteryn_renderer::BatchError>
+{
     use oteryn_session::{
         EntityDetail, EntityKind, EntityRef, StepDirection, VisibleAppearance, WorldSpatialEntity,
     };
@@ -346,6 +404,45 @@ fn visible_upper_floor_actor_light_uses_projected_tile()
         ..Pushed::default()
     })?;
     assert!(view.scene().sprites().lighting.sources.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_replaced_snapshot_brings_its_clock_and_weather() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::{GatedSnapshot, world_clock, world_weather};
+    let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
+    let (link, _commands, outbox) = crate::play::play_channel();
+    let rain = world_weather::WorldWeather::Active {
+        binding_token: [1; 32],
+        absolute_slot: 0,
+        kind: 3,
+        intensity: 3,
+    };
+    let clock = WorldClock {
+        tibian_minute: 720,
+        light_level: 255,
+        light_color: 215,
+    };
+    let dry = view.scene().atlas().clone();
+    let clock = world_clock::encode_world_clock(clock).map_err(|error| format!("{error:?}"))?;
+    let rain = world_weather::encode_world_weather(rain).map_err(|error| format!("{error:?}"))?;
+    let replaced = [(18, clock), (22, rain)].map(|(domain_id, payload)| {
+        SessionEvent::GatedSnapshotReplaced(AppliedDelta {
+            server_sequence: 1,
+            base_revision: 0,
+            new_revision: 1,
+            value: GatedSnapshot {
+                domain_id,
+                snapshot_type: 1,
+                revision: 1,
+                payload,
+            },
+        })
+    });
+    outbox.push(replaced.into());
+    view.tick(&link).map_err(|error| format!("{error:?}"))?;
+    assert_eq!(view.world_clock_text().as_deref(), Some("12:00"));
+    assert_ne!(view.scene().atlas(), &dry);
     Ok(())
 }
 

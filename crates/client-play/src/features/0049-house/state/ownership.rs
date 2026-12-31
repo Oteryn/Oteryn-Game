@@ -42,7 +42,9 @@ impl Ownership {
             let due = if row.due_at_unix_ms > 0 {
                 row.due_at_unix_ms
             } else {
-                self.model.data().map_or(0, |d| d.now_unix_ms + 172_800_000)
+                self.model
+                    .data()
+                    .map_or(0, |d| d.now_unix_ms.saturating_add(172_800_000))
             };
             self.fields[1] = format_ownership_date(due);
             if row.transfer_state != 0 {

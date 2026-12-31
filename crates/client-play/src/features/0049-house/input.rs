@@ -286,17 +286,14 @@ impl PlayLink {
         if start && mailbox.collect_owned_house_pages() {
             return;
         }
+        // The window asks each frame: the whole list is copied only for a page to load.
+        let model = &mailbox.properties.house.model;
+        if !model.selected || !(start || model.collecting) || model.pending.is_some() {
+            return;
+        }
         let mut prepared = mailbox.properties.house.clone();
         let panel = &mut prepared.model;
-        if !panel.selected {
-            return;
-        }
-        if start {
-            panel.collecting = true;
-        }
-        if !panel.collecting || panel.pending.is_some() {
-            return;
-        }
+        panel.collecting = true;
         let first = panel.page_after.is_some();
         if !first && panel.page.cursor.is_none() {
             mailbox.properties.house.model.collecting = false;
