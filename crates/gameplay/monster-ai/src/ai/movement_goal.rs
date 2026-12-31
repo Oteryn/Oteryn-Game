@@ -309,7 +309,7 @@ impl MovementGoal {
                     })
                 };
                 if dx.unsigned_abs() == dy.unsigned_abs() {
-                    open_step(position, (dx, dy), &admits).or(step.map(|(step, _)| step))
+                    open_step(position, (dx, dy), admits).or(step.map(|(step, _)| step))
                 } else {
                     step.map(|(step, _)| step).or_else(outward)
                 }

@@ -516,6 +516,7 @@ pub fn damage_color(element: DamageElement, race: CreatureRace) -> PresentationC
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)] // A broken fixture stops the test.
 mod tile_effect_tests {
     use super::*;
     use crate::gameplay_transport::actor_spell::test_runtime::runtime_with_player;
