@@ -40,11 +40,7 @@ pub fn trade_picker_available(panel: &PlayerTradePanel) -> bool {
             .is_some_and(|state| state.own.is_none()),
         _ => false,
     };
-    available
-        && panel
-            .partner
-            .or_else(|| panel.state.as_ref()?.partner)
-            .is_some()
+    available && picker::active_partner(panel).or(panel.partner).is_some()
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TradeAction {

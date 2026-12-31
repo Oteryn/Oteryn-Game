@@ -13,8 +13,9 @@ impl Outbox {
         mailbox.player_trade.show_requested = state
             .as_ref()
             .is_some_and(|state| matches!(state.phase, 1..=3));
-        mailbox.player_trade.partner = state.as_ref().and_then(|state| state.partner);
         mailbox.player_trade.state = state;
+        mailbox.player_trade.partner =
+            oteryn_client_ui::player_trade::picker::active_partner(&mailbox.player_trade);
     }
     pub(in crate::play) fn player_trade_items(&self, items: TradeItems) {
         lock(&self.0).player_trade.items = items;

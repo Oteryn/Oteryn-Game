@@ -85,12 +85,25 @@ pub struct State {
     pub moved: bool,
     /// What the line texts were last made from.
     pub lines: Option<goods::Shown>,
-    pub sale_inventory: Option<(u32, u64)>,
+    pub sale_inventory: Option<sales::Sale>,
     pub sales: std::collections::VecDeque<Quote>,
     pub pending: Option<submission::Pending>,
     pub conversation: conversation::Ui,
 }
 impl State {
+    fn selling_all(&self) -> bool {
+        !self.sales.is_empty() || self.sale_inventory.is_some()
+    }
+    /// Ends the running Sell All.
+    fn stop_sales(&mut self) {
+        self.sales.clear();
+        self.sale_inventory = None;
+    }
+    /// A new request; neither an old answer nor why the last words were not said hides its own.
+    fn clear_feedback(&mut self) {
+        self.feedback.clear();
+        self.conversation.clear_feedback();
+    }
     fn sale_unchosen(&self) -> bool {
         self.moved && self.side == Some(NpcTradeSide::Sell)
     }
@@ -162,7 +175,7 @@ pub fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount:
             state.selection = Some(quote);
             state.moved = false;
             state.reset_amount = true;
-            state.feedback.clear();
+            state.clear_feedback();
             true
         }
         Kind::IgnoreCapacity | Kind::OnlyOwned | Kind::BuyInBackpacks | Kind::IncludeEquipped => {
@@ -174,7 +187,7 @@ pub fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount:
                     options.buy_in_backpacks = !options.buy_in_backpacks;
                 }
                 Kind::IncludeEquipped
-                    if state.side == Some(NpcTradeSide::Sell) && state.sales.is_empty() =>
+                    if state.side == Some(NpcTradeSide::Sell) && !state.selling_all() =>
                 {
                     options.ignore_equipped = !options.ignore_equipped;
                 }
@@ -187,7 +200,7 @@ pub fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount:
                 return false;
             }
             play.link.npc_shop_look_request(quote);
-            state.feedback.clear();
+            state.clear_feedback();
             true
         }
         Kind::InspectAt(quote) => {
@@ -195,8 +208,7 @@ pub fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount:
         }
         Kind::OpenBackpack => play.link.npc_shop_open_backpack(),
         Kind::SellAll => {
-            if !panel.selected || state.side != Some(NpcTradeSide::Sell) || !state.sales.is_empty()
-            {
+            if !panel.selected || state.side != Some(NpcTradeSide::Sell) || state.selling_all() {
                 return false;
             }
             let mut seen = std::collections::BTreeSet::new();
@@ -206,9 +218,9 @@ pub fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount:
             if let Some(first) = state.sales.pop_front() {
                 let sent = play.link.npc_sell_all_request(first);
                 state.sale_inventory =
-                    sent.then(|| (first.item, panel.live.sale_owned(first.item)));
+                    sent.then(|| sales::Sale::new(first, panel.live.sale_owned(first.item)));
                 if sent {
-                    state.feedback.clear();
+                    state.clear_feedback();
                 } else {
                     state.sales.clear();
                 }
@@ -250,7 +262,7 @@ pub fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount:
                 Kind::Look if panel.selected => play.link.npc_shop_look_request(quote),
                 _ => return false,
             }
-            state.feedback.clear();
+            state.clear_feedback();
             true
         }
         Kind::Close | Kind::Options => false,
@@ -517,7 +529,7 @@ pub fn project(
                 panel.live.options_selected
                     && panel.selected
                     && state.side == Some(NpcTradeSide::Sell)
-                    && state.sales.is_empty()
+                    && !state.selling_all()
             }
             Kind::SellAll => {
                 panel.selected

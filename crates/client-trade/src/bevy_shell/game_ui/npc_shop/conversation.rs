@@ -44,6 +44,9 @@ impl Ui {
     pub fn feedback(&self) -> &str {
         &self.feedback
     }
+    pub(super) fn clear_feedback(&mut self) {
+        self.feedback.clear();
+    }
     #[cfg(any(test, feature = "test-support"))]
     pub fn lines(&self) -> &[String] {
         &self.lines
@@ -84,7 +87,7 @@ fn escape(
     }
 }
 pub fn close(link: &crate::play::PlayLink, state: &mut State) {
-    state.sales.clear();
+    state.stop_sales();
     link.npc_dialogue_close();
     state.selection = None;
     state.conversation = Ui::default();

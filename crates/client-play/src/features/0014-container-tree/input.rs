@@ -254,6 +254,10 @@ impl PlayLink {
         }
         mailbox.containers.select(handle)
     }
+    /// Whether the view is about to show another container.
+    pub fn container_view_changes(&self, view: u8) -> bool {
+        lock(&self.mailbox).containers.view_changes(view)
+    }
     pub fn container_activate(&self, view: u8) -> bool {
         lock(&self.mailbox).containers.activate(view)
     }

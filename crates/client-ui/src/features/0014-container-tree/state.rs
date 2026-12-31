@@ -18,6 +18,10 @@ fn changed_view(intent: ContainerViewIntent) -> Option<u8> {
     }
 }
 
+/// The new content of a view comes right after the answer. A view that keeps its content is free
+/// again after this time.
+const CONTENT_FOLLOWS: std::time::Duration = std::time::Duration::from_secs(1);
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ContainerPanel {
     pub bulk: super::BulkMove,
@@ -36,6 +40,8 @@ pub struct ContainerPanel {
     /// The requests without an answer, oldest first; the server answers them in this order. With
     /// each one the container its view showed at the click.
     requests: VecDeque<(ContainerViewIntent, Option<ItemHandle>)>,
+    /// The views that the server changed, until their new content is here: the answer comes first.
+    changed: Vec<(u8, Option<ItemHandle>, std::time::Instant)>,
     pub feedback: Option<&'static str>,
     selected: Option<ItemHandle>,
     focus: Option<ItemHandle>,
@@ -53,6 +59,7 @@ impl ContainerPanel {
         }
         self.invalidate_changed_pages(views.as_ref());
         self.views = views;
+        self.changed.clear();
         self.retain_pages();
         self.focus_requested();
         if self.current().is_none() && (self.focus.is_none() || self.focus_accepted) {
@@ -142,7 +149,11 @@ impl ContainerPanel {
         replace_view: Option<u8>,
     ) -> Option<ContainerViewIntent> {
         // The repeat of an opening that waits for its answer would open the container twice.
-        if self.pending && self.focus == Some(handle) {
+        if self.requests.iter().any(|(sent, _)| {
+            matches!(sent, ContainerViewIntent::Open { handle: opening, .. } if *opening == handle)
+        }) {
+            self.clear_focus();
+            self.focus = Some(handle);
             return None;
         }
         let intent = self.request(ContainerViewIntent::Open {
@@ -155,12 +166,15 @@ impl ContainerPanel {
     pub fn open_selected(&mut self) -> Option<ContainerViewIntent> {
         self.open(self.selected_item()?.handle, self.active)
     }
-    /// Whether a request on its way puts another container into the view, or closes it. Up and
-    /// Close name only the view, so the server would apply them to that other container.
-    fn view_changes(&self, id: u8) -> bool {
+    /// Whether a request on its way puts another container into the view, or closes it. Up, Close
+    /// and Sort name only the view, so the server would apply them to that other container.
+    pub fn view_changes(&self, id: u8) -> bool {
         self.requests
             .iter()
             .any(|(sent, shown)| changed_view(*sent) == Some(id) && *shown == self.shown_in(id))
+            || self.changed.iter().any(|(view, shown, at)| {
+                *view == id && *shown == self.shown_in(id) && at.elapsed() < CONTENT_FOLLOWS
+            })
     }
     fn shown_in(&self, id: u8) -> Option<ItemHandle> {
         self.views
@@ -212,7 +226,15 @@ impl ContainerPanel {
     }
     /// The server answered the oldest request. The container of a later one still opens.
     pub fn answered(&mut self, opened: bool, feedback: Option<&'static str>) {
-        let focused = self.requests.pop_front().is_none_or(|(request, _)| {
+        let request = self.requests.pop_front();
+        if opened
+            && let Some((request, shown)) = request
+            && let Some(id) = changed_view(request)
+        {
+            let now = std::time::Instant::now();
+            self.changed.push((id, shown, now));
+        }
+        let focused = request.is_none_or(|(request, _)| {
             matches!(request, ContainerViewIntent::Open { handle, .. } if self.focus == Some(handle))
         });
         if focused && opened {

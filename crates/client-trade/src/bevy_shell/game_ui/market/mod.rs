@@ -125,11 +125,16 @@ pub fn project(
     }
     actions::finish_character_filter(&owner, &mut state);
     let same_session = state.key.is_some_and(|key| key.generation == generation);
-    if !same_session {
+    let same_scope = state
+        .seen
+        .as_ref()
+        .is_none_or(|seen| seen.scope == panel.scope);
+    if !same_session || !same_scope {
         state.bootstrap_catalogue = true;
         state.funds_due = true;
     }
-    if !panel.trade_pending()
+    if panel.selected
+        && !panel.trade_pending()
         && panel.details.pending.is_none()
         && let Some(play) = &owner.play
         && !play.link.market_shortcut_busy()

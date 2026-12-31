@@ -55,6 +55,10 @@ pub(super) fn sort_container(
     (key, descending): (oteryn_client_runtime::container_sort::SortKey, bool),
     recursive: bool,
 ) {
+    // Another bag is about to be in this view, and the server would sort that one.
+    if play.link.container_view_changes(view) {
+        return;
+    }
     let request = oteryn_client_runtime::container_sort::Request {
         view,
         key,

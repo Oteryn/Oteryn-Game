@@ -3,10 +3,11 @@ impl crate::play::PlayLink {
     /// What refused or failed item, container and use actions say in the status line, one entry
     /// per kind of action. Success and waiting stay silent.
     #[cfg(bevy_shell)]
-    pub fn item_notices(&self) -> [Option<String>; 4] {
+    pub fn item_notices(&self) -> [Option<String>; 5] {
         use oteryn_client_ui::localization::tr;
-        const SILENT: [&str; 5] = [
+        const SILENT: [&str; 6] = [
             "Item moved",
+            "Sort accepted",
             "Opened",
             "Closed",
             "Waiting for server",
@@ -33,6 +34,7 @@ impl crate::play::PlayLink {
             ),
             told(mailbox.browse_field.feedback.clone()),
             told(mailbox.world_context.feedback(std::time::Instant::now())),
+            told(Some(mailbox.properties.container_sort.feedback.clone())),
         ]
     }
     pub fn item_movement_status(&self) -> &'static str {

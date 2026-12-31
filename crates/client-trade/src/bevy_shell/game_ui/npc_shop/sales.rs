@@ -1,5 +1,29 @@
 //! Continue the user's bulk sale only after a successful acknowledgement.
 use super::*;
+use std::time::{Duration, Instant};
+
+/// Sell All takes at most this many stacks of one type; a full batch can have left more.
+const BATCH_STACKS: u32 = 20;
+/// The new count of the goods follows the answer. A sale from a closed bag changes no count
+/// shown here, so the wait for it ends.
+const COUNT_FOLLOWS: Duration = Duration::from_secs(1);
+
+/// One sale of the running Sell All.
+#[derive(Clone, Copy)]
+pub struct Sale {
+    quote: Quote,
+    owned: u64,
+    answered: Option<Instant>,
+}
+impl Sale {
+    pub(super) fn new(quote: Quote, owned: u64) -> Self {
+        Self {
+            quote,
+            owned,
+            answered: None,
+        }
+    }
+}
 
 pub(super) fn eligible(
     panel: &oteryn_client_ui::npc_shop::NpcShopPanel,
@@ -18,11 +42,11 @@ pub(super) fn advance(
     link: &crate::play::PlayLink,
     panel: &oteryn_client_ui::npc_shop::NpcShopPanel,
 ) {
-    if state.sales.is_empty() {
+    if state.sales.is_empty() && state.sale_inventory.is_none() {
         return;
     }
     if owner.input_locked() || !link.npc_shop_is_open() || state.side != Some(NpcTradeSide::Sell) {
-        state.sales.clear();
+        state.stop_sales();
         return;
     }
     if panel.pending {
@@ -34,23 +58,29 @@ pub(super) fn advance(
         .as_ref()
         .filter(|r| panel.feedback.is_none() || r.disposition == rejected)
     else {
-        state.sales.clear();
+        state.stop_sales();
         return;
     };
     match result.disposition {
         oteryn_session::NpcIntentDisposition::Ok if result.sold_units > 0 => {
-            if state
-                .sale_inventory
-                .is_some_and(|(item, before)| panel.live.sale_owned(item) >= before)
-            {
-                return;
+            if let Some(sale) = &mut state.sale_inventory {
+                let answered = *sale.answered.get_or_insert_with(Instant::now);
+                let left = panel.live.sale_owned(sale.quote.item);
+                if left >= sale.owned && answered.elapsed() < COUNT_FOLLOWS {
+                    return;
+                }
+                let quote = sale.quote;
+                state.sale_inventory = None;
+                if result.sold_units >= BATCH_STACKS && left > 0 {
+                    state.sales.push_front(quote);
+                }
             }
         }
         // The server refuses one type it will not take (an equipped tiered or imbued item,
         // shop_options.rs), which the inventory view cannot tell apart; sell the other types.
-        oteryn_session::NpcIntentDisposition::Rejected => {}
+        oteryn_session::NpcIntentDisposition::Rejected => state.sale_inventory = None,
         _ => {
-            state.sales.clear();
+            state.stop_sales();
             return;
         }
     }
@@ -59,13 +89,13 @@ pub(super) fn advance(
             continue;
         }
         if panel.live.look(quote).is_none() {
-            state.sales.clear();
+            state.stop_sales();
             return;
         }
         if panel.live.sale_owned(quote.item) > 0 {
-            state.sale_inventory = Some((quote.item, panel.live.sale_owned(quote.item)));
+            state.sale_inventory = Some(Sale::new(quote, panel.live.sale_owned(quote.item)));
             if !link.npc_sell_all_request(quote) {
-                state.sales.clear();
+                state.stop_sales();
             }
             return;
         }

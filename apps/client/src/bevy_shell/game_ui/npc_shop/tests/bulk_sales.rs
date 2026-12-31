@@ -157,3 +157,94 @@ fn next(
     std::iter::from_fn(|| commands.try_recv().ok())
         .find(|command| !matches!(command, PlayCommand::Feature(query) if query.kind == 153))
 }
+
+/// One type for sale, `stacks` single pieces of it in the backpack.
+fn one_type(stacks: u64) -> std::result::Result<oteryn_session::CharacterInventory, Box<dyn std::error::Error>> {
+    let entry = |handle: u64, item: u32| -> std::result::Result<_, Box<dyn std::error::Error>> {
+        Ok(oteryn_session::ItemEntry {
+            appearance_id: 0,
+            handle: handle.try_into()?,
+            item_definition_ref: item.try_into()?,
+            count: 1.try_into()?,
+            sub_type: 0,
+        })
+    };
+    Ok(oteryn_session::CharacterInventory {
+        main_backpack: Some(entry(1, 1)?),
+        entries: (0..stacks)
+            .map(|stack| entry(100 + stack, 42))
+            .collect::<std::result::Result<_, _>>()?,
+        equipment: vec![],
+    })
+}
+
+/// The server takes twenty stacks a time; the player pressed for all of them.
+#[test]
+fn sell_all_asks_again_until_every_stack_of_a_type_is_sold() -> Result {
+    let (host, mut commands, outbox) = fixture()?;
+    let mut window = host
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .npc_shop_panel()
+        .live
+        .window;
+    window.offers = vec![npc_service::NpcOffer {
+        item_definition_ref: 42,
+        count: 1,
+        side: NpcTradeSide::Sell,
+        unit_price: 7,
+    }];
+    let carried = |sequence, base, stacks| -> std::result::Result<_, Box<dyn std::error::Error>> {
+        Ok(SessionEvent::Inventory(AppliedDelta {
+            server_sequence: sequence,
+            base_revision: base,
+            new_revision: base + 1,
+            value: one_type(stacks)?,
+        }))
+    };
+    outbox.push(vec![
+        SessionEvent::NpcTradeWindow(AppliedDelta {
+            server_sequence: 8,
+            base_revision: 7,
+            new_revision: 8,
+            value: window,
+        }),
+        carried(9, 0, 21)?,
+    ]);
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        source::GlobalUiPlugin,
+    ))
+    .init_asset::<Image>()
+    .init_asset::<Font>()
+    .init_resource::<InputFocus>()
+    .insert_non_send(host)
+    .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    app.update();
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Action)>()
+        .iter(app.world())
+        .find_map(|(e, a)| matches!(a.kind, Kind::SellAll).then_some(e))
+        .ok_or("sell all")?;
+    app.world_mut().trigger(Activate { entity: button });
+    for (sold, sequence, base, left) in [(20, 10, 1, 1), (1, 11, 2, 0)] {
+        assert!(matches!(
+            next(&mut commands),
+            Some(PlayCommand::NpcShop(request)) if request.0.offer_index == 0
+        ));
+        outbox.bevy_npc_units_sold(sold);
+        app.update();
+        assert!(next(&mut commands).is_none(), "the new count is still awaited");
+        outbox.push(vec![carried(sequence, base, left)?]);
+        app.update();
+        app.update();
+    }
+    assert!(next(&mut commands).is_none());
+    Ok(())
+}

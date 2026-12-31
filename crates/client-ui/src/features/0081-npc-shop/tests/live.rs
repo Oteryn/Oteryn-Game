@@ -475,6 +475,25 @@ fn a_purchase_counts_the_coins_paid_the_change_and_the_bags() -> Result<(), Stri
     Ok(())
 }
 
+/// The bank pays what the coins do not; without either there is nothing to send.
+#[test]
+fn a_purchase_nobody_can_pay_for_is_not_offered() -> Result<(), String> {
+    let (mut shop, quote) = paying(NpcTradeSide::Buy, &[], 100_000)?;
+    for (carried_gold, bank_gold, offered) in [(0, 0, false), (4, 5, false), (4, 6, true)] {
+        shop.balances = Some(ResourceBalances {
+            carried_gold,
+            bank_gold,
+            ..Default::default()
+        });
+        assert_eq!(
+            shop.can_trade(quote, 1),
+            offered,
+            "{carried_gold}+{bank_gold}"
+        );
+    }
+    Ok(())
+}
+
 /// The option to sell worn items belongs to Sell All alone.
 #[test]
 fn an_ordinary_sale_does_not_count_the_worn_items() -> Result<(), String> {

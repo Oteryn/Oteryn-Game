@@ -538,6 +538,10 @@ impl Mailbox {
 #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
 impl Outbox {
     pub fn bevy_npc_sale_accepted(&self) {
+        self.bevy_npc_units_sold(3);
+    }
+    /// The answer to a Sell All that took this many pieces at 7 gold.
+    pub fn bevy_npc_units_sold(&self, sold_units: u32) {
         use oteryn_client_runtime::npc_shop::npc_shop::NpcShopResult;
         npc_shop_result(
             &mut lock(&self.0).npc_shop,
@@ -546,8 +550,8 @@ impl Outbox {
                 result: Some(NpcShopResult {
                     disposition: NpcIntentDisposition::Ok,
                     look_text: String::new(),
-                    sold_units: 3,
-                    total_gold_units: 21,
+                    sold_units,
+                    total_gold_units: u64::from(sold_units) * 7,
                 }),
             },
             None,

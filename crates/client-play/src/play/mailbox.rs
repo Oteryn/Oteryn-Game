@@ -264,7 +264,8 @@ pub(super) struct Mailbox {
     pub(super) skills_layout: super::feature_0274_loyalty_skills::view::SkillsLayoutState,
     pub(super) quest: oteryn_client_ui::quest_log::QuestPanel,
     pub(super) quest_last_reply: Option<std::time::Instant>,
-    pub(super) quest_last_automatic_reply: Option<std::time::Instant>,
+    /// The answer before the last one.
+    pub(super) quest_reply_before: Option<std::time::Instant>,
     pub(super) quest_pending: bool,
     pub(super) quest_automatic_pending: bool,
     pub(super) quest_legacy_lookup: Option<LegacyQuestLookup>,
@@ -401,6 +402,7 @@ impl Mailbox {
             self.properties.raid_schedule.announcements;
         destination.discovery.inspection.catalogue_open = self.discovery.inspection.catalogue_open;
         destination.market.open = self.market.open;
+        destination.market.scope = self.market.scope.wrapping_add(1);
         // The shell opened the console for this admission and will not open it again.
         destination.chat.open = self.chat.open;
         destination.chat.follow_handoff(&self.chat);

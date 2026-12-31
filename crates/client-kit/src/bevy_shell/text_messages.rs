@@ -55,7 +55,7 @@ pub struct ScreenMessages {
     namespace: u64,
     chat_cursor: Option<(u64, u64)>,
     last_look: Option<u64>,
-    item_notices: [Option<String>; 4],
+    item_notices: [Option<String>; 5],
     deaths: u64,
 }
 

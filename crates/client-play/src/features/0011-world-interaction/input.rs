@@ -579,12 +579,30 @@ impl PlayView {
             })
     }
 
-    /// Takes one piece of the top item of `tile` to the backpack, when it can be carried.
+    /// Takes one piece of the item chosen on `tile`, else of the top one, to the backpack, when
+    /// it can be carried.
     #[cfg(bevy_shell)]
     pub(crate) fn pick_up(&self, tile: TileCoord, link: &PlayLink) -> bool {
-        let (Some(binding), Some(item)) =
-            (self.item_drag_binding(tile), self.item_drag_source(tile))
+        use crate::play::feature_0014_container_tree::input::ground_handle;
+        let chosen = self
+            .scene
+            .target()
+            .filter(|target| target.tile == tile)
+            .and_then(|target| target.item)
+            .filter(|item| ground_handle(*item).is_some());
+        let Some(binding) = self
+            .item_drag_binding(tile)
+            .map(|top| chosen.unwrap_or(top))
         else {
+            return false;
+        };
+        let Some(item) = ground_handle(binding).map(|handle| {
+            oteryn_client_ui::inventory::movement::DragItem {
+                equipped: false,
+                handle,
+                count: binding.quantity(),
+            }
+        }) else {
             return false;
         };
         if self.gameplay_input_blocked(link)

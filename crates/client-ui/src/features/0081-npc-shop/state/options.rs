@@ -201,11 +201,19 @@ impl LiveShop {
         let weight = self.weights.get(&quote.item).copied().flatten()?;
         Some(u128::from(weight) * u128::from(quote.count) * u128::from(amount))
     }
+    /// Whether the coins and the bank cover the price; before they are counted the server decides.
+    fn can_pay(&self, quote: Quote, amount: u32) -> bool {
+        self.balances.is_none_or(|balance| {
+            self.purchase_price(quote, amount)
+                <= balance.carried_gold.saturating_add(balance.bank_gold)
+        })
+    }
     /// Capacity here is a preview. The server still checks custody and free space.
     pub fn can_trade(&self, quote: Quote, amount: u32) -> bool {
         let coins = self.coins();
         let pays_with_coins = quote.price != 0 && coins != [0; 3];
         self.valid_amount(quote, amount)
+            && (quote.side != NpcTradeSide::Buy || self.can_pay(quote, amount))
             && (quote.side != NpcTradeSide::Buy
                 || self.options.ignore_capacity
                 || (!self.inspection_selected

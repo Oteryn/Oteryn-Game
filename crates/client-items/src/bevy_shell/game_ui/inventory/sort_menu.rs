@@ -78,11 +78,11 @@ pub fn open(
     let Some(view) = container(play, (launch.view, launch.handle)) else {
         return;
     };
-    // The check starts from the saved option and keeps the player's choice for the session.
-    if ui.sort_seeded != Some(launch.generation) {
-        ui.sort_seeded = Some(launch.generation);
-        play.link
-            .seed_container_sort_recursive(owner.settings.preferences.gameplay.sort_recursive);
+    // The check starts from the saved option and keeps the player's choice until that changes.
+    let recursive = owner.settings.preferences.gameplay.sort_recursive;
+    if ui.sort_seeded != Some((launch.generation, recursive)) {
+        ui.sort_seeded = Some((launch.generation, recursive));
+        play.link.seed_container_sort_recursive(recursive);
     }
     let mode = play.link.container_manual_sort_mode();
     let nested = play.link.container_sort_panel().fields[3] == "1";

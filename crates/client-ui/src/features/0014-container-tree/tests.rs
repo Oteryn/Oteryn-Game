@@ -283,8 +283,12 @@ fn up_and_close_wait_for_a_bag_that_replaces_the_view() {
         None,
         "Close would close the bag being opened"
     );
-    panel.apply(shows(2, 100));
+    // The answer comes before the new content.
     protocol::apply_result(&mut panel, Some(ContainerViewOutcome::Opened));
+    assert!(panel.view_changes(0));
+    assert_eq!(panel.up(), None);
+    assert_eq!(panel.close(), None);
+    panel.apply(shows(2, 100));
     assert_eq!(panel.up(), Some(ContainerViewIntent::Up { view_id: 0 }));
 }
 
@@ -308,6 +312,18 @@ fn the_answer_to_one_opening_leaves_the_next_one_waiting() {
         }));
         assert_eq!(panel.active, Some(2), "{first:?}: the second bag is shown");
     }
+}
+
+#[test]
+fn a_bag_that_already_opens_is_not_opened_again_after_another_one() {
+    let mut panel = panel();
+    assert!(panel.open(handle(2), None).is_some());
+    assert!(panel.open(handle(3), None).is_some());
+    assert_eq!(panel.open(handle(2), None), None);
+    for _ in 0..2 {
+        protocol::apply_result(&mut panel, Some(ContainerViewOutcome::Opened));
+    }
+    assert!(!panel.pending);
 }
 
 /// The inbox shows its first 20 letters without saying that more follow; a full bag inside

@@ -177,7 +177,10 @@ impl PlayLink {
     /// Sends what the player clicked during an earlier request; returns whether it sent.
     #[cfg(any(bevy_shell, test, feature = "test-support"))]
     fn send_quest_wishes(&self, mailbox: &mut crate::play::mailbox::Mailbox) -> bool {
-        if mailbox.quest.wishes.is_empty() && mailbox.quest.wished_quest.is_none() {
+        if mailbox.quest.wishes.is_empty()
+            && mailbox.quest.wished_quest.is_none()
+            && mailbox.quest.wished_list.is_none()
+        {
             return false;
         }
         if !request_available(mailbox, Instant::now()) {
@@ -203,6 +206,9 @@ impl PlayLink {
         }
         if kept < confirmed.len() {
             return self.remove_tracked_missions(mailbox, pairs);
+        }
+        if let Some(query) = mailbox.quest.wished_list.take() {
+            return Self::enqueue_quest_request(&self.commands, mailbox, &query, Instant::now());
         }
         let Some(quest_index) = mailbox.quest.wished_quest.take() else {
             return false;
@@ -406,7 +412,17 @@ impl PlayLink {
                         })
                 })
                 .collect();
-            return self.untrack_missions(&mut mailbox, pairs);
+            // Every mission goes, those the player has just chosen as well.
+            let mut chosen = Vec::new();
+            if !completed_only {
+                let quest = &mut mailbox.quest;
+                quest.wishes.retain(|_, tracked| !*tracked);
+                chosen.extend(quest.pending_missions.iter().flatten().copied());
+                quest
+                    .wishes
+                    .extend(chosen.iter().map(|pair| (*pair, false)));
+            }
+            return self.untrack_missions(&mut mailbox, pairs) || !chosen.is_empty();
         }
         let quest_indexes: Vec<_> = tracked
             .iter()
@@ -506,29 +522,29 @@ impl PlayLink {
         self.queue_quest_open(&mut lock(&self.mailbox), list_only);
     }
 
+    /// Reads the list of the opened journal, now or once the server takes the next request.
+    fn read_quest_list(
+        mailbox: &mut crate::play::mailbox::Mailbox,
+        commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+        query: QuestLogQuery,
+    ) {
+        if mailbox.quest.state.selected && !request_available(mailbox, Instant::now()) {
+            mailbox.quest.request_busy = false;
+            mailbox.quest.wished_list = Some(query);
+            return;
+        }
+        Self::enqueue_quest_request(commands, mailbox, &query, Instant::now());
+    }
+
     fn queue_quest_open(&self, mailbox: &mut crate::play::mailbox::Mailbox, list_only: bool) {
         use crate::play::activity_scope::PanelRead;
         mailbox.open_panel_read(
             PanelRead::Quest,
             &self.commands,
             if list_only {
-                |mailbox, commands| {
-                    Self::enqueue_quest_request(
-                        commands,
-                        mailbox,
-                        &QuestLogQuery::ListOnly,
-                        Instant::now(),
-                    );
-                }
+                |mailbox, commands| Self::read_quest_list(mailbox, commands, QuestLogQuery::ListOnly)
             } else {
-                |mailbox, commands| {
-                    Self::enqueue_quest_request(
-                        commands,
-                        mailbox,
-                        &QuestLogQuery::List,
-                        Instant::now(),
-                    );
-                }
+                |mailbox, commands| Self::read_quest_list(mailbox, commands, QuestLogQuery::List)
             },
         );
         mailbox.quest.tracker.defer_list_poll(Instant::now());
@@ -536,16 +552,12 @@ impl PlayLink {
 }
 
 fn request_available(mailbox: &mut crate::play::mailbox::Mailbox, now: Instant) -> bool {
-    // Compare the foreground enqueue time with the acknowledged poll window.
-    // Either foreground encoding can spend the one remaining slot.
-    let automatic_budget_used = mailbox.quest_last_automatic_reply.is_some_and(|automatic| {
-        now.duration_since(automatic) < QUERY_WINDOW
-            && mailbox
-                .quest_last_reply
-                .is_some_and(|last| last > automatic)
-    });
-    let busy =
-        mailbox.quest_pending || mailbox.quest.pending_missions.is_some() || automatic_budget_used;
+    // The server takes two requests a second, reads and tracking together. Each one was
+    // admitted before its answer, so the second last answer tells when there is room again.
+    let budget_used = mailbox
+        .quest_reply_before
+        .is_some_and(|before| now.duration_since(before) < QUERY_WINDOW);
+    let busy = mailbox.quest_pending || mailbox.quest.pending_missions.is_some() || budget_used;
     mailbox.quest.request_busy = busy;
     !busy
 }

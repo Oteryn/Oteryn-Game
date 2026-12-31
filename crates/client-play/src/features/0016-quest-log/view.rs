@@ -22,6 +22,7 @@ impl PlayLink {
             mailbox.quest.tracker_selection = None;
             mailbox.quest.mission_removals.clear();
             mailbox.quest.wished_quest = None;
+            mailbox.quest.wished_list = None;
         }
     }
     /// Mission selection is accepted only against the currently confirmed quest line.

@@ -103,6 +103,10 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             return true;
         }
         Kind::Offer(side, index) => {
+            // A row counts in the order the player sees, not in one not drawn yet.
+            if state.dirty {
+                return false;
+            }
             let rows = state.rows(&panel, side);
             let (Some(row), true) = (rows.get(index), side < state.offers.len()) else {
                 return false;

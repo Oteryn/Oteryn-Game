@@ -17,6 +17,9 @@ pub struct Described {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarketPanel {
+    /// Counts the activities the open window went through; each starts without the pages, the
+    /// catalogue and the gold of the one before.
+    pub scope: u32,
     pub hand_filter: Option<u8>,
     pub hand_positions: std::collections::BTreeMap<u32, Option<u8>>,
     pub hand_pending: Option<u32>,
@@ -50,6 +53,7 @@ pub struct MarketPanel {
 impl Default for MarketPanel {
     fn default() -> Self {
         Self {
+            scope: 0,
             hand_filter: None,
             hand_positions: Default::default(),
             hand_pending: None,
@@ -183,6 +187,7 @@ impl MarketPanel {
         self.funds_pending = false;
         self.funds = None;
         self.funds_feedback = None;
+        self.scope = self.scope.wrapping_add(1);
     }
 
     pub fn close(&mut self) {

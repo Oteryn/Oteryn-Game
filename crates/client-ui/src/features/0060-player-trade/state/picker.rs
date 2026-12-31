@@ -59,15 +59,17 @@ pub fn select_partner(panel: &mut PlayerTradePanel, partner: EntityRef) -> bool 
     }
     panel.partner = Some(partner);
     panel.offer = None;
+    if active_partner(panel).is_none() {
+        // The goods of the finished trade do not belong to the new partner.
+        panel.state = None;
+    }
     panel.feedback = Some(tr!("Choose an inventory item, then Offer selected"));
     true
 }
 
 pub fn select_item(panel: &mut PlayerTradePanel, row: usize) -> bool {
-    let Some(partner) = active_partner(panel)
-        .or(panel.partner)
-        .or_else(|| panel.state.as_ref()?.partner)
-    else {
+    // The partner of a finished trade has to be chosen again.
+    let Some(partner) = active_partner(panel).or(panel.partner) else {
         panel.feedback = Some(tr!("Choose Trade with from a player's world context menu"));
         return false;
     };
@@ -176,6 +178,33 @@ mod tests {
         assert!(select_item(&mut panel, 0));
         assert_eq!(panel.offer, Some((partner(), 1)));
         assert!(!select_item(&mut panel, 99));
+    }
+
+    #[test]
+    fn a_finished_trade_offers_nothing_to_its_partner_and_leaves_the_next_window_empty() {
+        let other = EntityRef {
+            identity: [5; 16],
+            generation: 1,
+        };
+        let mut panel = PlayerTradePanel {
+            selected: true,
+            ..Default::default()
+        };
+        panel.items.inventory.entries.push(item());
+        crate::player_trade::apply_projection(
+            &mut panel,
+            &player_trade::State {
+                partner: Some(partner()),
+                phase: 4,
+                ..Default::default()
+            },
+        );
+        assert!(!select_item(&mut panel, 0));
+        assert_eq!(panel.offer, None);
+        assert!(select_partner(&mut panel, other));
+        assert_eq!(panel.state, None);
+        assert!(select_item(&mut panel, 0));
+        assert_eq!(panel.offer, Some((other, 1)));
     }
 
     #[test]

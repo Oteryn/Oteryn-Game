@@ -207,6 +207,9 @@ impl Mailbox {
             self.item_movement.pending = false;
             self.containers.bulk = Default::default();
         }
+        // How many to move is a question of the life and the place it was asked in.
+        self.item_movement.dragged = None;
+        self.item_movement.prompt = None;
         crate::play::feature_0230_browse_field::protocol::cancel_pending(&mut self.browse_field);
         self.world_context.pending = false;
         self.world_context.clear_targeting();

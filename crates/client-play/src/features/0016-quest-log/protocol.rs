@@ -28,7 +28,7 @@ impl Outbox {
     pub(in crate::play) fn quest_initialize(&self, state: QuestState) {
         let mut mailbox = crate::play::mailbox::lock(&self.0);
         mailbox.quest_last_reply = None;
-        mailbox.quest_last_automatic_reply = None;
+        mailbox.quest_reply_before = None;
         mailbox.quest_automatic_pending = false;
         if mailbox.quest_legacy_lookup.take().is_some() {
             mailbox.quest_pending = false;
@@ -61,10 +61,7 @@ impl Outbox {
         let automatic = std::mem::take(&mut mailbox.quest_automatic_pending);
         if std::mem::take(&mut mailbox.quest_pending) {
             let acknowledged_at = std::time::Instant::now();
-            mailbox.quest_last_reply = Some(acknowledged_at);
-            if automatic {
-                mailbox.quest_last_automatic_reply = Some(acknowledged_at);
-            }
+            mailbox.quest_reply_before = mailbox.quest_last_reply.replace(acknowledged_at);
         }
         if automatic
             && matches!(

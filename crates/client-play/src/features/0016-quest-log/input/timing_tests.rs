@@ -135,3 +135,46 @@ fn a_second_click_takes_back_the_tracking_that_still_waits() {
     }
     assert!(lock(&link.mailbox).quest.wishes.is_empty());
 }
+
+/// The server takes two requests a second; the third quick click opens its quest afterwards.
+#[test]
+fn a_third_quick_journal_request_waits_instead_of_being_refused() {
+    let (link, mut commands, outbox) = opened();
+    for quest_index in [1, 2] {
+        assert!(link.quest_request(&QuestLogQuery::Quest { quest_index }));
+        assert!(matches!(commands.try_recv(), Ok(PlayCommand::QuestLog(_))));
+        acknowledge(&outbox);
+    }
+    assert!(link.quest_request(&QuestLogQuery::Quest { quest_index: 3 }));
+    assert!(commands.try_recv().is_err());
+    assert_eq!(lock(&link.mailbox).quest.wished_quest, Some(3));
+    let earlier = Instant::now().checked_sub(QUERY_WINDOW);
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.quest_last_reply = earlier;
+        mailbox.quest_reply_before = earlier;
+    }
+    link.quest_tracker_tick(Instant::now());
+    assert!(matches!(commands.try_recv(), Ok(PlayCommand::QuestLog(_))));
+    assert_eq!(lock(&link.mailbox).quest.wished_quest, None);
+}
+
+/// The answer that confirms the new mission must not bring it back after "remove all".
+#[test]
+fn removing_all_quests_takes_the_mission_on_its_way_with_it() {
+    let (link, _commands, _outbox) = opened();
+    let pair = TrackedMission {
+        quest_index: 1,
+        mission_index: 2,
+    };
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.quest.state.mission_tracking = true;
+        mailbox.quest.pending_missions = Some(vec![pair]);
+    }
+    assert!(link.quest_clean_tracker(false));
+    assert_eq!(
+        lock(&link.mailbox).quest.wishes.get(&pair).copied(),
+        Some(false)
+    );
+}

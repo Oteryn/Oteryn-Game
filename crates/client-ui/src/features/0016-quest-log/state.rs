@@ -20,6 +20,8 @@ pub struct QuestPanel {
     /// to be tracked, and the quest to open. It is sent once the server takes the next request.
     pub wishes: std::collections::BTreeMap<TrackedMission, bool>,
     pub wished_quest: Option<u32>,
+    /// The list the journal opened with while the server took no further request.
+    pub wished_list: Option<QuestLogQuery>,
     pub tracker: QuestTracker,
 }
 
@@ -80,6 +82,7 @@ impl QuestPanel {
     pub fn clear_wishes(&mut self) {
         self.wishes.clear();
         self.wished_quest = None;
+        self.wished_list = None;
     }
 
     pub fn title(&self, index: u32) -> String {

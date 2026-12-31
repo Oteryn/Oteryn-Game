@@ -176,6 +176,20 @@ impl PlayLink {
         price: &str,
     ) -> bool {
         let mut mailbox = lock(&self.mailbox);
+        // The party's valuation sends every price, and the server refuses all of them for one
+        // number that is no item.
+        if let Ok(id) = item.trim().parse::<u32>() {
+            let panel = &mailbox.analyser;
+            let seen = panel.item_info.contains_key(&id)
+                || panel.loot.contains_key(&id)
+                || panel.supply.contains_key(&id);
+            if !seen && !mailbox.discovery.inspection.catalogue.contains_key(&id) {
+                mailbox.analyser.feedback = Some(tr!(
+                    "Enter an item number from the analyser and its unit value"
+                ));
+                return false;
+            }
+        }
         let panel = &mut mailbox.analyser;
         let previous = panel.tool;
         panel.tool = tool;

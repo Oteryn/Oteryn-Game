@@ -28,7 +28,7 @@ impl PlayLink {
                     && view.browse.is_none()
             })
         });
-        bound && send_up(&mut m, &self.commands, view_id)
+        bound && !m.containers.view_changes(view_id) && send_up(&mut m, &self.commands, view_id)
     }
 }
 pub(in crate::play) fn enqueue_up(

@@ -187,8 +187,8 @@ pub struct InventoryUi {
     pub stow: Option<Prompt>,
     /// Both buttons looked at an item and one of them is still down.
     pub looked_with_both: bool,
-    /// The play session whose sort menu started from the saved option.
-    pub sort_seeded: Option<u64>,
+    /// The play session whose sort menu started from the saved option, and that option.
+    pub sort_seeded: Option<(u64, bool)>,
     /// The play session whose main backpack was opened as its own window.
     pub backpack_opened: Option<u64>,
 }
