@@ -250,6 +250,7 @@ impl HostOwner {
         view.use_shared_frontend();
         view.enable_background_minimap_save();
         link.use_shared_frontend();
+        link.use_wheel_presets_of(character);
         self.settings.bind_pvp_screenshot_session(&link);
         if let Some(row) = self.arrival.take() {
             view.announce_channel_arrival(&row);
