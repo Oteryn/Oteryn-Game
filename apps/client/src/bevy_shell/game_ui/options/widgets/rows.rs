@@ -84,6 +84,16 @@ pub(super) fn unit(label: &str) -> (&str, &'static str) {
     (label, "")
 }
 
+/// A caption without a column of its own stays in one line. It would else get as narrow as its
+/// longest word, or as high as one word in each line.
+fn caption(look: Look) -> (TextLayout, RepeatedGridTrack) {
+    if look.caption == Val::Auto {
+        (TextLayout::no_wrap(), GridTrack::max_content())
+    } else {
+        (TextLayout::default(), GridTrack::auto())
+    }
+}
+
 pub(super) fn number(
     commands: &mut Commands,
     skins: &Skins,
@@ -93,14 +103,15 @@ pub(super) fn number(
     look: Look,
 ) -> Entity {
     let (label, unit) = unit(localized(field.label));
+    let (caption, column) = caption(look);
     let row = row(
         commands,
         skins,
         label,
         look,
-        TextLayout::default(),
+        caption,
         vec![
-            GridTrack::auto(),
+            column,
             GridTrack::auto(),
             GridTrack::auto(),
             GridTrack::flex(1.),
@@ -234,13 +245,7 @@ pub(super) fn choice(
         skins,
         localized(field.label),
         look,
-        // The caption stays in one line; a list that is measured without a width would else get
-        // the height of a caption with one word in each line.
-        if look.caption == Val::Auto {
-            TextLayout::no_wrap()
-        } else {
-            TextLayout::default()
-        },
+        caption(look).0,
         vec![
             GridTrack::max_content(),
             GridTrack::auto(),

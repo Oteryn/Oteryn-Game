@@ -188,12 +188,14 @@ fn started(path: &Path) -> TestResult<Client> {
     Ok(client)
 }
 
+/// Of the cameras that draw on the window. The pictures of the maps are never smoothed.
 fn sampling(client: &mut Client) -> Vec<Msaa> {
     let world = client.app.world_mut();
     world
-        .query_filtered::<&Msaa, With<Camera2d>>()
+        .query_filtered::<(&Msaa, &bevy::camera::RenderTarget), With<Camera2d>>()
         .iter(world)
-        .copied()
+        .filter(|(_, target)| matches!(target, bevy::camera::RenderTarget::Window(_)))
+        .map(|(msaa, _)| *msaa)
         .collect()
 }
 
