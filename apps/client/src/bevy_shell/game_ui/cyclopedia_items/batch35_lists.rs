@@ -58,7 +58,7 @@ fn a_list_with_too_many_items_says_that_there_are_more() -> TestResult {
         client.click("Swords", |app| row(app, "Swords"))?;
         assert_eq!(request(&mut client, "swords")?, browse(0, 2, "")?);
         page(&client, blades(10))?;
-        let full = "The list is full. Type more of the name to see the other items";
+        let full = "The list is full. Search for a name to find the other items.";
         client.wait("the page", |app| row(app, "Blade 1").is_some())?;
         assert_ne!(reads(&mut client.app, NOTICE), full);
         // The player scrolls through every page.

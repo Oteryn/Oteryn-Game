@@ -67,7 +67,6 @@ pub(super) fn drive(
         if (state.at_end || state.rows.len() < 4)
             && panel.catalogue_next.is_some()
             && panel.catalogue_next == state.next
-            && !panel.catalogue_full()
         {
             state.paging = std::mem::take(&mut state.at_end);
             link.item_catalogue_request(1);

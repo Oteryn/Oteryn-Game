@@ -53,9 +53,12 @@ fn the_house_list_follows_the_order_the_player_clicked() -> TestResult {
                 .client
                 .shown(three, |app| line(app, three))
                 .map(|(entity, _)| texts(live.client.app.world(), entity))?;
-            for part in ["54 sqm", "80,000", "1,500", "24h 00min"] {
+            for part in ["54 sqm", "80,000", "1,500"] {
                 assert!(text.contains(part), "{part} is missing in {text}");
             }
+            // The time runs on while the test clicks.
+            let left = ["24h 00min", "23h 59min"];
+            assert!(left.iter().any(|left| text.contains(left)), "{text}");
         }
         Ok(())
     })

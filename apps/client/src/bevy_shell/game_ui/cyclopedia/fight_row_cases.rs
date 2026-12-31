@@ -38,7 +38,18 @@ fn the_first_death_is_marked_until_the_player_clicks_another() -> TestResult {
     response(
         &outbox,
         TabView::RecentDeaths(list.collect())
-            .encode()
+            .encode_extended(&TabExtension {
+                vocation_id: None,
+                deaths: Some(vec![
+                    DeathDetails {
+                        level: 41,
+                        killer: String::new(),
+                        most_damage: String::new(),
+                        unjustified: false,
+                    };
+                    causes.len()
+                ]),
+            })
             .map_err(|_| "encode deaths")?,
     );
     app.update();

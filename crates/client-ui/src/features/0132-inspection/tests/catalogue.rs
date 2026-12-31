@@ -479,7 +479,7 @@ fn a_following_page_joins_the_list_until_the_next_search() -> Result<(), Box<dyn
 /// Items beyond the most the client keeps are told, not dropped behind the player's back.
 #[test]
 fn a_browse_that_fills_the_list_says_so() -> Result<(), Box<dyn std::error::Error>> {
-    let full = 2048_usize;
+    let full = 2050_usize;
     let blade = |id: u32| InspectedItem {
         slot: 0,
         definition_ref: id,

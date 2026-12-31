@@ -132,7 +132,6 @@ pub fn show(owner: NonSend<HostOwner>, mut state: ResMut<State>, mut widgets: Wi
     {
         list.select(category);
     }
-    let full = panel.catalogue_full();
     state.filters.project(&mut panel, &play.link);
     let rows: Vec<(u32, String)> = if current.is_some() && !state.want.is_empty() {
         panel
@@ -184,8 +183,6 @@ pub fn show(owner: NonSend<HostOwner>, mut state: ResMut<State>, mut widgets: Wi
             }
         } else if panel.catalogue_cut && current.is_some() {
             caption("The list is full. Search for a name to find the other items.")
-        } else if full && current.is_some() {
-            caption("The list is full. Type more of the name to see the other items")
         } else {
             ""
         },

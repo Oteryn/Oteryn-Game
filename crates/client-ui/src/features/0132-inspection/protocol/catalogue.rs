@@ -2,13 +2,6 @@ use super::{InspectedItem, Panel, Reply, Request};
 use oteryn_client_runtime::discovery::inspection::catalogue::Query;
 /// Items one browse keeps while the player scrolls; the server sends them ten at a time.
 const MAX_ITEMS: usize = 2050;
-impl Panel {
-    /// The list takes no further page, although the server has one.
-    #[must_use]
-    pub fn catalogue_full(&self) -> bool {
-        self.catalogue_next.is_some() && self.catalogue.len() >= MAX_ITEMS
-    }
-}
 fn value<'a>(item: Option<&'a InspectedItem>, key: &str) -> Result<Option<&'a str>, &'static str> {
     let mut values = item
         .into_iter()
