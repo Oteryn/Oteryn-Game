@@ -663,7 +663,7 @@ fn partial_collection_page_records_analyser_history() {
 }
 
 #[test]
-fn terminal_session_error_during_collection_refresh_is_propagated() -> Result<(), Error> {
+fn a_connection_lost_during_the_collection_refresh_keeps_the_receipt() -> Result<(), Error> {
     use oteryn_session::{Admission, Session, read_frame, test_support::wire, write_frame};
     const ID: [u8; 16] = [1, 147, 79, 16, 124, 0, 112, 1, 128, 91, 59, 17, 34, 51, 68, 1];
     const CAPS: &[u32] = &[4, 6, 117, boss_rewards::CAPABILITY_BOSS_REWARDS_V1];
@@ -710,7 +710,16 @@ fn terminal_session_error_during_collection_refresh_is_propagated() -> Result<()
                     &mut session, &BossRewardsCommand::CollectAllAndRefresh(DEATH),
                 ).await;
                 peer.await??;
-                assert!(matches!(result, Err(SessionError::Io(_))), "{result:?}");
+                let reply = result?.reply;
+                assert!(
+                    matches!(
+                        &reply,
+                        Some(BossRewardsReply::Collect(collected))
+                            if (collected.moved, collected.remaining) == (1, 1)
+                    ),
+                    "{reply:?}"
+                );
+                assert!(!session.is_usable());
                 Ok::<(), Error>(())
             }).await?
         })

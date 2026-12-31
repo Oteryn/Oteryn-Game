@@ -10,6 +10,10 @@ pub fn team_application_allowed(panel: &oteryn_client_ui::team_finder::Panel) ->
         .and_then(|index| listings.get(*index))
         .is_some_and(|row| row.status == MemberStatus::None)
 }
+/// A declined application stays on the listing until it is cancelled; then a new one can be sent.
+pub fn team_cancellation_allowed(status: oteryn_client_ui::team_finder::MemberStatus) -> bool {
+    status != oteryn_client_ui::team_finder::MemberStatus::None
+}
 impl PlayLink {
     /// Opens the window; a window that was closed asks for the teams at once.
     pub fn team_finder_open(&self) {
@@ -188,9 +192,7 @@ impl PlayLink {
         leader: &oteryn_client_ui::team_finder_leader::Panel,
         action: TeamControl,
     ) -> bool {
-        use oteryn_client_ui::team_finder::{
-            MemberStatus, TeamFinderResult, leader as decide, member, query,
-        };
+        use oteryn_client_ui::team_finder::{TeamFinderResult, leader as decide, member, query};
         let mut mailbox = lock(&self.mailbox);
         if !mailbox.discovery.teams.open {
             return false;
@@ -282,10 +284,7 @@ impl PlayLink {
                     return false;
                 };
                 let allowed = if cancel {
-                    matches!(
-                        row.status,
-                        MemberStatus::Pending | MemberStatus::Invited | MemberStatus::Accepted
-                    )
+                    team_cancellation_allowed(row.status)
                 } else {
                     team_application_allowed(panel)
                 };

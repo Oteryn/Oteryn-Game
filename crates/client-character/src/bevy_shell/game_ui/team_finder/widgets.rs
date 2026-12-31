@@ -5,7 +5,7 @@ use bevy::{
     ui::{InteractionDisabled, ScrollPosition},
     ui_widgets::{ScrollArea, TextInput},
 };
-use oteryn_client_ui::team_finder::{MemberStatus, TeamFinderResult};
+use oteryn_client_ui::team_finder::TeamFinderResult;
 use oteryn_client_ui::team_finder_leader::{LeaderListing, TeamTarget};
 use oteryn_client_ui_bevy as source;
 
@@ -731,9 +731,8 @@ impl Widgets {
                     panel,
                 );
             let can_cancel = selected.is_some_and(|row| {
-                matches!(
+                crate::play::feature_0232_team_finder_members::input::team_cancellation_allowed(
                     row.status,
-                    MemberStatus::Pending | MemberStatus::Invited | MemberStatus::Accepted
                 )
             });
             for (button, kind, caption, enabled) in [

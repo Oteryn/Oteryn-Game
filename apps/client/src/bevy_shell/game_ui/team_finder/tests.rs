@@ -920,6 +920,13 @@ fn lane03_declined_application_cannot_be_resubmitted() -> Result {
     assert_eq!(lane03_apply_disabled(&mut app), Some(true));
     click(&mut app, Kind::Apply(false))?;
     assert!(rx.is_empty());
+    // Cancelling the declined application makes room for a new one.
+    click(&mut app, Kind::Apply(true))?;
+    let sent = command(&mut rx)?;
+    assert_eq!(
+        decode_member_action(&sent.payload).map_err(|error| format!("{error:?}"))?,
+        MemberAction::Cancel { leader: 7 }
+    );
     Ok(())
 }
 
