@@ -9,8 +9,12 @@ pub(super) const WRAP_WIDTH_PX: f32 = 275.0;
 pub(super) const MAX_MESSAGES: usize = 10;
 const MIN_LIFETIME_MS: u64 = 3000;
 const PER_CHAR_MS: u64 = 60;
-/// The text rect sits at its tile point minus (width / 2, height) plus this.
-const PLACEMENT_OFFSET: (f32, f32) = (20.0, 5.0);
+/// A text hangs over the name of a creature, whose picture stands this many pixels of the map up
+/// and left of its tile, ten with the gap to the name.
+const CREATURE_MIDDLE: f32 = 8.0;
+const CREATURE_TOP: f32 = 10.0;
+/// The part of the name above that point, in interface pixels.
+const NAME_PX: f32 = 9.0;
 
 pub(super) type Position = (i32, i32, i16);
 
@@ -114,10 +118,16 @@ pub(super) const fn colour(mode: Mode) -> [u8; 3] {
     }
 }
 
-/// Top-left of a text of `size` for the tile point `dest`, kept inside `viewport`.
-pub(super) fn layout_rect(dest: (f32, f32), size: (f32, f32), viewport: (f32, f32)) -> (f32, f32) {
-    let x = dest.0 - size.0 / 2.0 + PLACEMENT_OFFSET.0;
-    let y = dest.1 - size.1 + PLACEMENT_OFFSET.1;
+/// Top-left of a text of `size` for the tile point `dest`, kept inside `viewport`. `zoom` is the
+/// size of a pixel of the map.
+pub(super) fn layout_rect(
+    dest: (f32, f32),
+    size: (f32, f32),
+    viewport: (f32, f32),
+    zoom: f32,
+) -> (f32, f32) {
+    let x = dest.0 - size.0 / 2.0 + CREATURE_MIDDLE * zoom;
+    let y = dest.1 - size.1 - CREATURE_TOP * zoom - NAME_PX;
     (
         x.min(viewport.0 - size.0).max(0.0),
         y.min(viewport.1 - size.1).max(0.0),

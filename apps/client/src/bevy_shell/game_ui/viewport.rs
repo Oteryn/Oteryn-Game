@@ -30,8 +30,9 @@ impl ViewMode {
 }
 #[derive(Component)]
 pub(in crate::bevy_shell) struct WorldCamera;
-#[derive(Component)]
-pub(in crate::bevy_shell) struct WorldBackdrop;
+/// The background around the map, with the size and the picture it was laid out for.
+#[derive(Component, Default)]
+pub(in crate::bevy_shell) struct WorldBackdrop(Option<(Vec2, Option<Vec2>)>);
 #[derive(Resource, Default, Clone, Copy)]
 pub(in crate::bevy_shell) struct WorldViewport {
     pub origin: UVec2,
@@ -79,15 +80,16 @@ pub(in crate::bevy_shell) fn setup(
     catalog: Option<Res<crate::bevy_shell::ui::OptionalArt>>,
     local: Option<Res<LocalArt>>,
     columns: Query<Entity, With<super::hud_panes::Column>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
     // Reuse only the interior of the supplied sidebar skin, excluding the title and bevel.
     let texture = panel_texture(&assets, catalog.as_deref(), local.as_deref());
-    let tile = Some(Rect::new(4., 19., 100., 111.));
     if let Some(texture) = &texture {
         for entity in &columns {
             commands.entity(entity).try_insert(ImageNode {
                 image: texture.clone(),
-                rect: tile,
+                rect: Some(TILE),
                 image_mode: NodeImageMode::Tiled {
                     tile_x: true,
                     tile_y: true,
@@ -107,26 +109,96 @@ pub(in crate::bevy_shell) fn setup(
         RenderLayers::layer(1),
     ));
     commands.spawn((
-        // The grey client background shows around the map.
-        texture.map_or_else(
-            || Sprite::from_color(Color::srgb_u8(70, 70, 70), Vec2::ZERO),
-            |texture| Sprite {
-                image: texture,
-                rect: tile,
-                image_mode: bevy::sprite::SpriteImageMode::Tiled {
-                    tile_x: true,
-                    tile_y: true,
-                    stretch_value: 1.,
-                },
-                custom_size: Some(Vec2::ZERO),
-                ..default()
-            },
-        ),
+        // The grey client background shows around the map. Not a sprite: beside other pictures on
+        // the map Bevy did not draw it (seen live on Direct3D 12).
+        Mesh2d(meshes.add(backdrop(Vec2::ONE, None))),
+        MeshMaterial2d(materials.add(match texture {
+            Some(texture) => ColorMaterial::from(texture),
+            None => ColorMaterial::from(Color::srgb_u8(70, 70, 70)),
+        })),
         Transform::from_xyz(0., 0., -10.),
         Visibility::Hidden,
-        WorldBackdrop,
+        WorldBackdrop::default(),
         RenderLayers::layer(1),
     ));
+}
+
+/// The part of the window skin inside its title and bevel.
+const TILE: Rect = Rect {
+    min: Vec2::new(4., 19.),
+    max: Vec2::new(100., 111.),
+};
+
+/// A plane of `size` around the origin, tiled from its upper left corner with [`TILE`] of a
+/// picture of the size `skin`, or plain without one.
+fn backdrop(size: Vec2, skin: Option<Vec2>) -> Mesh {
+    use bevy::{
+        asset::RenderAssetUsages,
+        mesh::{Indices, PrimitiveTopology},
+    };
+    let step = skin.map_or(size, |_| TILE.size()).max(Vec2::ONE);
+    let cells = (size / step).ceil().as_uvec2();
+    let (mut positions, mut uv, mut indices) = (Vec::new(), Vec::new(), Vec::new());
+    for row in 0..cells.y {
+        for column in 0..cells.x {
+            let start = Vec2::new(column as f32, row as f32) * step;
+            let shown = step.min(size - start);
+            let first = positions.len() as u32;
+            for corner in [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y] {
+                let at = start + corner * shown - size / 2.;
+                positions.push([at.x, -at.y, 0.]);
+                uv.push(skin.map_or([0.; 2], |skin| {
+                    ((TILE.min + corner * shown) / skin).to_array()
+                }));
+            }
+            indices.extend([0, 2, 1, 0, 3, 2].map(|corner| first + corner));
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+    .with_inserted_indices(Indices::U32(indices))
+}
+
+/// Lays the background over the whole map panel once its picture is loaded.
+pub(in crate::bevy_shell) fn project_backdrop(
+    viewport: Res<WorldViewport>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    images: Res<Assets<Image>>,
+    materials: Res<Assets<ColorMaterial>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut backdrops: Query<(
+        &mut WorldBackdrop,
+        &Mesh2d,
+        &MeshMaterial2d<ColorMaterial>,
+        &mut Visibility,
+    )>,
+) {
+    let scale = windows.single().map_or(1., Window::scale_factor);
+    let size = viewport.size.as_vec2() / scale;
+    for (mut drawn, mesh, material, mut visibility) in &mut backdrops {
+        let texture = materials
+            .get(&material.0)
+            .and_then(|material| material.texture.as_ref());
+        let skin = texture
+            .and_then(|texture| images.get(texture))
+            .map(Image::size_f32);
+        let ready = size.min_element() > 0. && (texture.is_none() || skin.is_some());
+        visibility.set_if_neq(if ready {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        });
+        if ready && drawn.0 != Some((size, skin)) {
+            drawn.0 = Some((size, skin));
+            if let Some(mut mesh) = meshes.get_mut(&mesh.0) {
+                *mesh = backdrop(size, skin);
+            }
+        }
+    }
 }
 pub(in crate::bevy_shell) fn project(
     owner: NonSend<HostOwner>,
@@ -135,15 +207,11 @@ pub(in crate::bevy_shell) fn project(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut viewport: ResMut<WorldViewport>,
     mut cameras: Query<&mut Camera, With<WorldCamera>>,
-    mut backdrops: Query<(&mut Sprite, &mut Visibility), With<WorldBackdrop>>,
 ) {
     let (Ok(window), Ok(mut camera)) = (windows.single(), cameras.single_mut()) else {
         return;
     };
     if owner.play.is_none() {
-        for (_, mut visibility) in &mut backdrops {
-            *visibility = Visibility::Hidden;
-        }
         camera.is_active = true;
         camera.viewport = None;
         *viewport = WorldViewport::default();
@@ -179,20 +247,6 @@ pub(in crate::bevy_shell) fn project(
             UVec2::new(window.physical_width(), window.physical_height()),
         ),
     };
-    for (mut sprite, mut visibility) in &mut backdrops {
-        let next = Some(size.as_vec2() / window.scale_factor());
-        if sprite.custom_size != next {
-            sprite.custom_size = next;
-        }
-        let visible = if size.min_element() > 0 {
-            Visibility::Visible
-        } else {
-            Visibility::Hidden
-        };
-        if *visibility != visible {
-            *visibility = visible;
-        }
-    }
     if size.x == 0 || size.y == 0 {
         camera.is_active = false;
         camera.viewport = None;
@@ -243,6 +297,82 @@ mod tests {
         assert!(map.scene_point(Vec2::new(f32::NAN, 44.), size).is_none());
         // Letterbox space is not a tile, even though it belongs to the map camera.
         assert!(map.scene_point(Vec2::new(10., 30.), size).is_none());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod backdrop_tests {
+    use super::*;
+    use bevy::{asset::AssetPlugin, mesh::VertexAttributeValues::Float32x2};
+
+    #[test]
+    fn the_background_covers_the_whole_panel_and_repeats_the_inside_of_the_skin()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<ColorMaterial>()
+            .insert_resource(WorldViewport {
+                origin: UVec2::ZERO,
+                size: UVec2::new(200, 100),
+            })
+            .add_systems(Startup, setup)
+            .add_systems(Update, project_backdrop);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.update();
+        // A tile is 96 by 92: three columns and two rows, cut at the right and lower edge.
+        let skin = Vec2::new(200., 130.);
+        for (skin, cells) in [(None, 1), (Some(skin), 6)] {
+            if let Some(skin) = skin {
+                let image = Image::new_target_texture(
+                    skin.x as u32,
+                    skin.y as u32,
+                    bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+                    None,
+                );
+                let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
+                let world = app.world_mut();
+                let material = world
+                    .query_filtered::<&MeshMaterial2d<ColorMaterial>, With<WorldBackdrop>>()
+                    .single(world)?
+                    .0
+                    .clone();
+                world
+                    .resource_mut::<Assets<ColorMaterial>>()
+                    .get_mut(&material)
+                    .ok_or("material")?
+                    .texture = Some(image);
+                app.update();
+            }
+            let world = app.world_mut();
+            let (mesh, visibility) = world
+                .query_filtered::<(&Mesh2d, &Visibility), With<WorldBackdrop>>()
+                .single(world)?;
+            assert_eq!(*visibility, Visibility::Visible);
+            let mesh = world.resource::<Assets<Mesh>>().get(mesh).ok_or("mesh")?;
+            let points = mesh
+                .attribute(Mesh::ATTRIBUTE_POSITION)
+                .and_then(|points| points.as_float3())
+                .ok_or("points")?;
+            assert_eq!(points.len(), cells * 4);
+            let points: Vec<_> = points.iter().map(|p| Vec2::new(p[0], p[1])).collect();
+            let bounds = Rect::from_center_size(Vec2::ZERO, Vec2::new(200., 100.));
+            assert_eq!(points.iter().copied().reduce(Vec2::min), Some(bounds.min));
+            assert_eq!(points.iter().copied().reduce(Vec2::max), Some(bounds.max));
+            let Some(Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else {
+                return Err("no picture places".into());
+            };
+            if let Some(skin) = skin {
+                let texels: Vec<_> = uv.iter().map(|at| Vec2::from(*at) * skin).collect();
+                assert!(texels.iter().all(|at| {
+                    at.cmpge(TILE.min - 0.01).all() && at.cmple(TILE.max + 0.01).all()
+                }));
+                // The last cell shows eight columns of the skin and as many rows.
+                assert!(texels[22].distance(TILE.min + 8.) < 0.01);
+            }
+        }
         Ok(())
     }
 }
