@@ -8,6 +8,7 @@ use crate::bevy_shell::{
         prey::species_names,
     },
 };
+use crate::play::FeatureForm;
 use oteryn_client_runtime::cyclopedia_tracker::{
     CAPABILITY_CYCLOPEDIA_TRACKER_V1, COMMAND_TYPE_BESTIARY_TRACKER,
     COMMAND_TYPE_BOSSTIARY_TRACKER, TrackerAction, TrackerEntry, TrackerRequest, TrackerSnapshot,
@@ -53,7 +54,13 @@ fn a_creature_is_followed_and_left_by_its_name() -> TestResult {
                 },
             )?;
             let kind = COMMAND_TYPE_BESTIARY_TRACKER;
-            played.client.press_chord("Ctrl+Alt+Shift+W")?;
+            // The window has no key until the player gives it one.
+            let link = played.client.link()?;
+            let form = FeatureForm::all()
+                .iter()
+                .find(|form| form.title(link) == "Cyclopedia tracker")
+                .ok_or("no tracker form")?;
+            link.bevy_feature_form_open(*form);
             shows(&mut played.client, &["Refresh to load what you follow"])?;
             fits(&mut played.client, 380.)?;
             press(&mut played.client, "Refresh")?;

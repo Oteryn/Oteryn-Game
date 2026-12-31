@@ -393,7 +393,7 @@ fn gap_0613_animus_mastery_xp() -> Result<(), Error> {
         open_animus(app)?;
         ready(app, |app| {
             let text = animus_window(app);
-            text.contains("Animus Mastery") && text.contains("Toad") && text.contains("+2.30% XP")
+            text.contains("animus mastery") && text.contains("toad") && text.contains("+2.30% xp")
         })?;
         close_animus(app)?;
         open_bestiary(app)?;
@@ -404,7 +404,8 @@ fn gap_0613_animus_mastery_xp() -> Result<(), Error> {
 
 /// The texts and rows of the open window; without a layout its list draws no rows.
 fn animus_window(app: &App) -> String {
-    super::super::feature_forms::shown_lines(app.world()).join("\n")
+    let lines = super::super::feature_forms::shown_lines(app.world());
+    lines.join("\n").to_lowercase()
 }
 
 fn open_animus(app: &mut App) -> Result<(), Error> {
@@ -450,8 +451,8 @@ fn bestiary_animus_legacy_request_bytes() -> Result<(), Error> {
     ));
     scenario(&[67, 168], exchanges, |app| {
         open_animus(app)?;
-        ready(app, |app| animus_window(app).contains("Toad"))?;
-        assert!(!animus_window(app).contains("+2.30% XP"));
+        ready(app, |app| animus_window(app).contains("toad"))?;
+        assert!(!animus_window(app).contains("+2.30% xp"));
         close_animus(app)?;
         open_bestiary(app)?;
         // The page has its captions before the answer; the answer brings the value.

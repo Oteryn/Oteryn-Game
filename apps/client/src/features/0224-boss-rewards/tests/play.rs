@@ -548,6 +548,12 @@ fn reward_session_with_disconnect(
                     modifiers: Modifiers::one(Modifier::Control).with(Modifier::Shift),
                     repeat: false,
                 }]));
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    while link.boss_encounter_panel().pending {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
                 let form = crate::play::FeatureForm::all()
                     .iter()
                     .copied()

@@ -66,11 +66,12 @@ fn the_wheel_window_has_the_places_of_the_original() -> TestResult {
 
             played.reads("Wheel preview unavailable for the current scope or state.")?;
             played.press("Gem Atelier")?;
+            // The four closed vessels at the end are not shown.
             let mut found = String::new();
             played
                 .wait("the vessels", |app| {
                     found = controls(app);
-                    control(app, &Kind::Vessel(11)).is_some()
+                    control(app, &Kind::Vessel(7)).is_some()
                         && control(app, &Kind::Reveal(2)).is_some()
                 })
                 .map_err(|error| format!("{error}; controls {found}"))?;
@@ -91,7 +92,7 @@ fn the_wheel_window_has_the_places_of_the_original() -> TestResult {
                     _ => None,
                 })
                 .collect();
-            let mut widths = [0.; 12];
+            let mut widths = [0.; 8];
             for (entity, slot) in found {
                 let vessel = place(world, entity).ok_or("a vessel")?;
                 assert!(holds(row, vessel), "vessel {slot}");

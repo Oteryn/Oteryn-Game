@@ -36,7 +36,7 @@ fn line(tab: Tab) -> &'static str {
         Tab::Character(CharacterTab::StoreSummary) => "Prey wildcards: 3",
         Tab::Character(CharacterTab::Inspection) => "You are inspecting: Explorer",
         Tab::Badges => "Fledgeling Hero — Earned",
-        Tab::Titles => ". Admirer of the Crown — Earned",
+        Tab::Titles => "Admirer of the Crown | Earned",
         Tab::KillCredits => "Victim 51515151",
         Tab::Character(CharacterTab::GeneralStats) => "Level: 42",
     }
@@ -305,7 +305,7 @@ fn control(app: &mut App, kind: Kind) -> Option<Entity> {
 /// The one tab that is marked, and the lines of the page under the tabs.
 fn shown(app: &mut App) -> (Vec<Tab>, Vec<String>) {
     let world = app.world_mut();
-    let marked = world
+    let marked: Vec<Tab> = world
         .query_filtered::<&Control, With<bevy::ui::Checked>>()
         .iter(world)
         .filter_map(|control| match control.kind {
@@ -336,6 +336,10 @@ fn shown(app: &mut App) -> (Vec<Tab>, Vec<String>) {
         }) {
             lines.push(line);
         }
+    }
+    if marked == [Tab::Titles] {
+        // The list draws only the titles in its view.
+        lines.extend(super::super::feature_forms::shown_lines(app.world()));
     }
     (marked, lines)
 }
