@@ -56,6 +56,16 @@ fn client(first: u64) -> TestResult<Client> {
     // Both windows take their first height and place.
     client.shown("bag A", |app| frame(app, 0))?;
     client.shown("bag B", |app| frame(app, 1))?;
+    // The login opened the main backpack, which the tests are not about.
+    let handle = 60.try_into()?;
+    client.command("the main backpack", |command| {
+        (command
+            == PlayCommand::ContainerView(ContainerViewIntent::Open {
+                handle,
+                replace_view: None,
+            }))
+        .then_some(())
+    })?;
     Ok(client)
 }
 

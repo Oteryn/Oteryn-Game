@@ -27,7 +27,18 @@ fn floating_app(name: &str) -> Result<App, Box<dyn std::error::Error>> {
         }
     }
     app.update();
-    app.update();
+    // The minimap's float button shows only while the mouse is over the minimap.
+    let panels = app
+        .world_mut()
+        .query_filtered::<Entity, With<bevy::picking::hover::Hovered>>()
+        .iter(app.world())
+        .collect::<Vec<_>>();
+    for panel in panels {
+        app.world_mut()
+            .entity_mut(panel)
+            .insert(bevy::picking::hover::Hovered(true));
+    }
+    settle(&mut app);
     Ok(app)
 }
 fn settle(app: &mut App) {
@@ -87,18 +98,6 @@ fn the_minimap_floats_as_a_window_resizable_from_every_edge_with_its_own_zoom() 
         .home;
     let viewport = entity_with::<Name>(&mut app, |name| name.as_str() == "Minimap viewport")?;
     let toggle = entity_with::<float::FloatToggle>(&mut app, |toggle| toggle.0 == float::MINIMAP)?;
-    // The button shows only while the mouse is over the minimap.
-    let panels = app
-        .world_mut()
-        .query_filtered::<Entity, With<bevy::picking::hover::Hovered>>()
-        .iter(app.world())
-        .collect::<Vec<_>>();
-    for panel in panels {
-        app.world_mut()
-            .entity_mut(panel)
-            .insert(bevy::picking::hover::Hovered(true));
-    }
-    settle(&mut app);
     activate(&mut app, toggle);
     settle(&mut app);
     let root = float_root(&mut app, float::MINIMAP)?;

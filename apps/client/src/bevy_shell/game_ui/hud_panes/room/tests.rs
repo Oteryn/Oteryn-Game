@@ -213,6 +213,17 @@ fn a_window_goes_to_the_second_sidebar_while_that_has_room() -> TestResult {
                         (arrow.side == Side::Right && arrow.add).then_some(entity)
                     })
             })?;
+            // A battle list as long as the player can pull it leaves no room in the first one.
+            client
+                .app
+                .world_mut()
+                .resource_mut::<SidebarWidgets>()
+                .entry_mut(Widget::BattleList)
+                .ok_or("battle list")?
+                .height = Some(MAX_CONTENT);
+            for _ in 0..LOGIN_FRAMES {
+                client.app.update();
+            }
             let heights: Vec<_> = client
                 .app
                 .world()
