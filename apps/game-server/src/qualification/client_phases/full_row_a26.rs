@@ -1,17 +1,566 @@
-//! A26: every spell and rune shows the effects, missiles and refusals of Crystal. Select with rows=332:1.
+//! A26. OTERYN_E2E_SPELL_BATCH=0 covers refusals and representative casts.
+//! Pages 1..=108 rotate the remaining cases, with a fresh hunt per targeted cast.
+//! Crystal 201189f871d23597b82caf88fd611454a2ddefb8, data/scripts/{spells,runes},
+//! lib/register_spells.lua and src/creatures/combat/spells.cpp. Effect triples
+//! are signed offsets from the combat target and the magic effect ID.
+//! Directions 0..=3 are north, east, south, west. A dash denotes success.
 use super::*;
-use full_row_a17::Steps;
+use full_row_a17::{Steps, require};
+use oteryn_dev_client::DevClientSession;
+use oteryn_protocol_oteryn::{
+    actor_spell::{SpellCastDisposition, SpellTarget, SpellTargetPosition},
+    world_object as wire,
+    world_spatial::ActorPosition,
+};
+use seen::{Cue, Seen};
+use std::num::NonZeroU32;
+
+const TABLE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tools/qualification/cue_audit/a26.tsv"
+));
+type Items = crate::content::item_ref::ItemDefinitionIndex;
+
+fn index(words: &str) -> TestResult<NonZeroU32> {
+    let book = native_spell_book()?;
+    let spell = book
+        .spoken(words)
+        .ok_or_else(|| format!("expected {words}, absent from spell book"))?
+        .spell;
+    (1..=book.source_len())
+        .filter_map(|i| u32::try_from(i).ok().and_then(NonZeroU32::new))
+        .find(|i| book.indexed(*i).is_some_and(|entry| entry.key == spell.key))
+        .ok_or_else(|| format!("expected {words}, no served index").into())
+}
+
+fn quantity(c: &DevClientSession, id: NonZeroU32) -> TestResult<u64> {
+    Ok(c.inventory()
+        .ok_or("expected inventory, absent")?
+        .entries
+        .iter()
+        .filter(|e| e.item_definition_ref == id)
+        .map(|e| u64::from(e.count.get()))
+        .sum())
+}
+
+async fn rune(
+    c: &mut DevClientSession,
+    id: NonZeroU32,
+    at: ActorPosition,
+    mode: &str,
+) -> TestResult<bool> {
+    let handle = c
+        .inventory()
+        .and_then(|inv| inv.entries.iter().find(|e| e.item_definition_ref == id))
+        .ok_or_else(|| format!("expected rune {id}, absent"))?
+        .handle;
+    let creature = if mode == "own" {
+        let entities = c.world_entities().ok_or("expected entities, absent")?;
+        Some(
+            entities
+                .iter()
+                .find(|e| &e.entity.identity == entities.own_identity())
+                .ok_or("expected self, absent")?
+                .entity,
+        )
+    } else if mode == "target" {
+        Some(
+            c.world_entities()
+                .and_then(|all| {
+                    all.iter().find(|e| {
+                        e.kind == oteryn_dev_client::EntityKind::Creature && e.position == at
+                    })
+                })
+                .ok_or("expected rune target, absent")?
+                .entity,
+        )
+    } else {
+        None
+    };
+    let payload = wire::encode_item_use_intent(&wire::UseIntent {
+        target: wire::UseTarget::Item(handle),
+        use_with: creature,
+        use_with_map_item: None,
+        use_with_position: creature.is_none().then_some(SpellTargetPosition {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        }),
+    })
+    .map_err(|e| format!("rune encode {e:?}"))?;
+    let reply = character_prep::use_payload_unless_busy(c, &payload).await?;
+    let (payload, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
+        .map_err(|err| format!("expected rune {id} response, saw {err:?}"))?;
+    let disposition = wire::decode_use_result(payload)
+        .map_err(|err| format!("expected rune {id} disposition, saw {err:?}"))?;
+    Ok(reply.status == CommandStatus::Accepted && disposition == wire::UseDisposition::Committed)
+}
+
+fn setup(clients: &SeamClients<'_>) -> TestResult<(&'static BundleWorld, Items)> {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    native_spell_book()?;
+    Ok((world, provisioning::item_index()?))
+}
+
+struct Case {
+    name: &'static str,
+    profile: &'static str,
+    words: &'static str,
+    rune: u32,
+    mode: &'static str,
+    turn: usize,
+    effects: &'static str,
+    missile: u32,
+    sounds: &'static str,
+    item: u32,
+    count: u64,
+    refusal: &'static str,
+}
+fn cases() -> TestResult<Vec<Case>> {
+    let page = std::env::var("OTERYN_E2E_SPELL_BATCH")
+        .unwrap_or_else(|_| "0".into())
+        .parse::<usize>()?;
+    let mut rows = Vec::new();
+    for line in TABLE.lines().skip(1) {
+        let fields: Vec<_> = line.split('\t').collect();
+        let &[
+            batch,
+            name,
+            profile,
+            words,
+            rune,
+            mode,
+            turn,
+            effects,
+            missile,
+            sounds,
+            item,
+            count,
+            refusal,
+        ] = fields.as_slice()
+        else {
+            return Err(format!("expected 13 columns, saw {line}").into());
+        };
+        if batch.parse::<usize>()? == page {
+            rows.push(Case {
+                name,
+                profile,
+                words,
+                rune: rune.parse()?,
+                mode,
+                turn: turn.parse()?,
+                effects,
+                missile: missile.parse()?,
+                sounds,
+                item: item.parse()?,
+                count: count.parse()?,
+                refusal: if refusal == "-" { "" } else { refusal },
+            });
+        }
+    }
+    require(
+        !rows.is_empty(),
+        format!("expected populated page, saw {page}"),
+    )?;
+    rows.sort_by_key(|r| match r.profile {
+        "low" => 0,
+        "free" => 1,
+        "knight" => 2,
+        "sweep-sorcerer" => 3,
+        "sweep-druid" => 4,
+        _ => 5,
+    });
+    Ok(rows)
+}
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut steps = Steps::new("A26");
     Box::pin(journey(&mut steps, clients)).await;
-    steps.finish("a26");
+    steps.finish("crystal-spells-and-runes");
+}
+async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
+    character_prep::declare_seeded(
+        "A26",
+        "vocation,level,premium,runes,blank runes",
+        "observe player casts independently of acquisition",
+    );
+    let Some((world, items, rows, accounts, characters)) = steps
+        .check("spell-fixtures", 120, async {
+            let (world, items) = setup(clients)?;
+            let (accounts, characters) =
+                character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_P02_ACCOUNT")]).await?;
+            Ok((world, items, cases()?, accounts, characters))
+        })
+        .await
+    else {
+        return;
+    };
+    let scope = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    for group in rows.chunk_by(|a, b| a.profile == b.profile) {
+        let Some(first) = group.first() else { continue };
+        let Some(mut c) = steps
+            .check(first.profile, 75, async {
+                let profile = first.profile;
+                let (level, build) = match profile {
+                    "low" => (7, "knight-near-level8"),
+                    "free" => (100, "sorcerer"),
+                    "knight" => (100, "knight"),
+                    _ => (1000, profile),
+                };
+                if profile != "sweep-none" {
+                    character_prep::prepare_build(&scope, 1, level, build).await?;
+                }
+                let mut seed = connect_character(&scope, 0xa6, 1).await?;
+                let mut grants = std::collections::BTreeMap::new();
+                for row in group {
+                    if row.rune != 0 {
+                        *grants.entry(row.rune).or_insert(0_u32) += 1;
+                    }
+                    match row.item {
+                        0 | 3147 => {}
+                        7367 => {
+                            grants.insert(3277, 1);
+                        }
+                        3321 => {
+                            grants.insert(3289, 1);
+                        }
+                        _ if row.effects == "0,0,14" => {
+                            grants.insert(3147, 8);
+                        }
+                        _ => {}
+                    }
+                }
+                let result: TestResult = async {
+                    if !matches!(profile, "free" | "low") {
+                        character_prep::grant_premium(&seed).await?;
+                    }
+                    require(
+                        grants.len() <= 8 && grants.values().sum::<u32>() <= 100,
+                        format!("expected at most 8 grants and 100 pieces, saw {grants:?}"),
+                    )?;
+                    if !grants.is_empty() {
+                        character_prep::grant_items(&seed, &grants.into_iter().collect::<Vec<_>>())
+                            .await?;
+                    }
+                    Ok(())
+                }
+                .await;
+                harness_support::seed_logout(&mut seed).await?;
+                result?;
+                if matches!(first.mode, "target" | "unreachable") {
+                    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+                    let spawns = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.spawns;
+                    let start = character_prep::spawn_start(
+                        world,
+                        &spawns,
+                        "oteryn:creature.magma_crawler",
+                        |_| true,
+                    )
+                    .ok_or("expected magma crawler spawn, none reachable")?;
+                    character_prep::place_released_character(
+                        &scope,
+                        1,
+                        "A26",
+                        start,
+                        "spell target",
+                    )
+                    .await?;
+                    character_prep::owe_town_start(&scope, 1);
+                }
+                connect_character(&scope, 0xa6, 1).await
+            })
+            .await
+        else {
+            continue;
+        };
+        for row in group {
+            steps
+                .check(row.name, 28, Box::pin(check(&mut c, world, &items, row)))
+                .await;
+        }
+        steps
+            .check(
+                "logout",
+                if matches!(first.mode, "target" | "unreachable") {
+                    90
+                } else {
+                    25
+                },
+                async {
+                    if matches!(first.mode, "target" | "unreachable") {
+                        c.session_mut().attack_target(None).await?;
+                        c.service_liveness(Duration::from_secs(61)).await?;
+                    }
+                    harness_support::seed_logout(&mut c).await
+                },
+            )
+            .await;
+        if matches!(first.mode, "target" | "unreachable") {
+            steps
+                .check(
+                    "return",
+                    30,
+                    character_prep::restore_pending_origin(&scope, 1),
+                )
+                .await;
+        }
+    }
 }
 
-async fn journey(steps: &mut Steps, _clients: &SeamClients<'_>) {
-    steps
-        .check("written", 1, async {
-            Err::<(), _>("this row has no steps yet".into())
+async fn check(
+    c: &mut DevClientSession,
+    world: &BundleWorld,
+    items: &Items,
+    row: &Case,
+) -> TestResult {
+    let dirs = [
+        StepDirection::North,
+        StepDirection::East,
+        StepDirection::South,
+        StepDirection::West,
+    ];
+    let dir = *dirs.get(row.turn).ok_or("expected cardinal direction")?;
+    let (dx, dy) = *[(0, -1), (1, 0), (0, 1), (-1, 0)]
+        .get(row.turn)
+        .ok_or("invalid rotation")?;
+    if matches!(
+        row.mode,
+        "front" | "ground" | "self" | "own" | "no-target" | "target"
+    ) {
+        creature_sweep::leave_protection_zone(c, world).await?;
+    }
+    if matches!(row.mode, "front" | "self" | "ground" | "own") {
+        let from = tile(c.world_spatial().actor_position)?;
+        let mut path = route(world, from, |at| {
+            destination(world, at, dir).is_some_and(|to| {
+                to.floor == from.floor
+                    && world
+                        .base()
+                        .tile(to.x, to.y, to.floor)
+                        .is_some_and(|t| !t.protection_zone())
+            })
         })
-        .await;
+        .ok_or_else(|| format!("expected final step {dir:?} near {from:?}, no route"))?;
+        path.push(dir);
+        walk(c, world, &path).await?;
+    }
+    c.service_liveness(Duration::from_millis(if row.mode == "unreachable" {
+        200
+    } else if row.mode == "front" {
+        4200
+    } else {
+        2200
+    }))
+    .await?;
+    let origin = c.world_spatial().actor_position;
+    if row.mode == "pz" {
+        let pos = tile(origin)?;
+        require(
+            world
+                .base()
+                .tile(pos.x, pos.y, pos.floor)
+                .is_some_and(|t| t.protection_zone()),
+            format!("expected protection zone, saw {origin:?}"),
+        )?;
+    }
+    if row.mode == "mana" {
+        let vitals = c.actor_vitals().ok_or("expected mana, absent")?;
+        require(
+            vitals.mana < 985,
+            format!("expected mana below 985, saw {}", vitals.mana),
+        )?;
+    }
+    let mut at = origin;
+    let mut target = SpellTarget::None;
+    if matches!(row.mode, "front" | "ground") && row.refusal.is_empty() {
+        at.x += dx;
+        at.y += dy;
+        if row.mode == "ground" {
+            target = SpellTarget::Position(SpellTargetPosition {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            });
+        }
+    }
+    if matches!(row.mode, "target" | "unreachable") {
+        let (entity, pos) = c
+            .world_entities()
+            .and_then(|all| {
+                all.iter()
+                    .filter(|e| {
+                        e.kind == oteryn_dev_client::EntityKind::Creature
+                            && e.position.floor == origin.floor
+                            && (row.mode != "unreachable"
+                                || e.position
+                                    .x
+                                    .abs_diff(origin.x)
+                                    .max(e.position.y.abs_diff(origin.y))
+                                    > 3)
+                    })
+                    .min_by_key(|e| {
+                        e.position
+                            .x
+                            .abs_diff(origin.x)
+                            .max(e.position.y.abs_diff(origin.y))
+                    })
+                    .map(|e| (e.entity, e.position))
+            })
+            .ok_or_else(|| format!("expected creature near {origin:?}, none visible"))?;
+        at = pos;
+        let distance = pos.x.abs_diff(origin.x).max(pos.y.abs_diff(origin.y));
+        if row.mode == "unreachable" {
+            require(
+                distance > 3,
+                format!("expected Curse target beyond 3 tiles, saw {distance}"),
+            )?;
+        } else if distance > 1 && row.rune == 0 {
+            full_row_a17::walk_beside(c, world, tile(pos)?).await?;
+        }
+        if row.rune == 0 {
+            let attack = c.session_mut().attack_target(Some(&entity)).await?;
+            require(
+                attack.status == CommandStatus::Accepted,
+                format!("expected attack on {entity:?}, saw {attack:?}"),
+            )?;
+            target = SpellTarget::AttackTarget;
+        }
+    }
+    let product = if row.item > 0 {
+        let id = provisioning::item_reference(items, row.item)?;
+        Some((id, quantity(c, id)? + row.count))
+    } else {
+        None
+    };
+    let mut cues = Vec::new();
+    // Paralyze marks both the victim and the caster.
+    if row.rune == 3165 {
+        cues.push(Cue::EffectAt(origin, 15));
+    }
+    let center = if matches!(row.rune, 3177 | 3178) {
+        origin
+    } else {
+        at
+    };
+    for effect in row.effects.split_whitespace() {
+        let mut parts = effect.split(',');
+        let x = parts.next().ok_or("missing x")?.parse::<i32>()?;
+        let y = parts.next().ok_or("missing y")?.parse::<i32>()?;
+        let id = parts.next().ok_or("missing effect")?.parse()?;
+        cues.push(Cue::EffectAt(
+            ActorPosition {
+                x: center.x + x,
+                y: center.y + y,
+                ..center
+            },
+            id,
+        ));
+    }
+    for sound in row.sounds.split_terminator(',') {
+        cues.push(Cue::Sound(sound.parse()?));
+    }
+    if row.missile != 0 {
+        cues.push(Cue::Missile(row.missile));
+    }
+    if !row.refusal.is_empty() {
+        cues.push(Cue::Text(row.refusal.into()));
+    } else if row.rune == 0 {
+        cues.push(Cue::Text(row.words.into()));
+    }
+    if row.mode == "cooldown" {
+        let first = c
+            .cast_spell(index(row.words)?, SpellTarget::None, false)
+            .await?;
+        require(
+            first.disposition == SpellCastDisposition::Cast,
+            format!("expected Light before cooldown, saw {first:?}"),
+        )?;
+        c.service_liveness(Duration::from_millis(250)).await?;
+    }
+    let mut seen = Seen::start(c);
+    let accepted = if row.rune != 0 {
+        rune(
+            c,
+            provisioning::item_reference(items, row.rune)?,
+            at,
+            row.mode,
+        )
+        .await?
+    } else {
+        use oteryn_dev_client::client_runtime::spell;
+        let mut feedback = spell::SpellFeedback::default();
+        let result = if matches!(target, SpellTarget::Position(_)) {
+            c.cast_spell(index(row.words)?, target, false).await?
+        } else {
+            spell::cast_selected(
+                c.session_mut(),
+                &mut feedback,
+                index(row.words)?,
+                target == SpellTarget::AttackTarget,
+            )
+            .await?
+        };
+        if let Some(text) = feedback.text() {
+            seen.answered(text);
+        }
+        result.disposition == SpellCastDisposition::Cast
+    };
+    seen.watch(c, Duration::from_millis(1100)).await?;
+    let missing = seen.missing(&cues);
+    // A shifted or over-wide wave can include all required tiles plus extra hits.
+    let extra: Vec<_> = seen
+        .effects
+        .iter()
+        .filter(|(pos, id)| {
+            cues.iter()
+                .any(|cue| matches!(cue,Cue::EffectAt(_,expected) if expected==id))
+                && !cues.contains(&Cue::EffectAt(*pos, *id))
+        })
+        .collect();
+    let light = match row.words {
+        "utevo lux" => Some((6, 215)),
+        "utevo gran lux" | "utevo vis lux" => Some((8, 215)),
+        _ => None,
+    };
+    let actual = if light.is_some() && accepted {
+        let own = full_row_a07::own_actor(c)?;
+        c.session_mut()
+            .visible_appearances()
+            .iter()
+            .find(|a| a.entity.entity == own)
+            .and_then(|a| a.light)
+    } else {
+        None
+    };
+    let inventory = if let Some((id, _)) = product {
+        Some(quantity(c, id)?)
+    } else {
+        None
+    };
+    let count = product.map(|(_, n)| n);
+    require(
+        accepted == row.refusal.is_empty()
+            && missing.is_empty()
+            && extra.is_empty()
+            && count == inventory
+            && (!row.refusal.is_empty() || light == actual)
+            && (row.mode != "pz" || !seen.effects.contains(&(origin, 3))),
+        format!(
+            "{} expected cast={} cues={cues:?} item={} count={count:?} light={light:?}, saw cast={accepted} missing={missing:?} extra={extra:?} count={inventory:?} light={actual:?} {seen:?}",
+            row.name,
+            row.refusal.is_empty(),
+            row.item
+        ),
+    )
 }
