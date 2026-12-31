@@ -285,7 +285,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     ) -> UseDisposition {
         let visit = callback.key == oteryn_gameplay_content::content::visit_spawn::ENTRY;
         if visit {
-            let Some(current) = fence else { return refused() };
+            let Some(current) = fence else {
+                return refused();
+            };
             drop(guards.take());
             let carried = self.carries_visit_item(current).await;
             *guards = Some(self.lock_callback_guards().await);
@@ -2826,7 +2828,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 movement_revision: expected.revision(),
                 party: party_context,
             };
-            if callback.key == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS.lure_ratha
+            if callback.key
+                == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS
+                    .lure_ratha
                 && !crate::gameplay_transport::quest_callbacks::cook_quest::ratha_present(
                     &self.states.quest_callbacks.personal,
                     runtime,
@@ -2837,7 +2841,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 return refused();
             }
             let mut ground_actor_turn = if callback.key
-                == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS.fire_catapult
+                == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS
+                    .fire_catapult
             {
                 let QuestCause::Use(command) = cause else {
                     return refused();
@@ -3310,7 +3315,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 if matches!(&outcome, Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) {
                     return refused();
                 }
-                if callback.key == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS.fire_catapult {
+                if callback.key
+                    == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS
+                        .fire_catapult
+                {
                     let committed = matches!(
                         &outcome,
                         Ok(QuestTransitionOutcome::Committed(_)
@@ -3911,7 +3919,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 || timira_personal_source
                 || EFFECTS.observations.contains(&callback.key.as_str())
                 || callback.key
-                    == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS.fill_ratha_container)
+                    == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS
+                        .fill_ratha_container)
                 && callback.effects.item_reward_cycle.is_none()
                 && (!callback.effects.item_reward_per_use || timira_personal_source)
                 && callback.world_change.is_none()
@@ -4257,7 +4266,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     self.owner_now(),
                 );
             }
-            if callback.key != crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS.fire_catapult
+            if callback.key
+                != crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS
+                    .fire_catapult
                 && let Some(removal) = &callback.effects.creature_removal
             {
                 crate::gameplay_transport::quest_callbacks::creature_removal::publish(

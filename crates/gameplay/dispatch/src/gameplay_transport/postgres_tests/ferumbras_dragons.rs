@@ -179,17 +179,18 @@ async fn lava(o: &mut ComposedFreshAdmission<'_, '_, '_>, a: &mut AdmittedSessio
     let states = o.states.spell_states.lock().await;
     let registry = &states.encounter_phases;
     registry.step_timed(&mut runtime, player, session, now / 1000 + 3001);
-    let mut active = registry.active.lock().map_err(|_| "registry")?;
-    let Fight::BossRoom(fight) = &mut active[0].fight else {
-        return Err("fight".into());
-    };
-    assert_eq!(
-        fight.hits.len(),
-        1,
-        "one real step, even with a repeated callback"
-    );
-    assert_eq!(fight.hits[0].amount, 1500);
-    drop(active);
+    {
+        let mut active = registry.active.lock().map_err(|_| "registry")?;
+        let Fight::BossRoom(fight) = &mut active[0].fight else {
+            return Err("fight".into());
+        };
+        assert_eq!(
+            fight.hits.len(),
+            1,
+            "one real step, even with a repeated callback"
+        );
+        assert_eq!(fight.hits[0].amount, 1500);
+    }
     drop(states);
     drop(runtime);
     step(o, a, StepDirection::West).await?;

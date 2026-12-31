@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
+import callback_amendments
 from quest_native_witness import source_shard_digest
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -374,7 +375,11 @@ def document():
         failure_message="Erayo spotted you at the entrance.",
     )
     rows.append(erayo)
-    return {"schema": 1, "callbacks": sorted(rows, key=lambda row: row["key"])}
+    return callback_amendments.amend(
+        "content/quests/shared-access-callbacks.json",
+        {"schema": 1, "callbacks": sorted(rows, key=lambda row: row["key"])},
+        ROOT,
+    )
 
 
 def registered_callbacks():
@@ -391,8 +396,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    import qm03_world_admission
     import q115_pits_route
+    import qm03_world_admission
 
     for name, npc_document in q115_pits_route.npc_documents(PIN).items():
         path = ROOT / name

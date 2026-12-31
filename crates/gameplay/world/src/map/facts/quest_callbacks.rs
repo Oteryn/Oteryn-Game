@@ -77,10 +77,10 @@ pub use elemental_arrival::ElementalArrivalReservation;
 mod item_batch;
 pub use item_batch::QuestMapItemMove;
 
-#[path = "scene_deliveries.rs"]
-mod scene_deliveries;
 #[path = "offering_fields.rs"]
 mod offering_fields;
+#[path = "scene_deliveries.rs"]
+mod scene_deliveries;
 #[path = "quest_timed_passages.rs"]
 mod timed_passages;
 pub use timed_passages::QuestTimedPassage;

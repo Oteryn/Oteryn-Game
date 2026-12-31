@@ -18,8 +18,8 @@ mod passage_window;
 #[path = "quest_world_callback/phosphorus_world.rs"]
 pub mod phosphorus_world;
 mod portable_output;
-mod scene_inputs;
 pub mod projected_barrier;
+mod scene_inputs;
 mod selected_tool;
 mod skinning;
 mod tool_reads;
@@ -715,9 +715,13 @@ pub(super) async fn consume(
         return Ok(false);
     };
     if transport::blocked(
-        tx, fence.character_id.as_bytes(), fence.runtime_scope.world_id().as_bytes(),
+        tx,
+        fence.character_id.as_bytes(),
+        fence.runtime_scope.world_id().as_bytes(),
         transport::Route::Portal(&callback.key),
-    ).await? {
+    )
+    .await?
+    {
         return Ok(false);
     }
     if callback.effects.offering_fluid_subtype.is_some()

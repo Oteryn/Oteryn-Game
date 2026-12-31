@@ -17,6 +17,9 @@ import xml.etree.ElementTree as ET
 from copy import deepcopy
 from pathlib import Path
 
+from jsonschema import Draft202012Validator
+
+import callback_amendments
 import earned_outfit_catalogue
 import engoutfit_m36
 import lua_tables
@@ -32,7 +35,6 @@ import shaman_outfits
 import taming_cosmetics
 import token_exchanges
 import wizard_cosmetics
-from jsonschema import Draft202012Validator
 from quest_native_witness import source_shard_digest
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -55,8 +57,11 @@ REWARD_GREETING_OWNERS = {
 }
 
 
-# Preserve native dialogue keywords for Elathriel and conditional greetings for Sven.
-NATIVE_DIALOGUE_GREETING_NPCS = frozenset({"oteryn:npc.elathriel", "oteryn:npc.sven"})
+# Preserve native dialogue keywords for Elathriel, Maeryn's own dialogue definition
+# and conditional greetings for Sven.
+NATIVE_DIALOGUE_GREETING_NPCS = frozenset(
+    {"oteryn:npc.elathriel", "oteryn:npc.maeryn", "oteryn:npc.sven"}
+)
 
 
 def assassin_dialogue():
@@ -600,6 +605,11 @@ def apply_corrections(generated):
                 else:
                     target[position] = row
         generated[path] = encoded(document)
+    for path in callback_amendments.recorded_paths(ROOT):
+        if path in generated:
+            generated[path] = encoded(
+                callback_amendments.amend(path, json.loads(generated[path]), ROOT)
+            )
     return generated
 
 

@@ -152,9 +152,10 @@ pub fn capture_grave_objectives(
     });
     for snapshot in sessions {
         // Different contributors can have different active objectives in one room.
-        let Some(rule) = matching.clone().find(|rule| {
-            snapshot.grave_objectives.contains(&rule.key.as_str())
-        }) else {
+        let Some(rule) = matching
+            .clone()
+            .find(|rule| snapshot.grave_objectives.contains(&rule.key.as_str()))
+        else {
             continue;
         };
         // The Grave Danger knight hook owns contributor credit. Scarlett

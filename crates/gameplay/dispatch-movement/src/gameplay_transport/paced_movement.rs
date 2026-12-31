@@ -1158,10 +1158,11 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege;
         let siege_access = siege::Barrier {
             inner: &raid_access,
-            open: states.siege_access == Some(siege::Access {
-                generation: runtime.binding().scope_generation(),
-                epoch: self.reset_epoch,
-            }),
+            open: states.siege_access
+                == Some(siege::Access {
+                    generation: runtime.binding().scope_generation(),
+                    epoch: self.reset_epoch,
+                }),
         };
         let height = height_ground::WithHeight {
             inner: &siege_access,

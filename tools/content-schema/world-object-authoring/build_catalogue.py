@@ -522,6 +522,7 @@ def outputs(
         import blood_vestibule_ground
         import classic_quest_ground
         import cradle_arena_ground
+        import quest_transform_ground
         import spawn_ground
         import spawn_map_ground
         from scoped_spawn_ground import catalogue_outputs
@@ -541,6 +542,9 @@ def outputs(
             ).items()
         )
         files[spawn_map_ground.SHARD] = spawn_map_ground.terrain_output()
+        files[quest_transform_ground.SHARD] = quest_transform_ground.outputs()[
+            quest_transform_ground.SHARD
+        ]
         index = json.loads(files[index_path])
         index["notes"] = activity_static.compose_terrain_notes(
             index["notes"]
@@ -610,6 +614,7 @@ def qualified_shards():
     import crystal_delta_ground
     import crystal_ground
     import feroxa_static
+    import quest_transform_ground
     import spawn_ground
     import spawn_map_ground
     from scoped_spawn_ground import SHARD as SCOPED_SPAWN_GROUND_SHARD
@@ -645,6 +650,7 @@ def qualified_shards():
             SCOPED_SPAWN_GROUND_SHARD,
             classic_quest_ground.SHARD,
             spawn_map_ground.SHARD,
+            quest_transform_ground.SHARD,
         )
         if (path := ROOT / relative).exists()
     }

@@ -3346,15 +3346,13 @@ pub(super) async fn exercise(
     }
     let root: (i64,i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key LIKE $1),(SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key LIKE $1)").bind(format!("oteryn:outfit.{outfit_family}/quest-grant/%")).fetch_one(&h.pool).await?;
     let facts = if family == "druid" {
+        // Every druid already owns the base outfit; the hand-ins grant the addons alone.
         assert_eq!(expected_addons, 3);
         2
     } else if family == "hunter" {
         6
     } else if family == "mage" {
         3
-    } else if family == "druid" {
-        // Every druid already owns the base outfit; the hand-ins grant the addons alone.
-        2
     } else {
         1 + i64::from(expected_addons.count_ones())
     };

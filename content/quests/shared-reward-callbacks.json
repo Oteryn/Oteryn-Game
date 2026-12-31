@@ -895,23 +895,23 @@
         "outfit": "oteryn:outfit.deepling",
         "addons": 2
       },
+      "achievement": "oteryn:achievement/spolium_profundis",
+      "reply": [
+        "Thank you for your help."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/navigator.lua:sha256:cc98cf86f238fd1da617e0f77184e63900d5bee6495ba593934974d538b3aca8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_golden_anchor.lua:1-19",
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Anchor_(for_addon_2)",
+        "https://tibia.fandom.com/wiki/Spolium_Profundis"
+      ],
       "forbids_addons": [
         {
           "outfit": "oteryn:outfit.deepling",
           "addons": 2
         }
       ],
-      "achievement": "oteryn:achievement/spolium_profundis",
-      "achievement_requires_full_outfit": true,
-      "reply": [
-        "Thank you for your help."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/Spolium_Profundis",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/navigator.lua:sha256:cc98cf86f238fd1da617e0f77184e63900d5bee6495ba593934974d538b3aca8",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_golden_anchor.lua:1-19",
-        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Anchor_(for_addon_2)"
-      ]
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/hallowed-holy-water",
@@ -1974,7 +1974,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "fee": {
@@ -2020,7 +2020,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "requires_outfits": [
@@ -2056,7 +2056,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "fee": {
@@ -2105,7 +2105,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "requires_addons": [
@@ -2141,7 +2141,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "completes": true,
@@ -2181,7 +2181,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "fee": {
@@ -2231,7 +2231,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:68da7b173f20fb0c4ca35cc42263f8a5ecf90cc4235fe0fdabc2952bb7cf4b47",
         "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "completes": true,
@@ -10481,23 +10481,23 @@
         "outfit": "oteryn:outfit.deepling",
         "addons": 1
       },
-      "forbids_addons": [
-        {
-          "outfit": "oteryn:outfit.deepling",
-          "addons": 1
-        }
-      ],
       "achievement": "oteryn:achievement/spolium_profundis",
-      "achievement_requires_full_outfit": true,
       "reply": [
         "Have you got anything... what? You want what? A reward? HAHAHAHAAAA!! ...",
         "No I'm just teasing you. I'm really happy about my collection now. ...",
         "Well, I found some kind of weapon a long time ago. I believe it may be especially helpful underwater as it is from the deep folk. In any case it is of more use for you than it would be for me."
       ],
       "sources": [
-        "https://tibia.fandom.com/wiki/Spolium_Profundis",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rock_steady.lua:56-98:sha256:2111b23a930e50619fde1541883e443e434d347b0b2d2116d52cab9bd0bc47d1"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rock_steady.lua:56-98:sha256:2111b23a930e50619fde1541883e443e434d347b0b2d2116d52cab9bd0bc47d1",
+        "https://tibia.fandom.com/wiki/Spolium_Profundis"
+      ],
+      "forbids_addons": [
+        {
+          "outfit": "oteryn:outfit.deepling",
+          "addons": 1
+        }
+      ],
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/outfox-helmet",

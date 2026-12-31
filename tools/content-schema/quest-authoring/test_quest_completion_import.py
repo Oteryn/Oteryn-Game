@@ -19,7 +19,7 @@ class CompletionImportTests(unittest.TestCase):
         state = json.loads(outputs[tool.OUTPUT])
         plan = json.loads(outputs[tool.PLAN])
         transitions = {t['key']: t for q in state['quests'] for t in q['transitions']}
-        self.assertEqual(plan['counts'], {'quests': 304, 'stages': 1887})
+        self.assertEqual(plan['counts'], {'quests': 304, 'stages': 1883})
         native = {}
         bound = {(q['quest'], s['stage_key']) for q in plan['records'] for s in q['stages'] if s['native_dispatch_binding'] is not None}
         self.assertEqual(REGISTERED_TALK_STAGES | {('oteryn:quest.adventures_of_galthen_quest', 's5'), ('oteryn:quest.adventures_of_galthen_quest', 's8')}, bound)

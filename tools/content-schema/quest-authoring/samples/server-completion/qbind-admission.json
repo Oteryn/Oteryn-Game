@@ -1388,7 +1388,7 @@
     },
     {
       "quest": "oteryn:quest.rotten_blood_quest",
-      "reason": "no qualified terminal release binding; native stage evidence missing for s1, s2, s3, s4, s5, s6, s7, s8; reward delivery binding missing"
+      "reason": "no qualified terminal release binding; native stage evidence missing for s1, s2, s3, s4; reward delivery binding missing; exact access targets and gates missing for Crimson Offering"
     },
     {
       "quest": "oteryn:quest.rottin_wood_and_the_married_men_quest",
