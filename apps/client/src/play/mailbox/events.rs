@@ -135,6 +135,7 @@ impl Mailbox {
         self.retain_live_status_targets(&entities);
         let native = self.native_entities(&entities);
         self.pushed.entities = Some(native);
+        self.gone_actors.note(&self.entities_wire, &entities);
         self.entities_wire = entities;
     }
 

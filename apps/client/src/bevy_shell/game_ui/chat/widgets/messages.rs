@@ -297,7 +297,11 @@ impl RenderedRow {
             return match class {
                 NoticeClass::Look => LOOK,
                 NoticeClass::Warning => WARNING,
-                NoticeClass::Event | NoticeClass::Status | NoticeClass::Store => INFORMATION,
+                NoticeClass::Event
+                | NoticeClass::Status
+                | NoticeClass::Combat
+                | NoticeClass::OthersCombat
+                | NoticeClass::Store => INFORMATION,
                 NoticeClass::Loot => Color::WHITE,
             };
         }

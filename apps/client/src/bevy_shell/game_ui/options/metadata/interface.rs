@@ -103,7 +103,7 @@ pub(super) const MAIN: [Row; 15] = [
         },
     },
 ];
-pub(super) const CONSOLE: [Row; 19] = [
+pub(super) const CONSOLE: [Row; 20] = [
     check!(
         "console.auto_private_tabs",
         "Open Incoming Private Messages in New Tabs",
@@ -123,6 +123,11 @@ pub(super) const CONSOLE: [Row; 19] = [
     check!("console.levels", "Show Speaker Levels", console.levels),
     check!("console.seconds", "Show Timestamp Seconds", console.seconds),
     check!("console.status", "Show Own Status Messages", console.status),
+    check!(
+        "console.others_status",
+        "Show Status Messages of Others",
+        console.others_status
+    ),
     check!("console.timestamps", "Show Timestamps", console.timestamps),
     check!(
         "console.drag_locked",

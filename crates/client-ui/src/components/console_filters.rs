@@ -8,6 +8,8 @@ pub struct ConsoleFilters {
     pub information: bool,
     pub events: bool,
     pub status: bool,
+    /// What a hit, a heal or experience did to other players and creatures.
+    pub others_status: bool,
     pub private_messages: bool,
     pub store: bool,
     pub private_tab: bool,
@@ -20,6 +22,7 @@ impl Default for ConsoleFilters {
             information: true,
             events: true,
             status: true,
+            others_status: false,
             private_messages: true,
             store: true,
             private_tab: false,
@@ -30,7 +33,8 @@ impl ConsoleFilters {
     pub(super) fn shows_notice(self, class: NoticeClass) -> bool {
         match class {
             NoticeClass::Event => self.events,
-            NoticeClass::Status => self.status,
+            NoticeClass::Status | NoticeClass::Combat => self.status,
+            NoticeClass::OthersCombat => self.others_status,
             NoticeClass::Store => self.store,
             NoticeClass::Loot | NoticeClass::Look => self.information,
             NoticeClass::Warning => true,
@@ -54,6 +58,10 @@ impl ConsoleFilters {
 pub enum NoticeClass {
     Event,
     Status,
+    /// The player's own hits, wounds, heals and experience.
+    Combat,
+    /// The same of the others around.
+    OthersCombat,
     /// A server warning; no option hides it.
     Warning,
     /// What the player looked at.
@@ -105,12 +113,17 @@ impl ConsoleNotices {
 
     fn push_entry(&mut self, class: NoticeClass, text: String, received: u64) {
         const HISTORY_LIMIT: usize = 100;
-        let is_loot = class == NoticeClass::Loot;
+        // A long fight must not push out the loot or the other messages.
+        let budget = |class| match class {
+            NoticeClass::Loot => 0,
+            NoticeClass::Combat | NoticeClass::OthersCombat => 1,
+            _ => 2,
+        };
         let mut same_budget = self
             .entries
             .iter()
             .enumerate()
-            .filter(|(_, entry)| (entry.class == NoticeClass::Loot) == is_loot);
+            .filter(|(_, entry)| budget(entry.class) == budget(class));
         if let Some((oldest, _)) = same_budget.next()
             && same_budget.nth(HISTORY_LIMIT - 2).is_some()
         {

@@ -42,6 +42,7 @@ pub(super) const fn blocks(page: Page) -> &'static [&'static [Item]] {
             &[Row("console.information")],
             &[Row("console.events")],
             &[Row("console.status")],
+            &[Row("console.others_status")],
             &[Row("console.auto_private_tabs")],
             &[Row("console.timestamps")],
             &[Row("console.seconds")],
