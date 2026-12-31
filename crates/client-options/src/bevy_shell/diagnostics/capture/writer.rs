@@ -144,12 +144,25 @@ pub(super) fn run(rx: Receiver<Msg>, tx: mpsc::Sender<Reply>) {
     let Some(root) = crate::crash_report::user_data_directory().map(|p| p.join("reports")) else {
         return;
     };
+    record(
+        &root,
+        |root| super::super::folder_command(root).spawn(),
+        rx,
+        tx,
+    );
+}
+fn record(
+    root: &Path,
+    open: impl Fn(&Path) -> io::Result<std::process::Child>,
+    rx: Receiver<Msg>,
+    tx: mpsc::Sender<Reply>,
+) {
     let mut ring = VecDeque::<Batch>::new();
     let mut active: Option<Session> = None;
     let mut last_systems = None;
     let mut machine = Value::Null;
     let mut measured = 0;
-    if fs::read_dir(&root).is_ok_and(|it| {
+    if fs::read_dir(root).is_ok_and(|it| {
         it.flatten()
             .any(|e| e.path().extension().is_some_and(|x| x == "partial"))
     }) {
@@ -159,6 +172,9 @@ pub(super) fn run(rx: Receiver<Msg>, tx: mpsc::Sender<Reply>) {
         ));
     }
     while let Ok(msg) = rx.recv() {
+        // Only a sample that cannot be written ends the recording: a folder that does not open
+        // or a separate report that fails leaves it running.
+        let sample = matches!(msg, Msg::Data(_));
         let result = (|| -> Result<Option<String>> {
             match msg {
                 Msg::Data(mut b) => {
@@ -194,14 +210,14 @@ pub(super) fn run(rx: Receiver<Msg>, tx: mpsc::Sender<Reply>) {
                 }
                 Msg::Command(cmd, t, id) => match cmd.as_str() {
                     "folder" => {
-                        fs::create_dir_all(&root)?;
-                        let mut child = super::super::folder_command(&root).spawn()?;
+                        fs::create_dir_all(root)?;
+                        let mut child = open(root)?;
                         std::thread::spawn(move || {
                             let _ = child.wait();
                         });
                     }
                     "record" if active.is_none() => {
-                        let mut session = create(&root, "record")?;
+                        let mut session = create(root, "record")?;
                         session.append(
                             "events.jsonl",
                             format!("{}\n", json!({"t_us":t,"frame":id,"type":"start"})).as_bytes(),
@@ -223,7 +239,7 @@ pub(super) fn run(rx: Receiver<Msg>, tx: mpsc::Sender<Reply>) {
                         if ring.is_empty() {
                             return Ok(Some("Brak pełnej sekundy pomiaru".into()));
                         }
-                        let mut session = create(&root, &cmd)?;
+                        let mut session = create(root, &cmd)?;
                         for b in &ring {
                             session.write(b)?
                         }
@@ -234,7 +250,7 @@ pub(super) fn run(rx: Receiver<Msg>, tx: mpsc::Sender<Reply>) {
                         }
                         let name = session.finish()?;
                         if cmd == "automatic" {
-                            trim(&root)
+                            trim(root)
                         }
                         return Ok(Some(name));
                     }
@@ -248,9 +264,11 @@ pub(super) fn run(rx: Receiver<Msg>, tx: mpsc::Sender<Reply>) {
                 let _ = tx.send(Reply::State(active.is_some(), v));
             }
             Err(e) => {
-                active = None;
+                if sample {
+                    active = None;
+                }
                 let _ = tx.send(Reply::State(
-                    false,
+                    active.is_some(),
                     format!(
                         "Błąd raportu · {}",
                         e.downcast_ref::<io::Error>()
@@ -264,4 +282,48 @@ pub(super) fn run(rx: Receiver<Msg>, tx: mpsc::Sender<Reply>) {
     if let Some(session) = active {
         let _ = session.finish();
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_report_folder_that_does_not_open_leaves_the_recording_running() -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    let (send, rx) = mpsc::sync_channel(16);
+    let (tx, replies) = mpsc::channel();
+    let sample = |t: u64| {
+        Msg::Data(Batch {
+            sample: json!({"t_us": t}),
+            frames: Vec::new(),
+            events: Vec::new(),
+            systems: None,
+        })
+    };
+    let command = |name: &str| Msg::Command(name.into(), 1, 1);
+    for msg in [
+        command("record"),
+        sample(1),
+        command("folder"),
+        sample(2),
+        command("stop"),
+    ] {
+        send.send(msg)?;
+    }
+    drop(send);
+    let missing = |_: &Path| Err(io::ErrorKind::NotFound.into());
+    record(folder.path(), missing, rx, tx);
+    let states: Vec<_> = replies
+        .iter()
+        .filter_map(|reply| match reply {
+            Reply::State(active, _) => Some(active),
+            Reply::Machine(_) => None,
+        })
+        .collect();
+    assert_eq!(states, [true, true, false]);
+    let names: Vec<_> = fs::read_dir(folder.path())?
+        .flatten()
+        .map(|file| file.path())
+        .filter(|path| path.extension().is_some_and(|kind| kind == "zip"))
+        .collect();
+    assert_eq!(names.len(), 1, "the stopped recording is a report");
+    Ok(())
 }

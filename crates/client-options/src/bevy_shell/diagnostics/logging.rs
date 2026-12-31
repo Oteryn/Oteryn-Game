@@ -308,6 +308,11 @@ pub(super) fn level_filter(directives: &str) -> EnvFilter {
             text.push_str(&format!(",{target}=warn"));
         }
     }
+    // Bevy makes the spans of its systems once at startup. Without them a profile has no systems,
+    // whatever level Options sets later.
+    if !directives.contains("bevy_ecs") {
+        text.push_str(",bevy_ecs::system=info");
+    }
     EnvFilter::builder().parse_lossy(text)
 }
 
