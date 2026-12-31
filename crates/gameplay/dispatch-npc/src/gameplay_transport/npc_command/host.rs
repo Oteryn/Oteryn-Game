@@ -59,6 +59,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
     AdmissionRefusal, AdmittedSession, EarnedNotice, UseCommand, UseOutcome,
 };
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::house_wrap::wrappable_furniture;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::{
     NativeInboxItemWeights, NativeItemWeights, pinned_index,
 };

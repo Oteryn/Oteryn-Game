@@ -83,6 +83,7 @@ const REQUEST_BINDING_VERSION: u8 = 1;
 mod hireling;
 pub(super) mod item_currency;
 mod quest_access;
+mod shop_kit;
 pub(super) mod sell_hireling;
 pub(super) mod shop_options;
 pub use shop_options::SHOPPING_BAG_KEY;
@@ -99,6 +100,8 @@ struct TradeCommitOptions<'a> {
     yasir_position: Option<(u16, u16, i8)>,
     yeo_position: Option<(u16, u16, i8)>,
     shop_premium: Option<&'a dyn super::bed_regen::BedPremiumGate>,
+    /// The furniture inside every bought decoration kit of an ordinary shop.
+    kit_target: Option<TypedDefinitionRef>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -916,7 +919,8 @@ impl DurabilityRoot {
         .await
     }
 
-    /// Commit a live shop purchase with the active content's carry-weight lookup.
+    /// Commit a live shop purchase with the active content's carry-weight lookup. With a
+    /// `kit_target`, `request.item` is the decoration kit and the shop's offer is the target.
     #[allow(clippy::too_many_arguments, reason = "shop writes take separate item, placement and Premium proofs")]
     pub async fn commit_npc_shop_buy(
         &self,
@@ -927,6 +931,7 @@ impl DurabilityRoot {
         weights: &dyn super::item_transfer::ItemWeightLookup,
         yasir_position: Option<(u16, u16, i8)>,
         shop_premium: Option<&dyn super::bed_regen::BedPremiumGate>,
+        kit_target: Option<TypedDefinitionRef>,
     ) -> Result<NpcTradeOutcome> {
         if request.cause.side != NpcTradeSide::Buy
             || yasir_position.is_some_and(|source| {
@@ -944,6 +949,7 @@ impl DurabilityRoot {
                 weights: Some(weights),
                 yasir_position,
                 shop_premium,
+                kit_target,
                 ..TradeCommitOptions::default()
             },
         )
@@ -1142,6 +1148,7 @@ impl DurabilityRoot {
             yasir_position,
             yeo_position,
             shop_premium,
+            kit_target,
         } = options;
         let (world_id, channel_id) = if let Some(source) = &hireling {
             source.validate(&request, sell_all)?;
@@ -1154,6 +1161,9 @@ impl DurabilityRoot {
             || (hireling.is_some() && (request.shopping_bag.is_some() || request.include_equipped))
         {
             return Err(NpcTradeError::InvalidInput);
+        }
+        if let Some(target) = &kit_target {
+            shop_kit::validate(&request, target)?;
         }
         let priced = if hireling_sell {
             sell_hireling::validate(&request, sell_all)?
@@ -1171,6 +1181,10 @@ impl DurabilityRoot {
         if let Some(source) = &hireling {
             binding = source.bind(binding);
         }
+        if let Some(target) = &kit_target {
+            binding = shop_kit::bind(binding, target);
+        }
+        let offered = shop_kit::offered(&request, kit_target.as_ref());
         let recovery = authority
             .record_for(self)
             .map_err(|_| NpcTradeError::AuthorityRejected)?;
@@ -1263,11 +1277,12 @@ impl DurabilityRoot {
                     }
                     let house_key=if hireling.is_some() {Some(super::house_hireling::audit::read_key(&mut tx,&fence).await?)} else {None};
 
-                    if !grizzly::permitted(&mut tx, fence.character_id, &request).await?
-                        || !quest_shop::permitted(&mut tx, fence.character_id, &request).await? {
+                    let offer = offered.as_ref().unwrap_or(&request);
+                    if !grizzly::permitted(&mut tx, fence.character_id, offer).await?
+                        || !quest_shop::permitted(&mut tx, fence.character_id, offer).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
-                    if !quest_access::permitted(&mut tx, fence.character_id, &request).await? {
+                    if !quest_access::permitted(&mut tx, fence.character_id, offer).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
                     let backpack = sqlx::query(
@@ -1465,6 +1480,7 @@ impl DurabilityRoot {
                     message.hireling_package=hireling.as_ref().and_then(|source|source.package_audit(world_id,plan.item_instance_id));
                     message.house_key=house_key.clone();
                     message.house_furniture_kit=hireling.as_ref().and_then(|source|source.kit_audit(plan.item_instance_id));
+                    message.shop_kit_target=kit_target.as_ref().map(audit_definition);
                     let envelope = match encode_npc_trade_event(
                         NpcTradeEventIdentity {
                             event_id: request.event_id,
@@ -1497,6 +1513,11 @@ impl DurabilityRoot {
                     }
                     if let Some(source)=&hireling
                         && let Err(error)=source.apply_materialized(&mut tx,world_id,&request,plan.item_instance_id).await {return Ok(Err(error));}
+                    if let Some(target) = &kit_target {
+                        let kits = plan.lines.iter().filter(|line| line.kind == NpcTradeLineKind::ItemMint)
+                            .map(|line| line.item_instance_id);
+                        super::house_wrap::record_shop_kits(&mut tx, request.transaction_id, kits, target).await?;
+                    }
                     grant_missing(
                         &mut tx,
                         fence.character_id,
@@ -1688,6 +1709,7 @@ fn trade_message(
         shopping_bag: shop.bag_ids.first().map(|id| id.to_vec()),
         hireling_package: None,
         house_furniture_kit: None,
+        shop_kit_target: None,
         house_key: None,
         lines: plan
             .lines
