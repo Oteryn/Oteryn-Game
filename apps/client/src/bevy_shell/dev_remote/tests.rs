@@ -1,8 +1,5 @@
 use super::*;
-use bevy::{
-    remote::http::{HostAddress, HostPort},
-    text::EditableText,
-};
+use bevy::remote::http::{HostAddress, HostPort};
 use serde_json::json;
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
@@ -78,24 +75,24 @@ fn the_login_screen_is_not_served() -> Checked {
 }
 
 #[test]
-fn typed_text_and_unlisted_types_are_refused() -> Checked {
+fn unlisted_types_are_refused() -> Checked {
     let mut app = playing()?;
     let world = app.world_mut();
     let entity = world.spawn((Name::new("probe"), Text::new("shown"))).id();
-    let typed = EditableText::type_path();
+    let other = TextSpan::type_path();
     for request in [
-        json!({ "data": { "components": [typed] } }),
-        json!({ "data": { "option": [typed] } }),
+        json!({ "data": { "components": [other] } }),
+        json!({ "data": { "option": [other] } }),
         json!({ "data": { "option": "all" } }),
-        json!({ "data": { "has": [typed] } }),
-        json!({ "data": {}, "filter": { "with": [typed] } }),
+        json!({ "data": { "has": [other] } }),
+        json!({ "data": {}, "filter": { "with": [other] } }),
     ] {
         assert!(
             query(In(Some(request.clone())), world).is_err(),
             "{request}"
         );
     }
-    let request = json!({ "entity": entity, "components": [typed] });
+    let request = json!({ "entity": entity, "components": [other] });
     assert!(get(In(Some(request)), world).is_err());
     let request = json!({
         "entity": entity, "component": Name::type_path(), "path": "", "value": "other",

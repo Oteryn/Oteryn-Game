@@ -62,7 +62,7 @@ python -B "$tools/live_nodes.py" set Skills width 220px
 python -B "$tools/live_nodes.py" set Skills background "#40302080"
 ```
 
-`list` prints entity number, Name, size in physical pixels and text. A target is an exact Name (every node with it) or an entity number. Fields are those of Node (`width`, `padding.left`, `padding` for all sides, `display`), and `background`, `border_color`, `text`, `text_color`, `font_size` and `visibility`. Values are `12px`, `50%`, `auto`, `#rrggbb`, `#rrggbbaa`, JSON or a word such as `None`. A change lasts until the client writes that field again or rebuilds the window, and nothing is saved: copy a value that looks right into the source or the preset. The components that can be read or changed are listed in `src/bevy_shell/dev_remote.rs`. Do not add EditableText or a type with account data there.
+`list` prints entity number, Name, size in physical pixels and text. A target is an exact Name (every node with it) or an entity number. Fields are those of Node (`width`, `padding.left`, `padding` for all sides, `display`), and `background`, `border_color`, `text`, `text_color`, `font_size` and `visibility`. Values are `12px`, `50%`, `auto`, `#rrggbb`, `#rrggbbaa`, JSON or a word such as `None`. A change lasts until the client writes that field again or rebuilds the window, and nothing is saved: copy a value that looks right into the source or the preset. The components that can be read or changed are listed in `src/bevy_shell/dev_remote.rs`. Do not add a type with typed text or account data there.
 
 ## Native PNG without replacing the running preview
 

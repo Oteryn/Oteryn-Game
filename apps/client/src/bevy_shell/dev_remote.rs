@@ -4,8 +4,8 @@
 //!
 //! The protocol's own method list is replaced by four methods over a fixed list of interface
 //! components. They answer only while the game screen is up, because the login form keeps its
-//! values in text widgets. No client type implements `Reflect`, and `EditableText` is not listed,
-//! so typed text, session material and resources stay out of reach.
+//! values in text widgets. Neither `EditableText` nor any client type implements `Reflect`, so
+//! typed text, session material and resources stay out of reach.
 use super::owner::{HostOwner, Phase};
 use bevy::{
     ecs::entity::Entity,
