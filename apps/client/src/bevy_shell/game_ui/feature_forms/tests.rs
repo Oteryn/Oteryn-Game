@@ -689,7 +689,7 @@ fn title_row_actions_resolve_the_displayed_row_not_the_unapplied_search() -> Tes
                 *text = EditableText::new(last.name());
             }
         }
-        assert!(pick_row(&mut app, 0, 0));
+        assert!(choose_row(&mut app, 0, 0));
         click(&mut app, Some(action))?;
         let PlayCommand::Feature(command) = commands.try_recv()? else {
             return Err("title action missing".into());
@@ -720,7 +720,7 @@ fn refused_title_actions_show_why_instead_of_doing_nothing() -> TestResult {
     ] {
         let (mut app, mut commands, _outbox) = titles_window(earned.as_deref())?;
         if picked {
-            assert!(pick_row(&mut app, 0, 0));
+            assert!(choose_row(&mut app, 0, 0));
         }
         assert!(!has_summary(&mut app, expected));
         click(&mut app, Some(action))?;

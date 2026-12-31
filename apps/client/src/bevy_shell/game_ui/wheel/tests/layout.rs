@@ -1,5 +1,5 @@
 //! The three pages of the Wheel stand where Tibia's own window has them.
-use super::super::{Control, Kind, parts::Cell};
+use super::super::{Control, Kind, State, parts::Cell};
 use super::{batch16_clicks::control, batch26_workshop::three_gems};
 use crate::bevy_shell::{
     click_harness::{Client, TestResult, options_page::named, scenario},
@@ -9,6 +9,18 @@ use bevy::prelude::*;
 
 fn part(client: &mut Client, name: &str) -> TestResult<Rect> {
     Ok(client.shown(name, |app| named(app, name))?.1)
+}
+
+/// The open tab and every control of the window.
+fn controls(app: &mut App) -> String {
+    let world = app.world_mut();
+    let tab = world.resource::<State>().tab;
+    let found: Vec<&Kind> = world
+        .query::<&Control>()
+        .iter(world)
+        .map(|control| &control.0)
+        .collect();
+    format!("{tab} {found:?}")
 }
 
 /// How far the second cell of the open grid is from the first one.
@@ -54,10 +66,14 @@ fn the_wheel_window_has_the_places_of_the_original() -> TestResult {
 
             played.reads("Wheel preview unavailable for the current scope or state.")?;
             played.press("Gem Atelier")?;
-            played.wait("the vessels", |app| {
-                control(app, &Kind::Vessel(11)).is_some()
-                    && control(app, &Kind::Reveal(2)).is_some()
-            })?;
+            let mut found = String::new();
+            played
+                .wait("the vessels", |app| {
+                    found = controls(app);
+                    control(app, &Kind::Vessel(11)).is_some()
+                        && control(app, &Kind::Reveal(2)).is_some()
+                })
+                .map_err(|error| format!("{error}; controls {found}"))?;
             let client = &mut played.client;
             let row = part(client, "wheel.vessels")?;
             assert_eq!(row.min - outer.min, Vec2::new(21., 99.));

@@ -45,7 +45,7 @@ fn set(app: &mut App, index: usize, value: &str) {
 /// Picks a row of list `list` in a window with its own body, as a press on the row does.
 fn pick(app: &mut App, list: usize, row: usize) -> TestResult {
     app.update();
-    if !native::pick_row(app, list, row) {
+    if !native::choose_row(app, list, row) {
         return Err("no such list".into());
     }
     app.update();

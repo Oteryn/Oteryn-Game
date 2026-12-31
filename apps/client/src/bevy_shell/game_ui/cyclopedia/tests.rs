@@ -285,7 +285,7 @@ fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
     let rows = super::feature_forms::shown_lines(app.world());
     let first = format!("{} | Earned | ", title.name());
     assert_eq!(rows.get(2), Some(&first), "{rows:?}");
-    assert!(super::feature_forms::pick_row(&mut app, 0, 0));
+    assert!(super::feature_forms::choose_row(&mut app, 0, 0));
 
     let use_selected = parent_of_caption(&mut app, "Use selected").ok_or("Use selected missing")?;
     app.world_mut().trigger(Activate {

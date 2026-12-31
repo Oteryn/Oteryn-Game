@@ -33,7 +33,7 @@ mod tracked;
 use captions::caption;
 pub(super) use captions::title;
 #[cfg(test)]
-pub(in crate::bevy_shell::game_ui) use shown::{pick_row, shown_lines};
+pub(in crate::bevy_shell::game_ui) use shown::{choose_row, shown_lines};
 
 /// One form's own body.
 pub(super) struct Window {

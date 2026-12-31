@@ -3,7 +3,7 @@ use super::{fits, press, shows};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::{
-        feature_forms::{pick_row, shown_lines},
+        feature_forms::{choose_row, shown_lines},
         live_client_tests::batch17_script::{Answer, Played},
     },
 };
@@ -62,7 +62,7 @@ fn the_own_numbers_are_a_table_and_a_picked_title_is_worn() -> TestResult {
             let place = |name: &str| lines.iter().position(|line| line == name);
             let first = place("No title").ok_or("no titles")?;
             let row = place("Boss Hunter | Earned | ").ok_or("no such title")?;
-            assert!(pick_row(&mut played.client.app, 1, row - first));
+            assert!(choose_row(&mut played.client.app, 1, row - first));
             press(&mut played.client, "Select")?;
             loop {
                 if let [SELECT, id] = played.sent(COMMAND_TYPE_CHARACTER_INFO)?[..] {

@@ -15,11 +15,14 @@ pub(in crate::bevy_shell::game_ui) fn shown_lines(world: &World) -> Vec<String> 
         lines.extend(rows.map(|row| row.cells.join(" | ")));
         lines.extend(model.status.lines().map(str::to_owned));
     }
+    if let Some(services) = world.get_resource::<super::super::services::Native>() {
+        lines.extend(services.lines());
+    }
     lines
 }
 
 /// Picks a row of list `list`, as a press on the row does; false without such a list.
-pub(in crate::bevy_shell::game_ui) fn pick_row(app: &mut App, list: usize, row: usize) -> bool {
+pub(in crate::bevy_shell::game_ui) fn choose_row(app: &mut App, list: usize, row: usize) -> bool {
     let source = app
         .world_mut()
         .query::<(Entity, &Rows)>()

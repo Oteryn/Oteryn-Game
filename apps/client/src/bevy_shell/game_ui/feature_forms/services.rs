@@ -249,6 +249,17 @@ pub(super) struct Native {
 }
 
 impl Native {
+    /// The texts and rows of the window, for a test client without a layout.
+    #[cfg(test)]
+    pub fn lines(&self) -> Vec<String> {
+        let rows = self.content.lists.iter().flat_map(|list| &list.rows);
+        let texts = self.content.lines.iter().flat_map(|text| text.lines());
+        texts
+            .map(str::to_owned)
+            .chain(rows.map(|row| row.cells.join(" | ")))
+            .collect()
+    }
+
     /// Where the chosen row of this list stands now.
     fn at(&self, content: &Content, slot: usize) -> Option<usize> {
         let list = content.lists.get(slot)?;

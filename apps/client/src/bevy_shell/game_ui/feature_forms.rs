@@ -788,7 +788,7 @@ mod services;
 
 mod native;
 #[cfg(test)]
-pub(super) use native::{pick_row, shown_lines};
+pub(super) use native::{choose_row, shown_lines};
 
 #[cfg(test)]
 mod batch25;

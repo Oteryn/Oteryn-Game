@@ -4,6 +4,7 @@ use oteryn_client_runtime::boss_rewards::{
     BossRewardsCommand, BossRewardsReply, BossRewardsResponse, boss_rewards,
 };
 use oteryn_client_ui::boss_rewards::{Intent, panel_text};
+use oteryn_protocol_oteryn::boss_encounter;
 use oteryn_session::{
     CommandStatus, LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
 };
@@ -440,12 +441,22 @@ fn reward_session(
 }
 
 fn reward_session_with_disconnect(
-    exchanges: Vec<Exchange>,
+    mut exchanges: Vec<Exchange>,
     disconnect: bool,
     scenario: impl AsyncFnOnce(&PlayLink, crate::play::FeatureForm) -> Result<(), Error>
     + Send
     + 'static,
 ) -> Result<(), Error> {
+    // The window asks for the bosses of its list as soon as it opens.
+    exchanges.insert(
+        0,
+        Exchange {
+            kind: boss_encounter::COMMAND_TYPE_BOSS_REWARD_OPEN,
+            request: Vec::new(),
+            reply: boss_encounter::encode_reward_chest(1, &[])
+                .map_err(|error| format!("{error:?}"))?,
+        },
+    );
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {

@@ -38,6 +38,7 @@ fn row(
     skins: &Skins,
     label: &str,
     look: Look,
+    caption: TextLayout,
     columns: Vec<RepeatedGridTrack>,
 ) -> Entity {
     let entity = commands
@@ -57,7 +58,7 @@ fn row(
             source::font(skins.font.clone(), false),
         ))
         .try_insert((
-            TextLayout::default(),
+            caption,
             cell(
                 1,
                 Node {
@@ -97,6 +98,7 @@ pub(super) fn number(
         skins,
         label,
         look,
+        TextLayout::default(),
         vec![
             GridTrack::auto(),
             GridTrack::auto(),
@@ -232,7 +234,13 @@ pub(super) fn choice(
         skins,
         localized(field.label),
         look,
-        // The caption stays in one line.
+        // The caption stays in one line; a list that is measured without a width would else get
+        // the height of a caption with one word in each line.
+        if look.caption == Val::Auto {
+            TextLayout::no_wrap()
+        } else {
+            TextLayout::default()
+        },
         vec![
             GridTrack::max_content(),
             GridTrack::auto(),

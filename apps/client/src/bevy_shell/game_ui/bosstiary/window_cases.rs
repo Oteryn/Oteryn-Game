@@ -117,6 +117,7 @@ fn the_player_turns_the_pages_filters_and_searches_the_bosses() -> TestResult {
 
 #[test]
 fn the_catalogue_has_the_sizes_of_the_original() -> TestResult {
+    use crate::bevy_shell::game_ui::live_client_tests::layout::place as corner;
     use crate::bevy_shell::game_ui::market::tests::window_sizes::{
         SCREENS, measures, place, texts_fit,
     };
@@ -143,7 +144,25 @@ fn the_catalogue_has_the_sizes_of_the_original() -> TestResult {
             measures(app, "bosstiary.card", [159., 151.])?;
             let filter = place(app, "bosstiary.filter")?;
             let cards = place(app, "bosstiary.cards")?;
-            let card = place(app, "bosstiary.card")?;
+            // The first card of the page, whichever of them the world lists first.
+            let world = app.world_mut();
+            let found: Vec<Entity> = world
+                .query::<(Entity, &Name)>()
+                .iter(world)
+                .filter_map(|(entity, name)| (name.as_str() == "bosstiary.card").then_some(entity))
+                .collect();
+            let card = found
+                .into_iter()
+                .filter_map(|card| corner(world, card))
+                .reduce(|first, card| {
+                    let key = |place: &Rect| place.min.y * 10_000. + place.min.x;
+                    if key(&card) < key(&first) {
+                        card
+                    } else {
+                        first
+                    }
+                })
+                .ok_or("a card")?;
             assert!((cards.min.y - filter.max.y - 5.).abs() <= 1., "{cards:?}");
             assert!(
                 (card.min - cards.min - 5.).abs().max_element() <= 1.,
