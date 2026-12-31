@@ -5,7 +5,16 @@ use oteryn_session::{
     ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, WorldSpatialEntity,
 };
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::{Duration, Instant},
+};
+
+/// How long an actor stands in one place before it counts as one that does not walk.
+const STILL: Duration = Duration::from_secs(10);
+/// So many monsters standing at once mean that their steps do not arrive. One alone may be shut
+/// in, and an NPC may keep its place for good.
+const STILL_MONSTERS: usize = 3;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -35,7 +44,9 @@ impl Finding {
 
 #[derive(Default)]
 struct Actors {
-    last: BTreeMap<EntityRef, ActorPosition>,
+    /// Where each actor in view stands, and since when.
+    last: BTreeMap<EntityRef, (ActorPosition, Instant)>,
+    still: BTreeSet<EntityRef>,
     seen: BTreeSet<EntityRef>,
     moved: BTreeSet<EntityRef>,
     faced: u32,
@@ -43,12 +54,19 @@ struct Actors {
 }
 
 impl Actors {
-    fn observe<'a>(&mut self, rows: impl Iterator<Item = &'a WorldSpatialEntity>) {
+    fn observe<'a>(&mut self, rows: impl Iterator<Item = &'a WorldSpatialEntity>, now: Instant) {
         let mut current = BTreeMap::new();
         for row in rows {
             self.seen.insert(row.entity);
-            current.insert(row.entity, row.position);
-            let Some(before) = self.last.get(&row.entity) else {
+            let last = self.last.get(&row.entity);
+            let since = last
+                .filter(|(before, _)| *before == row.position)
+                .map_or(now, |(_, since)| *since);
+            current.insert(row.entity, (row.position, since));
+            if now.duration_since(since) >= STILL {
+                self.still.insert(row.entity);
+            }
+            let Some((before, _)) = last else {
                 continue;
             };
             let delta = (
@@ -73,12 +91,16 @@ impl Actors {
         self.last = current;
     }
 
-    fn judge(&self, name: &str) -> [Finding; 2] {
+    /// `walkers`: so many standing actors, none of them seen walking, are a fault.
+    fn judge(&self, name: &str, walkers: Option<usize>) -> [Finding; 2] {
         let (seen, moved) = (self.seen.len(), self.moved.len());
-        let walking = match (seen, moved) {
-            (0, _) => Verdict::NotTested,
-            (_, 0) => Verdict::Broken,
-            _ => Verdict::Works,
+        let still = self.still.len();
+        let walking = if moved > 0 {
+            Verdict::Works
+        } else if walkers.is_some_and(|walkers| still >= walkers) {
+            Verdict::Broken
+        } else {
+            Verdict::NotTested
         };
         let facing = match (self.faced, self.misfaced) {
             (0, 0) => Verdict::NotTested,
@@ -90,7 +112,7 @@ impl Actors {
             Finding::new(
                 format!("{name}_move"),
                 walking,
-                format!("seen {seen}, moved {moved}"),
+                format!("seen {seen}, moved {moved}, stood {still}"),
             ),
             Finding::new(
                 format!("{name}_face_their_step"),
@@ -132,17 +154,20 @@ pub struct Motion {
 }
 
 impl Motion {
-    pub fn observe(&mut self, entities: &[WorldSpatialEntity]) {
+    pub fn observe(&mut self, entities: &[WorldSpatialEntity], now: Instant) {
         let of = |kind| entities.iter().filter(move |row| row.kind == kind);
-        self.monsters.observe(of(EntityKind::Creature));
-        self.npcs.observe(of(EntityKind::Npc));
+        self.monsters.observe(of(EntityKind::Creature), now);
+        self.npcs.observe(of(EntityKind::Npc), now);
     }
 
     pub fn findings(&self) -> Vec<Finding> {
-        [self.monsters.judge("monsters"), self.npcs.judge("npcs")]
-            .into_iter()
-            .flatten()
-            .collect()
+        [
+            self.monsters.judge("monsters", Some(STILL_MONSTERS)),
+            self.npcs.judge("npcs", None),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 }
 
@@ -192,34 +217,42 @@ mod tests {
     }
 
     #[test]
-    fn standing_monsters_are_broken_and_absent_ones_are_not_tested() {
-        let mut motion = Motion::default();
-        for _ in 0..3 {
-            motion.observe(&[actor(1, EntityKind::Creature, 5, 5, StepDirection::South)]);
-        }
-        assert_eq!(
-            verdicts(&motion),
-            [
-                Verdict::Broken,
-                Verdict::NotTested,
-                Verdict::NotTested,
-                Verdict::NotTested
-            ]
-        );
-        assert_eq!(motion.findings()[0].detail, "seen 1, moved 0");
+    fn only_several_monsters_that_stand_for_long_are_broken() {
+        let start = Instant::now();
+        let standing = |monsters: u8, npcs: u8, long: Duration| {
+            let of = |ids: std::ops::Range<u8>, kind| {
+                ids.map(move |id| actor(id, kind, i32::from(id), 5, StepDirection::South))
+            };
+            let rows = of(0..monsters, EntityKind::Creature)
+                .chain(of(50..50 + npcs, EntityKind::Npc))
+                .collect::<Vec<_>>();
+            let mut motion = Motion::default();
+            motion.observe(&rows, start);
+            motion.observe(&rows, start + long);
+            let findings = motion.findings();
+            (findings[0].result, findings[2].result)
+        };
+        let untested = Verdict::NotTested;
+        assert_eq!(standing(3, 9, STILL), (Verdict::Broken, untested));
+        assert_eq!(standing(2, 9, STILL), (untested, untested));
+        assert_eq!(standing(3, 9, STILL / 2), (untested, untested));
+        assert_eq!(standing(0, 0, STILL), (untested, untested));
     }
 
     #[test]
     fn a_step_counts_and_its_facing_is_compared() {
         let mut motion = Motion::default();
-        motion.observe(&[
+        let now = Instant::now();
+        let before = [
             actor(1, EntityKind::Creature, 5, 5, StepDirection::South),
             actor(2, EntityKind::Npc, 9, 9, StepDirection::South),
-        ]);
-        motion.observe(&[
+        ];
+        motion.observe(&before, now);
+        let after = [
             actor(1, EntityKind::Creature, 6, 4, StepDirection::East),
             actor(2, EntityKind::Npc, 8, 9, StepDirection::South),
-        ]);
+        ];
+        motion.observe(&after, now);
         assert_eq!(
             verdicts(&motion),
             [
@@ -235,11 +268,11 @@ mod tests {
     fn a_teleport_or_a_return_to_the_view_is_not_a_step() {
         let at = |x| [actor(1, EntityKind::Creature, x, 5, StepDirection::East)];
         let mut motion = Motion::default();
-        motion.observe(&at(5));
-        motion.observe(&at(9));
-        motion.observe(&[]);
-        motion.observe(&at(10));
-        assert_eq!(verdicts(&motion)[0], Verdict::Broken);
+        let now = Instant::now();
+        for rows in [&at(5)[..], &at(9), &[], &at(10)] {
+            motion.observe(rows, now);
+        }
+        assert_eq!(verdicts(&motion)[0], Verdict::NotTested);
     }
 
     #[test]

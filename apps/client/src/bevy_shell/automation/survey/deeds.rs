@@ -2,7 +2,7 @@
 //! NPC and buys from it. Every deed asks the server and waits for the state that it sends back.
 use crate::{
     automation::{
-        deeds::{TALK_RANGE, Using, cheapest, npcs, own_spell, talk_tiles},
+        deeds::{TALK_RANGE, Using, cheapest, judged, npcs, own_spell, talk_tiles},
         survey::{Finding, Verdict, distance},
     },
     bevy_shell::owner::ActivePlay,
@@ -51,8 +51,8 @@ enum Stage {
     Use(usize),
     TakeOff,
     NextNpc,
-    /// How many such lines the chat held before the speech.
-    Said(usize),
+    /// How many such lines the chat held before the speech, and the player's own chat mode.
+    Said(usize, ComposerMode),
     Casting {
         name: String,
         mana: u32,
@@ -77,6 +77,8 @@ enum Stage {
     },
     Greeting {
         npc: EntityRef,
+        /// What this NPC had said before the greeting.
+        heard: Vec<String>,
     },
     Trading {
         npc: EntityRef,
@@ -195,22 +197,25 @@ impl Deeds {
         match &self.stage {
             Stage::Say => {
                 // A player who has the chat switched off turns it on first.
+                let mode = play.link.chat_panel().console.mode;
                 play.link.chat_set_mode(ComposerMode::On);
                 play.link.chat_console_tab(ConsoleTab::All);
                 play.link.open_chat();
                 let before = own_lines(&play.link.chat_panel().lines);
                 play.link.chat_text(SPEECH.into());
                 play.link.chat_request(Mode::Say, "");
-                self.enter(now, Stage::Said(before));
+                self.enter(now, Stage::Said(before, mode));
             }
-            &Stage::Said(before) => {
+            &Stage::Said(before, mode) => {
                 let chat = play.link.chat_panel();
                 if own_lines(&chat.lines) > before {
                     self.found("chat_say", Verdict::Works, "the own line came back");
+                    play.link.chat_set_mode(mode);
                     self.stage = Stage::Cast;
                 } else if late {
                     let why = chat.feedback.unwrap_or_else(|| "no line came back".into());
                     self.found("chat_say", Verdict::Broken, why);
+                    play.link.chat_set_mode(mode);
                     self.stage = Stage::Cast;
                 }
             }
@@ -225,7 +230,7 @@ impl Deeds {
                     self.found("spell_cast", Verdict::Works, detail);
                     self.stage = Stage::Use(0);
                 } else if late {
-                    self.found("spell_cast", Verdict::Broken, detail);
+                    self.found("spell_cast", judged(play.view.combat_answer()), detail);
                     self.stage = Stage::Use(0);
                 }
             }
@@ -244,7 +249,7 @@ impl Deeds {
                         if worked {
                             Verdict::Works
                         } else {
-                            Verdict::Broken
+                            judged(&said)
                         },
                         format!("{before} -> {after}; {said}"),
                     );
@@ -267,7 +272,12 @@ impl Deeds {
                     let why = play.link.item_movement_status();
                     self.found(
                         "item_take_off",
-                        Verdict::Broken,
+                        // An empty slot says that the item went somewhere else.
+                        if worn(play, slot.destination).is_some() {
+                            judged(why)
+                        } else {
+                            Verdict::Broken
+                        },
                         format!("{}: {why}", slot.label),
                     );
                     self.stage = Stage::NextNpc;
@@ -292,9 +302,14 @@ impl Deeds {
             }
             Stage::NextNpc => self.next_npc(now, play),
             &Stage::Walking { npc, tried, from } => self.walk(now, play, npc, tried, from),
-            &Stage::Greeting { npc } => {
+            Stage::Greeting { npc, heard } => {
+                let npc = *npc;
                 let panel = play.link.npc_dialogue_panel();
-                if panel.target == Some(npc) && panel.open && !panel.lines.is_empty() {
+                if panel.target == Some(npc)
+                    && panel.open
+                    && !panel.lines.is_empty()
+                    && panel.lines != *heard
+                {
                     if !self.has("npc_answers") {
                         self.found("npc_answers", Verdict::Works, panel.lines.join(" "));
                     }
@@ -303,14 +318,15 @@ impl Deeds {
                 } else if late {
                     let why = panel.feedback.unwrap_or_else(|| "no answer".into());
                     if !self.has("npc_answers") {
-                        self.found("npc_answers", Verdict::Broken, why);
+                        self.found("npc_answers", judged(&why), why);
                     }
                     self.stage = Stage::NextNpc;
                 }
             }
             &Stage::Trading { npc } => {
-                if play.link.npc_shop_is_open() {
-                    let shop = play.link.npc_shop_panel().live;
+                let shop = play.link.npc_shop_panel().live;
+                let theirs = shop.window.open.is_some_and(|(of, _)| of == npc);
+                if theirs && play.link.npc_shop_is_open() {
                     let quotes = shop.quotes();
                     self.found(
                         "npc_trade_opens",
@@ -341,7 +357,7 @@ impl Deeds {
                     let result = match (has > owned, poor) {
                         (true, _) => Verdict::Works,
                         (false, true) => Verdict::NotTested,
-                        (false, false) => Verdict::Broken,
+                        (false, false) => judged(&shop.live.feedback),
                     };
                     let detail = format!(
                         "item {} for {} gold: {owned} -> {has}; {}",
@@ -489,8 +505,22 @@ impl Deeds {
             return;
         };
         if distance(position, own) <= TALK_RANGE {
-            play.view.greet_npc(&play.link, npc);
-            self.enter(now, Stage::Greeting { npc });
+            let panel = play.link.npc_dialogue_panel();
+            let heard = (panel.target == Some(npc)).then_some(panel.lines);
+            if play.view.greet_npc(&play.link, npc) {
+                let heard = heard.unwrap_or_default();
+                self.enter(now, Stage::Greeting { npc, heard });
+            } else if self
+                .since
+                .is_none_or(|since| now.duration_since(since) >= ANSWER)
+            {
+                // The farewell to the last NPC may still wait for its answer until then.
+                if !self.has("npc_answers") {
+                    let why = "the client did not send the greeting";
+                    self.found("npc_answers", Verdict::Broken, why);
+                }
+                self.stage = Stage::NextNpc;
+            }
             return;
         }
         let moving = own != from;
@@ -533,8 +563,13 @@ impl Deeds {
         self.stage = Stage::Done;
     }
 
-    /// A worn item was taken off and is not confirmed back on.
+    /// Something of the player's is changed and not put back yet: a worn item or the chat mode.
     pub fn restoring(&self) -> bool {
+        self.item_off() || matches!(self.stage, Stage::Said(..))
+    }
+
+    /// A worn item was taken off and is not confirmed back on.
+    fn item_off(&self) -> bool {
         matches!(
             self.stage,
             Stage::TakingOff { .. } | Stage::PuttingOn { .. }
@@ -543,7 +578,7 @@ impl Deeds {
 
     /// Every check with its result; one that the run never reached is `not_tested`.
     pub fn finish(mut self) -> Vec<Finding> {
-        if self.restoring() {
+        if self.item_off() {
             self.found("item_put_on", Verdict::Broken, "the item was not put back");
         }
         for check in CHECKS {
@@ -590,7 +625,10 @@ mod tests {
         let broken = (true, Some(Verdict::Broken));
         assert_eq!(put_on(Stage::TakingOff { slot, item }), broken);
         assert_eq!(put_on(Stage::PuttingOn { slot, item }), broken);
-        assert_eq!(put_on(Stage::NextNpc), (false, Some(Verdict::NotTested)));
+        let untouched = Some(Verdict::NotTested);
+        assert_eq!(put_on(Stage::NextNpc), (false, untouched));
+        let speaking = Stage::Said(0, ComposerMode::Off);
+        assert_eq!(put_on(speaking), (true, untouched));
         Ok(())
     }
 

@@ -20,6 +20,9 @@ impl PlayView {
 use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_runtime::world_interaction::{Action, Command};
 use oteryn_client_ui::world_interaction::menu::Menu;
+/// How near an NPC the server lets the player talk to it.
+#[cfg(bevy_shell)]
+use oteryn_client_ui::npc_dialogue::npc_service::TALK_RANGE_TILES as TALK_RANGE;
 
 /// The map data does not tell which object is a bed. As in the reference, a bed is used with "Use",
 /// which sends the same command, so no tile gets an entry of its own for it.
@@ -434,7 +437,7 @@ impl PlayView {
         let smart = scheme == crate::play::MouseScheme::LeftSmart;
         if self.npc_at(tile).is_some() {
             let own = self.own();
-            let near = own.x.abs_diff(tile.x).max(own.y.abs_diff(tile.y)) <= 3;
+            let near = own.x.abs_diff(tile.x).max(own.y.abs_diff(tile.y)) <= TALK_RANGE;
             let talks = scheme != crate::play::MouseScheme::Classic;
             return (talks && near).then_some(PointerAction::Talk);
         }
@@ -493,7 +496,7 @@ impl PlayView {
             return false;
         }
         let own = self.own();
-        if own.x.abs_diff(tile.x).max(own.y.abs_diff(tile.y)) > 3 {
+        if own.x.abs_diff(tile.x).max(own.y.abs_diff(tile.y)) > TALK_RANGE {
             link.system_notice(tr!("Move closer to the NPC").into());
         } else {
             self.greet_click(tile, link);
@@ -510,7 +513,7 @@ impl PlayView {
                 .x
                 .abs_diff(tile.x)
                 .max(self.own().y.abs_diff(tile.y))
-                <= 3
+                <= TALK_RANGE
             && self
                 .npc_at(tile)
                 .is_some_and(|npc| self.greet_npc(link, npc))

@@ -604,7 +604,8 @@ fn a_changed_listing_keeps_its_start_time() -> Result {
     let (mut app, mut rx, _) = manage_team(Some(published))?;
     listing_texts(&mut app, ["10", "100", "15", "4", "2", "0", "1", "1", ""]);
     click(&mut app, Kind::Publish(Vec::new()))?;
-    let sent = decode_upsert(&command(&mut rx)?.payload).map_err(|error| format!("{error:?}"))?;
+    let sent = oteryn_client_ui::team_finder_leader::decode_upsert(&command(&mut rx)?.payload)
+        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
         sent,
         LeaderListing {

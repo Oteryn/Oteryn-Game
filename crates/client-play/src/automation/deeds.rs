@@ -1,5 +1,5 @@
 //! What the `survey` step picks to do in the world. This module requires no renderer.
-use super::survey::distance;
+use super::survey::{Verdict, distance};
 use oteryn_client_runtime::spell_catalog::SpellCatalogEntry;
 use oteryn_client_ui::npc_shop::{NpcTradeSide, Quote};
 use oteryn_session::{ActorPosition, ItemEntry};
@@ -7,7 +7,7 @@ use oteryn_session::{ActorPosition, ItemEntry};
 use oteryn_session::{EntityKind, EntityRef, WorldSpatialEntity};
 
 /// How far from an NPC the character may stand to talk to it.
-pub const TALK_RANGE: u32 = 3;
+pub const TALK_RANGE: u32 = oteryn_client_ui::npc_dialogue::npc_service::TALK_RANGE_TILES;
 
 /// The cheapest light or healing spell the character can cast on itself with `mana`.
 pub fn own_spell(entries: &[SpellCatalogEntry], mana: u32) -> Option<&SpellCatalogEntry> {
@@ -94,6 +94,40 @@ impl Using {
             Self::Torch => after != before,
             Self::Potion | Self::Food => after < before,
         }
+    }
+}
+
+/// Judges a deed whose effect did not show in time by what the client then says. The server's
+/// refusal with a reason tells that the client works and only this character may not do it.
+pub fn judged(said: &str) -> Verdict {
+    // The client's own words, and those of a success whose effect never came.
+    const NO_REFUSAL: [&str; 15] = [
+        "",
+        "no answer",
+        "Waiting for server",
+        "Session unavailable",
+        "Session ended",
+        "Item movement unavailable for this session",
+        "Moving item…",
+        "Drag items between inventory, equipment, containers and map",
+        "Item moved",
+        "Trade pending",
+        "Completed",
+        "Spell cast",
+        "Attacking",
+        "Attack stopped",
+        "Combat modes updated",
+    ];
+    let said = said.trim();
+    let silent = NO_REFUSAL
+        .iter()
+        .any(|text| said == *text || said == oteryn_client_ui::localization::tr(text))
+        || said.ends_with(": completed")
+        || said.ends_with(": unknown result");
+    if silent {
+        Verdict::Broken
+    } else {
+        Verdict::NotTested
     }
 }
 
@@ -214,10 +248,32 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_with_a_reason_is_not_a_broken_deed() {
+        for said in [
+            "Use: already full",
+            "Use: requirements not met",
+            "Not enough mana",
+            "There is not enough room",
+            "Insufficient funds",
+        ] {
+            assert_eq!(judged(said), Verdict::NotTested, "{said}");
+        }
+        for said in [
+            "",
+            "no answer",
+            "Waiting for server",
+            "Use: completed",
+            "Trade pending",
+        ] {
+            assert_eq!(judged(said), Verdict::Broken, "{said}");
+        }
+    }
+
+    #[test]
     fn talk_tiles_are_in_range_and_start_near_the_character() {
         let at = |x, y| ActorPosition { x, y, floor: 7 };
         let tiles = talk_tiles(at(10, 10), at(0, 10));
-        assert_eq!(distance(tiles[0], at(0, 10)), 7);
+        assert_eq!(distance(tiles[0], at(0, 10)), 6);
         assert!(
             tiles
                 .iter()

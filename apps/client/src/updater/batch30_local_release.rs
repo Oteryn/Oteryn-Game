@@ -1,7 +1,7 @@
 //! The current release as a package that is already on the disk. The real operations need a
 //! signed channel whose root is pinned at build time; `tests/updater.rs` of the platform client
 //! covers that channel. The check of the files and the repair here are the real ones.
-use super::{Action, install, read_release_pointer, release_id_from_slot};
+use super::{Action, active_release, install, read_release_pointer, release_id_from_slot};
 use oteryn_platform_client::updates::UpdateError;
 use std::{
     fs,

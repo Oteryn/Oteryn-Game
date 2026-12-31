@@ -201,12 +201,14 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
         ));
         // The server takes two requests a second: the third one leaves with a later frame.
         let link = &host.play.as_ref().ok_or("play")?.link;
-        let mut clearing = std::pin::pin!(read_frame(&mut server));
-        let frame = loop {
-            tokio::select! {
-                frame = &mut clearing => break frame?,
-                () = tokio::time::sleep(std::time::Duration::from_millis(20)) => {
-                    link.quest_tracker_tick(std::time::Instant::now());
+        let frame = {
+            let mut clearing = std::pin::pin!(read_frame(&mut server));
+            loop {
+                tokio::select! {
+                    frame = &mut clearing => break frame?,
+                    () = tokio::time::sleep(std::time::Duration::from_millis(20)) => {
+                        link.quest_tracker_tick(std::time::Instant::now());
+                    }
                 }
             }
         };

@@ -160,7 +160,7 @@ impl Survey {
             return;
         };
         let entities = play.view.visible_entities();
-        self.motion.observe(entities);
+        self.motion.observe(entities, now);
         // Monsters come and go, so the first one in view is attacked between two windows.
         if !self.fought
             && matches!(self.stage, Stage::Press | Stage::Watch { .. })
@@ -298,9 +298,9 @@ impl Survey {
                 let current = health(row);
                 let first = first.or(current);
                 let hurt = lost_health(first, current);
-                if distance(row.position, play.view.own_position()) <= 1 {
-                    adjacent.get_or_insert(now);
-                }
+                let own = play.view.own_position();
+                let beside = row.position.floor == own.floor && distance(row.position, own) <= 1;
+                adjacent = next_to(adjacent, beside, now);
                 let unhurt = adjacent.is_some_and(|since| now.duration_since(since) >= HURT);
                 let unreached = adjacent.is_none() && now.duration_since(since) >= REACH;
                 if hurt || unhurt || unreached {
@@ -381,6 +381,11 @@ impl Survey {
     }
 }
 
+/// Since when the character has stood next to the monster without a break.
+fn next_to(since: Option<Instant>, beside: bool, now: Instant) -> Option<Instant> {
+    beside.then(|| since.unwrap_or(now))
+}
+
 /// Two known readings, the later one lower. Health that is no longer shown is no hit.
 fn lost_health<T: PartialOrd>(first: Option<T>, now: Option<T>) -> bool {
     first.zip(now).is_some_and(|(first, now)| now < first)
@@ -388,6 +393,16 @@ fn lost_health<T: PartialOrd>(first: Option<T>, now: Option<T>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_monster_that_stepped_away_has_to_be_reached_again() {
+        let start = std::time::Instant::now();
+        let later = start + super::HURT;
+        assert_eq!(super::next_to(None, true, start), Some(start));
+        assert_eq!(super::next_to(Some(start), true, later), Some(start));
+        assert_eq!(super::next_to(Some(start), false, later), None);
+        assert_eq!(super::next_to(None, true, later), Some(later));
+    }
+
     #[test]
     fn hidden_health_is_not_damage() {
         assert!(super::lost_health(Some(100), Some(90)));

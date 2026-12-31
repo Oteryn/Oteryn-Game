@@ -129,8 +129,10 @@ fn only_a_near_npc_offers_a_talk_where_a_left_click_greets_it() -> TestResult {
         (102, MouseScheme::LeftSmart, Some(PointerAction::Talk)),
         (102, MouseScheme::Regular, Some(PointerAction::Talk)),
         (102, MouseScheme::Classic, None),
-        (104, MouseScheme::LeftSmart, None),
-        (104, MouseScheme::Regular, None),
+        // The server talks up to four tiles away.
+        (104, MouseScheme::LeftSmart, Some(PointerAction::Talk)),
+        (105, MouseScheme::LeftSmart, None),
+        (105, MouseScheme::Regular, None),
     ] {
         let view = PlayView::new(own, 0, &[])?.with_entities(vec![npc(x)])?;
         let tile = oteryn_renderer::TileCoord::new(x, 100);
