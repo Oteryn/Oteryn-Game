@@ -9,7 +9,7 @@ impl ReferencePreferences {
         let miscellaneous = self.miscellaneous;
         let mut target = serde_json::to_value(&*self)?;
         overlay(
-            false,
+            Items::Whole,
             &mut target,
             &serde_json::to_value(before)?,
             serde_json::to_value(after)?,
@@ -33,8 +33,21 @@ impl ReferencePreferences {
     }
 }
 
+/// How two writers of one array are merged.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Items {
+    /// The array is one value.
+    Whole,
+    /// Every place is its own option.
+    Places,
+    /// Every place is an array of options.
+    Rows,
+    /// Every place is one value, never a mix of two.
+    Entries,
+}
+
 fn overlay(
-    fixed_array: bool,
+    items: Items,
     target: &mut serde_json::Value,
     before: &serde_json::Value,
     after: serde_json::Value,
@@ -73,27 +86,29 @@ fn overlay(
                     replace_profile_entries(target, before, after);
                     continue;
                 }
-                let fixed_array = matches!(
-                    key.as_str(),
+                let items = match key.as_str() {
+                    "battle_filters" => Items::Rows,
+                    "slots" => Items::Entries,
                     "effect_opacity"
-                        | "hud_names"
-                        | "hud_bounds"
-                        | "origin"
-                        | "size"
-                        | "visible"
-                        | "rows"
-                        | "bindings"
-                        | "three_row_overrides_cleared"
-                        | "public_rooms"
-                        | "local_channels"
-                        | "status_bar_skills"
-                        | "battle_filters"
-                        | "channel_volumes"
-                        | "ui_sounds"
-                        | "battle_volumes"
-                );
+                    | "hud_names"
+                    | "hud_bounds"
+                    | "origin"
+                    | "size"
+                    | "visible"
+                    | "rows"
+                    | "bindings"
+                    | "three_row_overrides_cleared"
+                    | "public_rooms"
+                    | "local_channels"
+                    | "status_bar_skills"
+                    | "channel_volumes"
+                    | "ui_sounds"
+                    | "battle_volumes"
+                    | "panes" => Items::Places,
+                    _ => Items::Whole,
+                };
                 match (target.get_mut(&key), before.get(&key)) {
-                    (Some(target), Some(before)) => overlay(fixed_array, target, before, value),
+                    (Some(target), Some(before)) => overlay(items, target, before, value),
                     (None, Some(before)) if before == &value => {}
                     _ => {
                         target.insert(key, value);
@@ -105,9 +120,17 @@ fn overlay(
             serde_json::Value::Array(target),
             serde_json::Value::Array(before),
             serde_json::Value::Array(after),
-        ) if fixed_array && target.len() == before.len() && before.len() == after.len() => {
+        ) if items != Items::Whole
+            && target.len() == before.len()
+            && before.len() == after.len() =>
+        {
             for ((target, before), after) in target.iter_mut().zip(before).zip(after) {
-                overlay(false, target, before, after);
+                match items {
+                    Items::Entries if *before != after => *target = after,
+                    Items::Entries => {}
+                    Items::Rows => overlay(Items::Places, target, before, after),
+                    Items::Whole | Items::Places => overlay(Items::Whole, target, before, after),
+                }
             }
         }
         (target, _, after) => *target = after,
@@ -294,6 +317,46 @@ fn stale_edits_of_different_fixed_array_slots_both_survive() -> io::Result<()> {
     second.apply(other)?;
     let saved = PreferenceStore::read_transfer(&path)?;
     assert_eq!(saved.audio.channel_volumes[..2], [21, 38]);
+    Ok(())
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[test]
+fn stale_edits_of_sound_filters_archive_slots_and_panes_all_survive() -> io::Result<()> {
+    let edit = |file: &ReferencePreferences,
+                changes: &[(&str, serde_json::Value)]|
+     -> io::Result<ReferencePreferences> {
+        let mut value = serde_json::to_value(file)?;
+        for (path, change) in changes {
+            *value
+                .pointer_mut(path)
+                .ok_or_else(|| io::Error::other(path.to_string()))? = change.clone();
+        }
+        Ok(serde_json::from_value(value)?)
+    };
+    let spell = |name: &str| serde_json::json!({"kind":"Spell","spell":{"name":name,"words":""}});
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("preferences.json");
+    let mut first = PreferenceStore::load(path.clone())?;
+    let mut second = PreferenceStore::load(path.clone())?;
+    let mine = [
+        ("/audio/battle_filters/0/0", false.into()),
+        ("/archive_bindings/slots/0", spell("Light")),
+        ("/hud_layout/panes/1/visible", true.into()),
+    ];
+    let theirs = [
+        ("/audio/battle_filters/0/1", false.into()),
+        ("/archive_bindings/slots/1", spell("Haste")),
+        ("/hud_layout/panes/2/visible", true.into()),
+    ];
+    first.apply(edit(first.preferences(), &mine)?)?;
+    second.apply(edit(second.preferences(), &theirs)?)?;
+    let both: Vec<_> = mine.into_iter().chain(theirs).collect();
+    let expected = edit(&ReferencePreferences::default(), &both)?;
+    let saved = PreferenceStore::read_transfer(&path)?;
+    assert_eq!(saved.audio, expected.audio);
+    assert_eq!(saved.archive_bindings, expected.archive_bindings);
+    assert_eq!(saved.hud_layout, expected.hud_layout);
     Ok(())
 }
 

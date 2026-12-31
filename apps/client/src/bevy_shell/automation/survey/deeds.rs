@@ -51,7 +51,8 @@ enum Stage {
     Use(usize),
     TakeOff,
     NextNpc,
-    Said,
+    /// How many such lines the chat held before the speech.
+    Said(usize),
     Casting {
         name: String,
         mana: u32,
@@ -93,6 +94,8 @@ pub(super) struct Deeds {
     since: Option<Instant>,
     met: Vec<EntityRef>,
     findings: Vec<Finding>,
+    /// The backpack before the worn item went into it.
+    pack: Vec<ItemEntry>,
 }
 
 impl Default for Deeds {
@@ -102,6 +105,7 @@ impl Default for Deeds {
             since: None,
             met: Vec::new(),
             findings: Vec::new(),
+            pack: Vec::new(),
         }
     }
 }
@@ -114,14 +118,30 @@ fn worn(play: &ActivePlay, destination: ItemMoveDestination) -> Option<ItemEntry
         .item
 }
 
-/// The item in the main backpack. A move may give it a new handle.
-fn packed(play: &ActivePlay, item: ItemEntry) -> Option<ItemEntry> {
+fn backpack(play: &ActivePlay) -> Vec<ItemEntry> {
     play.link
         .inventory_panel()
-        .inventory?
-        .entries
-        .into_iter()
-        .find(|entry| entry.item_definition_ref == item.item_definition_ref)
+        .inventory
+        .map(|inventory| inventory.entries)
+        .unwrap_or_default()
+}
+
+/// The item in the main backpack. A move may give it a new handle, but never that of a copy
+/// that lay there before.
+fn packed(now: &[ItemEntry], before: &[ItemEntry], item: ItemEntry) -> Option<ItemEntry> {
+    now.iter()
+        .find(|entry| {
+            entry.item_definition_ref == item.item_definition_ref
+                && !before.iter().any(|old| old.handle == entry.handle)
+        })
+        .copied()
+}
+
+fn own_lines(lines: &[ChatLine]) -> usize {
+    lines
+        .iter()
+        .filter(|line| matches!(line, ChatLine::Local { text, .. } if text == SPEECH))
+        .count()
 }
 
 fn move_item(
@@ -178,17 +198,14 @@ impl Deeds {
                 play.link.chat_set_mode(ComposerMode::On);
                 play.link.chat_console_tab(ConsoleTab::All);
                 play.link.open_chat();
+                let before = own_lines(&play.link.chat_panel().lines);
                 play.link.chat_text(SPEECH.into());
                 play.link.chat_request(Mode::Say, "");
-                self.enter(now, Stage::Said);
+                self.enter(now, Stage::Said(before));
             }
-            Stage::Said => {
+            &Stage::Said(before) => {
                 let chat = play.link.chat_panel();
-                let heard = chat
-                    .lines
-                    .iter()
-                    .any(|line| matches!(line, ChatLine::Local { text, .. } if text == SPEECH));
-                if heard {
+                if own_lines(&chat.lines) > before {
                     self.found("chat_say", Verdict::Works, "the own line came back");
                     self.stage = Stage::Cast;
                 } else if late {
@@ -237,7 +254,7 @@ impl Deeds {
             Stage::TakeOff => self.take_off(now, play),
             &Stage::TakingOff { slot, item } => {
                 if worn(play, slot.destination).is_none()
-                    && let Some(entry) = packed(play, item)
+                    && let Some(entry) = packed(&backpack(play), &self.pack, item)
                 {
                     self.found("item_take_off", Verdict::Works, slot.label);
                     if move_item(play, entry, false, slot.destination) {
@@ -426,6 +443,7 @@ impl Deeds {
             );
             return;
         };
+        self.pack = backpack(play);
         if move_item(play, item, true, ItemMoveDestination::MainBackpack) {
             self.enter(now, Stage::TakingOff { slot, item });
         } else {
@@ -573,6 +591,25 @@ mod tests {
         assert_eq!(put_on(Stage::TakingOff { slot, item }), broken);
         assert_eq!(put_on(Stage::PuttingOn { slot, item }), broken);
         assert_eq!(put_on(Stage::NextNpc), (false, Some(Verdict::NotTested)));
+        Ok(())
+    }
+
+    fn item(handle: u64) -> Result<ItemEntry, Box<dyn std::error::Error>> {
+        Ok(ItemEntry {
+            appearance_id: 100,
+            handle: handle.try_into()?,
+            item_definition_ref: 7_u32.try_into()?,
+            count: NonZeroU32::MIN,
+            sub_type: 0,
+        })
+    }
+
+    #[test]
+    fn the_item_taken_off_is_put_on_again_and_not_a_copy() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let (copy, worn) = (item(1)?, item(2)?);
+        assert_eq!(packed(&[copy, worn], &[copy], worn), Some(worn));
+        assert_eq!(packed(&[copy], &[copy], worn), None);
         Ok(())
     }
 }

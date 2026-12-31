@@ -91,7 +91,7 @@ pub fn install(app: &mut App) {
         .add_systems(Startup, setup.after(super::setup))
         .add_systems(Update, project.after(super::project));
 }
-fn skill_caption(label: &'static str) -> &'static str {
+pub(super) fn skill_caption(label: &'static str) -> &'static str {
     use oteryn_client_ui::localization::{Language, current, tr};
     if current() != Language::Pl {
         return tr(label);

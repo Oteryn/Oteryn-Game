@@ -297,7 +297,7 @@ impl Survey {
                 };
                 let current = health(row);
                 let first = first.or(current);
-                let hurt = current < first;
+                let hurt = lost_health(first, current);
                 if distance(row.position, play.view.own_position()) <= 1 {
                     adjacent.get_or_insert(now);
                 }
@@ -378,5 +378,21 @@ impl Survey {
         self.findings.extend(self.deeds.finish());
         self.findings.extend(self.motion.findings());
         self.findings
+    }
+}
+
+/// Two known readings, the later one lower. Health that is no longer shown is no hit.
+fn lost_health<T: PartialOrd>(first: Option<T>, now: Option<T>) -> bool {
+    first.zip(now).is_some_and(|(first, now)| now < first)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn hidden_health_is_not_damage() {
+        assert!(super::lost_health(Some(100), Some(90)));
+        assert!(!super::lost_health(Some(100), Some(100)));
+        assert!(!super::lost_health(Some(100), None));
+        assert!(!super::lost_health(None, Some(90)));
     }
 }

@@ -381,14 +381,18 @@ fn form(
             node.flex_grow = 1.;
             node.row_gap = px(0.);
         });
-    for (preview, ink) in [
-        (Preview::Hint, None),
-        (Preview::Warning, Some(Color::srgb(1., 0.3, 0.3))),
+    for (preview, ink, name) in [
+        (Preview::Hint, None, "market.create.hint"),
+        (
+            Preview::Warning,
+            Some(Color::srgb(1., 0.3, 0.3)),
+            "market.create.warning",
+        ),
     ] {
         let value = tables::text(commands, skin, notes, "", ink);
         commands
             .entity(value)
-            .try_insert((preview, TextLayout::default()));
+            .try_insert((preview, Name::new(name), TextLayout::default()));
     }
     drafts.keep(commands, end, DraftRole::Anonymous, |commands| {
         let entity = parts::check_box(commands, skin, end, term("Anonymous"), state.anonymous);

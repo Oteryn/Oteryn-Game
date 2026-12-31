@@ -359,6 +359,8 @@ fn command(
         // A read the window started itself must not swallow the click.
         if matches!(action.kind, Kind::Browse | Kind::Intent(_)) && !panel.trade_pending() {
             state.queued = Some(action.kind);
+            // The newer click wins over an item chosen before it.
+            state.next = None;
         }
         return false;
     }

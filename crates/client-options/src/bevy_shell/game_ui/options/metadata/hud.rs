@@ -83,7 +83,11 @@ pub(super) const HUD: [Row; 48] = [
         label: "Status Bar Style",
         editor: Editor::Choice {
             values: &["Default", "Compact", "Large", "Parallel"],
-            read: |p| usize::from(p.status_bar_style.min(3)),
+            // The bars themselves show an unknown style of a file as Default.
+            read: |p| match p.status_bar_style {
+                style @ 0..=3 => usize::from(style),
+                _ => 0,
+            },
             write: |p, value| p.status_bar_style = value as u8,
         },
     },

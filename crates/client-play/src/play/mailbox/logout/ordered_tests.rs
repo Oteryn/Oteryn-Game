@@ -258,6 +258,60 @@ async fn ordered_ready_step_refused_too_early_retries_behind_later_cast() -> Res
     Ok(())
 }
 
+/// What the player does next replaces the step that waits to be tried again.
+#[tokio::test(start_paused = true)]
+async fn a_step_refused_too_early_is_not_repeated_after_escape() -> Result<(), TestError> {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
+    use oteryn_session::{CommandStatus, StepDisposition, StepOutcome};
+
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 200), 7, &[])
+        .map_err(|error| format!("{error:?}"))?;
+    link.request(crate::input::StepDir::East);
+    let first = take(&outbox, commands.try_recv()?).ok_or("ready step")?;
+    assert!(first.progress.fixture_first_write(
+        oteryn_protocol_oteryn::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        1,
+    ));
+    outbox.hold_registered_reply(
+        first.id,
+        Ok(ExchangeReply::Step {
+            outcome: StepOutcome {
+                disposition: StepDisposition::TooEarly,
+                status: CommandStatus::Rejected,
+                step_wait_ms: 0,
+                command_id: 1,
+                result_server_sequence: 1,
+                world_spatial_delta: None,
+                world_object_overlay_delta: None,
+                gate_message_id: None,
+            },
+            detail: None,
+        }),
+    )?;
+    let _ = outbox.publish_exchange_reply_and_next(first.id);
+    view.target_move_input(
+        &link,
+        &[NormalizedInputEvent::Key {
+            code: KeyCode::ESCAPE,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::NONE,
+            repeat: false,
+        }],
+    );
+    while commands.try_recv().is_ok() {}
+    tokio::time::advance(oteryn_session::STEP_RETRY_INITIAL_BACKOFF).await;
+    outbox.enqueue_eligible_ordered_exchange();
+    if let Ok(command) = commands.try_recv() {
+        assert!(take(&outbox, command).is_none(), "the step went out again");
+    }
+    assert!(
+        matches!(link.poll(), Some(crate::play::PlayEvent::Stepped(_))),
+        "the view learns that its step is over"
+    );
+    Ok(())
+}
+
 fn register(link: &PlayLink, request: ExchangeRequest<ExchangeCommand>) -> Option<ExchangeId> {
     lock(&link.mailbox).register_ordered_exchange(&link.commands, request)
 }

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn custom_passive_choices_use_confirmed_action_bar_status_interfaces()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crate::play::SettingsState;
+    use crate::play::{ObjectTarget, SettingsState};
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
     let (link, mut commands, outbox) = play_channel();
     let play = view()?;
@@ -53,6 +53,17 @@ fn custom_passive_choices_use_confirmed_action_bar_status_interfaces()
         ..Default::default()
     }));
     assert_eq!(link.custom_hotkey_status(), "Harmony 5/5");
+    let gone = CustomAction::Object {
+        definition: 900,
+        sub_type: 0,
+        target: ObjectTarget::Use,
+    };
+    assert!(!link.custom_hotkey_action(&play, &gone));
+    assert!(
+        link.custom_hotkey_status().contains("no longer visible"),
+        "a refused key press says why although a passive is tracked: {}",
+        link.custom_hotkey_status()
+    );
     assert!(commands.try_recv().is_err());
     outbox.logged_out();
     assert!(link.custom_hotkey_status().is_empty());

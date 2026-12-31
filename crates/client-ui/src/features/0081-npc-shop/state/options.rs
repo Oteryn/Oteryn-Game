@@ -110,11 +110,19 @@ impl LiveShop {
     }
 
     /// A closed bag in the backpack: the server sells from it, but its contents are unknown
-    /// here, so [`Self::backpack_owned`] is no upper bound.
-    pub fn has_closed_bag(&self, is_bag: impl Fn(u16) -> bool) -> bool {
+    /// here, so [`Self::backpack_owned`] is no upper bound. An open bag that shows one page of
+    /// its contents (`complete` is false) hides the rest the same way.
+    pub fn has_closed_bag(
+        &self,
+        is_bag: impl Fn(u16) -> bool,
+        complete: impl Fn(&oteryn_client_runtime::npc_shop::container_tree::ContainerView) -> bool,
+    ) -> bool {
         self.backpack_entries()
             .into_iter()
-            .any(|entry| is_bag(entry.appearance_id) && self.bag_view(entry).is_none())
+            .any(|entry| match self.bag_view(entry) {
+                Some(view) => !complete(view),
+                None => is_bag(entry.appearance_id),
+            })
     }
 
     pub(super) fn purchase_bags(&self, quote: Quote, amount: u32) -> u64 {

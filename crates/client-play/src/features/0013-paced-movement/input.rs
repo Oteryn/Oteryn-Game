@@ -223,6 +223,11 @@ impl PlayView {
         if link.death_reset_pending() {
             return Ok(());
         }
+        if link.server_modal_active() {
+            // The dialog has the keyboard: neither the held key nor a waiting press walks.
+            self.steps.wanted = None;
+            return Ok(());
+        }
         let smart = self.preferences().controls.smart_walk;
         if !blocked && let Some(direction) = self.steps.held.direction(smart, diagonals) {
             // A step still waiting follows the keys held when it goes.

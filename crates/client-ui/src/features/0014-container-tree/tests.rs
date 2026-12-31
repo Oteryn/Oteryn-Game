@@ -309,3 +309,17 @@ fn the_answer_to_one_opening_leaves_the_next_one_waiting() {
         assert_eq!(panel.active, Some(2), "{first:?}: the second bag is shown");
     }
 }
+
+/// The inbox shows its first 20 letters without saying that more follow; a full bag inside
+/// another one has no more to show.
+#[test]
+fn a_full_view_without_a_parent_may_be_a_first_page() {
+    let letters: Vec<u64> = (1..=20).collect();
+    let mut panel = panel();
+    panel.pages_selected = true;
+    let mut full = view(0, 100, &letters);
+    assert!(!panel.has_all_contents(&full));
+    assert!(panel.has_all_contents(&view(0, 100, &letters[..19])));
+    full.parent_handle = Some(handle(300));
+    assert!(panel.has_all_contents(&full));
+}

@@ -220,3 +220,57 @@ fn an_attack_ends_a_long_walk_that_still_looks_for_its_way() -> TestResult {
     assert_eq!(walk.sent()?, [(112, 200)]);
     Ok(())
 }
+
+#[test]
+fn a_new_click_is_asked_for_instead_of_the_blocked_old_one() -> TestResult {
+    let mut walk = Walk::new(100..=140)?;
+    walk.view.click(TileCoord::new(104, 200))?;
+    assert_eq!(walk.sent()?, [(104, 200)]);
+    walk.answer(WalkDisposition::Accepted);
+    oteryn_client_ui::target_move::no_way(
+        &mut crate::play::mailbox::lock(&walk.outbox.0).target_walk,
+    );
+    walk.view.click(TileCoord::new(100, 203))?;
+    assert_eq!(walk.sent()?, [(100, 203)]);
+    walk.answer(WalkDisposition::Accepted);
+    // The same for a click that first needs a search.
+    oteryn_client_ui::target_move::no_way(
+        &mut crate::play::mailbox::lock(&walk.outbox.0).target_walk,
+    );
+    walk.view.click(TileCoord::new(140, 200))?;
+    assert_eq!(walk.sent()?, [(112, 200)]);
+    Ok(())
+}
+
+/// The own actor at `x`, two steps on, with the step time the server gives for a walk.
+fn two_steps(x: i32, revision: u64, ms: u32) -> crate::play::Pushed {
+    let mut own = own_stepping(x, ms);
+    if let Some(motion) = own.motion.as_mut() {
+        motion.translation_revision = revision;
+    }
+    crate::play::Pushed {
+        own: Some(own.position),
+        appearances: Some(vec![oteryn_session::VisibleAppearance {
+            entity: own,
+            look: None,
+            light: None,
+            forge_stacks: None,
+        }]),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn two_steps_in_one_update_keep_the_long_walk_and_a_teleport_ends_it() -> TestResult {
+    for (ms, goes_on) in [(200, true), (0, false)] {
+        let mut walk = Walk::new(100..=140)?;
+        walk.view.set_own_identity(own_stepping(100, 0).entity.identity);
+        walk.view.apply_pushed(&two_steps(100, 1, 200))?;
+        walk.view.click(TileCoord::new(140, 200))?;
+        assert_eq!(walk.sent()?, [(112, 200)]);
+        walk.view.apply_pushed(&two_steps(102, 2, ms))?;
+        assert_eq!(walk.view.own(), TileCoord::new(102, 200));
+        assert_eq!(walk.view.steps.long_walk.is_some(), goes_on, "{ms} ms");
+    }
+    Ok(())
+}

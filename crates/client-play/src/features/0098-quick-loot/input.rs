@@ -38,10 +38,7 @@ impl PlayLink {
         if mailbox.inventory_shutdown { return false; }
         let Some(backpack) = mailbox.inventory.inventory.as_ref().and_then(|inventory| inventory.main_backpack) else { return false };
         let Some(intent) = mailbox.containers.open(backpack.handle, None) else { return false };
-        if self.commands.send(crate::combat_input::PlayCommand::ContainerView(intent)).is_err() {
-            mailbox.containers.end();
-            return false;
-        }
+        if !mailbox.send_container_view(&self.commands, intent) { return false; }
         mailbox.containers.open = true;
         true
     }

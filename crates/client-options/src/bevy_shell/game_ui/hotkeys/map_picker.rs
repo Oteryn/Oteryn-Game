@@ -98,7 +98,7 @@ fn pick(
         text.pending_paste = None;
         text.editor_mut().set_text(&value.to_string());
     }
-    if !(1..=5).contains(&editor.mode) {
+    if !(1..=5).contains(&editor.mode) && editor.mode != EQUIP {
         editor.mode = 4;
     }
     editor.feedback = "Object selected; Add / Save to assign".into();

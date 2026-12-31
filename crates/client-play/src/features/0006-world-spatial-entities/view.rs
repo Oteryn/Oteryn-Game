@@ -58,6 +58,11 @@ impl PlayView {
         } else if self.own.x.abs_diff(position.x) > 1 || self.own.y.abs_diff(position.y) > 1 {
             self.drop_walks_of_the_old_place();
         }
+        self.arrive(position);
+    }
+
+    /// The player walked to `position`; steps that arrive together may pass a tile.
+    pub(in crate::play) fn arrive(&mut self, position: ActorPosition) {
         if self.own != TileCoord::new(position.x, position.y) || self.floor != position.floor {
             self.walk = None;
         }

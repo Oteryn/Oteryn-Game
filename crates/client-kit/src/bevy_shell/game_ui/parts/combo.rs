@@ -1,7 +1,7 @@
 //! The combo box of OTClient's corelib/ui/uicombobox.lua: opens on the press, the wheel over it
 //! changes the option, Escape or a press outside closes the menu.
 use super::*;
-use crate::bevy_shell::local_art::skin::Dress;
+use crate::bevy_shell::{local_art::skin::Dress, ui::window_layout::wheel_zooms};
 use bevy::{
     ecs::system::SystemParam,
     input::{ButtonState, keyboard::KeyboardInput},
@@ -376,6 +376,7 @@ fn wheel(
     mut event: On<PointerScroll>,
     mut combos: Query<&mut Combo, Without<InteractionDisabled>>,
     guard: ModalGuard,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
     mut commands: Commands,
 ) {
     let entity = event.entity;
@@ -384,7 +385,7 @@ fn wheel(
         return;
     };
     event.propagate(false);
-    if y == 0. || !guard.allows(entity) {
+    if y == 0. || wheel_zooms(keys.as_deref()) || !guard.allows(entity) {
         return;
     }
     let next = if y > 0. {

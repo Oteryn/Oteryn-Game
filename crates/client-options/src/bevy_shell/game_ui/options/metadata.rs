@@ -185,6 +185,10 @@ impl Row {
             _ => self.value(defaults),
         };
         self.set(p, value);
+        // A zoom set by hand ends the fitted view, so the reset brings that back as well.
+        if self.id == "graphics.world_zoom" {
+            p.graphics.fit_viewport = defaults.graphics.fit_viewport;
+        }
     }
 }
 macro_rules! check {
@@ -397,4 +401,39 @@ pub fn find(page: Page, id: &str) -> Option<Row> {
         return Some(THEME);
     }
     rows(page).iter().find(|row| row.id == id).copied()
+}
+
+#[cfg(test)]
+#[test]
+fn a_page_reset_of_graphics_brings_back_the_fitted_map() -> Result<(), Box<dyn std::error::Error>> {
+    let defaults = Preferences::default();
+    assert!(defaults.graphics.fit_viewport);
+    let mut draft = defaults.clone();
+    let zoom = find(Page::Graphics, "graphics.world_zoom").ok_or("zoom")?;
+    assert!(zoom.set(&mut draft, Value::Number(150)));
+    assert!(!draft.graphics.fit_viewport, "a chosen scale shows");
+    for row in rows(Page::Graphics) {
+        row.reset(&mut draft, &defaults);
+    }
+    assert!(draft.graphics.fit_viewport);
+    assert_eq!(draft.ui_scale, defaults.ui_scale);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn an_unknown_choice_of_a_file_shows_what_the_client_uses() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut file = Preferences::default();
+    file.diagnostics.log_level = 9;
+    file.status_bar_style = 9;
+    let shown = |page, id| find(page, id).map(|row| row.value(&file)).ok_or("row");
+    assert_eq!(shown(Page::Hud, "hud.status_bar_style")?, Value::Choice(0));
+    let level = Page::CATEGORIES
+        .iter()
+        .flat_map(|pages| pages.iter())
+        .find_map(|page| find(*page, "diagnostics.log_level"))
+        .ok_or("log level")?;
+    assert_eq!(level.value(&file), Value::Choice(1));
+    Ok(())
 }

@@ -356,6 +356,25 @@ impl PlayView {
         self.finish_world_push(pushed, before, was_prewalk)
     }
 
+    /// Whether the new own position is one or more steps on the same floor: the server gives a
+    /// step time with them, and none with a teleport.
+    fn walked(&self, pushed: &Pushed) -> bool {
+        let own = |entries: &[oteryn_session::VisibleAppearance]| {
+            entries
+                .iter()
+                .find(|entry| Some(entry.entity.entity.identity) == self.scene.own_identity())
+                .and_then(|entry| entry.entity.motion)
+        };
+        !pushed.scope_changed
+            && !pushed.motion_reset
+            && pushed.own.is_some_and(|at| at.floor == self.floor)
+            && pushed.appearances.as_deref().and_then(own).is_some_and(|now| {
+                now.step_duration_ms != 0
+                    && own(&self.appearances)
+                        .is_some_and(|old| old.translation_revision != now.translation_revision)
+            })
+    }
+
     fn finish_world_push(
         &mut self,
         pushed: &Pushed,
@@ -363,6 +382,7 @@ impl PlayView {
         was_prewalk: bool,
     ) -> Result<(), BatchError> {
         let previous = self.walk;
+        let walked = self.walked(pushed);
         if let Some(position) = pushed.own {
             if let Some((origin, predicted)) = self.prewalk {
                 if position != origin
@@ -373,6 +393,8 @@ impl PlayView {
                     self.prewalk = None;
                     self.place(position);
                 }
+            } else if walked {
+                self.arrive(position);
             } else {
                 self.place(position);
             }
@@ -440,7 +462,7 @@ impl PlayView {
         }
         // Entering another world is a login, not a teleport: the keys work at once.
         self.steps.entering |= pushed.scope_changed || pushed.activity_scope.is_some();
-        if pushed.own.is_none() || !std::mem::take(&mut self.steps.entering) {
+        if (pushed.own.is_none() || !std::mem::take(&mut self.steps.entering)) && !walked {
             self.hold_after_relocation(before);
         }
         if pushed.markers_reset {

@@ -1,5 +1,6 @@
 //! The amount control: step buttons, slider, number field and a total that follows them.
 use super::*;
+use crate::bevy_shell::ui::window_layout::wheel_zooms;
 use bevy::{
     input_focus::{InputFocus, tab_navigation::TabIndex},
     picking::events::PointerScroll,
@@ -322,6 +323,7 @@ fn wheel(
     sliders: Query<&AmountPart, Without<InteractionDisabled>>,
     mut amounts: Query<&mut Amount>,
     guard: ModalGuard,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
     mut commands: Commands,
 ) {
     let y = event.y;
@@ -333,7 +335,7 @@ fn wheel(
         return;
     };
     event.propagate(false);
-    if y == 0. || !guard.allows(slider) {
+    if y == 0. || wheel_zooms(keys.as_deref()) || !guard.allows(slider) {
         return;
     }
     let next = moved(amount.value, amount.step, y > 0.);

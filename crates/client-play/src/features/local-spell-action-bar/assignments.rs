@@ -653,15 +653,10 @@ fn activate_action(
                     .next()
                     .and_then(|item| mailbox.containers.open(item.handle, None))
             };
-            if let Some(intent) = intent {
-                if commands
-                    .send(crate::combat_input::PlayCommand::ContainerView(intent))
-                    .is_ok()
-                {
-                    mailbox.containers.open = true;
-                } else {
-                    mailbox.containers.end();
-                }
+            if let Some(intent) = intent
+                && mailbox.send_container_view(commands, intent)
+            {
+                mailbox.containers.open = true;
             }
         }
         BarAction::Special { action } => {

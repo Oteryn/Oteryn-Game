@@ -3,6 +3,8 @@ use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX};
 
 /// The longest way in tiles that a minimap click walks; OTClient `uiminimap.lua:289`.
 const WALK_RANGE: i64 = 250;
+/// The pixels of the red cross of a mark that the server keeps for the player.
+pub(in crate::play) const PERSONAL_MARK: [[i32; 2]; 5] = [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]];
 
 impl PlayView {
     /// Intentionally captures every click in the overlay rectangle before world selection.
@@ -270,7 +272,19 @@ impl PlayView {
     /// marks have a shape, and a click between its pixels passes through.
     pub fn minimap_position(&self, x: i32, y: i32) -> Option<(i32, i32, i16)> {
         let map = super::state::lock(&self.minimap);
-        map.marker_at_pixel(x, y)
+        // The marks in the order they lie on each other, the last drawn first.
+        map.quest_marks
+            .0
+            .iter()
+            .rev()
+            .map(|mark| (mark.x.into(), mark.y.into(), mark.floor.into()))
+            .find(|&(mark_x, mark_y, floor)| {
+                floor == map.floor
+                    && map.whole_icon(mark_x, mark_y).is_some_and(|[left, top]| {
+                        PERSONAL_MARK.contains(&[x - left, y - top])
+                    })
+            })
+            .or_else(|| map.marker_at_pixel(x, y))
             .or_else(|| self.minimap_mark(&map, [x, y], false).map(|(at, _)| at))
             .or_else(|| map.position(x, y))
     }
@@ -293,6 +307,7 @@ impl PlayView {
         map.quest_marks
             .0
             .iter()
+            .rev()
             .map(|mark| {
                 let at = (mark.x.into(), mark.y.into(), mark.floor.into());
                 (at, mark.text.as_str())
@@ -307,6 +322,7 @@ impl PlayView {
             .or_else(|| {
                 map.quest_markers
                     .iter()
+                    .rev()
                     .map(|mark| ((mark.x, mark.y, mark.floor), mark.label.as_str()))
                     .find(|(at, _)| shown(at))
             })
@@ -315,6 +331,7 @@ impl PlayView {
                     .minimap_memory
                     .marks
                     .iter()
+                    .rev()
                     .map(|mark| ((mark.x, mark.y, mark.floor), mark.label.as_str()))
                     .find(|(at, _)| shown(at))
             })

@@ -247,7 +247,7 @@ impl PlayLink {
         if let Some(result) = mailbox.logout_refused.take() {
             return Some(PlayEvent::LogoutRefused(result));
         }
-        if mailbox.pushed != Pushed::default() {
+        if !mailbox.publishing && mailbox.pushed != Pushed::default() {
             return Some(PlayEvent::Pushed(Box::new(std::mem::take(
                 &mut mailbox.pushed,
             ))));

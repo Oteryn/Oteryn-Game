@@ -330,3 +330,52 @@ fn a_monk_sees_the_weapon_mirrored_in_the_empty_shield_slot() -> TestResult {
         Ok(())
     })
 }
+
+/// A bag that comes into the slot during the drag is not what the player aims at.
+#[test]
+fn an_item_dropped_on_a_slot_seen_empty_does_not_go_into_a_bag_that_came_there() -> TestResult {
+    scenario(|| {
+        let item = entry(7, 1)?;
+        let pouch = ItemEntry {
+            appearance_id: POUCH_LOOK,
+            ..entry(9, 1)?
+        };
+        let mut client = client(SIZES[0], None, vec![item])?;
+        client
+            .app
+            .world_mut()
+            .non_send_mut::<HostOwner>()
+            .play
+            .as_mut()
+            .ok_or("play")?
+            .view
+            .fixture_container(POUCH_LOOK);
+        let outbox = client.outbox.clone();
+        client.drag_watched(
+            ("the container item", |app| cell(app, true)),
+            ("the empty head slot", head),
+            |_| {
+                crate::play::PlayLink::bevy_items_fixture(
+                    &outbox,
+                    Some(CharacterInventory {
+                        main_backpack: None,
+                        entries: Vec::new(),
+                        equipment: vec![EquippedItem {
+                            slot: EquipmentSlot::Head,
+                            item: pouch,
+                        }],
+                    }),
+                    None,
+                    true,
+                    true,
+                );
+                Ok(())
+            },
+        )?;
+        let outbox = client.outbox.clone();
+        while let Ok(command) = client.commands.try_recv() {
+            assert_eq!(outbox.fixture_item_move(&command), None);
+        }
+        Ok(())
+    })
+}

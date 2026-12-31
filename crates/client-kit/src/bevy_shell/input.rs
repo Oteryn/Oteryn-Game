@@ -1,7 +1,11 @@
 //! Reuse the production winit normalizer; world pointers use the current physical viewport.
 pub mod hits;
 pub mod side_buttons;
-use super::{game_ui::modal::ModalGuard, owner::HostOwner, primary_button::TakesEnter};
+use super::{
+    game_ui::{modal::ModalGuard, parts::list::List},
+    owner::HostOwner,
+    primary_button::TakesEnter,
+};
 use bevy::prelude::*;
 use oteryn_input_actions::NormalizedInputEvent;
 /// The systems that hand the input of a frame to the game; others order themselves against it.
@@ -13,7 +17,7 @@ pub struct RouteInput;
 #[derive(Component)]
 pub struct ChatComposer;
 
-/// Escape closes the front window, Enter confirms it unless the chat sends its text, and the
+/// Escape closes the front window or floating pane, Enter confirms it unless the chat sends its text, and the
 /// arrows step through its list: none of them may act in the game as well. A window that waits for
 /// a key takes them all, as `editKeybindKeyDown` of OTClient grabs the keyboard.
 pub fn belongs_to_window(
@@ -35,30 +39,41 @@ pub fn belongs_to_window(
         return true;
     }
     match code.get() {
-        41 => guard.window_open(),
+        41 => guard.window_open() || editor != Some(false) && guard.front_float().is_some(),
         40 | 88 => editor != Some(true) && guard.window_open(),
         81 | 82 => *modifiers == Modifiers::NONE && guard.steps_list(),
         _ => false,
     }
 }
-/// Routes every event that is not the pointer's.
+/// Routes every event that is not the pointer's. The control with the keyboard comes first: Enter
+/// activates it, and the arrows step through a list.
 pub fn route_other(
     owner: &mut HostOwner,
     focus: &bevy::input_focus::InputFocus,
-    takes_enter: &Query<(), TakesEnter>,
+    (takes_enter, lists): (&Query<(), TakesEnter>, &Query<&List>),
     event: NormalizedInputEvent,
     blocked: bool,
     editor: Option<bool>,
 ) {
-    // Enter activates the focused control; it must not open the chat as well.
-    if focus
-        .get()
-        .is_some_and(|entity| takes_enter.contains(entity))
-        && oteryn_client_ui::chat::enter_key(std::slice::from_ref(&event))
+    if let Some(entity) = focus.get()
+        && (takes_enter.contains(entity)
+            && oteryn_client_ui::chat::enter_key(std::slice::from_ref(&event))
+            || lists.get(entity).is_ok_and(|list| list_takes(list, &event)))
     {
         return;
     }
     route_keyboard(owner, event, blocked, editor);
+}
+/// The arrows that move the selection of the focused list do not walk or turn the character. The
+/// release still reaches the game, which ends a walk that began before the list had the keyboard.
+fn list_takes(list: &List, event: &NormalizedInputEvent) -> bool {
+    use oteryn_input_actions::ButtonState;
+    matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, .. }
+    if match code.get() {
+        79 | 80 => list.steps_sideways(),
+        81 | 82 => true,
+        _ => false,
+    })
 }
 /// F10 alone opens and closes the live UI editor, so it must not mute the sound as well.
 #[cfg(any(test, feature = "test-support", feature = "live-ui"))]

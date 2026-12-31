@@ -43,7 +43,26 @@ impl Mailbox {
             register_move(self, commands, request, Feedback::Item);
         } else if self.action_queue.0.len() < LIMIT {
             self.action_queue.0.push_back(Queued::Move(request));
+        } else {
+            self.item_movement.feedback = Some(tr!("Not sent. Try again."));
         }
+    }
+
+    /// Asks for a container after the actions before it; the answers come back in that order.
+    /// False when it was not sent, which the container panel then says.
+    pub(in crate::play) fn send_container_view(
+        &mut self,
+        commands: &UnboundedSender<PlayCommand>,
+        intent: oteryn_session::container_tree::ContainerViewIntent,
+    ) -> bool {
+        let sent = self.send_in_order(commands, PlayCommand::ContainerView(intent));
+        if !sent && commands.is_closed() {
+            self.containers.end();
+        } else if !sent {
+            // Too many actions wait already.
+            self.containers.dropped(intent, tr!("Not sent. Try again."));
+        }
+        sent
     }
 
     /// Sends the command, or keeps it behind the moves before it; false when the session ended.
@@ -157,5 +176,30 @@ mod tests {
                 replace_view: None,
             }))
         );
+    }
+
+    /// The answers to container requests are told apart by their order alone.
+    #[test]
+    fn a_shortcut_that_opens_a_bag_waits_like_every_other_opening() {
+        let (link, mut commands, outbox) = play_channel();
+        outbox.container_initialize(Some(Default::default()));
+        for _ in 0..2 {
+            lock(&link.mailbox).send_move_in_order(
+                &link.commands,
+                MoveRequest {
+                    source: ItemHandle::MIN,
+                    destination: ItemMoveDestination::MainBackpack,
+                    count: None,
+                },
+            );
+        }
+        assert!(commands.try_recv().is_ok(), "the first move");
+        let open = ContainerViewIntent::Open {
+            handle: ItemHandle::MAX,
+            replace_view: None,
+        };
+        assert!(lock(&link.mailbox).send_container_view(&link.commands, open));
+        assert!(commands.try_recv().is_err());
+        assert_eq!(link.queued_actions(), 2);
     }
 }

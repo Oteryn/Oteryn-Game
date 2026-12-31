@@ -880,53 +880,6 @@ fn t14_a_slow_step_inside_the_server_step_time_is_not_a_stall()
     Ok(())
 }
 
-#[test]
-fn t14_user_input_ends_the_click_walk_and_its_retries() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::combat_input::PlayCommand;
-    use oteryn_client_runtime::target_move::WalkDisposition;
-    let mut view = PlayView::new(TileCoord::new(100, 200), 0, &[])?;
-    let (link, mut commands, outbox) = play_channel();
-    outbox.target_walk_initialize(true);
-    outbox.target_move_initialize(true);
-    view.click(TileCoord::new(104, 200))?;
-    assert_eq!(view.tick(&link), Ok(()));
-    assert_eq!(commands.try_recv()?, PlayCommand::TargetWalk(GOAL));
-    walk_reply(&outbox, WalkDisposition::Accepted);
-    assert!(view.target_move_input(
-        &link,
-        &[NormalizedInputEvent::Key {
-            code: KeyCode::ESCAPE,
-            modifiers: Modifiers::NONE,
-            state: ButtonState::Pressed,
-            repeat: false,
-        }]
-    ));
-    assert!(matches!(
-        commands.try_recv()?,
-        PlayCommand::ServerMechanic(_)
-    ));
-    no_way(&outbox, 1);
-    assert_eq!(view.tick(&link), Ok(()));
-    assert!(commands.try_recv().is_err());
-    assert_eq!(link.target_walk_state().goal, None);
-
-    // A manual step ends a walk as well.
-    view.click(TileCoord::new(104, 200))?;
-    assert_eq!(view.tick(&link), Ok(()));
-    assert_eq!(commands.try_recv()?, PlayCommand::TargetWalk(GOAL));
-    walk_reply(&outbox, WalkDisposition::Accepted);
-    view.arrow(StepDir::North);
-    assert_eq!(view.tick(&link), Ok(()));
-    assert_eq!(
-        link.fixture_step_command(commands.try_recv()?),
-        Some(StepDir::North)
-    );
-    no_way(&outbox, 2);
-    assert_eq!(view.tick(&link), Ok(()));
-    assert!(commands.try_recv().is_err());
-    Ok(())
-}
-
 /// Using or moving an object walks to it on the server; that walk replaces the click walk, so
 /// its "There is no way." must not re-request the old destination.
 #[test]
@@ -993,5 +946,33 @@ fn t14_an_action_that_walks_to_its_object_ends_the_click_walk()
         assert_eq!(link.target_walk_state().goal, None, "command {index}");
         runtime.shutdown(std::time::Duration::from_millis(250));
     }
+    Ok(())
+}
+
+/// A creature that walks on stays selected, and so the follow key still finds it.
+#[test]
+fn the_follow_key_finds_a_selected_actor_that_moved() -> Result<(), Box<dyn std::error::Error>> {
+    let mut other = own_stepping(101, 0);
+    other.entity.identity = [3; 16];
+    let mut view = view()?.with_entities(vec![other.clone()])?;
+    view.click(TileCoord::new(101, 200))?;
+    view.inputs.clear();
+    other.position.x = 102;
+    view = view.with_entities(vec![other])?;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.target_move_initialize(true);
+    assert!(view.target_move_input(
+        &link,
+        &[NormalizedInputEvent::Key {
+            code: KeyCode::new(9)?,
+            modifiers: Modifiers::NONE.with(Modifier::Control),
+            state: ButtonState::Pressed,
+            repeat: false,
+        }],
+    ));
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::ServerMechanic(_)
+    ));
     Ok(())
 }

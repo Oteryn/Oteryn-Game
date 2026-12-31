@@ -1,6 +1,9 @@
 //! One hierarchy-derived UI fence shared by normalized input and native widget observers.
-use super::{GameModal, LocksInput};
-use crate::bevy_shell::ui::window_layout::WindowLayer;
+use super::{GameModal, LocksInput, hud_panes::float::FloatRoot};
+use crate::bevy_shell::{
+    input::ChatComposer,
+    ui::window_layout::{WindowLayer, WindowStack},
+};
 use bevy::{
     ecs::system::SystemParam,
     input_focus::InputFocus,
@@ -29,6 +32,9 @@ type Tree<'w, 's> = Query<
     ),
 >;
 
+/// Text fields that keep Escape; the chat field leaves it to the game.
+type EscapeEditors = (With<EditableText>, Without<ChatComposer>);
+
 type Modal = (Entity, Option<&'static WindowLayer>, Has<LocksInput>);
 
 /// On a window that waits for the key of an action: the pressed key is only its answer.
@@ -41,6 +47,9 @@ pub struct ModalGuard<'w, 's> {
     dom: ModalTree<'w, 's>,
     frame: Option<Res<'w, FrameModal>>,
     captures: Query<'w, 's, Entity, With<CapturesKeys>>,
+    windows: Option<Res<'w, WindowStack>>,
+    floats: Query<'w, 's, (), With<FloatRoot>>,
+    editors: Query<'w, 's, (), EscapeEditors>,
 }
 #[derive(SystemParam)]
 struct ModalTree<'w, 's> {
@@ -85,6 +94,16 @@ impl ModalGuard<'_, '_> {
     /// Whether any window or dialog is open: an unfocused Escape and Enter belong to it.
     pub fn window_open(&self) -> bool {
         self.active().is_some()
+    }
+    /// The floating pane that Escape closes: the front one, while no window or dialog is open.
+    pub fn front_float(&self) -> Option<Entity> {
+        let front = self.windows.as_ref()?.front()?;
+        (self.floats.contains(front) && !self.window_open() && self.allows(front)).then_some(front)
+    }
+    /// The same while this entity has the keyboard. A text field keeps Escape to itself.
+    pub fn float_takes_escape(&self, focus: Option<Entity>) -> Option<Entity> {
+        self.front_float()
+            .filter(|_| focus.is_none_or(|entity| !self.editors.contains(entity)))
     }
     /// Whether a window that may act waits for the key of an action.
     pub fn captures_keys(&self) -> bool {

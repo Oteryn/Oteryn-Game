@@ -20,15 +20,7 @@ impl Default for ItemHotkeys {
 
 pub fn supported_capabilities(character: [u8; 16], base: Option<&Path>) -> Vec<u32> {
     let smart = base
-        .and_then(|base| {
-            let selected = PreferenceStore::character_path(base, character);
-            PreferenceStore::load(if selected.exists() {
-                selected
-            } else {
-                base.to_owned()
-            })
-            .ok()
-        })
+        .and_then(|base| PreferenceStore::load_for_character(base, character).ok())
         .is_none_or(|store| store.preferences().item_hotkeys.smart);
     oteryn_session::CLIENT_SUPPORTED_CAPABILITIES
         .iter()

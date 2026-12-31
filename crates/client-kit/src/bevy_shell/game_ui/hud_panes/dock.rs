@@ -8,7 +8,7 @@ use crate::bevy_shell::{
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{
-    io,
+    io::{self, Read},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -312,11 +312,16 @@ impl SidebarWidgets {
     }
 }
 
+/// Far more than the panes of a character take.
+const MAX_BYTES: u64 = 1 << 20;
+
 fn read_revision(path: &Path) -> io::Result<Option<std::sync::Arc<[u8]>>> {
     let mut buffer = Vec::new();
     match crate::play_trace::timed("dock_read", || {
-        buffer = std::fs::read(path)?;
-        Ok(buffer.len())
+        // A longer file ends within its text, so it is refused as a damaged one.
+        std::fs::File::open(path)?
+            .take(MAX_BYTES)
+            .read_to_end(&mut buffer)
     })
     .map(|_| buffer)
     {
@@ -324,6 +329,24 @@ fn read_revision(path: &Path) -> io::Result<Option<std::sync::Arc<[u8]>>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_huge_dock_file_is_read_up_to_the_limit_and_opens_the_default_panes() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("dock.json");
+    let mut file = SidebarWidgets {
+        left: true,
+        ..default()
+    };
+    file.save(&path)?;
+    let mut bytes = vec![b' '; MAX_BYTES as usize];
+    bytes.extend(std::fs::read(&path)?);
+    std::fs::write(&path, bytes)?;
+    assert!(read_revision(&path)?.is_some_and(|bytes| bytes.len() as u64 == MAX_BYTES));
+    assert!(!SidebarWidgets::load(&path)?.left);
+    Ok(())
 }
 
 fn install_snapshot(widgets: &mut ResMut<SidebarWidgets>, snapshot: SidebarWidgets) {

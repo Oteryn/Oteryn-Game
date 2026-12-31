@@ -10,6 +10,9 @@ impl SettingsState {
     }
 
     pub fn sync_archive_bindings(&mut self, link: &crate::play::PlayLink) {
+        if link.has_archive_bindings(&self.preferences.archive_bindings, self.archive_edit) {
+            return;
+        }
         let mut saved = self.preferences.archive_bindings.clone();
         if let Some(edit) = link.sync_archive_bindings(&mut saved, self.archive_edit) {
             let mut preferences = self.preferences.clone();
