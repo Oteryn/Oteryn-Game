@@ -4,6 +4,7 @@ use crate::bevy_shell::game_ui::shared::palette_color;
 use crate::play::feature_local_minimap::state::Marker;
 use bevy::ui::Checked;
 use bevy::{
+    input::{ButtonState, keyboard::KeyboardInput},
     input_focus::InputFocus,
     text::EditableText,
     ui_widgets::{Activate, TextInput},
@@ -34,7 +35,8 @@ enum Action {
 }
 pub fn install(app: &mut App) {
     app.init_resource::<Editor>()
-        .add_systems(Update, (project, project_icon_selection).chain())
+        .add_message::<KeyboardInput>()
+        .add_systems(Update, (keyboard, project, project_icon_selection).chain())
         .add_systems(
             PostUpdate,
             finish
@@ -55,6 +57,20 @@ impl Editor {
             commands.entity(root).despawn();
             focus.clear();
         }
+    }
+}
+/// Escape closes the front mark window as its Cancel does.
+fn keyboard(
+    mut keys: MessageReader<KeyboardInput>,
+    guard: super::super::modal::ModalGuard,
+    mut editor: ResMut<Editor>,
+) {
+    let escape = keys.read().any(|key| {
+        key.key_code == KeyCode::Escape && key.state == ButtonState::Pressed && !key.repeat
+    });
+    if escape && editor.root.is_some_and(|(_, root)| guard.allows(root)) {
+        editor.at = None;
+        editor.pending = None;
     }
 }
 fn project(

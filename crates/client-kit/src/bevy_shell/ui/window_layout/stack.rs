@@ -105,7 +105,7 @@ pub(in crate::bevy_shell) fn adopt(
     }
 }
 
-type Tree<'w, 's> = Query<
+pub(super) type Tree<'w, 's> = Query<
     'w,
     's,
     (
@@ -115,7 +115,7 @@ type Tree<'w, 's> = Query<
     ),
 >;
 
-fn shown(mut entity: Entity, tree: &Tree) -> bool {
+pub(super) fn shown(mut entity: Entity, tree: &Tree) -> bool {
     loop {
         let Ok((node, visibility, parent)) = tree.get(entity) else {
             return false;

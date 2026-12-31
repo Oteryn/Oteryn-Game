@@ -1,6 +1,10 @@
 //! The window menu: right-click a window's frame for Zoom and Reset window layout.
-use super::{WindowId, WindowLayouts, stack::BAND, viewport};
-use crate::bevy_shell::{owner::HostOwner, ui::Skins};
+use super::{
+    WindowId, WindowLayouts,
+    stack::{BAND, Tree, shown},
+    viewport,
+};
+use crate::bevy_shell::{game_ui::GameModal, owner::HostOwner, ui::Skins};
 use bevy::{
     picking::{
         events::{PointerClick, PointerPress},
@@ -23,6 +27,11 @@ pub(super) const RESET: &str = "Reset window layout";
 
 #[derive(Component)]
 pub struct WindowMenu;
+
+/// The full-window layer that holds the menu of this window. It takes the press that closes the
+/// menu, so the control below stays untouched.
+#[derive(Component)]
+pub struct MenuLayer(&'static str);
 
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub enum Entry {
@@ -87,7 +96,7 @@ pub fn open(
     ids: Query<&WindowId>,
     depths: Query<&GlobalZIndex>,
     controls: Controls,
-    menus: Query<Entity, With<WindowMenu>>,
+    menus: Query<Entity, With<MenuLayer>>,
     skins: Option<Res<Skins>>,
     screens: Query<&Window, With<PrimaryWindow>>,
     scale: Option<Res<UiScale>>,
@@ -111,24 +120,37 @@ pub fn open(
     let Some(window) = window else {
         return;
     };
-    for menu in &menus {
-        commands.entity(menu).despawn();
-    }
+    close_all(&mut commands, &menus);
     let at = event.pointer.position / scale.as_deref().map_or(1., |scale| scale.0);
     let at = viewport(&screens, scale.as_deref()).map_or(at, |screen| bounded(at, screen));
+    let depth = GlobalZIndex(
+        std::iter::once(event.entity)
+            .chain(parents.iter_ancestors(event.entity))
+            .filter_map(|entity| depths.get(entity).ok().map(|z| z.0))
+            .max()
+            .unwrap_or(BAND.1)
+            .max(BAND.1)
+            .saturating_add(1),
+    );
+    let layer = commands
+        .spawn((
+            MenuLayer(window),
+            GameModal,
+            depth,
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                ..default()
+            },
+        ))
+        .id();
     let menu = commands
         .spawn((
             WindowMenu,
+            ChildOf(layer),
             Name::new("window.menu"),
-            GlobalZIndex(
-                std::iter::once(event.entity)
-                    .chain(parents.iter_ancestors(event.entity))
-                    .filter_map(|entity| depths.get(entity).ok().map(|z| z.0))
-                    .max()
-                    .unwrap_or(BAND.1)
-                    .max(BAND.1)
-                    .saturating_add(1),
-            ),
+            GlobalZIndex(depth.0.saturating_add(1)),
             source::frame(skins.frame.clone(), [4.; 4]),
             Node {
                 position_type: PositionType::Absolute,
@@ -179,7 +201,7 @@ fn choose(
     event: On<Activate>,
     mut commands: Commands,
     entries: Query<(&Entry, &MenuTarget)>,
-    menus: Query<Entity, With<WindowMenu>>,
+    menus: Query<Entity, With<MenuLayer>>,
     screens: Query<&Window, With<PrimaryWindow>>,
     scale: Option<Res<UiScale>>,
     owner: Option<NonSend<HostOwner>>,
@@ -211,8 +233,39 @@ fn choose(
             commands.trigger(super::LayoutReset);
         }
     }
-    for menu in &menus {
-        commands.entity(menu).despawn();
+    close_all(&mut commands, &menus);
+}
+
+fn close_all(commands: &mut Commands, menus: &Query<Entity, With<MenuLayer>>) {
+    for menu in menus {
+        commands.entity(menu).try_despawn();
+    }
+}
+
+/// Escape, the end of the session and the window that is gone close its menu. Runs after the
+/// frame's own Escape handlers, which the open menu still fences.
+pub(super) fn close(
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    owner: Option<NonSend<HostOwner>>,
+    menus: Query<(Entity, &MenuLayer)>,
+    windows: Query<(Entity, &WindowId)>,
+    tree: Tree,
+    mut session: Local<Option<u64>>,
+    mut commands: Commands,
+) {
+    let current = owner
+        .filter(|owner| owner.play.is_some())
+        .map(|owner| owner.generation());
+    let ended = session.is_some() && *session != current;
+    *session = current;
+    let escape = keys.is_some_and(|keys| keys.just_pressed(KeyCode::Escape));
+    for (menu, target) in &menus {
+        let open = windows
+            .iter()
+            .any(|(window, id)| id.0 == target.0 && shown(window, &tree));
+        if escape || ended || !open {
+            commands.entity(menu).try_despawn();
+        }
     }
 }
 
@@ -221,17 +274,16 @@ pub fn dismiss(
     event: On<PointerPress>,
     mut commands: Commands,
     parents: Query<&ChildOf>,
-    menus: Query<Entity, With<WindowMenu>>,
+    menus: Query<(), With<WindowMenu>>,
+    layers: Query<Entity, With<MenuLayer>>,
 ) {
-    if event.entity != event.original_event_target() || menus.is_empty() {
+    if event.entity != event.original_event_target() || layers.is_empty() {
         return;
     }
     let inside = std::iter::once(event.entity)
         .chain(parents.iter_ancestors(event.entity))
         .any(|entity| menus.contains(entity));
     if !inside {
-        for menu in &menus {
-            commands.entity(menu).despawn();
-        }
+        close_all(&mut commands, &layers);
     }
 }

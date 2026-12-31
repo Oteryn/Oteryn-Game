@@ -14,6 +14,9 @@ use std::{collections::BTreeMap, io, path::Path};
 /// Content with its own secondary-click menu, independent of the window frame.
 #[derive(Component)]
 pub struct ContentMenu;
+/// Content that uses Ctrl with the wheel itself, so the window around it keeps its zoom.
+#[derive(Component)]
+pub struct ContentWheel;
 pub mod menu;
 pub mod persistence;
 pub mod resize;
@@ -38,6 +41,9 @@ pub fn install(app: &mut App) {
             (
                 (stack::adopt, project, stack::project)
                     .chain()
+                    .before(bevy::ui::UiSystems::Layout),
+                menu::close
+                    .after(stack::adopt)
                     .before(bevy::ui::UiSystems::Layout),
                 resize::anchor.after(bevy::ui::UiSystems::Layout),
             ),
@@ -305,6 +311,11 @@ fn viewport(
         .filter(|viewport| viewport.is_finite() && viewport.min_element() > 0.)
 }
 
+/// While Ctrl is held the wheel zooms the window, so the controls in it keep their values.
+pub fn wheel_zooms(keys: Option<&ButtonInput<KeyCode>>) -> bool {
+    keys.is_some_and(|keys| keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]))
+}
+
 /// Ctrl+wheel over a window zooms its content; Ctrl+0 resets it to 100%.
 #[allow(clippy::too_many_arguments)]
 pub fn zoom(
@@ -312,7 +323,7 @@ pub fn zoom(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     hover: Option<Res<HoverMap>>,
     parents: Query<&ChildOf>,
-    ids: Query<&WindowId>,
+    (ids, own_wheel): (Query<&WindowId>, Query<(), With<ContentWheel>>),
     screens: Query<&Window, With<PrimaryWindow>>,
     scale: Option<Res<UiScale>>,
     mut layouts: ResMut<WindowLayouts>,
@@ -320,7 +331,7 @@ pub fn zoom(
     let Some(keys) = keys else {
         return;
     };
-    if !keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) {
+    if !wheel_zooms(Some(&keys)) {
         return;
     }
     let reset = keys.just_pressed(KeyCode::Digit0);
@@ -328,9 +339,19 @@ pub fn zoom(
     if !reset && wheel == 0. {
         return;
     }
-    let Some(id) = hover
+    let hits = hover
         .as_deref()
-        .and_then(|hover| hover.get(&PointerId::Mouse))
+        .and_then(|hover| hover.get(&PointerId::Mouse));
+    if !reset
+        && hits.into_iter().flat_map(|hits| hits.keys()).any(|hit| {
+            std::iter::once(*hit)
+                .chain(parents.iter_ancestors(*hit))
+                .any(|entity| own_wheel.contains(entity))
+        })
+    {
+        return;
+    }
+    let Some(id) = hits
         .into_iter()
         .flat_map(|hits| hits.keys())
         .find_map(|hit| {

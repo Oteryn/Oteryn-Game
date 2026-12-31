@@ -4,13 +4,16 @@ use super::*;
 use crate::{
     bevy_shell::{
         click_harness::{Client, SIZES, TestResult, options_page::named, scenario},
-        game_ui::GameRegions,
+        game_ui::{GameRegions, hud_panes::context_menu},
+        gameplay_dialogs::popup::Item,
+        ui::Skins,
     },
     play::SettingsState,
 };
 use bevy::{
     input::{ButtonState, keyboard::Key},
     ui::UiGlobalTransform,
+    ui_widgets::Activate,
 };
 use std::path::Path;
 
@@ -332,6 +335,45 @@ fn a_held_scroll_arrow_keeps_scrolling() -> TestResult {
             client.app.update();
         }
         assert_eq!(at(&client.app), last, "the arrow scrolls after the release");
+        Ok(())
+    })
+}
+
+/// A menu higher than the window starts at its top edge and scrolls to the last entry.
+#[test]
+fn the_wheel_reaches_the_last_entry_of_a_menu_higher_than_the_window() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = Client::new(size, |_, _| Ok(()))?;
+            let world = client.app.world_mut();
+            let skins = world.resource::<Skins>();
+            let look = context_menu::look(skins);
+            let items: Vec<_> = (0..90)
+                .map(|row| Item::entry(format!("Row {row}")))
+                .collect();
+            let (menu, layer) = context_menu::spawn(
+                &mut world.commands(),
+                &look,
+                Vec2::splat(300.),
+                None,
+                &items,
+            );
+            let last = *menu.entries.last().ok_or("no entries")?;
+            world.commands().entity(last).observe(
+                move |_: On<Activate>, mut commands: Commands| {
+                    commands.entity(layer).try_despawn();
+                },
+            );
+            world.flush();
+            let first = *menu.entries.first().ok_or("no entries")?;
+            client.shown("the first entry", |_| Some(first))?;
+            client.click_scrolled("the last entry", |app| {
+                app.world().get_entity(last).is_ok().then_some(last)
+            })?;
+            client.wait("the closed menu", |app| {
+                app.world().get_entity(layer).is_err()
+            })?;
+        }
         Ok(())
     })
 }

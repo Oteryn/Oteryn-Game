@@ -3,6 +3,11 @@ use super::*;
 use crate::bevy_shell::click_harness::{
     Client, SIZES, TestResult as ClientResult, options_page::named, scenario,
 };
+use crate::bevy_shell::{
+    game_ui::hud_panes::{SidebarWidgets, float},
+    ui::window_layout,
+};
+use bevy::input::{ButtonState, keyboard::Key};
 
 fn image(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
@@ -50,6 +55,81 @@ fn a_right_click_creates_a_mark_and_a_second_one_deletes_it() -> ClientResult {
             assert_eq!(marks(&client)?, 0);
             assert!(client.menu_rows().is_empty());
         }
+        Ok(())
+    })
+}
+
+/// The floating map in its window, where the window menu and Ctrl+wheel zoom also exist.
+fn floating(client: &mut Client) -> ClientResult {
+    client
+        .app
+        .world_mut()
+        .resource_mut::<SidebarWidgets>()
+        .toggle_region(float::MINIMAP);
+    client.wait("the floating map", |app| {
+        let world = app.world_mut();
+        world
+            .query::<&float::FloatRoot>()
+            .iter(world)
+            .any(|root| root.0 == float::MINIMAP)
+    })
+}
+
+#[test]
+fn a_floating_map_keeps_its_own_menu_and_its_own_ctrl_wheel() -> ClientResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |_, _| Ok(()))?;
+        floating(&mut client)?;
+        client.player_right_click("the minimap", image)?;
+        assert_eq!(client.menu_rows(), ["Create mark"]);
+        assert!(
+            named(&mut client.app, "window.menu").is_none(),
+            "the zoom menu of the window opened as well"
+        );
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            client.key(KeyCode::Escape, Key::Escape, state)?;
+        }
+        assert!(client.menu_rows().is_empty());
+
+        let floor = |client: &Client| {
+            let owner = client.app.world().non_send::<HostOwner>();
+            owner.play.as_ref().map(|play| play.view.minimap_camera().2)
+        };
+        let zoom = |client: &Client| {
+            let layouts = client
+                .app
+                .world()
+                .resource::<window_layout::WindowLayouts>();
+            layouts.0.get("minimap").map(|layout| layout.zoom)
+        };
+        let (before, size) = (floor(&client), zoom(&client));
+        client.key(KeyCode::ControlLeft, Key::Control, ButtonState::Pressed)?;
+        client.wheel_over("the minimap", image, 1.)?;
+        client.key(KeyCode::ControlLeft, Key::Control, ButtonState::Released)?;
+        assert_eq!(floor(&client), before.map(|floor| floor + 1));
+        assert_eq!(zoom(&client), size, "the window zoomed as well");
+        Ok(())
+    })
+}
+
+#[test]
+fn escape_closes_the_mark_window_without_a_mark() -> ClientResult {
+    scenario(|| {
+        let root = tempfile::tempdir()?;
+        let mut client = Client::new(SIZES[0], |owner, _| {
+            let play = owner.play.as_mut().ok_or("play")?;
+            play.view.bind_test_minimap(root.path().to_owned());
+            Ok(())
+        })?;
+        client.press_chord("Alt+Shift+M")?;
+        client.wait("the mark window", |app| named(app, "Save mark").is_some())?;
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            client.key(KeyCode::Escape, Key::Escape, state)?;
+        }
+        client.wait("the closed mark window", |app| {
+            named(app, "Save mark").is_none()
+        })?;
+        assert_eq!(marks(&client)?, 0);
         Ok(())
     })
 }

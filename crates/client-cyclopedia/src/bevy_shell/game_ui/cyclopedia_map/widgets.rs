@@ -614,6 +614,7 @@ pub(super) fn build(
         .commands
         .spawn((
             Name::new("cyclopedia.map.view"),
+            crate::bevy_shell::ui::window_layout::ContentWheel,
             RelativeCursorPosition::default(),
             Node {
                 width: percent(100.),
