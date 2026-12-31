@@ -778,6 +778,12 @@ fn absolute(path: &std::path::Path) -> bool {
             .all(|component| !matches!(component, std::path::Component::ParentDir))
 }
 
+/// Whether both cannot be bound at once: an unspecified IP takes its port on every address.
+fn overlap(one: SocketAddr, other: SocketAddr) -> bool {
+    one.port() == other.port()
+        && (one.ip() == other.ip() || one.ip().is_unspecified() || other.ip().is_unspecified())
+}
+
 fn v7_uuid(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 36
@@ -988,7 +994,11 @@ impl NodeConfig {
             if !v7_uuid(&channel.channel_id) || ids.contains(&id) {
                 return reject("channels.channel_id");
             }
-            if channel.address.port() == 0 || addresses.contains(&channel.address) {
+            if channel.address.port() == 0
+                || addresses
+                    .iter()
+                    .any(|taken| overlap(*taken, channel.address))
+            {
                 return reject("channels.address");
             }
             if !token(&channel.route_revision, 128, b"")
@@ -3329,6 +3339,8 @@ preproduction_actor_capacity = 131072
             (second, first, "channels.channel_id"),
             (second, "not-a-uuid", "channels.channel_id"),
             ("0.0.0.0:7772", address.as_str(), "channels.address"),
+            ("0.0.0.0:7772", "0.0.0.0:7171", "channels.address"),
+            ("0.0.0.0:7772", "[::]:7171", "channels.address"),
             ("0.0.0.0:7772", "0.0.0.0:0", "channels.address"),
             ("route-2", "route-1", "channels.route_revision"),
             ("131072", "131071", "channels.preproduction_actor_capacity"),
@@ -3346,6 +3358,23 @@ preproduction_actor_capacity = 131072
             with_channels(&FURTHER.repeat(2)).expect_err("twice").key,
             "channels.channel_id"
         );
+        let third = FURTHER
+            .replace("0004\"", "0005\"")
+            .replace("route-2", "route-3");
+        for channels in [
+            format!(
+                "{FURTHER}{}",
+                third.replace("0.0.0.0:7772", "127.0.0.1:7772")
+            ),
+            format!("{FURTHER}[metrics]\naddress = \"127.0.0.1:7772\"\n"),
+        ] {
+            assert_eq!(
+                with_channels(&channels).expect_err("overlap").key,
+                "channels.address"
+            );
+        }
+        // Two addresses of the host may share a port.
+        with_channels(&FURTHER.replace("0.0.0.0:7772", "127.0.0.2:7171")).expect("own address");
         assert!(with_channels(&format!("{FURTHER}world_id = \"{second}\"\n")).is_err());
     }
 

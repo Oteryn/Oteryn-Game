@@ -789,7 +789,11 @@ async fn a_lit_torch_in_the_equipment_shines_until_it_is_put_out() {
     look.join_glow(session(1), [1_987, 2_921].into_iter());
     assert_eq!(look.glow(session(1)), Some((7, 206)));
     look.join_glow(session(1), [2_920].into_iter());
-    assert_eq!(look.glow(session(1)), Some((7, 206)));
+    assert_eq!(
+        look.glow(session(1)),
+        None,
+        "a resume replaces an old light"
+    );
     let geared = filled(1);
     geared.join_glow(session(1), [2_921].into_iter());
     assert_eq!(geared.glow(session(1)), None);

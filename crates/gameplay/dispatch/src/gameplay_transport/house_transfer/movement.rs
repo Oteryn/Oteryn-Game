@@ -107,7 +107,7 @@ fn q_m01d_house_step_uses_the_published_ground_speed() -> Result<(), Box<dyn std
         floor: 7,
     };
     let direction = CardinalStep::East;
-    let (onto, _) = resolve_destination(
+    let (onto, ..) = resolve_destination(
         &cells,
         origin,
         direction,

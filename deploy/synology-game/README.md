@@ -132,6 +132,24 @@ The node logs `event=registering` before it commits its registration and `event=
 Steps 1 to 10 happen once by hand. Whenever the manifest or any pinned gameplay input changes, the owner first stages the new bundle's `gameplay/` outside `BASE/gameplay`, for example in `ROOT_BASE/staging/gameplay` (root-owned, from the verified `game-preprod-bundle` of the build), runs `ops content activate` against exactly those files (`OTERYN_NATIVE_GAMEPLAY_MANIFEST=ROOT_BASE/staging/gameplay/content/spells.manifest.json`, the next `--sequence`, the current one as `--previous`), and records the digest of the same staged files: `(cd ROOT_BASE/staging && find gameplay -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1) > BASE/run/activated-gameplay.sha256`. Then the deploy of that same bundle installs them. The deploy fails closed, before replacing any gameplay input, when the bundle's gameplay digest differs from that file.
  Every later deploy is fully automatic, with no manual root step: it migrates, issues the superseding authorization, restarts, waits for `awaiting_assignment`, runs `assignment replace` through the wrapper with the node id from `BASE/run/current-node-id` and the revision from the `awaiting_assignment` log line, then waits up to 120 s for `readiness ready=true` and fails if it does not come. If `assignment replace` ends with an unknown outcome, the workflow runs the wrapper's `reconcile` at once and treats only a committed result as success; the run id is kept in `BASE/run/pending-assignment`, so the next deploy reconciles that request, before it touches the service, and fails if the reconcile or its Platform report fails; an unknown `authorization issue` outcome is reconciled the same way with `reconcile-launch <run id> <attempt>` (the ops writer slot refuses new work while one is unreconciled). Until the Platform preproduction stack is deployed and the manifest placeholders are filled, the setup check refuses and the final wait cannot succeed (see Topology manifest and Platform).
 
+### Several Channels in one node
+
+`node.toml` may name further Channels of the same World as `[[channels]]` entries. All Channels of
+one node share one process and one registration, so they start and stop together:
+
+- One Channel that ends, or that loses its assignment, stops the whole node. A crash or a restart
+  takes every Channel of the node.
+- Each start registers a new node id, so every Channel needs `ops assignment replace` (or `assign`
+  the first time) to that id. The node waits for all of them within the one `assignment_wait_ms`
+  and serves none before the last one is there. If one is missing, the node exits.
+- If a Channel was given to another node with `assignment replace`, this node stops. After a restart
+  it waits for that Channel again, so the first Channel stays down too until the `[[channels]]`
+  entry is removed.
+- To move a Channel to a process of its own, change the configuration first: remove its
+  `[[channels]]` entry, restart this node and assign the Channels that stay. Then start the other
+  process with its own configuration and give it the moved Channel. The first Channel (`[scope]`)
+  has no entry to remove; put another Channel in its place.
+
 ### Durability holder fence rollout
 
 Set `database.holder_slot` to a stable integer for each logical node slot. Roots that
