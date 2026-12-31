@@ -39,6 +39,7 @@ pub(super) struct Projection<'w, 's> {
     images: Query<'w, 's, &'static mut ImageNode>,
     fills: Query<'w, 's, (&'static mut Node, &'static mut BackgroundGradient), With<Remaining>>,
     captions: Query<'w, 's, &'static mut Text, With<Caption>>,
+    own: Option<Res<'w, super::super::art::LocalIcons>>,
 }
 
 pub(super) fn project(
@@ -115,17 +116,22 @@ pub(super) fn project(
                 }
             }
         } else {
-            spawn(
-                &mut commands,
-                &skins,
-                &assets,
-                &mut loaded_images,
-                root,
-                icon,
+            let has_sheet = || {
                 catalog
                     .as_ref()
-                    .is_none_or(|c| c.contains("images/game/spells/cooldowns.png")),
-            );
+                    .is_none_or(|c| c.contains("images/game/spells/cooldowns.png"))
+            };
+            let picture = if let Some(own) = own_picture(ui.own.as_deref(), icon) {
+                Some((own, None))
+            } else if let Some(rect) = group_rect(icon).filter(|_| has_sheet()) {
+                Some((assets.load("images/game/spells/cooldowns.png"), Some(rect)))
+            } else {
+                group_glyph(icon).map(|rows| {
+                    let glyph = super::super::art::pixel_controls::icon(rows);
+                    (loaded_images.add(glyph), None)
+                })
+            };
+            spawn(&mut commands, &skins, picture, root, icon);
         }
     }
 }
@@ -138,6 +144,32 @@ fn group_rect(icon: &CooldownIcon) -> Option<Rect> {
         let y = if icon.remaining_ms > 0 { 20. } else { 0. };
         Rect::new(x, y, x + 20., y + 20.)
     })
+}
+
+/// The player's own picture of a spell group.
+fn own_picture(
+    own: Option<&super::super::art::LocalIcons>,
+    icon: &CooldownIcon,
+) -> Option<Handle<Image>> {
+    let key = format!("spell-group-{}", icon.label);
+    let (handle, _) = own.filter(|_| icon.group)?.get(&key)?;
+    Some(handle.clone())
+}
+#[test]
+fn only_a_group_takes_the_players_own_picture() {
+    let own = super::super::art::LocalIcons::fixture(&["spell-group-Focus"]);
+    let mut icon = CooldownIcon {
+        id: 7,
+        group: true,
+        label: "Focus".into(),
+        tooltip: String::new(),
+        remaining_ms: 0,
+        overlay_per_mille: 0,
+    };
+    assert!(own_picture(Some(&own), &icon).is_some());
+    assert!(own_picture(None, &icon).is_none());
+    icon.group = false;
+    assert!(own_picture(Some(&own), &icon).is_none());
 }
 
 /// The background of the reference's `SpellProgressRect`.
@@ -246,11 +278,9 @@ fn caption(icon: &CooldownIcon, artwork: bool) -> String {
 fn spawn(
     commands: &mut Commands,
     skins: &Skins,
-    assets: &AssetServer,
-    images: &mut Assets<Image>,
+    picture: Option<(Handle<Image>, Option<Rect>)>,
     root: Entity,
     icon: &CooldownIcon,
-    has_sheet: bool,
 ) {
     let entity = commands
         .spawn((
@@ -273,16 +303,6 @@ fn spawn(
             Hint::default(),
         ))
         .id();
-    let picture = if has_sheet && let Some(rect) = group_rect(icon) {
-        Some((assets.load("images/game/spells/cooldowns.png"), Some(rect)))
-    } else {
-        group_glyph(icon).map(|rows| {
-            (
-                images.add(super::super::art::pixel_controls::icon(rows)),
-                None,
-            )
-        })
-    };
     if let Some((handle, rect)) = picture {
         let image = commands
             .spawn((

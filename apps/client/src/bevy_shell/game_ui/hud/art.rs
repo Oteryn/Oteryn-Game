@@ -147,14 +147,15 @@ pub(in crate::bevy_shell) fn spawn(
             },
         ))
         .id();
+    // The hand of the PvP button lies on a button already.
     if key.starts_with("control-")
-        || key.starts_with("combat-")
+        || (key.starts_with("combat-") && key != "combat-secure")
         || key.starts_with("battle-filter-")
         || key.starts_with("inventory-")
         || key == "battle-sort"
     {
         let color = match key.as_str() {
-            "control-store" => Color::srgb_u8(40, 74, 91),
+            "control-store" => Color::srgb_u8(26, 72, 109),
             _ => Color::srgb_u8(73, 73, 72),
         };
         commands.entity(slot).try_insert(BackgroundColor(color));

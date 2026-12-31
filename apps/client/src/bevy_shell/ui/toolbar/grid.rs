@@ -196,6 +196,19 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
         "Store",
         LEFT_WIDTH,
     );
+    let coins = art::spawn(
+        commands,
+        &skins.font,
+        "store-coins",
+        "",
+        Vec2::new(19., 16.),
+    );
+    commands
+        .entity(coins)
+        .insert(Pickable::IGNORE)
+        .entry::<Node>()
+        .and_modify(|mut node| node.margin.right = px(4.));
+    commands.entity(store).insert_children(0, &[coins]);
     let grid = commands
         .spawn((
             ControlGrid,
@@ -277,8 +290,8 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
         skins,
         ControlButton::Manage,
         "control-manage",
-        "Edit",
-        RIGHT_WIDTH,
+        "Ed",
+        BUTTON,
     );
     commands.entity(right).add_children(&[pair, manage]);
     let divider = commands
@@ -330,12 +343,25 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
             MenuAction::Zoom(50) => "+",
             MenuAction::Zoom(_) => "−",
         };
-        let text = commands
-            .spawn(oteryn_client_ui_bevy::button_caption(
+        let text = if matches!(action, MenuAction::Toggle) {
+            // The three lines of the player's own picture take the place of the word.
+            let lines = art::spawn(
+                commands,
+                &skins.font,
+                "toolbar-menu",
                 label,
-                skins.font.clone(),
-            ))
-            .id();
+                Vec2::new(31., 13.),
+            );
+            commands.entity(lines).insert(Pickable::IGNORE);
+            lines
+        } else {
+            commands
+                .spawn(oteryn_client_ui_bevy::button_caption(
+                    label,
+                    skins.font.clone(),
+                ))
+                .id()
+        };
         commands.entity(button).add_child(text);
         // The toggle sits beside Store; the touch zoom buttons keep their own row.
         if matches!(action, MenuAction::Toggle) {
@@ -407,7 +433,7 @@ fn fixed(
     text: &str,
     width: f32,
 ) -> Entity {
-    let height = if matches!(button, ControlButton::Store | ControlButton::Manage) {
+    let height = if matches!(button, ControlButton::Store) {
         HEADER_HEIGHT
     } else {
         BUTTON
@@ -666,6 +692,22 @@ pub(in crate::bevy_shell) fn project(
         }
     }
     let enabled = owner.settings.preferences.toolbar_order.as_ref();
+    // The button of the fixed column stands in for the one the player took out of the grid.
+    let manage = Extra::ManageShortcuts.id();
+    let in_grid = enabled.map_or_else(
+        || DEFAULT.contains(&manage),
+        |items| items.iter().any(|id| id == manage),
+    );
+    for (button, mut node) in &mut buttons {
+        let display = if in_grid {
+            Display::None
+        } else {
+            Display::Flex
+        };
+        if matches!(button, ControlButton::Manage) && node.display != display {
+            node.display = display;
+        }
+    }
     let layout = live.0.current();
     #[cfg(feature = "live-ui")]
     let layout = editor.as_ref().and_then(|e| e.draft).or(layout);

@@ -4,6 +4,10 @@ use super::local_icons::{Icons, MapStrips};
 use crate::bevy_shell::local_art::{Art, LocalArt};
 use bevy::prelude::*;
 
+#[path = "own_symbols.rs"]
+mod own_symbols;
+use own_symbols::{SYMBOLS, symbol};
+
 /// The key under which the strip of character states is kept.
 pub(super) const STATES: &str = "player-state-flags";
 
@@ -32,6 +36,19 @@ const BUTTONS: &[Pair] = &[
     ),
     ("combat-stand", up_down!("button-stand")),
     ("control-analysers", up_down!("button-analyticsselector")),
+    ("control-compendium", up_down!("button-news")),
+    ("control-spells", up_down!("button-spelllistwidget")),
+    ("control-spell-list", up_down!("button-spelllistwidget")),
+    (
+        "control-analytics-selector",
+        up_down!("button-analyticsselector"),
+    ),
+    ("control-zoom-in", up_down!("automap-button-zoomin")),
+    ("control-zoom-out", up_down!("automap-button-zoomout")),
+    (
+        "control-party",
+        ["images/button-battlelist-party-up.png"; 2],
+    ),
     ("control-battle", up_down!("button-battlelist")),
     ("control-boss-slots", up_down!("button-bossslots")),
     ("control-bosstiary", up_down!("button-bosstiary")),
@@ -73,6 +90,13 @@ const SMALL_BUTTONS: &[Pair] = &[
         "inventory-minimise",
         up_down!("skin/classic/min-button-small"),
     ),
+    (
+        "battle-sort",
+        [
+            "images/skin/classic/button-contextmenu-12x12-idle.png",
+            "images/skin/classic/button-contextmenu-12x12-pressed.png",
+        ],
+    ),
     ("widget-close", up_down!("skin/classic/exit-button-small")),
     ("widget-maximise", up_down!("skin/classic/max-button-small")),
     (
@@ -85,79 +109,54 @@ const SMALL_BUTTONS: &[Pair] = &[
     ("widget-minimise", up_down!("skin/classic/min-button-small")),
     ("widget-up", up_down!("skin/classic/container-level-up")),
 ];
-/// Toolbar buttons of which the player has only the symbol: it is laid on the grey button.
-const SYMBOLS: &[(&str, Art)] = &[
+/// Pictures smaller than their place, in the middle of a clear cell of this size.
+const CENTRED: &[(&str, [u32; 2], Art)] = &[
     (
-        "control-bestiary-tracker",
-        Art::new("images/skin/classic/icon-bestiarytracker.png", 15, 12),
+        "battle-fold",
+        [12, 12],
+        Art::new("images/icon-downarrow.png", 9, 6),
     ),
+    ("chat-float", [14, 14], ADDITIONAL),
+    ("minimap-float", [20, 20], ADDITIONAL),
     (
-        "control-bosstiary-tracker",
-        Art::new("images/skin/classic/icon-bosstiarytracker.png", 15, 14),
+        "widget-container",
+        [12, 12],
+        Art::new("images/icon-loot-container.png", 7, 9),
     ),
+    ("widget-float", [12, 12], ADDITIONAL),
     (
-        "control-imbuement-tracker",
-        Art::new(
-            "images/skin/classic/icon-imbuementtracker-button.png",
-            15,
-            14,
-        ),
-    ),
-    (
-        "control-lens-help",
-        Art::new("images/skin/classic/icon-lenshelp.png", 8, 13),
-    ),
-    (
-        "control-player-guide",
-        Art::new(
-            "images/skin/classic/icon-playerguidewidget-button.png",
-            14,
-            13,
-        ),
-    ),
-    (
-        "control-prey",
-        Art::new("images/skin/classic/icon-preydialogue.png", 14, 13),
-    ),
-    (
-        "control-quest-tracker",
-        Art::new("images/skin/classic/icon-questtracker.png", 13, 14),
-    ),
-    (
-        "control-task-board",
-        Art::new("images/skin/classic/icon-taskboard-button.png", 13, 18),
-    ),
-    (
-        "control-wheel",
-        Art::new("images/skin/classic/icon-skillwheeldialog.png", 14, 14),
+        "widget-lock",
+        [12, 12],
+        Art::new("images/icon-locked.png", 8, 12),
     ),
 ];
-const GREY: [Art; 2] = [
-    Art::new("images/skin/classic/button-grey-up.png", 98, 40),
-    Art::new("images/skin/classic/button-grey-down.png", 98, 40),
+const ADDITIONAL: Art = Art::new("images/skin/classic/icon-additionalwidget.png", 8, 8);
+/// The skills by their cell in the strip.
+const SKILLS: &[(&str, u32)] = &[
+    ("Axe", 6),
+    ("Club", 5),
+    ("Distance", 2),
+    ("Fishing", 8),
+    ("Fist", 0),
+    ("Magic", 3),
+    ("Shielding", 7),
+    ("Sword", 4),
 ];
-/// The released and the pressed grey button from its corners, with the symbol in the middle.
-fn symbol(local: &LocalArt, art: Art) -> Option<Image> {
-    let [left, top] = [(20 - art.width) / 2, (20 - art.height) / 2];
-    let mut parts = Vec::new();
-    for (button, down) in GREY.into_iter().zip([0, 1]) {
-        let x = 20 * down;
-        for (from, to) in [
-            ([0, 0], [0, 0]),
-            ([button.width - 10, 0], [10, 0]),
-            ([0, button.height - 10], [0, 10]),
-            ([button.width - 10, button.height - 10], [10, 10]),
-        ] {
-            parts.push((button, [from[0], from[1], 10, 10], [x + to[0], to[1]]));
-        }
-        parts.push((
-            art,
-            [0, 0, art.width, art.height],
-            [x + left + down, top + down],
-        ));
-    }
-    local.sheet([40, 20], &parts)
-}
+const SKILL_STRIP: Art = Art::new("images/icons-skills.png", 81, 9);
+/// The spell groups by their cell in the strip; it has none for stances.
+const GROUPS: &[(&str, u32)] = &[
+    ("spell-group-Attack", 0),
+    ("spell-group-Bursts of Nature", 9),
+    ("spell-group-Crippling", 5),
+    ("spell-group-Focus", 6),
+    ("spell-group-Great Beams", 8),
+    ("spell-group-Healing", 1),
+    ("spell-group-Special", 3),
+    ("spell-group-Support", 2),
+    ("spell-group-Ultimate Strikes", 7),
+    ("spell-group-Virtue", 10),
+];
+const GROUP_STRIP: Art = Art::new("images/spells/spellgroup-icons-20x20.png", 220, 20);
 
 /// The marks of a creature by their number on the wire, from one: the strips hold them in the
 /// order that `tibia_graphics` reads.
@@ -258,6 +257,10 @@ const WHOLE: &[(&str, Art)] = &[
         Art::new("images/skin/classic/icon-battlelist-summon.png", 16, 16),
     ),
     (
+        "combat-secure",
+        Art::new("images/icon-secure-mode.png", 14, 14),
+    ),
+    (
         "minimap-rose",
         Art::new("images/automap-rose-idle.png", 43, 43),
     ),
@@ -356,6 +359,11 @@ const WHOLE: &[(&str, Art)] = &[
         "status-serene",
         Art::new("images/icon-serene-on.png", 13, 13),
     ),
+    (
+        "store-coins",
+        Art::new("images/icon-tibiastore.png", 19, 16),
+    ),
+    ("toolbar-menu", Art::new("images/icon-menu.png", 31, 13)),
     (
         "widget-battle",
         Art::new("images/skin/classic/icon-battlelist.png", 12, 12),
@@ -509,6 +517,23 @@ pub(super) fn fill(
             icons.set(key, sheet, 1);
         }
     }
+    for (key, [w, h], art) in CENTRED {
+        let to = [(w - art.width) / 2, (h - art.height) / 2];
+        let part = (*art, [0, 0, art.width, art.height], to);
+        if let Some(cell) = local.made(images, key, |local| local.sheet([*w, *h], &[part])) {
+            icons.set(key, cell, 0);
+        }
+    }
+    for (cells, strip, side, room) in [(SKILLS, SKILL_STRIP, 9, 12), (GROUPS, GROUP_STRIP, 20, 20)]
+    {
+        for (key, cell) in cells {
+            let to = [(room - side) / 2; 2];
+            let part = (strip, [cell * side, 0, side, side], to);
+            if let Some(cell) = local.made(images, key, |local| local.sheet([room; 2], &[part])) {
+                icons.set(key, cell, 0);
+            }
+        }
+    }
     for (strip, shield) in [(SKULL_STRIP, false), (SHIELD_STRIP, true)] {
         for (key, x) in marks(shield).iter().zip((0..).step_by(11)) {
             let cell = local.made(images, key, |art| {
@@ -559,6 +584,7 @@ pub(super) fn fit(
 #[cfg(test)]
 mod tests {
     use super::super::{ArtFallback, install, local_icons::clip, spawn};
+    use super::own_symbols::GREY;
     use super::*;
     use crate::bevy_shell::local_art::tests::{TestResult, write};
     use bevy::ui::Pressed;
@@ -580,7 +606,9 @@ mod tests {
             arts.extend(parts.iter().map(|(art, ..)| *art));
         }
         arts.extend(SYMBOLS.iter().map(|(_, art)| *art));
+        arts.extend(CENTRED.iter().map(|(.., art)| *art));
         arts.extend([GREY[0], GREY[1], SKULL_STRIP, SHIELD_STRIP]);
+        arts.extend([SKILL_STRIP, GROUP_STRIP]);
         arts.extend([TIME, FLOORS]);
         arts
     }
@@ -611,6 +639,25 @@ mod tests {
         }
         for (key, _) in WHOLE.iter().chain(SYMBOLS) {
             assert!(icons.get(key).is_some(), "{key}");
+        }
+        for (key, _) in SKILLS.iter().chain(GROUPS) {
+            assert!(icons.get(key).is_some(), "{key}");
+        }
+        for skill in oteryn_client_ui::skill_progress::SKILL_LABELS {
+            assert!(SKILLS.iter().any(|(key, _)| *key == skill), "{skill}");
+        }
+        // No drawing of our own is left on the toolbar or among the fixed slots.
+        use crate::bevy_shell::ui::toolbar::grid;
+        for (label, ..) in grid::entries() {
+            let key = grid::key(label);
+            assert!(icons.get(&key).is_some(), "{key}");
+        }
+        for (key, _) in super::super::SLOTS {
+            // The centre button gives way to the floor picture of the same folder.
+            assert!(
+                *key == "minimap-centre" || icons.get(key).is_some(),
+                "{key}"
+            );
         }
         for (shield, count) in [(false, 6), (true, 11)] {
             assert!(mark(Some(&icons), shield, 0).is_none());
